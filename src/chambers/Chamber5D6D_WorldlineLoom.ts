@@ -38,6 +38,9 @@ export class Chamber5D6D_WorldlineLoom implements ChamberController {
   private onForeignOrigin = false;
   private breakoutTimer = 0;
   private hintIntensity = 0;
+  // ---- Co-op: friends riding the same loom ----
+  private coopFriends: { x: number; y: number; z: number }[] = [];
+  private friendHeldSwitch = false;
 
   private readonly curveSteps = 60;
 
@@ -308,19 +311,27 @@ export class Chamber5D6D_WorldlineLoom implements ChamberController {
         }
       }
 
-      // Gate blocks Upper Branch (+1) at t = 2.0 unless 5D Echo holds Switch on Lower Branch (-1)!
-      if (this.currentBranch === 1 && !this.echoAnchored && nextT > 1.55) {
+      // The gate on the Upper Branch opens while something holds the switch on the Lower Branch:
+      // your own 5D echo, or (playing together) a friend standing on it
+      const swPos = this.getBranchPoint(-1, 0.5);
+      const friendOnSwitch = this.coopFriends.some((f) => swPos.distanceTo(new THREE.Vector3(f.x, f.y, f.z)) < 0.9);
+      if (friendOnSwitch && !this.friendHeldSwitch && !this.echoAnchored) {
+        this.ctx.notifyCenterToast('A FRIEND IS STANDING ON THE GOLD SWITCH · THE GATE IS OPEN!', 2.4);
+        this.ctx.audio.playPulse(523.25, 0.2, 'triangle');
+      }
+      this.friendHeldSwitch = friendOnSwitch;
+      const gateOpen = this.echoAnchored || friendOnSwitch;
+      if (this.currentBranch === 1 && !gateOpen && nextT > 1.55) {
         nextT = 1.55;
       }
       this.timeT = nextT;
 
-      const swPos = this.getBranchPoint(-1, 0.5);
       this.switchMesh.position.copy(swPos);
       this.switchMesh.rotation.y = elapsed * 1.8;
 
       const gatePos = this.getBranchPoint(1, 2.0);
       this.gateMesh.position.copy(gatePos);
-      this.gateMesh.visible = !this.echoAnchored;
+      this.gateMesh.visible = !gateOpen;
 
       const goalPos = this.getBranchPoint(1, 5.4);
       this.beaconMesh.position.copy(goalPos);
@@ -338,9 +349,13 @@ export class Chamber5D6D_WorldlineLoom implements ChamberController {
         this.ctx.notifyCenterToast('5D ECHO ANCHORED · REWIND TO ORIGIN & TAKE UPPER BRANCH (+1)', 2.4);
       }
 
-      metricText = `BRANCH: ${this.currentBranch > 0 ? '+1 (UPPER)' : this.currentBranch < 0 ? '-1 (LOWER)' : '0 (CENTER)'}  |  TIME t = ${this.timeT.toFixed(1)}\n5D ECHO ON SWITCH: ${this.echoAnchored ? 'LOCKED (GATE OPEN!)' : 'UNSET'}`;
+      metricText = `BRANCH: ${this.currentBranch > 0 ? '+1 (UPPER)' : this.currentBranch < 0 ? '-1 (LOWER)' : '0 (CENTER)'}  |  TIME t = ${this.timeT.toFixed(1)}\nGOLD SWITCH: ${
+        this.echoAnchored ? 'HELD BY YOUR 5D ECHO (GATE OPEN!)' : friendOnSwitch ? 'HELD BY A FRIEND (GATE OPEN!)' : 'NOBODY ON IT (GATE SHUT)'
+      }`;
       centerPrompt = onSwitch && !this.echoAnchored
-        ? 'PRESS [SPACE] TO ANCHOR 5D ECHO ON THIS WORLDLINE'
+        ? this.coopFriends.length > 0
+          ? 'YOU ARE HOLDING THE GATE OPEN FOR YOUR FRIENDS · OR PRESS [SPACE] TO LEAVE AN ECHO HERE'
+          : 'PRESS [SPACE] TO ANCHOR 5D ECHO ON THIS WORLDLINE'
         : this.timeT < -5.1
           ? 'AT ORIGIN FORK · PRESS [W / S] TO CHOOSE BRANCH'
           : this.echoAnchored && this.currentBranch !== 1
@@ -464,6 +479,15 @@ export class Chamber5D6D_WorldlineLoom implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  /** Where you are on the loom (friends see a glowing orb here). */
+  getFocusPoint(): THREE.Vector3 {
+    return this.playerBeing.group.position.clone();
+  }
+
+  setCoopFriends(friends: { x: number; y: number; z: number; w: number }[]): void {
+    this.coopFriends = friends;
   }
 
   /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */

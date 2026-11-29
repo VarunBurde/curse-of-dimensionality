@@ -810,7 +810,7 @@ class CurseOfDimensionalityApp {
       this.checkTeamBreakout(now);
       const sameStage = this.coop.friends.filter((f) => f.stage === stage && f.pos);
       this.companions.update(dt, this.elapsed, sameStage);
-      coopChamber.setCoopFriends?.(sameStage.map((f) => ({ x: f.pos![0], z: f.pos![2], w: f.w ?? 0 })));
+      coopChamber.setCoopFriends?.(sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0 })));
       if (now - this.lastRosterRender > 1000) {
         this.lastRosterRender = now;
         this.renderRoster();

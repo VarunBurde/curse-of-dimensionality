@@ -46,9 +46,9 @@ const JOBS: [Job, Job, Job][] = [
   ],
   // 5D–6D
   [
-    { title: 'FOLDER', what: 'Q/E folds phase space so branches touch.', keys: ['KeyQ', 'KeyE'] },
-    { title: 'LEAPER', what: 'SPACE anchors your echo and leaps between branches.', keys: ['Space'] },
-    { title: 'BRANCH PICKER', what: 'W/S switches which branch you are on.', keys: ['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown'] },
+    { title: 'FOLDER', what: 'Q/E folds space for the whole team so the branches touch. (You can ride the branches too.)', keys: ['KeyQ', 'KeyE'] },
+    { title: 'TIME RIDER', what: 'Ride the branches (A/D, W/S at the fork, SPACE to leap). Stand on the gold switch to hold the gate open for friends.', keys: [] },
+    { title: 'TIME RIDER', what: 'Ride the branches (A/D, W/S at the fork, SPACE to leap). Stand on the gold switch to hold the gate open for friends.', keys: [] },
   ],
   // 7D–9D
   [

@@ -159,7 +159,7 @@ export interface ChamberController {
   /** Co-op: how many players share this world (some team powers only exist with 2+). */
   setTeamSize?(players: number): void;
   /** Co-op: friends standing in this world, for puzzles that need several players. */
-  setCoopFriends?(friends: { x: number; z: number; w: number }[]): void;
+  setCoopFriends?(friends: { x: number; y: number; z: number; w: number }[]): void;
   /** Powers that do something in this stage (shown as key chips in the HUD). */
   usablePowers?(): PowerId[];
   /** Realistic chambers (PBR humans, HDR light) get filmic tone mapping + sRGB output. */

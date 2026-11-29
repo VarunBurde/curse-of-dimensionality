@@ -310,7 +310,7 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.ctx.audio.playPulse(240, 0.14);
   }
 
-  setCoopFriends(friends: { x: number; z: number; w: number }[]): void {
+  setCoopFriends(friends: { x: number; y: number; z: number; w: number }[]): void {
     this.coopFriends = friends;
   }
 

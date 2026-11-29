@@ -64,7 +64,7 @@ export const GOALS: Goal[][] = [
   ],
   // 5D–6D
   [
-    { goal: 'Open the gate on the upper branch.', how: 'Go to the gold switch on the lower branch, press SPACE to leave an echo there, go back to the start, then take the upper branch (W).' },
+    { goal: 'Open the gate on the upper branch.', how: 'Go to the gold switch on the lower branch, press SPACE to leave an echo there, go back to the start, then take the upper branch (W). Playing together? A friend standing on the switch holds the gate open too!' },
     { goal: 'Jump across to the other branch.', how: 'Ride to the blue ring, hold E to fold space until the two rings touch, then press SPACE.' },
     { goal: 'Catch a thread from another universe!', how: 'Ride the upper branch to its end, hold E to fold upward until you touch the blue thread, then press SPACE.' },
   ],
