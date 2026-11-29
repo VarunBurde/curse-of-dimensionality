@@ -159,7 +159,7 @@ export class CoopSession {
   private myStage = 0;
   private myRunning = false;
   /** Peers connected but not yet introduced (counted toward the room limit). */
-  private pending = new Set<string>();
+  private pending = new Map<string, number>();
   /** What we last told everyone (re-sent every second as a heartbeat, even in the lobby). */
   private lastPresenceData: Presence = { stage: 0, running: false, t: 0, ready: -1, pos: null, w: null };
   private heartbeat: ReturnType<typeof setInterval>;
@@ -235,7 +235,7 @@ export class CoopSession {
       // The host gives each newcomer a colour nobody in the room is using
       const slot = this.isHost ? this.freeSlot() : 0;
       if (this.isHost) {
-        this.pending.add(peerId);
+        this.pending.set(peerId, performance.now());
         this.assignedSlot.set(peerId, slot);
       }
       this.sendHello({ name: myName, host: isHost, slot, stage: this.myStage, running: this.myRunning }, peerId);
@@ -331,6 +331,12 @@ export class CoopSession {
         this.pending.delete(id);
         changed = true;
         if (p.isHost) this.onHostLeft();
+      }
+      // A friend whose connection never finished opening doesn't keep a seat forever
+      for (const [id, at] of this.pending) {
+        if (now - at < GONE_MS) continue;
+        this.pending.delete(id);
+        if (!this.players.has(id)) this.assignedSlot.delete(id);
       }
       if (changed) this.onPlayersChanged();
     }, 1000);

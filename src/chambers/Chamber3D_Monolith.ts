@@ -12,7 +12,7 @@ import {
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { loadPBRSet, loadStudioEnvironment } from '../render/Environment';
 import { WBlinkFx } from '../entities/WBlink';
-import { isMyPart, myPartsLabel, partColourHex, partName, SOLO, TeamInfo } from '../core/TeamParts';
+import { isMyPart, myPartsLabel, partColour, partColourHex, partName, SOLO, TeamInfo } from '../core/TeamParts';
 import { TempleHost } from './temple/TempleTrial';
 import { TempleBells } from './temple/TempleBells';
 import { SuryaMirrors } from './temple/SuryaMirrors';
@@ -360,6 +360,8 @@ export class Chamber3D_Monolith implements ChamberController {
   private lamps: THREE.Group[] = [];
   private lampState = [0, 0, 0]; // 0 in its box, 1 carried, 2 on the stand
   private lampsMine = new Set<number>();
+  /** Co-op: where friends are (with their colour, so a lamp a friend carries floats with them). */
+  private coopFriends: { x: number; y: number; z: number; color?: string }[] = [];
   private blinkFx = new WBlinkFx();
   private blinkCooldown = 0;
   /** Where F would take you right now (read by the playtest bot). */
@@ -1484,6 +1486,10 @@ export class Chamber3D_Monolith implements ChamberController {
   }
 
   // ---- Co-op parts ----
+  setCoopFriends(friends: { x: number; y: number; z: number; w: number; color?: string }[]): void {
+    this.coopFriends = friends;
+  }
+
   setTeam(team: TeamInfo): void {
     this.team = team;
   }
@@ -2423,6 +2429,15 @@ export class Chamber3D_Monolith implements ChamberController {
         lamp.visible = true;
         lamp.position.set(BOXES[i].x, 0.9, BOXES[i].z);
         lamp.scale.setScalar(1);
+      } else if (this.lampState[i] === 1 && !this.lampsMine.has(i)) {
+        // A friend is carrying it: only the box's owner can take its lamp, so it floats with them
+        const owner = this.coopFriends.find((f) => f.color === partColour(i, this.team));
+        lamp.visible = Boolean(owner);
+        if (owner) {
+          const a = elapsed * 1.6 + i * ((Math.PI * 2) / 3);
+          lamp.position.lerp(new THREE.Vector3(owner.x + Math.cos(a) * 0.75, 1.55, owner.z + Math.sin(a) * 0.75), Math.min(1, dt * 10));
+          lamp.scale.setScalar(1);
+        }
       } else if (this.lampState[i] === 1) {
         lamp.visible = this.lampsMine.has(i);
         if (lamp.visible) {

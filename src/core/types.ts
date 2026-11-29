@@ -166,7 +166,7 @@ export interface ChamberController {
   /** Co-op: "YOUR PART: …" for the puzzle you're on (null: show the stage's usual job). */
   teamPart?(): string | null;
   /** Co-op: friends standing in this world, for puzzles that need several players. */
-  setCoopFriends?(friends: { x: number; y: number; z: number; w: number }[]): void;
+  setCoopFriends?(friends: { x: number; y: number; z: number; w: number; color?: string }[]): void;
   /** Powers that do something in this stage (shown as key chips in the HUD). */
   usablePowers?(): PowerId[];
   /** Realistic chambers (PBR humans, HDR light) get filmic tone mapping + sRGB output. */

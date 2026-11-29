@@ -330,7 +330,10 @@ export class MirrorKey implements FlatPage {
   }
 
   teamPart(team: TeamInfo): string {
-    return `Fit ${myPartsLabel(2, team, 'key')} into its door: flip it by hopping (F) and turn it (Q / E).`;
+    const mine = myPartsLabel(2, team, 'key');
+    return mine
+      ? `Fit ${mine} into its door: flip it by hopping (F) and turn it (Q / E).`
+      : 'There are two keys and your friends carry them. Be their eyes: tell them when a key is backwards and which way to turn it.';
   }
 
   hint(): string {

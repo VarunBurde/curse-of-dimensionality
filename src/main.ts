@@ -230,6 +230,17 @@ class CurseOfDimensionalityApp {
       jumpToStage: (idx: number) => this.jumpToStage(idx),
       triggerHint: () => this.fireGhostHint(),
       startNewRun: () => this.startNewRun(0),
+      /** Testing: what this player's game thinks the co-op team looks like. */
+      coopState: () =>
+        this.coop
+          ? {
+              me: { name: this.coop.me.name, color: this.coop.me.color, host: this.coop.isHost },
+              friends: this.coop.friends.map((f) => ({ name: f.name, color: f.color, stage: f.stage, running: f.running, ready: f.ready, hasPos: !!f.pos })),
+              teamSize: this.teamSize,
+              ready: this.myReadyStage,
+              blocked: [...this.blockedKeys],
+            }
+          : null,
       /** Testing: finish the current stage as if its breakout were solved. */
       completeStage: () => this.completeStage(),
       island_state: () => this.overworld?.debugState() ?? null,
@@ -1117,7 +1128,9 @@ class CurseOfDimensionalityApp {
       this.checkTeamBreakout(now);
       const sameStage = this.coop.smoothedFriends(now).filter((f) => f.stage === stage && f.pos);
       this.companions.update(dt, this.elapsed, sameStage);
-      coopChamber.setCoopFriends?.(sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0 })));
+      coopChamber.setCoopFriends?.(
+        sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0, color: f.color }))
+      );
       if (now - this.lastRosterRender > 1000) {
         this.lastRosterRender = now;
         this.renderRoster();
