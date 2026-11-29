@@ -24,13 +24,15 @@ export interface CoopPlayer {
   pos: [number, number, number] | null;
   /** Extra coordinate for 4D (position along W). */
   w: number | null;
+  /** Whether this player is in a stage right now (not on the title screen). */
+  running: boolean;
   lastSeen: number;
 }
 
 export type StageCommand = { type: 'start' | 'jump' | 'advance'; stage: number };
 
-type Hello = { name: string; host: boolean; slot: number; stage: number };
-type Presence = { stage: number; pos: [number, number, number] | null; w: number | null };
+type Hello = { name: string; host: boolean; slot: number; stage: number; running: boolean };
+type Presence = { stage: number; running: boolean; pos: [number, number, number] | null; w: number | null };
 type Full = { reason: string };
 
 export function makeRoomCode(): string {
@@ -67,6 +69,7 @@ export class CoopSession {
   private sendFull: (data: Full, target: string) => void;
   private lastPresence = 0;
   private myStage = 0;
+  private myRunning = false;
 
   private constructor(
     readonly roomCode: string,
@@ -94,6 +97,7 @@ export class CoopSession {
       stage: 0,
       pos: null,
       w: null,
+      running: false,
       lastSeen: performance.now(),
     });
     void this.room.getSelf().then((s) => (this.selfId = s.peerId));
@@ -104,7 +108,7 @@ export class CoopSession {
         return;
       }
       const slot = this.isHost ? this.players.size : 0;
-      this.sendHello({ name: myName, host: isHost, slot, stage: this.myStage }, peerId);
+      this.sendHello({ name: myName, host: isHost, slot, stage: this.myStage, running: this.myRunning }, peerId);
     });
 
     this.room.onPeerLeave(({ peerId }) => {
@@ -129,6 +133,7 @@ export class CoopSession {
         stage: data.stage,
         pos: existing?.pos ?? null,
         w: existing?.w ?? null,
+        running: data.running,
         lastSeen: performance.now(),
       });
       this.onPlayersChanged();
@@ -138,6 +143,7 @@ export class CoopSession {
       const p = this.players.get(peerId);
       if (!p) return;
       p.stage = data.stage;
+      p.running = data.running;
       p.pos = data.pos;
       p.w = data.w;
       p.lastSeen = performance.now();
@@ -164,22 +170,29 @@ export class CoopSession {
     return this.players.get('self')!;
   }
 
+  /** The room's host (null when you are the host or they have left). */
+  get host(): CoopPlayer | null {
+    return this.friends.find((p) => p.isHost) ?? null;
+  }
+
   /** Other players (not you). */
   get friends(): CoopPlayer[] {
     return [...this.players.values()].filter((p) => p.id !== 'self');
   }
 
   /** Call every frame; sends at ~12 Hz. */
-  publishPresence(stage: number, pos: [number, number, number] | null, w: number | null): void {
+  publishPresence(stage: number, running: boolean, pos: [number, number, number] | null, w: number | null): void {
     this.myStage = stage;
+    this.myRunning = running;
     const me = this.me;
     me.stage = stage;
+    me.running = running;
     me.pos = pos;
     me.w = w;
     const now = performance.now();
     if (now - this.lastPresence < 80) return;
     this.lastPresence = now;
-    this.sendPresence({ stage, pos, w });
+    this.sendPresence({ stage, running, pos, w });
   }
 
   /** Host only: move everyone to a stage. */

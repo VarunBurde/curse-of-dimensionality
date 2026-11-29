@@ -1373,3 +1373,10 @@ body,
   border-radius: 50%;
   margin-right: 5px;
 }
+
+/* In a room, guests can't pick a stage: the host leads and everyone shares one dimension */
+body.coop-guest #btn-begin,
+body.coop-guest #btn-continue,
+body.coop-guest #btn-chapters-title {
+  display: none;
+}

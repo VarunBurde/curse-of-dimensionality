@@ -86,6 +86,11 @@ class CurseOfDimensionalityApp {
   private companions: CoopCompanions;
   private lobby: CoopLobby;
   private lastRosterRender = 0;
+  /** Guest: the stage whose breakout we've asked the host to apply for the whole team. */
+  private pendingAdvance = -1;
+  private pendingAdvanceAt = 0;
+  /** Guest: when we first noticed being on a different stage from the host. */
+  private outOfSyncSince = 0;
   private cartesianBtnEl: HTMLElement | null;
   private povBtnEl: HTMLElement | null;
   private lastPovLabel = '';
@@ -140,7 +145,7 @@ class CurseOfDimensionalityApp {
       onJoin: (code, name) => this.joinRoom(code, name),
       onBegin: () => {
         this.lobby.close();
-        this.startNewRun(0);
+        this.startNewRun(this.director.isRunActive() ? this.director.getCurrentStageIndex() : 0);
       },
       onLeave: () => this.leaveRoom(),
     });
@@ -188,12 +193,14 @@ class CurseOfDimensionalityApp {
     if (!this.coop) return;
     this.coop.leave();
     this.coop = null;
+    document.body.classList.remove('coop-guest');
     this.companions.clear();
     this.lobby.showStart();
     this.renderRoster();
   }
 
   private wireCoop(session: CoopSession): void {
+    document.body.classList.toggle('coop-guest', !session.isHost);
     session.onPlayersChanged = () => {
       this.renderRoster();
       if (!session.isHost) {
@@ -234,12 +241,38 @@ class CurseOfDimensionalityApp {
     this.lobby.renderPlayers(players, this.coop?.roomCode ?? null);
   }
 
-  /** Friends can't start or skip stages; the host leads the team. */
+  /** In a room only the host changes the dimension; everyone always shares the same stage. */
   private guestMustWait(fromNetwork: boolean): boolean {
     if (!this.coop || this.coop.isHost || fromNetwork) return false;
-    this.lobby.open();
-    this.lobby.setStatus('The host chooses where the team goes. Waiting for them…');
+    const hostName = this.coop.host?.name ?? 'the host';
+    if (this.director.isRunActive()) {
+      this.hud.closeChapterModal();
+      this.hud.showHintBanner(`In a room, only ${hostName} changes the dimension, so the whole team stays together.`, 4.5);
+    } else {
+      this.lobby.open();
+      this.lobby.setStatus(`${hostName} chooses where the team goes. Waiting for them…`);
+    }
     return true;
+  }
+
+  /** Guests follow the host: on a different stage for over a second (late join, lost message)? Jump there. */
+  private keepGuestInSync(now: number): void {
+    const coop = this.coop;
+    if (!coop || coop.isHost) return;
+    const host = coop.host;
+    const myStage = this.director.getCurrentStageIndex();
+    const outOfSync = !!host && host.running && (host.stage !== myStage || !this.director.isRunActive());
+    if (!outOfSync) {
+      this.outOfSyncSince = 0;
+      return;
+    }
+    if (this.outOfSyncSince === 0) this.outOfSyncSince = now;
+    if (now - this.outOfSyncSince > 1200) {
+      this.outOfSyncSince = 0;
+      this.lobby.close();
+      if (this.director.isRunActive()) this.jumpToStage(host!.stage, true);
+      else this.startNewRun(host!.stage, true);
+    }
   }
 
   private startNewRun(startIdx = 0, fromNetwork = false): void {
@@ -304,6 +337,7 @@ class CurseOfDimensionalityApp {
     chamber.enter(ctx);
     this.activeChamber = chamber;
     this.companions.setStage(stageIndex);
+    this.pendingAdvance = -1;
 
     // The Watcher's vast cosmic form stands far behind this world, so the world stays in front.
     // (Off for now: the painted forms are being replaced by real 3D statues.)
@@ -525,11 +559,20 @@ class CurseOfDimensionalityApp {
         );
 
         if (result.completed) {
-          // In co-op, whoever breaks out lifts the whole team
+          // In co-op, whoever breaks out lifts the whole team, always through the host, so
+          // nobody ever ends up alone in a different dimension
           const completedStage = this.director.getCurrentStageIndex();
-          this.completeStage();
-          if (this.coop?.isHost) this.coop.broadcastStage({ type: 'advance', stage: completedStage });
-          else if (this.coop) this.coop.requestAdvance(completedStage);
+          if (this.coop && !this.coop.isHost) {
+            if (this.pendingAdvance !== completedStage || now - this.pendingAdvanceAt > 2000) {
+              this.pendingAdvance = completedStage;
+              this.pendingAdvanceAt = now;
+              this.coop.requestAdvance(completedStage);
+              this.hud.showToast('BREAKTHROUGH! LIFTING THE WHOLE TEAM…', 2);
+            }
+          } else {
+            this.completeStage();
+            if (this.coop?.isHost) this.coop.broadcastStage({ type: 'advance', stage: completedStage });
+          }
         }
       }
     }
@@ -539,7 +582,8 @@ class CurseOfDimensionalityApp {
       const coopChamber: ChamberController = this.activeChamber;
       const focus = coopChamber.getFocusPoint?.() ?? null;
       const stage = this.director.getCurrentStageIndex();
-      this.coop.publishPresence(stage, focus ? [focus.x, focus.y, focus.z] : null, coopChamber.getW?.() ?? null);
+      this.coop.publishPresence(stage, this.director.isRunActive(), focus ? [focus.x, focus.y, focus.z] : null, coopChamber.getW?.() ?? null);
+      this.keepGuestInSync(now);
       const sameStage = this.coop.friends.filter((f) => f.stage === stage && f.pos);
       this.companions.update(dt, this.elapsed, sameStage);
       coopChamber.setCoopFriends?.(sameStage.map((f) => ({ x: f.pos![0], z: f.pos![2], w: f.w ?? 0 })));
