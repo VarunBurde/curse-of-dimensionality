@@ -5,6 +5,7 @@ import {
   ChamberUpdateResult,
   InputState,
   STAGE_CATALOG,
+  SharedField,
 } from '../core/types';
 import { HigherDimensionalBeing } from '../entities/DimensionalBeings';
 
@@ -463,6 +464,39 @@ export class Chamber5D6D_WorldlineLoom implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  private onTeamLock(lock: number): void {
+    this.currentBranch = 1;
+    this.fold6D = 0;
+    if (lock === 1) {
+      this.timeT = -0.8;
+      this.echoMesh.visible = false;
+    } else if (lock === 2) {
+      this.timeT = 0.2;
+      this.entropyWall.visible = false;
+      this.phaseNodeA.visible = false;
+      this.phaseNodeB.visible = false;
+    }
+    this.ctx.audio.playLockChime(lock);
+  }
+
+  /** Co-op: one loom: the same anchored echo, the same rising entropy, the same 6D fold. */
+  sharedFields(): SharedField[] {
+    return [
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      { key: 'echoAnchored', kind: 'max', get: () => this.echoAnchored, set: (v) => (this.echoAnchored = v as boolean) },
+      { key: 'entropyT', kind: 'host', get: () => this.entropyT, set: (v) => (this.entropyT = v as number) },
+      { key: 'fold6D', kind: 'any', get: () => this.fold6D, set: (v) => (this.fold6D = v as number) },
+    ];
   }
 
   dispose(): void {

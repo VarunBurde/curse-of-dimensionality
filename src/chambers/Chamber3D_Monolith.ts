@@ -6,6 +6,7 @@ import {
   InputState,
   STAGE_CATALOG,
   StereoView,
+  SharedField,
 } from '../core/types';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { loadPBRSet, loadStudioEnvironment } from '../render/Environment';
@@ -986,6 +987,55 @@ export class Chamber3D_Monolith implements ChamberController {
       rightEye: this.rightEye,
       hideWhileRendering: this.character ? [this.character.group, this.humanAvatar.group] : [this.humanAvatar.group],
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  private onTeamLock(lock: number): void {
+    if (lock === 1) {
+      this.lock1Done = true;
+      this.holdingFlatRing = false;
+    } else if (lock === 2) {
+      this.lock2Done = true;
+      this.holdingCrystal = false;
+      this.sealedWallsGroup.visible = true;
+      this.tesseractWire.visible = true;
+      this.hyperCoreMesh.visible = true;
+      this.playerPos.set(0, 0, 0.45);
+      this.camYaw = 0;
+      this.camPitch = 0.08;
+    }
+    this.ctx.audio.playLockChime(lock);
+  }
+
+  /** Co-op: one hall: the same ring, the same crystal and its turn through W, the same tesseract. */
+  sharedFields(): SharedField[] {
+    return [
+      // The Seer's H lights up the hidden shape on everyone's screen
+      { key: 'hintIntensity', kind: 'max', get: () => this.hintIntensity, set: (v) => (this.hintIntensity = v as number) },
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      {
+        key: 'ringPos',
+        kind: 'any',
+        get: () => this.flatRingMesh.position.toArray(),
+        set: (v) => this.flatRingMesh.position.fromArray(v as number[]),
+      },
+      {
+        key: 'crystalPos',
+        kind: 'any',
+        get: () => this.crystalGroup.position.toArray(),
+        set: (v) => this.crystalGroup.position.fromArray(v as number[]),
+      },
+      { key: 'crystalInWell', kind: 'any', get: () => this.crystalInWell, set: (v) => (this.crystalInWell = v as boolean) },
+      { key: 'xwAngle', kind: 'any', get: () => this.xwAngle, set: (v) => (this.xwAngle = v as number) },
+      { key: 'tesseractPhase', kind: 'any', get: () => this.tesseractPhase, set: (v) => (this.tesseractPhase = v as number) },
+    ];
   }
 
   dispose(): void {

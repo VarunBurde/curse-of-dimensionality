@@ -7,6 +7,7 @@ import {
   SonarEcho,
   SonarView,
   STAGE_CATALOG,
+  SharedField,
 } from '../core/types';
 import { computeSonar, echoReturnTime, LineObject } from '../core/Senses';
 
@@ -63,6 +64,10 @@ export class Chamber1D_Thread implements ChamberController {
   private sweeperDir = -1;
   private prismX = 1.6;
   private buckleProgress = 0;
+  // ---- Co-op: Ananta's Hand (Q/E) lifts the hidden disk off the wire / holds the red bead ----
+  private teamSize = 1;
+  private diskLift = 0;
+  private phageHold = 0;
   private breakoutTimer = 0;
   private hintIntensity = 0;
 
@@ -535,7 +540,12 @@ export class Chamber1D_Thread implements ChamberController {
       this.goalGroup.visible = true;
       this.goalGroup.position.set(7.8, 0, 0);
 
-      const diskY = Math.sin(elapsed * 1.15) * 3.85;
+      // With friends, the player holding Ananta's Hand can lift the disk clear of the wire
+      if (this.teamSize > 1) {
+        const lifting = input.keys.has('KeyQ') || input.keys.has('KeyE');
+        this.diskLift = Math.max(0, Math.min(1, this.diskLift + (lifting ? 1.6 : -0.7) * dt));
+      }
+      const diskY = THREE.MathUtils.lerp(Math.sin(elapsed * 1.15) * 3.85, 4.4, this.diskLift);
       this.ghostDiskGroup.position.set(0, diskY, -0.08);
       const slice = slice2DWithLine(0, diskY, 2.6, 0);
       this.renderSliceBars(slice.solids, null);
@@ -603,7 +613,11 @@ export class Chamber1D_Thread implements ChamberController {
       ];
 
       // Crimson Phage sweeps relentlessly across the 1D thread
-      this.sweeperX += this.sweeperDir * 5.0 * dt;
+      if (this.teamSize > 1) {
+        const holding = input.keys.has('KeyQ') || input.keys.has('KeyE');
+        this.phageHold = Math.max(0, Math.min(1, this.phageHold + (holding ? 3 : -2) * dt));
+      }
+      this.sweeperX += this.sweeperDir * 5.0 * dt * (1 - this.phageHold);
       if (this.sweeperX < -8.8) this.sweeperDir = 1;
       if (this.sweeperX > 8.8) this.sweeperDir = -1;
       this.sweeperGroup.position.set(this.sweeperX, 0, 0.1);
@@ -775,6 +789,43 @@ export class Chamber1D_Thread implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  /** Same start positions the stage uses when you solve a lock yourself. */
+  private onTeamLock(lock: number): void {
+    if (lock === 1) {
+      this.playerX = -7.5;
+      this.prevPlayerX = -7.5;
+    } else if (lock === 2) {
+      this.playerX = -5.0;
+      this.prevPlayerX = -5.0;
+      this.buckleProgress = 0;
+    }
+    this.ctx.audio.playLockChime(lock);
+  }
+
+  setTeamSize(players: number): void {
+    this.teamSize = players;
+  }
+
+  /** Co-op: one shared wire: the same disks, the same sweeping bead, the same golden block. */
+  sharedFields(): SharedField[] {
+    return [
+      { key: 'diskLift', kind: 'any', get: () => this.diskLift, set: (v) => (this.diskLift = v as number) },
+      { key: 'phageHold', kind: 'any', get: () => this.phageHold, set: (v) => (this.phageHold = v as number) },
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      { key: 'sweeperX', kind: 'host', get: () => this.sweeperX, set: (v) => (this.sweeperX = v as number) },
+      { key: 'sweeperDir', kind: 'host', get: () => this.sweeperDir, set: (v) => (this.sweeperDir = v as number) },
+      { key: 'prismX', kind: 'any', get: () => this.prismX, set: (v) => (this.prismX = v as number) },
+    ];
   }
 
   dispose(): void {

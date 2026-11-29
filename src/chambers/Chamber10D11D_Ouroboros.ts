@@ -5,6 +5,7 @@ import {
   ChamberUpdateResult,
   InputState,
   STAGE_CATALOG,
+  SharedField,
 } from '../core/types';
 import { calabiYauPoint } from '../core/mathND';
 import { createCalabiYauMaterial } from '../shaders/manifoldShaders';
@@ -507,6 +508,43 @@ export class Chamber10D11D_Ouroboros implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  private onTeamLock(lock: number): void {
+    if (lock === 1) {
+      this.calabiMat.uniforms.uHarmony.value = 1.0;
+      this.portals.forEach((p) => (p.group.visible = true));
+    }
+    this.ctx.audio.playLockChime(lock);
+  }
+
+  /** Co-op: one lotus to tune together, and one set of lights to send down. */
+  sharedFields(): SharedField[] {
+    return [
+      { key: 'selectedMode', kind: 'any', get: () => this.selectedMode, set: (v) => (this.selectedMode = v as number) },
+      { key: 'selectedPortal', kind: 'any', get: () => this.selectedPortal, set: (v) => (this.selectedPortal = v as number) },
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      {
+        key: 'modeValues',
+        kind: 'any',
+        get: () => [...this.modeValues],
+        set: (v) => (v as number[]).forEach((x, i) => (this.modeValues[i] = x)),
+      },
+      {
+        key: 'dispatched',
+        kind: 'max',
+        get: () => this.portals.map((p) => p.dispatched),
+        set: (v) => (v as boolean[]).forEach((d, i) => this.portals[i] && (this.portals[i].dispatched = d)),
+      },
+    ];
   }
 
   dispose(): void {

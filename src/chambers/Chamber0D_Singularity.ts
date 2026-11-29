@@ -5,6 +5,7 @@ import {
   ChamberUpdateResult,
   InputState,
   STAGE_CATALOG,
+  SharedField,
 } from '../core/types';
 import { createSingularityBackdropMaterial } from '../shaders/singularityShaders';
 
@@ -298,6 +299,28 @@ export class Chamber0D_Singularity implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  private onTeamLock(_lock: number): void {
+    this.ctx.audio.playLockChime(this.lockIndex);
+  }
+
+  /** Co-op: everyone shares the same point's pulses and tides; tearing into 1D is personal. */
+  sharedFields(): SharedField[] {
+    return [
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      { key: 'harmonicHits', kind: 'max', get: () => this.harmonicHits, set: (v) => (this.harmonicHits = v as number) },
+      { key: 'coldCharge', kind: 'max', get: () => this.coldCharge, set: (v) => (this.coldCharge = v as number) },
+      { key: 'warmCharge', kind: 'max', get: () => this.warmCharge, set: (v) => (this.warmCharge = v as number) },
+    ];
   }
 
   dispose(): void {

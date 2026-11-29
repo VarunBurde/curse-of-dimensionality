@@ -1380,3 +1380,57 @@ body.coop-guest #btn-continue,
 body.coop-guest #btn-chapters-title {
   display: none;
 }
+
+/* Co-op jobs */
+.job-chip {
+  position: absolute;
+  top: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100% - 40px));
+  padding: 7px 16px;
+  border-radius: 12px;
+  background: rgba(245, 196, 81, 0.12);
+  border: 1px solid rgba(245, 196, 81, 0.55);
+  font-size: 13px;
+  color: #fff8e1;
+  text-align: center;
+  backdrop-filter: blur(8px);
+}
+
+.job-chip b,
+.cc-job b {
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.12em;
+  color: #fde68a;
+}
+
+.cc-job {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(245, 196, 81, 0.1);
+  border: 1px solid rgba(245, 196, 81, 0.5);
+  font-size: 14px;
+  color: #fff;
+}
+
+.title-credits {
+  margin-top: 14px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+  text-align: left;
+}
+
+.title-credits summary {
+  cursor: pointer;
+  letter-spacing: 0.12em;
+  text-align: center;
+  list-style: none;
+}
+
+.title-credits ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  line-height: 1.6;
+}

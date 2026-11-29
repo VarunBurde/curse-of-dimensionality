@@ -5,6 +5,7 @@ import {
   ChamberUpdateResult,
   InputState,
   STAGE_CATALOG,
+  SharedField,
 } from '../core/types';
 import { foldedGeodesicDistance } from '../core/mathND';
 import { createLawFoldSurfaceMaterial } from '../shaders/manifoldShaders';
@@ -421,6 +422,32 @@ export class Chamber7D9D_LawFold implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  private onTeamLock(lock: number): void {
+    this.playerPos.set(-5.8, 0.6, 0);
+    if (lock === 2) this.foldAngle9D = 0;
+    this.updateLockVisibility();
+    this.ctx.audio.playLockChime(lock);
+  }
+
+  /** Co-op: one set of laws for everyone: the same gravity, the same curvature, the same monoliths. */
+  sharedFields(): SharedField[] {
+    return [
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      { key: 'gravityG', kind: 'any', get: () => this.gravityG, set: (v) => (this.gravityG = v as number) },
+      { key: 'curvatureK', kind: 'any', get: () => this.curvatureK, set: (v) => (this.curvatureK = v as number) },
+      { key: 'monolithY', kind: 'host', get: () => this.monolithY, set: (v) => (this.monolithY = v as number) },
+      { key: 'monolithsLocked', kind: 'max', get: () => this.monolithsLocked, set: (v) => (this.monolithsLocked = v as boolean) },
+    ];
   }
 
   dispose(): void {

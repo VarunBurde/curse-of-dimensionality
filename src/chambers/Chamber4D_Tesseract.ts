@@ -5,6 +5,7 @@ import {
   ChamberUpdateResult,
   InputState,
   STAGE_CATALOG,
+  SharedField,
 } from '../core/types';
 import { generateTesseract4D, project4DTo3D, rotate4D } from '../core/mathND';
 import { colorForW, createHyperSliceMaterial } from '../shaders/hyperSliceShaders';
@@ -591,6 +592,45 @@ export class Chamber4D_Tesseract implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  private onTeamLock(lock: number): void {
+    if (lock === 1) {
+      this.playerPos.set(0, 0.55, 3.8);
+      this.wCoord = 0;
+      this.holdingCore = false;
+    } else if (lock === 2) {
+      this.playerPos.set(0, 0.55, 2.8);
+      this.wCoord = -1.5;
+    }
+    this.updateLockVisibility();
+    this.ctx.audio.playLockChime(lock);
+  }
+
+  /** Co-op: one tesseract palace: the same core, the same sealed cells, the same drifting spark. */
+  sharedFields(): SharedField[] {
+    return [
+      // The Seer's H lights up the hidden shape on everyone's screen
+      { key: 'hintIntensity', kind: 'max', get: () => this.hintIntensity, set: (v) => (this.hintIntensity = v as number) },
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      {
+        key: 'corePos',
+        kind: 'any',
+        get: () => this.coreMesh.position.toArray(),
+        set: (v) => this.coreMesh.position.fromArray(v as number[]),
+      },
+      { key: 'negWSealed', kind: 'max', get: () => this.negWSealed, set: (v) => (this.negWSealed = v as boolean) },
+      { key: 'posWSealed', kind: 'max', get: () => this.posWSealed, set: (v) => (this.posWSealed = v as boolean) },
+      { key: 'sparkW', kind: 'host', get: () => this.sparkW, set: (v) => (this.sparkW = v as number) },
+    ];
   }
 
   dispose(): void {

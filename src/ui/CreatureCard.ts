@@ -38,6 +38,8 @@ export class CreatureCard {
   private wKidEl = document.getElementById('cc-w-kid')!;
   private senseCaptionEl = document.getElementById('cc-sense-caption')!;
   private moreEl = document.getElementById('cc-more') as HTMLDetailsElement;
+  private jobEl = document.getElementById('cc-job')!;
+  private lastJob = '';
   private portrait = new CardPortrait(document.getElementById('cc-portrait') as HTMLCanvasElement);
   private senseDiagram = new SenseDiagram(document.getElementById('cc-sense') as HTMLCanvasElement);
 
@@ -103,6 +105,14 @@ export class CreatureCard {
     this.root.classList.add('hidden');
     this.senseDiagram.stop();
     this.portrait.stop();
+  }
+
+  /** Co-op: "your job in this world" (null hides it). */
+  setJob(html: string | null): void {
+    if ((html ?? '') === this.lastJob) return;
+    this.lastJob = html ?? '';
+    this.jobEl.classList.toggle('hidden', !html);
+    this.jobEl.innerHTML = html ?? '';
   }
 
   isOpen(): boolean {

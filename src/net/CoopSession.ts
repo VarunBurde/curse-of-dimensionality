@@ -1,4 +1,5 @@
 import { joinRoom } from 'trystero';
+import { SharedPatch } from './SharedWorld';
 
 /**
  * Online co-op for up to 3 players, peer to peer (WebRTC). Public Nostr relays are used only
@@ -11,7 +12,9 @@ import { joinRoom } from 'trystero';
 
 export const MAX_PLAYERS = 3;
 const APP_ID = 'curse-of-dimensionality-coop-v1';
-const COLORS = ['#f5c451', '#22d3ee', '#f472b6'];
+/** Player colours in join order: host gold, then cyan, then pink (also each player's slot). */
+export const PLAYER_COLORS = ['#f5c451', '#22d3ee', '#f472b6'];
+const COLORS = PLAYER_COLORS;
 const WORDS = ['LOTUS', 'VEENA', 'GANGA', 'SURYA', 'CHANDRA', 'MERU', 'AGNI', 'VAYU', 'PADMA', 'TARA', 'DEEPA', 'SOMA'];
 
 export interface CoopPlayer {
@@ -26,13 +29,18 @@ export interface CoopPlayer {
   w: number | null;
   /** Whether this player is in a stage right now (not on the title screen). */
   running: boolean;
+  /** The player's world clock (seconds) when they last reported; guests follow the host's. */
+  t: number;
+  /** The stage this player has personally broken out of (and is waiting at), or −1. */
+  ready: number;
   lastSeen: number;
 }
 
 export type StageCommand = { type: 'start' | 'jump' | 'advance'; stage: number };
 
 type Hello = { name: string; host: boolean; slot: number; stage: number; running: boolean };
-type Presence = { stage: number; running: boolean; pos: [number, number, number] | null; w: number | null };
+type Presence = { stage: number; running: boolean; t: number; ready: number; pos: [number, number, number] | null; w: number | null };
+type WorldMsg = { stage: number; patch: SharedPatch };
 type Full = { reason: string };
 
 export function makeRoomCode(): string {
@@ -60,6 +68,10 @@ export class CoopSession {
   onAdvanceRequest: (stage: number) => void = () => {};
   onRoomFull: () => void = () => {};
   onHostLeft: () => void = () => {};
+  /** A change to the shared world (or a full snapshot) from another player. */
+  onWorldPatch: (stage: number, patch: SharedPatch, fromHost: boolean) => void = () => {};
+  /** Host: someone arrived (send them the whole world). */
+  onPeerJoined: (peerId: string) => void = () => {};
 
   private room: ReturnType<typeof joinRoom>;
   private sendHello: (data: Hello, target?: string) => void;
@@ -67,6 +79,7 @@ export class CoopSession {
   private sendStage: (data: StageCommand) => void;
   private sendRequest: (data: StageCommand) => void;
   private sendFull: (data: Full, target: string) => void;
+  private sendWorld: (data: WorldMsg, target?: string) => void;
   private lastPresence = 0;
   private myStage = 0;
   private myRunning = false;
@@ -82,12 +95,15 @@ export class CoopSession {
     const stage = this.room.makeAction<StageCommand>('stage');
     const request = this.room.makeAction<StageCommand>('req');
     const full = this.room.makeAction<Full>('full');
+    const world = this.room.makeAction<WorldMsg>('world');
 
     this.sendHello = (data, target) => void hello.send(data, target ? { target } : undefined).catch(() => {});
     this.sendPresence = (data) => void presence.send(data).catch(() => {});
     this.sendStage = (data) => void stage.send(data).catch(() => {});
     this.sendRequest = (data) => void request.send(data).catch(() => {});
     this.sendFull = (data, target) => void full.send(data, { target }).catch(() => {});
+    this.sendWorld = (data, target) => void world.send(data, target ? { target } : undefined).catch(() => {});
+    world.onMessage((data, { peerId }) => this.onWorldPatch(data.stage, data.patch, !!this.players.get(peerId)?.isHost));
 
     this.players.set('self', {
       id: 'self',
@@ -98,6 +114,8 @@ export class CoopSession {
       pos: null,
       w: null,
       running: false,
+      t: 0,
+      ready: -1,
       lastSeen: performance.now(),
     });
     void this.room.getSelf().then((s) => (this.selfId = s.peerId));
@@ -109,6 +127,7 @@ export class CoopSession {
       }
       const slot = this.isHost ? this.players.size : 0;
       this.sendHello({ name: myName, host: isHost, slot, stage: this.myStage, running: this.myRunning }, peerId);
+      if (this.isHost) this.onPeerJoined(peerId);
     });
 
     this.room.onPeerLeave(({ peerId }) => {
@@ -134,6 +153,8 @@ export class CoopSession {
         pos: existing?.pos ?? null,
         w: existing?.w ?? null,
         running: data.running,
+        t: existing?.t ?? 0,
+        ready: existing?.ready ?? -1,
         lastSeen: performance.now(),
       });
       this.onPlayersChanged();
@@ -144,6 +165,8 @@ export class CoopSession {
       if (!p) return;
       p.stage = data.stage;
       p.running = data.running;
+      p.t = data.t;
+      p.ready = data.ready;
       p.pos = data.pos;
       p.w = data.w;
       p.lastSeen = performance.now();
@@ -181,18 +204,24 @@ export class CoopSession {
   }
 
   /** Call every frame; sends at ~12 Hz. */
-  publishPresence(stage: number, running: boolean, pos: [number, number, number] | null, w: number | null): void {
+  publishPresence(stage: number, running: boolean, t: number, ready: number, pos: [number, number, number] | null, w: number | null): void {
     this.myStage = stage;
     this.myRunning = running;
     const me = this.me;
     me.stage = stage;
     me.running = running;
+    me.ready = ready;
     me.pos = pos;
     me.w = w;
     const now = performance.now();
     if (now - this.lastPresence < 80) return;
     this.lastPresence = now;
-    this.sendPresence({ stage, running, pos, w });
+    this.sendPresence({ stage, running, t, ready, pos, w });
+  }
+
+  /** Send changes to the shared world of `stage` (to everyone, or one player). */
+  publishWorld(stage: number, patch: SharedPatch, target?: string): void {
+    this.sendWorld({ stage, patch }, target);
   }
 
   /** Host only: move everyone to a stage. */

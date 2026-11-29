@@ -75,7 +75,7 @@ export class CoopLobby {
     this.statusEl.textContent = text;
   }
 
-  renderPlayers(players: CoopPlayer[], roomCode: string | null): void {
+  renderPlayers(players: CoopPlayer[], roomCode: string | null, jobTitles?: Map<string, string>): void {
     this.playersEl.replaceChildren(
       ...players.map((p) => {
         const li = document.createElement('li');
@@ -94,7 +94,12 @@ export class CoopLobby {
       return;
     }
     this.chip.classList.remove('hidden');
-    const parts = players.map((p) => `<span><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}</span>`);
+    const parts = players.map(
+      (p) =>
+        `<span><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}${
+          jobTitles?.get(p.id) ? ` <i>${escapeHtml(jobTitles.get(p.id)!)}</i>` : ''
+        }${p.ready >= 0 && p.ready === p.stage ? ' ✓' : ''}</span>`
+    );
     this.chip.innerHTML = `CO-OP · ${escapeHtml(roomCode)} · ${parts.join(' ')}`;
   }
 

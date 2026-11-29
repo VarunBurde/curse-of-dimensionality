@@ -113,6 +113,21 @@ export interface StereoView extends SenseViewBase {
 
 export type SenseView = EyeStripView | SonarView | StereoView;
 
+/**
+ * Co-op: one piece of a stage's world that every player shares.
+ *  - 'any'  : things players move (donut height, gravity dial, a carried crystal): last change wins
+ *  - 'max'  : team progress (charge bars, keys found, plates held): it only ever goes forward
+ *  - 'host' : things that move by themselves (a sweeping bead): the host's copy is the truth
+ *  - 'lock' : the lock the team is on; moving forward runs the stage's own lock transition
+ */
+export type SharedValue = number | boolean | number[] | boolean[];
+export interface SharedField {
+  key: string;
+  kind: 'any' | 'max' | 'host' | 'lock';
+  get(): SharedValue;
+  set(value: SharedValue): void;
+}
+
 export interface ChamberController {
   readonly meta: StageMetadata;
   enter(ctx: ChamberContext): void;
@@ -125,6 +140,10 @@ export interface ChamberController {
   getFocusPoint?(): THREE.Vector3;
   /** 4D: your position along W (shared with co-op friends). */
   getW?(): number;
+  /** Co-op: the parts of this stage's world that all players share and can change. */
+  sharedFields?(): SharedField[];
+  /** Co-op: how many players share this world (some team powers only exist with 2+). */
+  setTeamSize?(players: number): void;
   /** Co-op: friends standing in this world, for puzzles that need several players. */
   setCoopFriends?(friends: { x: number; z: number; w: number }[]): void;
   /** Realistic chambers (PBR humans, HDR light) get filmic tone mapping + sRGB output. */

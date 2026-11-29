@@ -6,6 +6,7 @@ import {
   EyeStripView,
   InputState,
   STAGE_CATALOG,
+  SharedField,
 } from '../core/types';
 import {
   evaluate3DTorusOnPlane,
@@ -1022,6 +1023,39 @@ export class Chamber2D_Flatland implements ChamberController {
       colors: this.eyeResult.colors,
       count: EYE_RAYS,
     };
+  }
+
+  /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
+  private applyTeamLock(target: number): void {
+    while (this.lockIndex < Math.min(2, target)) {
+      this.lockIndex += 1;
+      this.onTeamLock(this.lockIndex);
+    }
+  }
+
+  private onTeamLock(lock: number): void {
+    if (lock === 1) {
+      this.playerPos.set(-4.8, 0);
+      this.flatworm.resetPosition(-4.8, 0, 0);
+    } else if (lock === 2) {
+      this.playerPos.set(-2.6, 0);
+      this.flatworm.resetPosition(-2.6, 0, 0);
+      this.latchProgress = 0;
+    }
+    this.setActiveLockVisibility();
+    this.ctx.audio.playLockChime(lock);
+  }
+
+  /** Co-op: one paper world: the same donut, the same rainbow arch, the same key. */
+  sharedFields(): SharedField[] {
+    return [
+      // The Seer's H lights up the hidden shape on everyone's screen
+      { key: 'hintIntensity', kind: 'max', get: () => this.hintIntensity, set: (v) => (this.hintIntensity = v as number) },
+      { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      { key: 'torusZ', kind: 'any', get: () => this.torusZ, set: (v) => (this.torusZ = v as number) },
+      { key: 'archAngle', kind: 'any', get: () => this.archAngle, set: (v) => (this.archAngle = v as number) },
+      { key: 'keyExtracted', kind: 'max', get: () => this.keyExtracted, set: (v) => (this.keyExtracted = v as boolean) },
+    ];
   }
 
   dispose(): void {

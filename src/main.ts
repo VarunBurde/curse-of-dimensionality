@@ -1,6 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
-import { ChamberContext, ChamberController, SenseView, STAGE_CATALOG, StereoView } from './core/types';
+import { ChamberContext, ChamberController, InputState, SenseView, STAGE_CATALOG, StereoView } from './core/types';
 import { StageDirector } from './core/StageDirector';
 import { InputManager } from './core/InputManager';
 import { ProgressStore, getBrowserStorage } from './core/ProgressStore';
@@ -12,8 +12,23 @@ import { BeingEyePanel } from './ui/BeingEyePanel';
 import { CreatureCard } from './ui/CreatureCard';
 import { getStageStory } from './core/characters';
 import { CelestialWatcher, WatcherVariant } from './entities/CelestialWatcher';
-import { CoopSession, StageCommand, normaliseRoomCode } from './net/CoopSession';
+import { CelestialStatue, StatueId, StatueOptions } from './entities/CelestialStatue';
+
+/** The Watcher statue standing in each stage's sky (null: no suitable model, e.g. Nārada). */
+const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
+  null,
+  { id: 'ananta', glow: 0x8ff5d6 },
+  { id: 'vishnu', glow: 0x9cc4ff },
+  { id: 'hanuman', glow: 0xffb35a, breathe: true },
+  { id: 'krishna', glow: 0x8fb6ff, selfLight: 1.6 }, // dark bronze: let it glow
+  { id: 'brahma', glow: 0xffd27a, selfLight: 0.3 }, // bright gilt: keep it calm
+  { id: 'shiva', glow: 0xbfe3ff },
+  { id: 'vishnu', glow: 0x9cc4ff, companion: 'ananta' },
+];
+import { CoopSession, PLAYER_COLORS, StageCommand, normaliseRoomCode } from './net/CoopSession';
+import { blockedKeys, jobInfo, jobsFor } from './core/Roles';
 import { CoopCompanions } from './net/CoopCompanions';
+import { SharedPatch, SharedWorld } from './net/SharedWorld';
 import { CoopLobby } from './ui/CoopLobby';
 
 /** Which divine Watcher looms over each stage (one dimension up). */
@@ -23,8 +38,8 @@ const SHOW_PAINTED_SKY_GODS = false;
 const SKY_PLACEMENT: [number, number, number, number][] = [
   [0.5, 0.08, 60, 1.0],
   [0.52, 0.05, 60, 0.95],
-  // Flatland: standing just beyond the far edge of the desk, head and arms above it
-  [0.42, 0.42, 36, 0.95],
+  // Flatland: towering over the far edge of the desk (orbit lower to see all of Him)
+  [0.5, 0.42, 36, 0.95],
   [0.45, 0.25, 75, 0.95],
   [0.52, 0.12, 70, 0.95],
   [0.52, 0.12, 70, 0.95],
@@ -81,14 +96,29 @@ class CurseOfDimensionalityApp {
   private swallowInputFrame = false;
   /** The giant Watcher looming in the corner of the sky. */
   private skyWatcher: CelestialWatcher | null = null;
+  private skyStatue: CelestialStatue | null = null;
   // ---- Co-op (up to 3 players, peer to peer) ----
   private coop: CoopSession | null = null;
   private companions: CoopCompanions;
   private lobby: CoopLobby;
   private lastRosterRender = 0;
-  /** Guest: the stage whose breakout we've asked the host to apply for the whole team. */
-  private pendingAdvance = -1;
-  private pendingAdvanceAt = 0;
+  // ---- Co-op jobs: one power per player, so the team depends on each other ----
+  private teamSize = 1;
+  private blockedKeys = new Set<string>();
+  /** Player id → titles of the jobs they hold this stage. */
+  private teamJobs = new Map<string, { name: string; jobs: number[] }>();
+  private lastBlockedNote = 0;
+  private jobChip = document.getElementById('job-chip')!;
+  private lastJobHtml = '';
+  /** The stage I've personally broken out of and am waiting at (co-op), or −1. */
+  private myReadyStage = -1;
+  private lastWaitToast = 0;
+  /** The shared world of the current stage (same donut, same dials, same locks for everyone). */
+  private sharedWorld = new SharedWorld();
+  private remotePatches: { stage: number; patch: SharedPatch; fromHost: boolean }[] = [];
+  private lastFullSnapshot = 0;
+  /** Guests run the world on the host's clock, so self-moving things move in step. */
+  private clockOffset = 0;
   /** Guest: when we first noticed being on a different stage from the host. */
   private outOfSyncSince = 0;
   private cartesianBtnEl: HTMLElement | null;
@@ -193,6 +223,12 @@ class CurseOfDimensionalityApp {
     if (!this.coop) return;
     this.coop.leave();
     this.coop = null;
+    this.teamSize = 1;
+    this.blockedKeys = new Set();
+    this.jobChip.classList.add('hidden');
+    this.lastJobHtml = '';
+    this.creatureCard.setJob(null);
+    this.activeChamber?.setTeamSize?.(1);
     document.body.classList.remove('coop-guest');
     this.companions.clear();
     this.lobby.showStart();
@@ -211,6 +247,10 @@ class CurseOfDimensionalityApp {
       }
     };
     session.onStageCommand = (cmd) => this.applyStageCommand(cmd);
+    session.onWorldPatch = (stage, patch, fromHost) => this.remotePatches.push({ stage, patch, fromHost });
+    session.onPeerJoined = (peerId) => {
+      if (this.director.isRunActive()) session.publishWorld(this.sharedWorld.stage, this.sharedWorld.snapshot(), peerId);
+    };
     session.onAdvanceRequest = (stage) => {
       if (this.director.getCurrentStageIndex() === stage && this.director.isRunActive()) this.completeStage();
       session.broadcastStage({ type: 'advance', stage });
@@ -238,7 +278,12 @@ class CurseOfDimensionalityApp {
 
   private renderRoster(): void {
     const players = this.coop ? [...this.coop.players.values()] : [];
-    this.lobby.renderPlayers(players, this.coop?.roomCode ?? null);
+    const stage = this.director.getCurrentStageIndex();
+    const titles = new Map<string, string>();
+    if (this.teamSize > 1) {
+      for (const [id, p] of this.teamJobs) titles.set(id, p.jobs.map((j) => jobInfo(stage, j).title).join(' + '));
+    }
+    this.lobby.renderPlayers(players, this.coop?.roomCode ?? null, titles);
   }
 
   /** In a room only the host changes the dimension; everyone always shares the same stage. */
@@ -337,7 +382,9 @@ class CurseOfDimensionalityApp {
     chamber.enter(ctx);
     this.activeChamber = chamber;
     this.companions.setStage(stageIndex);
-    this.pendingAdvance = -1;
+    this.myReadyStage = -1;
+    this.remotePatches = [];
+    this.sharedWorld.bind(stageIndex, chamber.sharedFields?.() ?? []);
 
     // The Watcher's vast cosmic form stands far behind this world, so the world stays in front.
     // (Off for now: the painted forms are being replaced by real 3D statues.)
@@ -347,6 +394,22 @@ class CurseOfDimensionalityApp {
       this.skyWatcher = null;
     }
     if (SHOW_PAINTED_SKY_GODS) this.skyWatcher = new CelestialWatcher(SKY_WATCHERS[stageIndex] ?? 'narada');
+    if (this.skyStatue) {
+      this.scene.remove(this.skyStatue.group);
+      this.skyStatue.dispose();
+      this.skyStatue = null;
+    }
+    const statueSpec = SKY_STATUES[stageIndex];
+    if (statueSpec) {
+      const [sx, sy, sdist, ssize] = SKY_PLACEMENT[stageIndex] ?? SKY_PLACEMENT[0];
+      this.skyStatue = new CelestialStatue(statueSpec.id, {
+        ...statueSpec,
+        selfLight: statueSpec.selfLight ?? (chamber.realisticOutput ? 0.12 : 0.6),
+        neon: !chamber.realisticOutput,
+      });
+      void this.skyStatue.place(this.camera, sx, sy, sdist, ssize).catch((err) => console.warn('Statue failed to load', err));
+      this.scene.add(this.skyStatue.group);
+    }
     if (this.skyWatcher) {
     const [nx, ny, dist, size] = SKY_PLACEMENT[stageIndex] ?? SKY_PLACEMENT[0];
     this.skyWatcher.placeInView(this.camera, nx, ny, dist, size);
@@ -407,6 +470,104 @@ class CurseOfDimensionalityApp {
    * 3D creatures have two eyes: draw each eye's own view straight into its window in the
    * senses panel (scissored viewports on the main canvas, so no extra GPU readbacks).
    */
+  /** Work out who holds which power in this stage (re-checked every frame as friends come and go). */
+  private updateJobs(): void {
+    const coop = this.coop;
+    const stage = this.director.getCurrentStageIndex();
+    this.teamJobs.clear();
+    if (!coop) {
+      this.teamSize = 1;
+      this.blockedKeys = new Set();
+      return;
+    }
+    const team = [coop.me, ...coop.friends.filter((f) => f.running && f.stage === stage)].sort(
+      (a, b) => PLAYER_COLORS.indexOf(a.color) - PLAYER_COLORS.indexOf(b.color)
+    );
+    this.teamSize = team.length;
+    team.forEach((p, rank) => this.teamJobs.set(p.id, { name: p.name, jobs: jobsFor(stage, rank, team.length) }));
+    const mine = this.teamJobs.get('self')?.jobs ?? [0, 1, 2];
+    this.blockedKeys = blockedKeys(stage, mine, this.teamSize, this.director.getCurrentLockIndex());
+
+    let html: string | null = null;
+    if (this.teamSize > 1) {
+      const jobs = mine.map((j) => jobInfo(stage, j)).filter((j) => j.keys.length > 0 || mine.length === 1);
+      const shown = jobs.length > 0 ? jobs : [jobInfo(stage, mine[0])];
+      html = `YOUR JOB · ${shown.map((j) => `<b>${j.title}</b> ${j.what}`).join(' · ')}`;
+    }
+    if (html !== this.lastJobHtml) {
+      this.lastJobHtml = html ?? '';
+      this.jobChip.classList.toggle('hidden', !html);
+      this.jobChip.innerHTML = html ?? '';
+    }
+    this.creatureCard.setJob(html ? `${html.replace('YOUR JOB ·', 'YOUR JOB IN THIS WORLD ·')}` : null);
+  }
+
+  /** Your own creature always moves; other players' powers are theirs alone. */
+  private filterForMyJob(snapshot: InputState, now: number): InputState {
+    if (this.blockedKeys.size === 0) return snapshot;
+    for (const k of snapshot.justPressed) {
+      if (this.blockedKeys.has(k)) {
+        this.noteSomeoneElsesJob(k, now);
+        break;
+      }
+    }
+    return {
+      ...snapshot,
+      keys: new Set([...snapshot.keys].filter((k) => !this.blockedKeys.has(k))),
+      justPressed: new Set([...snapshot.justPressed].filter((k) => !this.blockedKeys.has(k))),
+    };
+  }
+
+  private noteSomeoneElsesJob(key: string, now: number): void {
+    if (now - this.lastBlockedNote < 1500) return;
+    this.lastBlockedNote = now;
+    const stage = this.director.getCurrentStageIndex();
+    for (const [id, p] of this.teamJobs) {
+      if (id === 'self') continue;
+      const job = p.jobs.map((j) => jobInfo(stage, j)).find((j) => j.keys.includes(key));
+      if (job) {
+        this.hud.showHintBanner(`That's ${p.name}'s job here: ${job.title}. ${job.what}`, 4);
+        return;
+      }
+    }
+  }
+
+  /** The clock the world runs on: the host's in co-op, so moving things are in step for everyone. */
+  private worldTime(): number {
+    return this.coop && !this.coop.isHost ? this.elapsed + this.clockOffset : this.elapsed;
+  }
+
+  private followHostClock(dt: number): void {
+    const host = this.coop?.host;
+    if (!host || !host.t) return;
+    // The host's last report is a few frames old by now; nudge gently toward it (no visible jumps)
+    const target = host.t + (performance.now() - host.lastSeen) / 1000 - this.elapsed;
+    const diff = target - this.clockOffset;
+    this.clockOffset += Math.abs(diff) > 2 ? diff : diff * Math.min(1, dt * 2);
+  }
+
+  /** Co-op: the team rises to the next dimension only when every player has broken out. */
+  private checkTeamBreakout(now: number): void {
+    const coop = this.coop;
+    if (!coop) return;
+    const stage = this.director.getCurrentStageIndex();
+    if (this.myReadyStage !== stage) return;
+    const team = [coop.me, ...coop.friends.filter((f) => f.running)];
+    const waitingFor = team.filter((p) => p.id !== 'self' && p.ready !== stage);
+    if (waitingFor.length > 0) {
+      if (now - this.lastWaitToast > 1500) {
+        this.lastWaitToast = now;
+        const names = waitingFor.map((p) => p.name).join(' and ');
+        this.hud.showToast(`YOU BROKE THROUGH! WAITING FOR ${names.toUpperCase()}…`, 1.6);
+      }
+      return;
+    }
+    if (coop.isHost) {
+      this.completeStage();
+      coop.broadcastStage({ type: 'advance', stage });
+    }
+  }
+
   /** Finish the current stage: next stage (with its creature card), or the ending after 11D. */
   private completeStage(): void {
     const outcome = this.director.completeCurrentStage();
@@ -489,7 +650,10 @@ class CurseOfDimensionalityApp {
     if (!this.hud.isModalOpen()) {
       if (snapshot.justPressed.has('KeyM')) this.hud.toggleChapterModal();
       if (snapshot.justPressed.has('Tab')) this.hud.toggleSplitsPanel();
-      if (snapshot.justPressed.has('KeyH')) this.fireGhostHint();
+      if (snapshot.justPressed.has('KeyH')) {
+        if (this.blockedKeys.has('KeyH')) this.noteSomeoneElsesJob('KeyH', now);
+        else this.fireGhostHint();
+      }
       if (snapshot.justPressed.has('KeyV')) this.toggleCartesian();
       if (snapshot.justPressed.has('KeyR')) this.activeChamber?.resetCurrentLock();
       if (snapshot.justPressed.has('KeyN')) {
@@ -505,7 +669,7 @@ class CurseOfDimensionalityApp {
       // Allow backdrop animation on title screen, but only process gameplay input & timer when playing
       const playing = !this.hud.isModalOpen();
       const effectiveInput = playing
-        ? snapshot
+        ? this.filterForMyJob(snapshot, now)
         : {
             keys: new Set<string>(),
             justPressed: new Set<string>(),
@@ -523,7 +687,25 @@ class CurseOfDimensionalityApp {
         }
       }
 
-      const result = this.activeChamber.update(dt, this.elapsed, effectiveInput);
+      // Co-op: merge friends' changes to the shared world before the stage updates
+      if (this.coop) {
+        const iAmHost = this.coop.isHost;
+        for (const msg of this.remotePatches) {
+          if (msg.stage === this.sharedWorld.stage) this.sharedWorld.applyRemote(msg.patch, msg.fromHost, iAmHost, now);
+        }
+        this.remotePatches = [];
+      }
+      const worldTime = this.worldTime();
+      const result = this.activeChamber.update(dt, worldTime, effectiveInput);
+      if (this.coop && this.director.isRunActive()) {
+        const patch = this.sharedWorld.collectLocal(this.coop.isHost, now);
+        if (patch) this.coop.publishWorld(this.sharedWorld.stage, patch);
+        if (this.coop.isHost && now - this.lastFullSnapshot > 3000) {
+          this.lastFullSnapshot = now;
+          this.coop.publishWorld(this.sharedWorld.stage, this.sharedWorld.snapshot());
+        }
+      }
+      this.skyStatue?.update(this.elapsed);
       if (this.skyWatcher) {
         const focusChamber: ChamberController = this.activeChamber;
         const target =
@@ -559,19 +741,11 @@ class CurseOfDimensionalityApp {
         );
 
         if (result.completed) {
-          // In co-op, whoever breaks out lifts the whole team, always through the host, so
-          // nobody ever ends up alone in a different dimension
-          const completedStage = this.director.getCurrentStageIndex();
-          if (this.coop && !this.coop.isHost) {
-            if (this.pendingAdvance !== completedStage || now - this.pendingAdvanceAt > 2000) {
-              this.pendingAdvance = completedStage;
-              this.pendingAdvanceAt = now;
-              this.coop.requestAdvance(completedStage);
-              this.hud.showToast('BREAKTHROUGH! LIFTING THE WHOLE TEAM…', 2);
-            }
-          } else {
+          if (!this.coop) {
             this.completeStage();
-            if (this.coop?.isHost) this.coop.broadcastStage({ type: 'advance', stage: completedStage });
+          } else {
+            // Co-op: everyone must break out themselves; the team rises only when all have
+            this.myReadyStage = this.director.getCurrentStageIndex();
           }
         }
       }
@@ -582,8 +756,19 @@ class CurseOfDimensionalityApp {
       const coopChamber: ChamberController = this.activeChamber;
       const focus = coopChamber.getFocusPoint?.() ?? null;
       const stage = this.director.getCurrentStageIndex();
-      this.coop.publishPresence(stage, this.director.isRunActive(), focus ? [focus.x, focus.y, focus.z] : null, coopChamber.getW?.() ?? null);
+      this.coop.publishPresence(
+        stage,
+        this.director.isRunActive(),
+        this.worldTime(),
+        this.myReadyStage,
+        focus ? [focus.x, focus.y, focus.z] : null,
+        coopChamber.getW?.() ?? null
+      );
       this.keepGuestInSync(now);
+      this.followHostClock(dt);
+      this.updateJobs();
+      coopChamber.setTeamSize?.(this.teamSize);
+      this.checkTeamBreakout(now);
       const sameStage = this.coop.friends.filter((f) => f.stage === stage && f.pos);
       this.companions.update(dt, this.elapsed, sameStage);
       coopChamber.setCoopFriends?.(sameStage.map((f) => ({ x: f.pos![0], z: f.pos![2], w: f.w ?? 0 })));
