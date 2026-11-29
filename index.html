@@ -29,9 +29,9 @@
             <button id="btn-coop" class="btn-ghost btn-coop">PLAY TOGETHER · 1–3</button>
           </div>
           <div class="title-meta">
-            <span>8 Chambers · 24 Higher-Dimensional Locks</span>
+            <span>8 Worlds · 32 Puzzles · 3 Superpowers</span>
             <span>·</span>
-            <span>Target Par: 15:00 Speedrun / 60:00 Discovery</span>
+            <span>About an hour of discovery · Par 25:00 speedrun</span>
           </div>
           <details class="title-credits">
             <summary>CREDITS · 3D SCANS OF SACRED SCULPTURE</summary>
@@ -59,10 +59,16 @@
             </div>
           </div>
           <div class="lock-row">
-            <div id="lock-pip-0" class="lock-pip active" title="Lock I"></div>
-            <div id="lock-pip-1" class="lock-pip" title="Lock II"></div>
-            <div id="lock-pip-2" class="lock-pip" title="Breakout Lock III"></div>
+            <div id="lock-pips" class="lock-pips"></div>
             <span id="hud-lock-title" class="lock-title">LOCK I · HARMONIC OBSERVATION</span>
+          </div>
+          <div id="hud-goal" class="goal-card">
+            <div id="hud-goal-icon" class="goal-icon"></div>
+            <div class="goal-body">
+              <div id="hud-goal-who" class="goal-who"></div>
+              <div class="goal-text"><span class="goal-label">YOUR GOAL</span> <span id="hud-goal-text"></span></div>
+              <div id="hud-goal-how" class="goal-how"></div>
+            </div>
           </div>
           <div id="hud-metric-bar" class="metric-readout"></div>
         </div>
@@ -188,6 +194,21 @@
       </div>
 
       <!-- Creature Card: who you become, and who watches from one dimension up -->
+      <div id="power-card" class="overlay creature-overlay hidden">
+        <div class="creature-card power-card">
+          <div class="dimension-badge">✦ NEW POWER ✦</div>
+          <div id="pc-emblem" class="pc-emblem"></div>
+          <h2 id="pc-title" class="cc-title"></h2>
+          <div id="pc-giver" class="pc-giver"></div>
+          <p id="pc-what" class="pc-what"></p>
+          <div class="pc-key">KEY <kbd id="pc-key">F</kbd></div>
+          <p id="pc-why" class="pc-why"></p>
+          <button id="btn-pc-ok" class="btn-primary">GOT IT! (SPACE)</button>
+        </div>
+      </div>
+
+      <div id="power-bar" class="power-bar hidden"></div>
+
       <div id="creature-card" class="overlay creature-overlay hidden">
         <div class="creature-card">
           <div class="cc-head">

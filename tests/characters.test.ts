@@ -32,12 +32,12 @@ describe('Story layer: every stage has a creature, a Watcher and Nārada', () =>
     }
   });
 
-  it('has Nārada introduce every stage and speak on all three locks', () => {
-    for (const { narada } of STAGE_STORIES) {
+  it('has Nārada introduce every stage and speak on every lock', () => {
+    STAGE_STORIES.forEach(({ narada }, i) => {
       expect(nonEmpty(narada.intro)).toBe(true);
-      expect(narada.locks).toHaveLength(3);
+      expect(narada.locks).toHaveLength(STAGE_CATALOG[i].lockTitles.length);
       expect(narada.locks.every(nonEmpty)).toBe(true);
-    }
+    });
   });
 
   it('includes the cast the story is built around', () => {

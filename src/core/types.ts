@@ -11,7 +11,8 @@ export interface StageMetadata {
   casualMinutes: number;
   shortDesc: string;
   poeticScript: string;
-  lockTitles: [string, string, string];
+  /** One title per lock; the last lock is always the breakout into the next dimension. */
+  lockTitles: string[];
   controlsHint: string;
 }
 
@@ -26,7 +27,7 @@ export interface InputState {
 }
 
 export interface ChamberUpdateResult {
-  lockIndex: number; // 0, 1, 2
+  lockIndex: number; // 0 .. lockTitles.length − 1 (the last is the breakout)
   completed?: boolean;
   metricText?: string;
   centerPrompt?: string;
@@ -34,6 +35,8 @@ export interface ChamberUpdateResult {
   controlsOverride?: string;
   strainLevel?: number; // 0..1 drives chromatic aberration & tension audio
   warpPulse?: number; // 0..1 drives radial space-fold shader
+  /** Powers in use right now (lights up their HUD chip, e.g. while you're tiny). */
+  activePowers?: PowerId[];
 }
 
 export interface ChamberContext {
@@ -45,7 +48,18 @@ export interface ChamberContext {
   notifyLockSolved: (lockIndex: number) => void;
   notifyCenterToast: (msg: string, duration?: number) => void;
   notifyHintText: (msg: string, duration?: number) => void;
+  /** Superpowers the Watchers give (they stay with you for the rest of the journey). */
+  hasPower: (id: PowerId) => boolean;
+  grantPower: (id: PowerId) => void;
 }
+
+/**
+ * Superpowers, each a gift from a Watcher one dimension up:
+ *  - hop   : Trivikrama's Hop: lift out of the paper for a moment and land past any line (2D)
+ *  - size  : Hanumān's aṇimā / mahimā: become tiny or giant (3D)
+ *  - blink : the W-Blink: step along W and back, appearing anywhere, even inside a sealed box (3D, 4D)
+ */
+export type PowerId = 'hop' | 'size' | 'blink';
 
 export interface AudioHooks {
   playPulse: (freq?: number, gain?: number, type?: OscillatorType) => void;
@@ -146,6 +160,8 @@ export interface ChamberController {
   setTeamSize?(players: number): void;
   /** Co-op: friends standing in this world, for puzzles that need several players. */
   setCoopFriends?(friends: { x: number; z: number; w: number }[]): void;
+  /** Powers that do something in this stage (shown as key chips in the HUD). */
+  usablePowers?(): PowerId[];
   /** Realistic chambers (PBR humans, HDR light) get filmic tone mapping + sRGB output. */
   readonly realisticOutput?: boolean;
   dispose(): void;
@@ -197,17 +213,21 @@ export const STAGE_CATALOG: StageMetadata[] = [
     title: 'FLATLAND · THREE STRIDES',
     axesLabel: 'X · Y · PLANARIAN FLATWORM',
     accentHex: '#F5C451',
-    parSeconds: 120,
-    casualMinutes: 9,
-    shortDesc: 'See through a flatworm’s one-line eye while Trivikrama’s stride and foot pass through your world from above.',
+    parSeconds: 420,
+    casualMinutes: 20,
+    shortDesc: 'A storybook of seven paper pages: guess 3D visitors from their slices, fit shadows, earn Trivikrama’s Hop, and flip a key through the third dimension.',
     poeticScript:
       'Four lines make an eternal prison to a flat worm. When a circle swells from nothing, do not flee—it is a footstep, and it can lift you.',
     lockTitles: [
-      'LOCK I · THE UPRIGHT RING’S BRIDGE',
-      'LOCK II · ONE STRIDE OVER THE SEALED VAULT',
+      'PAGE 1 · WHO’S VISITING FROM 3D?',
+      'PAGE 2 · THE DONUT BRIDGE',
+      'PAGE 3 · SHADOW DOORS',
+      'PAGE 4 · ONE STRIDE OVER THE SEALED VAULT',
+      'PAGE 5 · DROPS OF GANGĀ (HOP!)',
+      'PAGE 6 · THE BACKWARDS KEY',
       'BREAKOUT · LIFTED BY THE FOOT FROM ABOVE (2D → 3D)',
     ],
-    controlsHint: '<strong>WASD</strong> Slither in XY · <strong>Q / E</strong> Shift Overhead 3D Z-Axis · <strong>SPACE</strong> Extract / Latch · <strong>H</strong> 3D Ghost',
+    controlsHint: '<strong>WASD</strong> Slither · <strong>Q / E</strong> Move the 3D thing above the page · <strong>SPACE</strong> Pick up / Use · <strong>F</strong> Hop (once you have it) · <strong>H</strong> Hint',
   },
   {
     index: 3,
@@ -216,17 +236,21 @@ export const STAGE_CATALOG: StageMetadata[] = [
     title: 'THE MONOLITH',
     axesLabel: 'X · Y · Z · HUMAN · WATCHED FROM W',
     accentHex: '#10B981',
-    parSeconds: 150,
-    casualMinutes: 10,
-    shortDesc: 'Look down on the flatworm you once were, while Hanumān, moving along W, grows and shrinks just beyond your six walls.',
+    parSeconds: 390,
+    casualMinutes: 18,
+    shortDesc: 'Explore Hanumān’s temple: lift the flatworm’s ring, turn one block into three shapes, go tiny and giant, find the hidden lotus, flip a crystal through W, and W-Blink into sealed boxes.',
     poeticScript:
       'You tower like a god above a flat worm’s cage—yet six walls hold you. One who grows and shrinks at will is watching. Turn your hand through W, and leap after Him.',
     lockTitles: [
       'LOCK I · HUMAN OVER FLATLAND (+Z LIFT)',
-      'LOCK II · LEFT BECOMES RIGHT THROUGH W',
+      'LOCK II · ONE BLOCK, THREE HOLES',
+      'LOCK III · RĀMA’S RING (TINY & GIANT)',
+      'LOCK IV · THE HIDDEN PICTURE',
+      'LOCK V · LEFT BECOMES RIGHT THROUGH W',
+      'LOCK VI · THE SEALED BOXES (W-BLINK)',
       'BREAKOUT · HANUMĀN’S LEAP (3D → 4D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Mouse Drag</strong> Look · <strong>C</strong> Perspective (Human POV / 3rd / 4D Being) · <strong>SPACE</strong> Reach / Lift · <strong>Q / E</strong> 4D XW/W-Axis',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Look · <strong>C</strong> Camera · <strong>SPACE</strong> Pick up / Place · <strong>Q / E</strong> Turn · <strong>Z / X</strong> Tiny / Giant · <strong>F</strong> W-Blink',
   },
   {
     index: 4,

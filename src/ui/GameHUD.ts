@@ -2,6 +2,7 @@ import { STAGE_CATALOG, StageMetadata } from '../core/types';
 import { SplitRecord, StageDirector } from '../core/StageDirector';
 import { EPILOGUE, PROLOGUE, STAGE_STORIES, getStageStory } from '../core/characters';
 import { emblemSvg } from './emblems';
+import { YOU_ARE, goalFor } from '../core/Goals';
 
 export interface HUDCallbacks {
   onBeginRun: () => void;
@@ -32,6 +33,16 @@ export class GameHUD {
   private hintTextEl = document.getElementById('hud-hint-text')!;
   private scriptEl = document.getElementById('hud-script')!;
   private controlsEl = document.getElementById('hud-controls')!;
+  private controlsShown = '';
+  private stageControls = '';
+
+  /** A stage's current puzzle may show its own controls (null = the stage's usual ones). */
+  setControlsOverride(html: string | undefined): void {
+    const next = html ?? this.stageControls;
+    if (next === this.controlsShown) return;
+    this.controlsShown = next;
+    this.controlsEl.innerHTML = next;
+  }
   private audioBtnEl = document.getElementById('btn-audio')!;
   private continueBtnEl = document.getElementById('btn-continue')!;
 
@@ -44,10 +55,10 @@ export class GameHUD {
   private chapterGridEl = document.getElementById('chapter-grid')!;
   private completeStatsEl = document.getElementById('complete-stats')!;
 
-  private lockPips = [
-    document.getElementById('lock-pip-0')!,
-    document.getElementById('lock-pip-1')!,
-    document.getElementById('lock-pip-2')!,
+  private lockPipsEl = document.getElementById('lock-pips')!;
+  private lockPipCount = 0;
+  private lockPips: HTMLElement[] = [
+
   ];
 
   private toastTimer = 0;
@@ -104,7 +115,8 @@ export class GameHUD {
     document.getElementById('complete-badge')!.textContent = EPILOGUE.badge;
     document.getElementById('complete-title')!.textContent = EPILOGUE.title;
     const tagline = document.getElementById('complete-tagline')!;
-    const finalWord = getStageStory(STAGE_STORIES.length - 1).narada.locks[2];
+    const finalLines = getStageStory(STAGE_STORIES.length - 1).narada.locks;
+    const finalWord = finalLines[finalLines.length - 1];
     tagline.replaceChildren(
       ...[...EPILOGUE.lines, `Nārada: “${finalWord}”`].map((line) => {
         const p = document.createElement('p');
@@ -213,6 +225,7 @@ export class GameHUD {
       !this.chapterModal.classList.contains('hidden') ||
       !this.completeModal.classList.contains('hidden') ||
       !this.creatureCardEl.classList.contains('hidden') ||
+      !document.getElementById('power-card')!.classList.contains('hidden') ||
       !this.coopModalEl.classList.contains('hidden')
     );
   }
@@ -234,6 +247,8 @@ export class GameHUD {
     this.scriptEl.classList.remove('faded');
     this.scriptTimer = GameHUD.SCRIPT_READ_SECONDS;
     this.controlsEl.innerHTML = meta.controlsHint;
+    this.controlsShown = meta.controlsHint;
+    this.stageControls = meta.controlsHint;
 
     // Clear stale toasts/hints from previous dimension
     this.toastTimer = 0;
@@ -250,13 +265,46 @@ export class GameHUD {
     this.setLockProgress(meta, 0);
   }
 
+  private goalKey = '';
+
+  /** "You are … · Your goal: … · How: …" for the lock you're on (pulses when it changes). */
+  private renderGoal(stage: number, lock: number): void {
+    const key = `${stage}:${lock}`;
+    if (key === this.goalKey) return;
+    this.goalKey = key;
+    const goal = goalFor(stage, lock);
+    const card = document.getElementById('hud-goal')!;
+    card.classList.toggle('hidden', !goal);
+    if (!goal) return;
+    document.getElementById('hud-goal-icon')!.innerHTML = emblemSvg(getStageStory(stage).creature.emblem, 34);
+    document.getElementById('hud-goal-who')!.textContent = `YOU ARE ${YOU_ARE[stage] ?? ''}`;
+    document.getElementById('hud-goal-text')!.textContent = goal.goal;
+    document.getElementById('hud-goal-how')!.textContent = `HOW: ${goal.how}`;
+    card.classList.remove('goal-new');
+    void card.offsetWidth; // restart the animation
+    card.classList.add('goal-new');
+  }
+
   setLockProgress(meta: StageMetadata, lockIndex: number): void {
+    this.renderGoal(meta.index, lockIndex);
+    if (this.lockPipCount !== meta.lockTitles.length) {
+      this.lockPipCount = meta.lockTitles.length;
+      this.lockPipsEl.innerHTML = '';
+      this.lockPips = meta.lockTitles.map((title) => {
+        const pip = document.createElement('div');
+        pip.className = 'lock-pip';
+        pip.title = title;
+        this.lockPipsEl.appendChild(pip);
+        return pip;
+      });
+    }
     this.lockPips.forEach((pip, i) => {
+      pip.title = meta.lockTitles[i];
       pip.classList.remove('active', 'done');
       if (i < lockIndex) pip.classList.add('done');
       else if (i === lockIndex) pip.classList.add('active');
     });
-    this.lockTitleEl.textContent = meta.lockTitles[Math.min(2, lockIndex)];
+    this.lockTitleEl.textContent = meta.lockTitles[Math.min(meta.lockTitles.length - 1, lockIndex)];
   }
 
   showToast(message: string, duration = 2.0): void {

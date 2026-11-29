@@ -4,9 +4,11 @@ import {
   ChamberController,
   ChamberUpdateResult,
   InputState,
+  PowerId,
   STAGE_CATALOG,
   SharedField,
 } from '../core/types';
+import { WBlinkFx } from '../entities/WBlink';
 import { generateTesseract4D, project4DTo3D, rotate4D } from '../core/mathND';
 import { colorForW, createHyperSliceMaterial } from '../shaders/hyperSliceShaders';
 import { HigherDimensionalBeing, Human3DAvatar } from '../entities/DimensionalBeings';
@@ -66,6 +68,11 @@ export class Chamber4D_Tesseract implements ChamberController {
 
   private lockIndex = 0;
   private hintIntensity = 0;
+
+  // ---- W-Blink (Hanumān's gift from the 3D temple): hop a few steps along W and back ----
+  private blinkFx = new WBlinkFx();
+  private blinkDir = new THREE.Vector3(1, 0, 0);
+  private blinkCooldown = 0;
 
   enter(ctx: ChamberContext): void {
     this.ctx = ctx;
@@ -135,6 +142,7 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.buildLock3();
     this.updateLockVisibility();
 
+    this.root.add(this.blinkFx.group);
     ctx.scene.add(this.root);
     ctx.audio.setDimensionAmbience(4);
   }
@@ -377,6 +385,30 @@ export class Chamber4D_Tesseract implements ChamberController {
     let strain = 0.14;
     let warp = 0;
 
+    // W-Blink: a golden ring a few steps ahead (the way you last moved); F lands you there.
+    // It only lands where you could walk, so the W puzzles still need W.
+    if (move.lengthSq() > 0) this.blinkDir.copy(move).normalize();
+    this.blinkCooldown = Math.max(0, this.blinkCooldown - dt);
+    if (this.ctx.hasPower('blink') && this.breakoutTimer <= 0) {
+      const target = this.playerPos.clone().addScaledVector(this.blinkDir, 3.2);
+      const valid = this.canBlinkTo(target.x, target.z);
+      this.blinkFx.showTarget(new THREE.Vector3(target.x, 0.1, target.z), valid, elapsed, 0.8);
+      if (input.justPressed.has('KeyF') && this.blinkCooldown <= 0) {
+        if (valid) {
+          this.blinkFx.trigger(new THREE.Vector3(this.playerPos.x, 0.1, this.playerPos.z), new THREE.Vector3(target.x, 0.1, target.z));
+          this.playerPos.set(target.x, this.playerPos.y, target.z);
+          this.blinkCooldown = 0.5;
+          this.ctx.audio.playPulse(880, 0.18, 'sine');
+        } else {
+          this.ctx.audio.playErrorThud();
+          this.ctx.notifyCenterToast('NOTHING TO STAND ON THERE AT THIS W · BLINK SOMEWHERE SOLID', 1.6);
+        }
+      }
+    } else {
+      this.blinkFx.showTarget(null, false, elapsed);
+    }
+    warp = Math.max(warp, this.blinkFx.update(dt));
+
     if (this.lockIndex === 0) {
       // Lock 1: W-Slice Navigation carrying 4D Hyper-Core from w=-1.6 to w=+1.6
       const candidate = this.playerPos.clone().add(move);
@@ -591,7 +623,27 @@ export class Chamber4D_Tesseract implements ChamberController {
       centerPrompt,
       strainLevel: strain,
       warpPulse: warp,
+      activePowers: this.blinkFx.isActive() ? ['blink'] : [],
     };
+  }
+
+  /** Where a W-Blink may land: only somewhere you could also walk to right now. */
+  private canBlinkTo(x: number, z: number): boolean {
+    if (this.lockIndex === 0) {
+      return this.platforms.some(
+        (p) =>
+          this.wCoord >= p.wMin &&
+          this.wCoord <= p.wMax &&
+          Math.abs(x - p.x) <= p.sx * 0.5 &&
+          Math.abs(z - p.z) <= p.sz * 0.5
+      );
+    }
+    if (this.lockIndex === 1) return Math.abs(x) <= 4.8 && Math.abs(z) <= 4.8;
+    return Math.hypot(x, z) < 5.0;
+  }
+
+  usablePowers(): PowerId[] {
+    return ['blink'];
   }
 
   /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */

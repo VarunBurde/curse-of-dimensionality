@@ -28,14 +28,14 @@ const JOBS: [Job, Job, Job][] = [
   ],
   // 2D
   [
-    { title: "TRIVIKRAMA'S HAND", what: 'Q/E raises the donut and turns the rainbow.', keys: ['KeyQ', 'KeyE'] },
-    { title: 'KEY GRABBER', what: 'Stand in the outer footprint and press SPACE to pull the key over the wall.', keys: ['Space'] },
+    { title: "TRIVIKRAMA'S HAND", what: 'Q/E moves the 3D things above the page: the donut, the shadow toys, the rainbow, the backwards key.', keys: ['KeyQ', 'KeyE'] },
+    { title: 'KEY GRABBER', what: 'SPACE picks up and puts down: keys, and the hold on the rising sphere.', keys: ['Space'] },
     { title: 'SEER', what: 'Press H to show everyone the hidden 3D shape.', keys: ['KeyH'] },
   ],
   // 3D
   [
-    { title: "HANUMĀN'S HAND", what: 'Q/E turns the crystal through W and turns the tesseract.', keys: ['KeyQ', 'KeyE'] },
-    { title: 'CARRIER', what: 'SPACE lifts the ring and carries the crystal.', keys: ['Space'] },
+    { title: "HANUMĀN'S HAND", what: 'Q/E turns things: the magic block, the crystal through W, the tesseract.', keys: ['KeyQ', 'KeyE'] },
+    { title: 'CARRIER', what: 'SPACE picks up and places: the rings, the block, the crystal, the lamps.', keys: ['Space'] },
     { title: 'SEER', what: 'Press H to show everyone the hint.', keys: ['KeyH'] },
   ],
   // 4D
@@ -84,17 +84,18 @@ export function jobInfo(stage: number, index: number): Job {
 }
 
 /**
- * Keys this player must NOT use (other players' powers). SPACE is everyone's own in the
+ * Keys this player must NOT use (other players' jobs). SPACE is everyone's own in the
  * breakout lock, and in 0D's breakout each player tears the point with A and D themselves.
+ * Superpowers (F hop / blink, Z / X size) are never anyone else's: each player has their own.
  */
-export function blockedKeys(stage: number, myJobs: number[], teamSize: number, lock: number): Set<string> {
+export function blockedKeys(stage: number, myJobs: number[], teamSize: number, lock: number, lastLock = 2): Set<string> {
   const blocked = new Set<string>();
   if (teamSize <= 1) return blocked;
   const jobs = JOBS[stage] ?? JOBS[0];
   jobs.forEach((job, i) => {
     if (!myJobs.includes(i)) job.keys.forEach((k) => blocked.add(k));
   });
-  if (lock >= 2) {
+  if (lock >= lastLock) {
     blocked.delete('Space');
     if (stage === 0) ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].forEach((k) => blocked.delete(k));
   }

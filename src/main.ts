@@ -27,6 +27,8 @@ const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
 ];
 import { CoopSession, PLAYER_COLORS, StageCommand, normaliseRoomCode } from './net/CoopSession';
 import { blockedKeys, jobInfo, jobsFor } from './core/Roles';
+import { PowerSet } from './core/Powers';
+import { PowerCard } from './ui/PowerCard';
 import { CoopCompanions } from './net/CoopCompanions';
 import { SharedPatch, SharedWorld } from './net/SharedWorld';
 import { CoopLobby } from './ui/CoopLobby';
@@ -92,6 +94,8 @@ class CurseOfDimensionalityApp {
   private eyePanel = new BeingEyePanel();
   private senseView: SenseView | null = null;
   private creatureCard: CreatureCard;
+  private powers = new PowerSet();
+  private powerCard: PowerCard;
   /** Set when the creature card closes so that frame's input never reaches the puzzle. */
   private swallowInputFrame = false;
   /** The giant Watcher looming in the corner of the sky. */
@@ -151,6 +155,7 @@ class CurseOfDimensionalityApp {
     this.director = new StageDirector(240);
     this.progress = new ProgressStore(getBrowserStorage(), STAGE_CATALOG.length);
     this.creatureCard = new CreatureCard(() => this.beginStageFromCard());
+    this.powerCard = new PowerCard(() => this.closePowerCard());
     this.cartesian = new CartesianObserver();
     this.cartesianBtnEl = document.getElementById('btn-cartesian');
     this.cartesianBtnEl?.addEventListener('click', () => this.toggleCartesian());
@@ -325,6 +330,7 @@ class CurseOfDimensionalityApp {
     if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'start', stage: startIdx });
     this.audio.unlock();
     this.director.startNewRun(startIdx);
+    this.powers.reset();
     this.hud.showGameplayHUD();
     this.mountStage(startIdx);
     this.showCreatureCard(startIdx);
@@ -348,6 +354,12 @@ class CurseOfDimensionalityApp {
     this.progress.recordStorySeen(stageIndex);
   }
 
+  private closePowerCard(): void {
+    if (!this.powerCard.isOpen()) return;
+    this.powerCard.close();
+    this.swallowInputFrame = true;
+  }
+
   private beginStageFromCard(): void {
     if (!this.creatureCard.isOpen()) return;
     this.creatureCard.close();
@@ -367,17 +379,26 @@ class CurseOfDimensionalityApp {
       renderer: this.post.renderer,
       audio: this.audio,
       notifyLockSolved: (lockIdx) => {
-        this.director.setLockIndex(Math.min(2, lockIdx + 1));
-        this.hud.setLockProgress(chamber.meta, Math.min(2, lockIdx + 1));
+        const lastLock = chamber.meta.lockTitles.length - 1;
+        this.director.setLockIndex(Math.min(lastLock, lockIdx + 1));
+        this.hud.setLockProgress(chamber.meta, Math.min(lastLock, lockIdx + 1));
         // Nārada comments on locks I and II; his breakout line opens the next stage's card
-        if (lockIdx < 2) {
-          const line = getStageStory(chamber.meta.index).narada.locks[lockIdx];
-          this.hud.showHintBanner(`NĀRADA · “${line}”`, 6.5);
+        const lines = getStageStory(chamber.meta.index).narada.locks;
+        if (lockIdx < lastLock && lockIdx < lines.length - 1 && lines[lockIdx]) {
+          this.hud.showHintBanner(`NĀRADA · “${lines[lockIdx]}”`, 6.5);
         }
       },
       notifyCenterToast: (msg, dur = 2.0) => this.hud.showToast(msg, dur),
       notifyHintText: (msg, dur = 4.2) => this.hud.showHintBanner(msg, dur),
+      hasPower: (id) => this.powers.has(id),
+      grantPower: (id) => {
+        if (this.powers.grant(id)) {
+          this.powerCard.show(id);
+          this.audio.playBreakoutRiser(Math.max(0, stageIndex - 1));
+        }
+      },
     };
+    this.powers.enterStage(stageIndex);
 
     chamber.enter(ctx);
     this.activeChamber = chamber;
@@ -486,7 +507,13 @@ class CurseOfDimensionalityApp {
     this.teamSize = team.length;
     team.forEach((p, rank) => this.teamJobs.set(p.id, { name: p.name, jobs: jobsFor(stage, rank, team.length) }));
     const mine = this.teamJobs.get('self')?.jobs ?? [0, 1, 2];
-    this.blockedKeys = blockedKeys(stage, mine, this.teamSize, this.director.getCurrentLockIndex());
+    this.blockedKeys = blockedKeys(
+      stage,
+      mine,
+      this.teamSize,
+      this.director.getCurrentLockIndex(),
+      STAGE_CATALOG[stage].lockTitles.length - 1
+    );
 
     let html: string | null = null;
     if (this.teamSize > 1) {
@@ -578,7 +605,8 @@ class CurseOfDimensionalityApp {
       this.mountStage(0);
       this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits());
     } else {
-      const breakoutLine = getStageStory(outcome.nextStage.index - 1).narada.locks[2];
+      const prevLines = getStageStory(outcome.nextStage.index - 1).narada.locks;
+      const breakoutLine = prevLines[prevLines.length - 1];
       this.progress.recordReached(outcome.nextStage.index);
       this.mountStage(outcome.nextStage.index);
       this.showCreatureCard(outcome.nextStage.index, breakoutLine);
@@ -635,6 +663,11 @@ class CurseOfDimensionalityApp {
       const jp = snapshot.justPressed;
       if (jp.has('Space') || jp.has('Enter') || jp.has('NumpadEnter') || jp.has('Escape')) {
         this.beginStageFromCard();
+      }
+    } else if (this.powerCard.isOpen()) {
+      const jp = snapshot.justPressed;
+      if (jp.has('Space') || jp.has('Enter') || jp.has('NumpadEnter') || jp.has('Escape')) {
+        this.closePowerCard();
       }
     }
     if (this.swallowInputFrame) {
@@ -697,6 +730,11 @@ class CurseOfDimensionalityApp {
       }
       const worldTime = this.worldTime();
       const result = this.activeChamber.update(dt, worldTime, effectiveInput);
+      const powerChamber: ChamberController = this.activeChamber;
+      this.powerCard.setBar(
+        (powerChamber.usablePowers?.() ?? []).filter((p) => this.powers.has(p)),
+        result.activePowers ?? []
+      );
       if (this.coop && this.director.isRunActive()) {
         const patch = this.sharedWorld.collectLocal(this.coop.isHost, now);
         if (patch) this.coop.publishWorld(this.sharedWorld.stage, patch);
@@ -722,6 +760,7 @@ class CurseOfDimensionalityApp {
       if (playing) {
         this.director.setLockIndex(result.lockIndex);
         this.hud.setLockProgress(this.activeChamber.meta, result.lockIndex);
+        this.hud.setControlsOverride(result.controlsOverride);
         this.hud.updateFrame(
           dt,
           this.director.getTotalRunSeconds(),

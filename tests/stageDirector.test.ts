@@ -3,13 +3,15 @@ import { STAGE_CATALOG } from '../src/core/types';
 import { StageDirector } from '../src/core/StageDirector';
 
 describe('StageDirector, Speedrun Par Splits & Ghost-Echo HintSystem', () => {
-  it('covers the full 0D -> 11D -> 0D Ouroboros progression with < 15:00 total speedrun par', () => {
+  it('covers the full 0D -> 11D -> 0D journey: a speedrun under 25:00, a first play of 45+ minutes', () => {
     expect(STAGE_CATALOG).toHaveLength(8);
     expect(STAGE_CATALOG[0].dimTag).toBe('0D');
     expect(STAGE_CATALOG[7].dimTag).toBe('10D–11D');
 
     const totalPar = STAGE_CATALOG.reduce((sum, s) => sum + s.parSeconds, 0);
-    expect(totalPar).toBeLessThanOrEqual(900); // <= 15:00 optimal speedrun target (885s = 14:45)
+    expect(totalPar).toBeLessThanOrEqual(1500); // <= 25:00 optimal speedrun target
+    const casual = STAGE_CATALOG.reduce((sum, s) => sum + s.casualMinutes, 0);
+    expect(casual).toBeGreaterThanOrEqual(45); // a first, unhurried play lasts at least 45 minutes
 
     const director = new StageDirector(240);
     director.startNewRun(0);

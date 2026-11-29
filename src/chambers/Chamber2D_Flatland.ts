@@ -5,6 +5,7 @@ import {
   ChamberUpdateResult,
   EyeStripView,
   InputState,
+  PowerId,
   STAGE_CATALOG,
   SharedField,
 } from '../core/types';
@@ -24,6 +25,11 @@ import {
 } from '../entities/FlatlandToys';
 import { DeskStudio } from '../render/DeskStudio';
 import { loadPBRSet } from '../render/Environment';
+import { FlatHost, FlatPage, PAPER } from './flatland/FlatTrial';
+import { VisitorGuess } from './flatland/VisitorGuess';
+import { ShadowDoors } from './flatland/ShadowDoors';
+import { GangaDrops } from './flatland/GangaDrops';
+import { MirrorKey } from './flatland/MirrorKey';
 import {
   castFlatlandEye,
   createEyeResult,
@@ -36,6 +42,21 @@ import {
 const EYE_RAYS = 180;
 const EYE_FOV = (150 * Math.PI) / 180;
 const FAN_LENGTH = 8.5;
+
+/**
+ * The Flatland storybook: seven pages, each a puzzle. The original three (the donut bridge,
+ * the arch over the vault, the sphere that lifts you out) are pages 2, 4 and 7.
+ */
+const PAGES = ['visit', 'torus', 'shadow', 'arch', 'drops', 'mirror', 'sphere'] as const;
+type PageId = (typeof PAGES)[number];
+const OLD_PAGE_START: Partial<Record<PageId, [number, number]>> = {
+  torus: [-5.5, 0],
+  arch: [-4.8, 0],
+  sphere: [-2.6, 0],
+};
+const HOP_DIST = 2.3;
+const HOP_TIME = 0.7;
+const TURN_TIME = 1.1;
 
 export class Chamber2D_Flatland implements ChamberController {
   readonly meta = STAGE_CATALOG[2];
@@ -87,7 +108,19 @@ export class Chamber2D_Flatland implements ChamberController {
   private breakoutTimer = 0;
 
   private lockIndex = 0;
-  private playerPos = new THREE.Vector2(-5.5, 0);
+  private playerPos = new THREE.Vector2(-7.6, -2.4);
+
+  // ---- Storybook pages, Trivikrama's Hop, and the page turn ----
+  private trials: Partial<Record<PageId, FlatPage>> = {};
+  private host!: FlatHost;
+  private hopping = false;
+  private hopT = 0;
+  private hopFrom = new THREE.Vector2();
+  private hopTo = new THREE.Vector2();
+  private pageTurnT = 0;
+  private turnPivot = new THREE.Group();
+  /** The page whose things are on the paper (changes when the turning sheet lands). */
+  private shownPage = -1;
   private hintIntensity = 0;
 
   // ---- Two Eyes: the flatworm's 1D retina + the 3D Watcher's orbitable view ----
@@ -114,7 +147,11 @@ export class Chamber2D_Flatland implements ChamberController {
     this.ctx = ctx;
     this.root = new THREE.Group();
     this.lockIndex = 0;
-    this.playerPos.set(-5.5, 0);
+    this.playerPos.set(-7.6, -2.4);
+    this.hopping = false;
+    this.hopT = 0;
+    this.pageTurnT = 0;
+    this.shownPage = -1;
     this.torusZ = 0.0;
     this.archAngle = 0.25;
     this.keyExtracted = false;
@@ -192,7 +229,33 @@ export class Chamber2D_Flatland implements ChamberController {
     this.buildLock3();
     this.buildSightFan();
 
-    this.setActiveLockVisibility();
+    this.trials = {
+      visit: new VisitorGuess(),
+      shadow: new ShadowDoors(),
+      drops: new GangaDrops(),
+      mirror: new MirrorKey(),
+    };
+    for (const t of Object.values(this.trials)) this.root.add(t.group);
+    const self = this;
+    this.host = {
+      ctx,
+      player: this.playerPos,
+      get heading() {
+        return self.flatworm.getHeading();
+      },
+      get hopping() {
+        return self.hopping;
+      },
+      get hopT() {
+        return self.hopT;
+      },
+      get hintIntensity() {
+        return self.hintIntensity;
+      },
+    } as FlatHost;
+    this.buildTurnSheet();
+
+    this.showPage();
     ctx.scene.add(this.root);
     ctx.audio.setDimensionAmbience(2);
   }
@@ -496,19 +559,149 @@ export class Chamber2D_Flatland implements ChamberController {
     this.root.add(this.lock3Group);
   }
 
+  private get page(): PageId {
+    return PAGES[Math.min(PAGES.length - 1, this.lockIndex)];
+  }
+
+  private get trial(): FlatPage | undefined {
+    return this.trials[this.page];
+  }
+
   private setActiveLockVisibility(): void {
-    this.paperWhole.visible = this.lockIndex !== 0;
-    this.paperSplit.visible = this.lockIndex === 0;
-    this.lock1Group.visible = this.lockIndex === 0;
-    this.lock2Group.visible = this.lockIndex === 1;
-    this.lock3Group.visible = this.lockIndex === 2;
+    const page = this.page;
+    this.paperWhole.visible = page !== 'torus';
+    this.paperSplit.visible = page === 'torus';
+    this.lock1Group.visible = page === 'torus';
+    this.lock2Group.visible = page === 'arch';
+    this.lock3Group.visible = page === 'sphere';
+    for (const [id, t] of Object.entries(this.trials)) t!.group.visible = id === page;
+  }
+
+  /** Lay out the current page's puzzle and put the worm at its start. */
+  private showPage(): void {
+    this.shownPage = this.lockIndex;
+    const page = this.page;
+    const start = this.trial?.start ?? OLD_PAGE_START[page] ?? [-5.5, 0];
+    this.trial?.reset();
+    if (page === 'torus') this.torusZ = 0;
+    if (page === 'arch') {
+      this.archAngle = 0.25;
+      this.keyExtracted = false;
+    }
+    if (page === 'sphere') this.latchProgress = 0;
+    this.playerPos.set(start[0], start[1]);
+    this.flatworm.resetPosition(start[0], start[1], 0);
+    this.hopping = false;
+    this.setActiveLockVisibility();
+    // Trivikrama's gift, after His stride carried the key over the vault wall
+    if (this.lockIndex >= PAGES.indexOf('drops')) this.ctx.grantPower('hop');
+  }
+
+  /** A page was solved here: tell the game, then turn to the next page. */
+  private completePage(toast: string): void {
+    const solved = this.lockIndex;
+    this.lockIndex += 1;
+    this.ctx.audio.playLockChime(Math.min(2, solved + 1));
+    this.ctx.notifyLockSolved(solved);
+    this.ctx.notifyCenterToast(toast, 2.4);
+    this.pageTurnT = 0.001;
+  }
+
+  /** A fresh sheet of graph paper that sweeps over from the left like a page of a book. */
+  private buildTurnSheet(): void {
+    const tex = graphPaperTexture();
+    const sheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 15).rotateX(-Math.PI / 2).translate(10, 0, 0),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide })
+    );
+    sheet.castShadow = true;
+    this.turnPivot = new THREE.Group();
+    this.turnPivot.position.set(-10, 0.06, 0);
+    this.turnPivot.add(sheet);
+    this.turnPivot.visible = false;
+    this.root.add(this.turnPivot);
+  }
+
+  private updatePageTurn(dt: number): boolean {
+    if (this.pageTurnT <= 0) return false;
+    this.pageTurnT += dt;
+    const p = Math.min(1, this.pageTurnT / TURN_TIME);
+    const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    this.turnPivot.visible = p < 1;
+    this.turnPivot.rotation.z = Math.PI * (1 - e) * 0.98;
+    if (p >= 1) {
+      this.pageTurnT = 0;
+      this.turnPivot.visible = false;
+      this.showPage();
+    }
+    return true;
+  }
+
+  /** Trivikrama's Hop: F lifts the worm out of the page; it lands a little way ahead. */
+  private updateHop(dt: number, input: InputState): void {
+    const page = this.page;
+    const canHop = this.ctx.hasPower('hop') && (page === 'drops' || page === 'mirror');
+    if (!this.hopping && canHop && input.justPressed.has('KeyF')) {
+      const h = this.flatworm.getHeading();
+      let tx = this.playerPos.x + Math.cos(h) * HOP_DIST;
+      let tz = this.playerPos.y + Math.sin(h) * HOP_DIST;
+      tx = THREE.MathUtils.clamp(tx, PAPER.minX, PAPER.maxX);
+      tz = THREE.MathUtils.clamp(tz, PAPER.minZ, PAPER.maxZ);
+      const t = this.trial;
+      if (t?.limitHop) [tx, tz] = t.limitHop(this.playerPos.x, this.playerPos.y, tx, tz);
+      // Don't land inside a wall: come down a little sooner
+      const dx = tx - this.playerPos.x;
+      const dz = tz - this.playerPos.y;
+      let f = 1;
+      while (f > 0 && t?.blocked(this.playerPos.x + dx * f, this.playerPos.y + dz * f)) f -= 0.08;
+      f = Math.max(0, f);
+      this.hopFrom.copy(this.playerPos);
+      this.hopTo.set(this.playerPos.x + dx * f, this.playerPos.y + dz * f);
+      this.hopping = true;
+      this.hopT = 0;
+      t?.onHopStart?.(this.host);
+      this.ctx.audio.playPulse(392, 0.2, 'sine');
+    }
+    if (this.hopping) {
+      this.hopT = Math.min(1, this.hopT + dt / HOP_TIME);
+      this.playerPos.lerpVectors(this.hopFrom, this.hopTo, this.hopT);
+      if (this.hopT >= 1) {
+        this.hopping = false;
+        this.trial?.onHopLand?.(this.host);
+        this.ctx.audio.playPulse(294, 0.16, 'sine');
+      }
+    }
+  }
+
+  /** Walking on a storybook page: walls block, sliding along them. */
+  private moveOnPage(move: THREE.Vector2): void {
+    const t = this.trial!;
+    const steps = Math.max(1, Math.ceil(move.length() / 0.08));
+    const sx = move.x / steps;
+    const sz = move.y / steps;
+    for (let i = 0; i < steps; i++) {
+      const nx = THREE.MathUtils.clamp(this.playerPos.x + sx, PAPER.minX, PAPER.maxX);
+      const nz = THREE.MathUtils.clamp(this.playerPos.y + sz, PAPER.minZ, PAPER.maxZ);
+      if (!t.blocked(nx, nz)) this.playerPos.set(nx, nz);
+      else if (!t.blocked(nx, this.playerPos.y)) this.playerPos.x = nx;
+      else if (!t.blocked(this.playerPos.x, nz)) this.playerPos.y = nz;
+    }
+  }
+
+  usablePowers(): PowerId[] {
+    return this.page === 'drops' || this.page === 'mirror' ? ['hop'] : [];
   }
 
   resetCurrentLock(): void {
-    if (this.lockIndex === 0) {
+    if (this.trial) {
+      this.showPage();
+      this.ctx.audio.playPulse(210, 0.14);
+      return;
+    }
+    if (this.page === 'torus') {
       this.playerPos.set(-5.5, 0);
       this.torusZ = 0;
-    } else if (this.lockIndex === 1) {
+    } else if (this.page === 'arch') {
       this.playerPos.set(-5.2, 0);
       this.archAngle = 0.25;
       this.keyExtracted = false;
@@ -522,10 +715,11 @@ export class Chamber2D_Flatland implements ChamberController {
 
   triggerGhostHint(): string {
     this.hintIntensity = 1.0;
-    if (this.lockIndex === 0) {
+    if (this.trial) return this.trial.hint();
+    if (this.page === 'torus') {
       return 'INTUITION: Hold Q or E to shift the unseen 3D Torus along Z until its two circle slices fuse into a glowing bridge for your 2D flatworm.';
     }
-    if (this.lockIndex === 1) {
+    if (this.page === 'arch') {
       return 'INTUITION: Rotate the 3D Arch (Q/E) so one cyan circle lands on the trapped key and the other outside; slither into the outer circle and press SPACE to pull the key OVER the wall!';
     }
     return 'INTUITION: A 3D Golden Sphere is dropping through your floor. Coiled at the center as the circle turns GREEN (rising into +Z), HOLD SPACE to ascend off Flatland into 3D!';
@@ -544,7 +738,22 @@ export class Chamber2D_Flatland implements ChamberController {
     if (this.breakoutTimer <= 0) this.applyWatcherCamera();
     const holoGlow = 0.35 + this.hintIntensity * 0.9;
     for (const toy of [this.torusHolo, this.archHolo, this.sphereHolo]) toy.setGlow(this.hintIntensity * 0.8);
-    this.floorMat.uniforms.uVoidHalfX.value = this.lockIndex === 0 ? this.chasmHalfWidth : 0;
+    this.floorMat.uniforms.uVoidHalfX.value = this.page === 'torus' ? this.chasmHalfWidth : 0;
+
+    // Turning to the next page: the world waits until the new sheet has landed
+    if (this.updatePageTurn(dt) || this.shownPage !== this.lockIndex) {
+      if (this.pageTurnT <= 0 && this.shownPage !== this.lockIndex) this.pageTurnT = 0.001;
+      this.flatworm.update(dt, elapsed, this.playerPos.x, this.playerPos.y, 0.09, 0);
+      this.updateEye();
+      return {
+        lockIndex: this.lockIndex,
+        metricText: `TURNING TO PAGE ${this.lockIndex + 1} OF ${PAGES.length}…`,
+        centerPrompt: '',
+        strainLevel: 0.1,
+        warpPulse: 0,
+        controlsOverride: this.trial?.controls,
+      };
+    }
 
     const dx =
       (input.keys.has('KeyD') || input.keys.has('ArrowRight') ? 1 : 0) -
@@ -566,7 +775,37 @@ export class Chamber2D_Flatland implements ChamberController {
     let strain = 0.1;
     let warp = 0;
 
-    if (this.lockIndex === 0) {
+    const trial = this.trial;
+    if (trial) {
+      // A storybook page: the page decides what blocks you; you can hop (if you have the power)
+      this.updateHop(dt, input);
+      if (!this.hopping) this.moveOnPage(move);
+      const step = trial.update(dt, elapsed, input, this.host);
+      const hopY = this.hopping ? Math.sin(this.hopT * Math.PI) * 1.5 : 0;
+      this.flatworm.update(dt, elapsed, this.playerPos.x, this.playerPos.y, 0.09 + hopY, this.hopping ? 0.25 : 0);
+      this.updateEye();
+      if (step.solved) {
+        const next = PAGES[this.lockIndex + 1];
+        const toast =
+          next === 'drops'
+            ? `PAGE ${this.lockIndex + 1} DONE! TRIVIKRAMA GIVES YOU A GIFT…`
+            : next === 'sphere'
+              ? 'LAST PAGE! SOMETHING ROUND IS COMING DOWN FROM ABOVE…'
+              : `PAGE ${this.lockIndex + 1} DONE! TURNING THE PAGE…`;
+        this.completePage(toast);
+      }
+      return {
+        lockIndex: this.lockIndex,
+        metricText: `PAGE ${this.lockIndex + 1} OF ${PAGES.length}\n${step.metric}`,
+        centerPrompt: step.prompt,
+        strainLevel: step.strain ?? 0.1,
+        warpPulse: 0,
+        controlsOverride: trial.controls,
+        activePowers: this.hopping ? ['hop'] : [],
+      };
+    }
+
+    if (this.page === 'torus') {
       // Lock 1: Tune Z-elevation of unseen 3D Vertical Torus until its Z=0 slice forms a walkable bridge!
       this.torusZ = Math.max(-2.9, Math.min(2.9, this.torusZ + qe * 1.85 * dt));
 
@@ -639,15 +878,9 @@ export class Chamber2D_Flatland implements ChamberController {
       centerPrompt = bridgeConnected ? 'TORUS RIM MERGED · SLITHER EAST TO BEACON' : '';
 
       if (this.playerPos.distanceTo(new THREE.Vector2(5.8, 0)) < 0.95) {
-        this.lockIndex = 1;
-        this.playerPos.set(-4.8, 0);
-        this.flatworm.resetPosition(-4.8, 0, 0);
-        this.setActiveLockVisibility();
-        this.ctx.audio.playLockChime(1);
-        this.ctx.notifyLockSolved(0);
-        this.ctx.notifyCenterToast('LOCK I SOLVED · BYPASS THE SEALED 2D VAULT', 2.2);
+        this.completePage('PAGE 2 DONE! THE DONUT WAS YOUR BRIDGE');
       }
-    } else if (this.lockIndex === 1) {
+    } else if (this.page === 'arch') {
       // Lock 2: Rotate unseen 3D Hollow Arch-Tube over a completely sealed 4-wall obsidian square!
       this.archAngle += qe * 1.5 * dt;
 
@@ -696,14 +929,7 @@ export class Chamber2D_Flatland implements ChamberController {
         this.vaultKeyGroup.rotation.y = elapsed * 3.5;
 
         if (this.playerPos.distanceTo(new THREE.Vector2(5.4, 0)) < 1.05) {
-          this.lockIndex = 2;
-          this.playerPos.set(-2.6, 0);
-          this.flatworm.resetPosition(-2.6, 0, 0);
-          this.latchProgress = 0;
-          this.setActiveLockVisibility();
-          this.ctx.audio.playLockChime(2);
-          this.ctx.notifyLockSolved(1);
-          this.ctx.notifyCenterToast('LOCK II SOLVED · SOMETHING DESCENDS FROM ABOVE (+Z)', 2.4);
+          this.completePage('PAGE 4 DONE! ONE STRIDE OVER THE VAULT · TRIVIKRAMA GIVES YOU A GIFT…');
         }
       }
 
@@ -742,7 +968,7 @@ export class Chamber2D_Flatland implements ChamberController {
 
         if (this.breakoutTimer >= 1.9) {
           return {
-            lockIndex: 2,
+            lockIndex: this.lockIndex,
             completed: true,
             strainLevel: 1,
             warpPulse: 1,
@@ -823,7 +1049,7 @@ export class Chamber2D_Flatland implements ChamberController {
         if (this.latchProgress >= 1) {
           this.breakoutTimer = 0.001;
           this.ctx.audio.playBreakoutRiser(2);
-          this.ctx.notifyLockSolved(2);
+          this.ctx.notifyLockSolved(this.lockIndex);
           this.ctx.notifyCenterToast('PEELING OFF FLATLAND · ENTERING 3D HUMAN PERCEPTION!', 1.8);
         }
       }
@@ -896,7 +1122,8 @@ export class Chamber2D_Flatland implements ChamberController {
   /** Everything that exists IN the flat world right now, as the flatworm's eye can meet it. */
   private buildEyeShapes(): FlatShape[] {
     const shapes: FlatShape[] = [];
-    if (this.lockIndex === 0) {
+    if (this.trial) return this.trial.eyeShapes();
+    if (this.page === 'torus') {
       const sliceColor = rgbFromHex(this.bridgeConnected ? 0x34d399 : 0xf5c451, 1.7);
       shapes.push({
         kind: 'haze',
@@ -920,7 +1147,7 @@ export class Chamber2D_Flatland implements ChamberController {
         inside: (x) => Math.abs(x) < this.chasmHalfWidth,
       });
       shapes.push(flatDisk(5.8, 0, 0.84, rgbFromHex(0x10b981, 1.6), 3.5));
-    } else if (this.lockIndex === 1) {
+    } else if (this.page === 'arch') {
       const amber = rgbFromHex(0xd99a3a, 1.05);
       shapes.push(
         flatBox(0, -2.4, 2.5, 0.16, amber),
@@ -1027,23 +1254,17 @@ export class Chamber2D_Flatland implements ChamberController {
 
   /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
   private applyTeamLock(target: number): void {
-    while (this.lockIndex < Math.min(2, target)) {
+    const last = this.meta.lockTitles.length - 1;
+    while (this.lockIndex < Math.min(last, target)) {
       this.lockIndex += 1;
       this.onTeamLock(this.lockIndex);
     }
   }
 
+  /** A teammate solved the page: turn to the next one here too. */
   private onTeamLock(lock: number): void {
-    if (lock === 1) {
-      this.playerPos.set(-4.8, 0);
-      this.flatworm.resetPosition(-4.8, 0, 0);
-    } else if (lock === 2) {
-      this.playerPos.set(-2.6, 0);
-      this.flatworm.resetPosition(-2.6, 0, 0);
-      this.latchProgress = 0;
-    }
-    this.setActiveLockVisibility();
-    this.ctx.audio.playLockChime(lock);
+    this.ctx.audio.playLockChime(Math.min(2, lock));
+    this.pageTurnT = 0.001;
   }
 
   /** Co-op: one paper world: the same donut, the same rainbow arch, the same key. */
@@ -1055,6 +1276,7 @@ export class Chamber2D_Flatland implements ChamberController {
       { key: 'torusZ', kind: 'any', get: () => this.torusZ, set: (v) => (this.torusZ = v as number) },
       { key: 'archAngle', kind: 'any', get: () => this.archAngle, set: (v) => (this.archAngle = v as number) },
       { key: 'keyExtracted', kind: 'max', get: () => this.keyExtracted, set: (v) => (this.keyExtracted = v as boolean) },
+      ...Object.values(this.trials).flatMap((t) => t!.sharedFields()),
     ];
   }
 

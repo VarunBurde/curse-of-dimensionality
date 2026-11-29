@@ -70,8 +70,8 @@ export interface WatcherProfile {
 export interface NaradaLines {
   /** Spoken on the creature card when a stage begins. */
   intro: string;
-  /** Spoken as each of the stage's three locks is solved (the last one is the breakout). */
-  locks: [string, string, string];
+  /** Spoken as each of the stage's locks is solved, in order (the last one is the breakout). */
+  locks: string[];
 }
 
 export interface StageStory {
@@ -246,8 +246,12 @@ export const STAGE_STORIES: StageStory[] = [
       intro:
         'A flat little worm in a flat little world, with an eye like a ruler. Watch the circles, child. Circles are never just circles.',
       locks: [
+        'A ball, a block and a hat, and you knew each one from its slice alone! That is how every flat creature meets our world.',
         'The two islands became one bridge! Something round and upright slid through your floor; you only ever met its slices.',
-        'The key left a vault with no door! One stride, two footprints, joined through height.',
+        'One toy, many shadows! A shadow is what a higher thing looks like when it is pressed flat.',
+        'The key left a vault with no door! One stride, two footprints, joined through height. And now He has lent you a little of His stride…',
+        'Four drops of Gangā, gathered from four prisons no flat creature could open. Hop, little worm, hop!',
+        'Backwards became forwards, not by turning but by flipping through the third direction. Remember this; you will need it again, one dimension up.',
         'His foot is rising, and you are rising with it. Height, little worm! Height!',
       ],
     },
@@ -298,7 +302,11 @@ export const STAGE_STORIES: StageStory[] = [
         'Ah, a human! Tall enough to look down on a worm, small enough to be stuck in a box. Look up, friend. Someone is watching, and He is smiling.',
       locks: [
         'You lifted the ring out of Flatland like a god. Now you know how the worm felt.',
+        'One block, three shadows! From each side it shows a different face. A 3D thing is always more than what one side shows.',
+        'Tiny as a mouse, tall as a tower, just like Hanumān slipping into Laṅkā! To a flatworm you would look like a circle that grows and shrinks.',
+        'Only from one place does the jumble become a lotus. Your two eyes found the one view that makes it whole. Nārāyaṇa!',
         'Left became right without breaking! You turned it through a direction you cannot even point to.',
+        'In through the glass and out again, and not one seal broken! Along W, the walls were never in the way.',
         'Jai Hanumān! One leap along W, and six walls mean nothing.',
       ],
     },

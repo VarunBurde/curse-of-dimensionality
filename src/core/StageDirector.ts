@@ -59,7 +59,8 @@ export class StageDirector {
   }
 
   setLockIndex(lockIndex: number): void {
-    const clamped = Math.max(0, Math.min(2, lockIndex));
+    const last = STAGE_CATALOG[this.currentStageIndex].lockTitles.length - 1;
+    const clamped = Math.max(0, Math.min(last, lockIndex));
     if (clamped !== this.currentLockIndex) {
       this.currentLockIndex = clamped;
       this.hintSystem.resetLockTimer();

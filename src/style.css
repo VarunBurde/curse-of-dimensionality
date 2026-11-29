@@ -1434,3 +1434,176 @@ body.coop-guest #btn-chapters-title {
   padding-left: 18px;
   line-height: 1.6;
 }
+
+.lock-pips {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Superpowers */
+.power-card {
+  max-width: 520px;
+  text-align: center;
+  align-items: center;
+}
+
+.pc-emblem {
+  margin: 10px auto 2px;
+  filter: drop-shadow(0 0 18px rgba(245, 196, 81, 0.65));
+  animation: pc-glow 2.4s ease-in-out infinite;
+}
+
+@keyframes pc-glow {
+  50% { transform: scale(1.08); filter: drop-shadow(0 0 28px rgba(245, 196, 81, 0.95)); }
+}
+
+.pc-giver {
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.7);
+  margin-bottom: 10px;
+}
+
+.pc-what {
+  font-size: 18px;
+  line-height: 1.5;
+  color: #fff;
+  margin: 6px 0 10px;
+}
+
+.pc-why {
+  font-size: 13px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.65);
+  margin: 10px 0 16px;
+}
+
+.pc-key {
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.14em;
+  color: #fde68a;
+}
+
+.pc-key kbd {
+  display: inline-block;
+  min-width: 34px;
+  padding: 4px 10px;
+  margin-left: 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 196, 81, 0.8);
+  background: rgba(245, 196, 81, 0.15);
+  color: #fff;
+  font-size: 18px;
+}
+
+.power-bar {
+  position: absolute;
+  left: 22px;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.power-chip {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 12px 6px 6px;
+  border-radius: 12px;
+  background: rgba(10, 12, 20, 0.72);
+  border: 1px solid rgba(245, 196, 81, 0.55);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #fde68a;
+  backdrop-filter: blur(6px);
+}
+
+.power-chip kbd {
+  min-width: 26px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: rgba(245, 196, 81, 0.2);
+  border: 1px solid rgba(245, 196, 81, 0.7);
+  color: #fff;
+  text-align: center;
+}
+
+.power-chip.active {
+  background: rgba(245, 196, 81, 0.28);
+  box-shadow: 0 0 18px rgba(245, 196, 81, 0.45);
+}
+
+/* "YOUR GOAL" card */
+.goal-card {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 360px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(10, 12, 22, 0.78);
+  border: 1px solid rgba(245, 196, 81, 0.45);
+  border-left: 4px solid #f5c451;
+  backdrop-filter: blur(8px);
+  color: #fff;
+}
+
+.goal-card.hidden {
+  display: none;
+}
+
+.goal-card.goal-new {
+  animation: goal-pop 1.6s ease-out;
+}
+
+@keyframes goal-pop {
+  0% { transform: scale(0.94); box-shadow: 0 0 0 rgba(245, 196, 81, 0); }
+  20% { transform: scale(1.03); box-shadow: 0 0 28px rgba(245, 196, 81, 0.75); }
+  100% { transform: scale(1); box-shadow: 0 0 0 rgba(245, 196, 81, 0); }
+}
+
+.goal-icon {
+  flex: 0 0 34px;
+  filter: drop-shadow(0 0 8px rgba(245, 196, 81, 0.5));
+}
+
+.goal-who {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: rgba(253, 230, 138, 0.85);
+  margin-bottom: 3px;
+}
+
+.goal-text {
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.goal-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  padding: 2px 6px;
+  margin-right: 4px;
+  border-radius: 6px;
+  background: #f5c451;
+  color: #1a1204;
+  vertical-align: 2px;
+}
+
+.goal-how {
+  margin-top: 5px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(226, 232, 240, 0.82);
+}
+
+@media (max-width: 760px) {
+  .goal-how { display: none; }
+  .goal-card { max-width: 240px; }
+}
