@@ -1728,3 +1728,12 @@ body.island-backdrop #title-screen .title-card {
   .guide-name { left: 20px; }
   .guide-text { font-size: 16px; }
 }
+
+.coop-chip small {
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+.coop-chip small.ping-bad {
+  opacity: 1;
+  color: #f87171;
+}

@@ -9,6 +9,16 @@ a divine Watcher from one dimension higher.
 **Play together (up to 3):** on the title screen choose *Play together*, create a room, and send
 your friends the invite link. Players connect directly to each other (WebRTC); there is no server.
 
+On strict networks (mobile data, many school/office Wi-Fi) a direct connection is impossible and
+players need a TURN relay. Get free TURN credentials (e.g. Metered.ca's free tier) and set them as
+repo secrets (used by the deploy workflow) or in a local `.env`:
+
+```bash
+VITE_TURN_URLS="turn:example.metered.live:80,turns:example.metered.live:443?transport=tcp"
+VITE_TURN_USERNAME=...
+VITE_TURN_CREDENTIAL=...
+```
+
 ## Develop
 
 ```bash

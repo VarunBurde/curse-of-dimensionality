@@ -5,8 +5,13 @@ import { SharedField, SharedValue } from '../core/types';
  *
  * Each frame: remote changes are merged in before the stage updates, then whatever this
  * player's update changed is collected and sent. Merge rules depend on the field's kind
- * (see SharedField). A field this player changed in the last moment is "hot": remote values
- * for it are ignored briefly, so two people turning the same dial don't fight every frame.
+ * (see SharedField).
+ *
+ * 'any' fields carry a version number that rises with every change (Lamport-style): a remote
+ * value only replaces yours if it is newer, so a slow link (hundreds of ms) can't drag a dial
+ * back to an old value, and a periodic snapshot taken before your change arrived is ignored.
+ * Equal versions are settled by the host. Patches without versions (an older build in the room)
+ * fall back to a short "hot" window instead.
  */
 const HOT_MS = 350;
 const SEND_EVERY_MS = 66;
@@ -38,11 +43,13 @@ export function mergeForward(local: SharedValue, remote: SharedValue): SharedVal
 }
 
 export type SharedPatch = Record<string, SharedValue>;
+export type SharedVersions = Record<string, number>;
 
 export class SharedWorld {
   private fields = new Map<string, SharedField>();
   private known = new Map<string, string>();
   private hot = new Map<string, number>();
+  private versions = new Map<string, number>();
   private pending: SharedPatch = {};
   private lastSend = 0;
   stage = -1;
@@ -53,17 +60,27 @@ export class SharedWorld {
     this.fields = new Map(fields.map((f) => [f.key, f]));
     this.known.clear();
     this.hot.clear();
+    this.versions.clear();
     this.pending = {};
     for (const f of fields) this.known.set(f.key, encodeShared(f.get()));
   }
 
   /** Merge a patch from another player into this world. */
-  applyRemote(patch: SharedPatch, fromHost: boolean, iAmHost: boolean, now: number): void {
+  applyRemote(patch: SharedPatch, fromHost: boolean, iAmHost: boolean, now: number, versions?: SharedVersions): void {
     for (const [key, remote] of Object.entries(patch)) {
       const field = this.fields.get(key);
       if (!field) continue;
       if (field.kind === 'host' && (iAmHost || !fromHost)) continue;
-      if (field.kind === 'any' && now - (this.hot.get(key) ?? -1e9) < HOT_MS) continue;
+      if (field.kind === 'any') {
+        const rv = versions?.[key];
+        if (rv === undefined) {
+          if (now - (this.hot.get(key) ?? -1e9) < HOT_MS) continue;
+        } else {
+          const lv = this.versions.get(key) ?? 0;
+          if (rv < lv || (rv === lv && !(fromHost && !iAmHost))) continue;
+          this.versions.set(key, rv);
+        }
+      }
       const current = field.get();
       const next = field.kind === 'max' || field.kind === 'lock' ? mergeForward(current, remote) : remote;
       const encoded = encodeShared(next);
@@ -81,6 +98,7 @@ export class SharedWorld {
       if (encoded !== this.known.get(field.key)) {
         this.known.set(field.key, encoded);
         this.hot.set(field.key, now);
+        if (field.kind === 'any') this.versions.set(field.key, (this.versions.get(field.key) ?? 0) + 1);
         this.pending[field.key] = v;
       }
     }
@@ -88,6 +106,15 @@ export class SharedWorld {
     this.lastSend = now;
     const out = this.pending;
     this.pending = {};
+    return out;
+  }
+
+  /** Version numbers of the given keys (send alongside a patch or snapshot). */
+  versionsOf(patch: SharedPatch): SharedVersions {
+    const out: SharedVersions = {};
+    for (const key of Object.keys(patch)) {
+      if (this.fields.get(key)?.kind === 'any') out[key] = this.versions.get(key) ?? 0;
+    }
     return out;
   }
 

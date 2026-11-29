@@ -53,4 +53,41 @@ describe('SharedWorld (one world for every player)', () => {
     a.w.applyRemote({ gravity: 0.9 }, false, false, 2000); // later, theirs wins
     expect(a.state.gravity).toBe(0.9);
   });
+
+  it('a newer change always wins, however slow the link', () => {
+    const host = world({ dial: 'any' });
+    const guest = world({ dial: 'any' });
+    // The host's snapshot is taken before the guest's change reaches it…
+    const stale = host.w.snapshot();
+    const staleVer = host.w.versionsOf(stale);
+    guest.state.dial = 0.7;
+    const patch = guest.w.collectLocal(false, 1000)!;
+    // …and arrives at the guest seconds later: ignored, the guest's newer value stays
+    guest.w.applyRemote(stale, true, false, 5000, staleVer);
+    expect(guest.state.dial).toBe(0.7);
+    host.w.applyRemote(patch, false, true, 5000, guest.w.versionsOf(patch));
+    expect(host.state.dial).toBe(0.7);
+    // The host turns it afterwards: newer, so the guest takes it
+    host.state.dial = -0.2;
+    const p2 = host.w.collectLocal(true, 6000)!;
+    guest.w.applyRemote(p2, true, false, 6100, host.w.versionsOf(p2));
+    expect(guest.state.dial).toBe(-0.2);
+  });
+
+  it('when two players change it at once, the host settles it', () => {
+    const host = world({ dial: 'any' });
+    const a = world({ dial: 'any' });
+    const b = world({ dial: 'any' });
+    a.state.dial = 1;
+    b.state.dial = 2;
+    const pa = a.w.collectLocal(false, 1000)!;
+    const pb = b.w.collectLocal(false, 1000)!;
+    host.w.applyRemote(pa, false, true, 1100, a.w.versionsOf(pa));
+    host.w.applyRemote(pb, false, true, 1100, b.w.versionsOf(pb)); // same version: first one kept
+    a.w.applyRemote(pb, false, false, 1100, b.w.versionsOf(pb));
+    b.w.applyRemote(pa, false, false, 1100, a.w.versionsOf(pa));
+    const snap = host.w.snapshot();
+    for (const g of [a, b]) g.w.applyRemote(snap, true, false, 4000, host.w.versionsOf(snap));
+    expect([host.state.dial, a.state.dial, b.state.dial]).toEqual([1, 1, 1]);
+  });
 });

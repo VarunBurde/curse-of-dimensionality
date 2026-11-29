@@ -73,7 +73,8 @@ export class CoopCompanions {
       }
       comp.target.set(f.pos[0], f.pos[1], f.pos[2]);
       const before = comp.pos.clone();
-      comp.pos.lerp(comp.target, Math.min(1, dt * 10));
+      // Targets are already smooth (played back from a buffer); this only softens tiny steps
+      comp.pos.lerp(comp.target, Math.min(1, dt * 30));
       comp.update(dt, elapsed, comp.pos, comp.pos.distanceTo(before) / Math.max(0.001, dt));
     }
     for (const [id, comp] of this.companions) {

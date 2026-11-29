@@ -31,7 +31,7 @@ import { PowerSet } from './core/Powers';
 import { SOLO } from './core/TeamParts';
 import { PowerCard } from './ui/PowerCard';
 import { CoopCompanions } from './net/CoopCompanions';
-import { SharedPatch, SharedWorld } from './net/SharedWorld';
+import { SharedPatch, SharedVersions, SharedWorld } from './net/SharedWorld';
 import { CoopLobby } from './ui/CoopLobby';
 import { Overworld } from './overworld/Overworld';
 import { GuideDialog, GuideOption } from './ui/GuideDialog';
@@ -132,12 +132,13 @@ class CurseOfDimensionalityApp {
   private lastWaitToast = 0;
   /** The shared world of the current stage (same donut, same dials, same locks for everyone). */
   private sharedWorld = new SharedWorld();
-  private remotePatches: { stage: number; patch: SharedPatch; fromHost: boolean }[] = [];
+  private remotePatches: { stage: number; patch: SharedPatch; fromHost: boolean; versions?: SharedVersions }[] = [];
   private lastFullSnapshot = 0;
   /** Guests run the world on the host's clock, so self-moving things move in step. */
   private clockOffset = 0;
   /** Guest: when we first noticed being on a different stage from the host. */
   private outOfSyncSince = 0;
+  private joinTimer: number | undefined;
   private cartesianBtnEl: HTMLElement | null;
   private povBtnEl: HTMLElement | null;
   private lastPovLabel = '';
@@ -259,9 +260,18 @@ class CurseOfDimensionalityApp {
     this.wireCoop(this.coop);
     this.lobby.showRoom(this.coop.roomCode, false);
     this.renderRoster();
+    const session = this.coop;
+    this.joinTimer = window.setTimeout(() => {
+      if (this.coop === session && !session.host) {
+        this.lobby.setStatus(
+          `Still looking for room ${session.roomCode}… Check the code, and make sure your friend still has the room open on their screen.`
+        );
+      }
+    }, 20000);
   }
 
   private leaveRoom(): void {
+    window.clearTimeout(this.joinTimer);
     if (!this.coop) return;
     this.coop.leave();
     this.coop = null;
@@ -284,15 +294,22 @@ class CurseOfDimensionalityApp {
       this.renderRoster();
       if (!session.isHost) {
         const host = session.friends.find((p) => p.isHost);
-        this.lobby.setStatus(host ? `Connected to ${host.name}'s room. Waiting for them to start…` : 'Connecting…');
+        const others = session.friends.map((p) => p.name).join(' and ');
+        this.lobby.setStatus(
+          host
+            ? `Connected to ${host.name}'s room. Waiting for them to start…`
+            : others
+              ? `Connected to ${others}, but not to the room's host yet. If this lasts, ask the host to check the room is still open (or make a new room).`
+              : 'Connecting…'
+        );
       } else {
         this.lobby.setStatus(`${session.friends.length + 1} / 3 players here. Start whenever you're ready.`);
       }
     };
     session.onStageCommand = (cmd) => this.applyStageCommand(cmd);
-    session.onWorldPatch = (stage, patch, fromHost) => this.remotePatches.push({ stage, patch, fromHost });
+    session.onWorldPatch = (stage, patch, fromHost, versions) => this.remotePatches.push({ stage, patch, fromHost, versions });
     session.onPeerJoined = (peerId) => {
-      if (this.director.isRunActive()) session.publishWorld(this.sharedWorld.stage, this.sharedWorld.snapshot(), peerId);
+      if (this.director.isRunActive()) this.publishSnapshot(session, peerId);
     };
     session.onAdvanceRequest = (stage) => {
       if (this.director.getCurrentStageIndex() === stage && this.director.isRunActive()) this.completeStage();
@@ -302,10 +319,20 @@ class CurseOfDimensionalityApp {
       this.lobby.setStatus('That room is full (3 players). Ask your friends to make another one.');
       this.leaveRoom();
     };
+    session.onConnectFailed = (message) => {
+      if (this.coop !== session) return;
+      this.lobby.setStatus(message);
+      if (this.director.isRunActive()) this.hud.showHintBanner(message, 8);
+    };
     session.onHostLeft = () => {
       this.hud.showHintBanner('The host left the room. You can keep playing on your own.', 6);
       this.leaveRoom();
     };
+  }
+
+  private publishSnapshot(session: CoopSession, target?: string): void {
+    const snap = this.sharedWorld.snapshot();
+    session.publishWorld(this.sharedWorld.stage, snap, this.sharedWorld.versionsOf(snap), target);
   }
 
   private applyStageCommand(cmd: StageCommand): void {
@@ -812,8 +839,9 @@ class CurseOfDimensionalityApp {
   private followHostClock(dt: number): void {
     const host = this.coop?.host;
     if (!host || !host.t) return;
-    // The host's last report is a few frames old by now; nudge gently toward it (no visible jumps)
-    const target = host.t + (performance.now() - host.lastSeen) / 1000 - this.elapsed;
+    // The host's last report is a few frames old by now, and took half a round trip to arrive;
+    // nudge gently toward where their clock is now (no visible jumps)
+    const target = host.t + (performance.now() - host.lastSeen + host.rtt / 2) / 1000 - this.elapsed;
     const diff = target - this.clockOffset;
     this.clockOffset += Math.abs(diff) > 2 ? diff : diff * Math.min(1, dt * 2);
   }
@@ -1003,7 +1031,7 @@ class CurseOfDimensionalityApp {
       if (this.coop) {
         const iAmHost = this.coop.isHost;
         for (const msg of this.remotePatches) {
-          if (msg.stage === this.sharedWorld.stage) this.sharedWorld.applyRemote(msg.patch, msg.fromHost, iAmHost, now);
+          if (msg.stage === this.sharedWorld.stage) this.sharedWorld.applyRemote(msg.patch, msg.fromHost, iAmHost, now, msg.versions);
         }
         this.remotePatches = [];
       }
@@ -1016,10 +1044,10 @@ class CurseOfDimensionalityApp {
       );
       if (this.coop && this.director.isRunActive()) {
         const patch = this.sharedWorld.collectLocal(this.coop.isHost, now);
-        if (patch) this.coop.publishWorld(this.sharedWorld.stage, patch);
+        if (patch) this.coop.publishWorld(this.sharedWorld.stage, patch, this.sharedWorld.versionsOf(patch));
         if (this.coop.isHost && now - this.lastFullSnapshot > 3000) {
           this.lastFullSnapshot = now;
-          this.coop.publishWorld(this.sharedWorld.stage, this.sharedWorld.snapshot());
+          this.publishSnapshot(this.coop);
         }
       }
       this.skyStatue?.update(this.elapsed);
@@ -1087,7 +1115,7 @@ class CurseOfDimensionalityApp {
       this.updateJobs();
       coopChamber.setTeamSize?.(this.teamSize);
       this.checkTeamBreakout(now);
-      const sameStage = this.coop.friends.filter((f) => f.stage === stage && f.pos);
+      const sameStage = this.coop.smoothedFriends(now).filter((f) => f.stage === stage && f.pos);
       this.companions.update(dt, this.elapsed, sameStage);
       coopChamber.setCoopFriends?.(sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0 })));
       if (now - this.lastRosterRender > 1000) {

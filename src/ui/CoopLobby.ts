@@ -98,7 +98,9 @@ export class CoopLobby {
       (p) =>
         `<span><span class="dot" style="background:${p.color}"></span>${escapeHtml(p.name)}${
           jobTitles?.get(p.id) ? ` <i>${escapeHtml(jobTitles.get(p.id)!)}</i>` : ''
-        }${p.ready >= 0 && p.ready === p.stage ? ' ✓' : ''}</span>`
+        }${p.ready >= 0 && p.ready === p.stage ? ' ✓' : ''}${
+          p.id !== 'self' && p.rtt > 0 ? ` <small class="${p.rtt > 400 ? 'ping-bad' : ''}">${Math.round(p.rtt)}ms</small>` : ''
+        }</span>`
     );
     this.chip.innerHTML = `CO-OP · ${escapeHtml(roomCode)} · ${parts.join(' ')}`;
   }
