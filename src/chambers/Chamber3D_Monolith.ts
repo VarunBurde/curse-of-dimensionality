@@ -12,6 +12,10 @@ import {
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { loadPBRSet, loadStudioEnvironment } from '../render/Environment';
 import { WBlinkFx } from '../entities/WBlink';
+import { isMyPart, myPartsLabel, partColourHex, partName, SOLO, TeamInfo } from '../core/TeamParts';
+import { TempleHost } from './temple/TempleTrial';
+import { TempleBells } from './temple/TempleBells';
+import { SuryaMirrors } from './temple/SuryaMirrors';
 
 /** Human interpupillary distance (6.4 cm) scaled to this chamber's ~2 m tall human. */
 const EYE_SEPARATION = 0.077;
@@ -33,14 +37,16 @@ import {
 
 export type PerspectiveMode3D = 'human_pov' | 'third_person' | 'higher_being';
 
-// ---- The seven locks of the temple, in order ----
+// ---- The nine locks of the temple, in order ----
 const L_FLAT = 0; // Human over Flatland (central hall)
 const L_BLOCK = 1; // One Block, Three Holes (east wing)
 const L_RING = 2; // Rāma's Ring: tiny & giant (west wing)
 const L_PICTURE = 3; // The Hidden Picture (north court)
-const L_CRYSTAL = 4; // Left becomes right through W (central hall)
-const L_BOXES = 5; // The Sealed Boxes: W-Blink (south court)
-const L_BREAKOUT = 6; // Hanumān's leap (the sealed cube in the hall)
+const L_BELLS = 4; // Temple Bells (north-west court, through the north court's west gate)
+const L_CRYSTAL = 5; // Left becomes right through W (central hall)
+const L_BOXES = 6; // The Sealed Boxes: W-Blink (south court)
+const L_MIRRORS = 7; // Surya's Mirrors (south-east court, through the south court's east gate)
+const L_BREAKOUT = 8; // Hanumān's leap (the sealed cube in the hall)
 
 type Rect = { x0: number; x1: number; z0: number; z1: number };
 const rect = (x0: number, x1: number, z0: number, z1: number): Rect => ({ x0, x1, z0, z1 });
@@ -66,8 +72,11 @@ const WINGS: Wing[] = [
   { title: 'RĀMA’S RING', door: rect(-9.9, -7.0, -1.2, 1.2), area: rect(-22.2, -9.6, -5.4, 5.4), opensAt: L_RING, gate: [-9, 0], along: 'x' },
   { title: 'THE HIDDEN PICTURE', door: rect(-1.2, 1.2, -9.9, -7.0), area: rect(-8.4, 8.4, -22.2, -9.6), opensAt: L_PICTURE, gate: [0, -9], along: 'z' },
   { title: 'THE SEALED BOXES', door: rect(-1.2, 1.2, 7.0, 9.9), area: rect(-8.4, 8.4, 9.6, 22.2), opensAt: L_BOXES, gate: [0, 9], along: 'z' },
+  // The corner courts, reached through the side walls of the north and south courts
+  { title: 'TEMPLE BELLS', door: rect(-9.9, -8.1, -17.7, -15.3), area: rect(-23.4, -9.6, -23.4, -6.6), opensAt: L_BELLS, gate: [-9, -16.5], along: 'x' },
+  { title: 'SURYA’S MIRRORS', door: rect(8.1, 9.9, 15.3, 17.7), area: rect(9.6, 23.4, 6.6, 23.4), opensAt: L_MIRRORS, gate: [9, 16.5], along: 'x' },
 ];
-const LOCK_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const LOCK_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 
 // ---- Lock II: One Block, Three Holes ----
 const BLOCK_R = 0.36;
@@ -358,7 +367,17 @@ export class Chamber3D_Monolith implements ChamberController {
   private blinkValid = false;
   private blinkBox = -1;
 
-  // Lock VII: Hermetic 6-sided Obsidian Cube + Rotating 4D Tesseract Hyper-Corridor!
+  /** Co-op parts: each player's box/bells/mirror (in their colour). */
+  private boxPartMats: THREE.LineBasicMaterial[] = [];
+  private boxPartRings: THREE.Mesh[] = [];
+  private team: TeamInfo = SOLO;
+  private teamKey = '';
+
+  // Lock V: Temple Bells · Lock VIII: Surya's Mirrors (each in its own module)
+  private bells!: TempleBells;
+  private mirrors!: SuryaMirrors;
+
+  // Lock IX: Hermetic 6-sided Obsidian Cube + Rotating 4D Tesseract Hyper-Corridor!
   private sealedWallsGroup = new THREE.Group();
   private obsidianCageMat!: THREE.MeshStandardMaterial;
   private tesseractData = generateTesseract4D(1.55);
@@ -457,6 +476,9 @@ export class Chamber3D_Monolith implements ChamberController {
     this.gates = [];
     this.fragments = [];
     this.lamps = [];
+    this.boxPartMats = [];
+    this.boxPartRings = [];
+    this.teamKey = '';
     this.holeRims = [];
     this.holePanes = [];
     this.silhouettes = [];
@@ -633,6 +655,10 @@ export class Chamber3D_Monolith implements ChamberController {
     this.buildRingTrial(marbleMat, brassMat);
     this.buildPictureTrial();
     this.buildBoxesTrial(brassMat);
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.72, metalness: 0 });
+    this.bells = new TempleBells(woodMat, brassMat);
+    this.mirrors = new SuryaMirrors(marbleMat, brassMat, this.stoneMat);
+    this.root.add(this.bells.group, this.mirrors.group);
 
     // ---- Lock V: Chiral Crystal, 4D XW Rotation Well, Right-Handed Vault Receptacle ----
     this.crystalMat = new THREE.MeshStandardMaterial({
@@ -801,6 +827,8 @@ export class Chamber3D_Monolith implements ChamberController {
     addFloor(-24, -9, -6, 6);
     addFloor(-9, 9, -24, -9);
     addFloor(-9, 9, 9, 24);
+    addFloor(-24, -9, -24, -6); // bell court
+    addFloor(9, 24, 6, 24); // Surya's court
 
     // Low stone walls around everything (gaps where the gates are)
     const wall = (x0: number, z0: number, x1: number, z1: number) => {
@@ -834,12 +862,20 @@ export class Chamber3D_Monolith implements ChamberController {
       wall(9 * s, 6, 24 * s, 6);
       wall(24 * s, -6, 24 * s, 6);
     }
-    // North and south courts
-    for (const s of [1, -1]) {
-      wall(-9, 9 * s, -9, 24 * s);
-      wall(9, 9 * s, 9, 24 * s);
-      wall(-9, 24 * s, 9, 24 * s);
-    }
+    // North and south courts (with gateways into the corner courts)
+    wall(-9, 9, -9, 24);
+    wall(9, 9, 9, 16.5 - G);
+    wall(9, 16.5 + G, 9, 24);
+    wall(-9, 24, 9, 24);
+    wall(-9, -9, -9, -16.5 + G);
+    wall(-9, -16.5 - G, -9, -24);
+    wall(9, -9, 9, -24);
+    wall(-9, -24, 9, -24);
+    // The corner courts: the bells (north-west) and Surya's mirrors (south-east)
+    wall(-24, -24, -9, -24);
+    wall(-24, -24, -24, -6);
+    wall(24, 6, 24, 24);
+    wall(9, 24, 24, 24);
 
     // Pillars at the far corners of each wing, and a warm lamp light in each
     const pillarGeo = new THREE.BoxGeometry(1.1, 7.5, 1.1);
@@ -852,6 +888,8 @@ export class Chamber3D_Monolith implements ChamberController {
       [8, -23],
       [-8, 23],
       [8, 23],
+      [-23, -23],
+      [23, 23],
     ];
     for (const [x, z] of pillarPositions) {
       const p = new THREE.Mesh(pillarGeo, wallMat);
@@ -1212,7 +1250,6 @@ export class Chamber3D_Monolith implements ChamberController {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const edgeMat = new THREE.LineBasicMaterial({ color: 0xffd36b });
     const sealMat = new THREE.MeshStandardMaterial({ color: 0xffd36b, emissive: 0xffa53a, emissiveIntensity: 0.8, metalness: 1, roughness: 0.25 });
     const clay = new THREE.MeshStandardMaterial({ color: 0xb4532a, roughness: 0.8 });
     for (let i = 0; i < BOXES.length; i++) {
@@ -1220,9 +1257,19 @@ export class Chamber3D_Monolith implements ChamberController {
       const glass = new THREE.Mesh(new THREE.BoxGeometry(BOX_SIZE, BOX_SIZE, BOX_SIZE), glassMat);
       glass.position.set(c.x, BOX_SIZE / 2, c.z);
       glass.renderOrder = 2;
+      // Edges and a floor ring in the colour of the player whose box it is (co-op parts)
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0xffd36b });
+      this.boxPartMats.push(edgeMat);
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(BOX_SIZE, BOX_SIZE, BOX_SIZE)), edgeMat);
       edges.position.copy(glass.position);
-      this.root.add(glass, edges);
+      const partRing = new THREE.Mesh(
+        new THREE.RingGeometry(BOX_OUTER + 0.15, BOX_OUTER + 0.4, 4, 1, Math.PI / 4),
+        new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false })
+      );
+      partRing.rotation.x = -Math.PI / 2;
+      partRing.position.set(c.x, 0.03, c.z);
+      this.boxPartRings.push(partRing);
+      this.root.add(glass, edges, partRing);
       // A golden seal on each side: sealed on all six faces
       for (const [nx, ny, nz] of [
         [1, 0, 0],
@@ -1307,9 +1354,12 @@ export class Chamber3D_Monolith implements ChamberController {
     if (this.lockIndex === L_BREAKOUT) return x >= -3.6 && x <= 3.6 && z >= -6.0 && z <= 1.1;
     // Inside places (only reachable the special way: tiny through the mouse door, or by W-Blink)
     if (this.isTiny() && this.inTinyOnlyPlace(x, z)) return true;
-    if (this.boxAt(x, z) >= 0) return true;
+    // A sealed box: only its owner can blink in (co-op parts); once inside you can move about
+    const box = this.boxAt(x, z);
+    if (box >= 0) return isMyPart(box, this.team) || this.boxAt(this.playerPos.x, this.playerPos.z) === box;
     // Solid things
     if (inRect(ROOM_OBSTACLE, x, z) || inRect(ALTAR_OBSTACLE, x, z) || inRect(STAND_OBSTACLE, x, z)) return false;
+    if (this.bells.isSolid(x, z) || this.mirrors.isSolid(x, z)) return false;
     for (const c of BOXES) if (inRect(rect(c.x - BOX_OUTER, c.x + BOX_OUTER, c.z - BOX_OUTER, c.z + BOX_OUTER), x, z)) return false;
     if (inRect(HUB, x, z)) return true;
     for (let i = 0; i < WINGS.length; i++) {
@@ -1390,9 +1440,11 @@ export class Chamber3D_Monolith implements ChamberController {
     } else if (lock === L_PICTURE) {
       this.ramaState = 2;
       this.ramaMine = false;
-    } else if (lock === L_CRYSTAL) {
+    } else if (lock === L_BELLS) {
       this.pictureSolved = true;
       this.releaseForcedView();
+    } else if (lock === L_CRYSTAL) {
+      this.bells.markSolved();
     } else if (lock === L_BOXES) {
       this.lock2Done = true;
       this.holdingCrystal = false;
@@ -1401,7 +1453,11 @@ export class Chamber3D_Monolith implements ChamberController {
       this.updateCrystalChiralityGeometry();
       this.crystalGroup.position.set(5.2, 1.1, -2.5);
       this.ctx.grantPower('blink');
+    } else if (lock === L_MIRRORS) {
+      this.lampState = [2, 2, 2];
+      this.lampsMine.clear();
     } else if (lock === L_BREAKOUT) {
+      this.mirrors.markSolved();
       this.lampState = [2, 2, 2];
       this.lampsMine.clear();
       this.sizeMode = 'normal';
@@ -1414,6 +1470,46 @@ export class Chamber3D_Monolith implements ChamberController {
       this.camYaw = 0;
       this.camPitch = 0.08;
     }
+  }
+
+  /** What the trial modules need to know about the human and the team. */
+  private templeHost(): TempleHost {
+    return {
+      ctx: this.ctx,
+      player: this.playerPos,
+      sizeScale: this.sizeScale,
+      team: this.team,
+      hintIntensity: this.hintIntensity,
+    };
+  }
+
+  // ---- Co-op parts ----
+  setTeam(team: TeamInfo): void {
+    this.team = team;
+  }
+
+  freeTeamPlay(): boolean {
+    return this.lockIndex === L_BELLS || this.lockIndex === L_BOXES || this.lockIndex === L_MIRRORS;
+  }
+
+  teamPart(): string | null {
+    if (this.lockIndex === L_BELLS) return this.bells.teamPart(this.team);
+    if (this.lockIndex === L_MIRRORS) return this.mirrors.teamPart(this.team);
+    if (this.lockIndex === L_BOXES)
+      return `W-Blink into ${myPartsLabel(BOXES.length, this.team, 'box')}, take its lamp, and bring it to the brass stand. Every box needs its own player!`;
+    return null;
+  }
+
+  /** Colour each player's boxes (bells and mirrors colour themselves). */
+  private paintParts(): void {
+    const key = `${this.team.size}:${this.team.rank}:${this.team.colours.join()}`;
+    if (key === this.teamKey) return;
+    this.teamKey = key;
+    this.boxPartMats.forEach((m, i) => m.color.setHex(this.team.size > 1 ? partColourHex(i, this.team) : 0xffd36b));
+    this.boxPartRings.forEach((r, i) => {
+      (r.material as THREE.MeshBasicMaterial).color.setHex(partColourHex(i, this.team));
+      r.visible = this.team.size > 1;
+    })
   }
 
   private releaseForcedView(): void {
@@ -1508,11 +1604,19 @@ export class Chamber3D_Monolith implements ChamberController {
       this.xwAngle = 0;
       this.crystalGroup.position.set(-5.2, 1.1, -2.5);
       this.updateCrystalChiralityGeometry();
+    } else if (lock === L_BELLS) {
+      this.bells.reset();
+      this.playerPos.set(-11.2, 0, -16.5);
+      this.camYaw = Math.PI / 2;
     } else if (lock === L_BOXES) {
       this.lampState = this.lampState.map((s) => (s === 2 ? 2 : 0));
       this.lampsMine.clear();
       this.playerPos.set(0, 0, 10.6);
       this.camYaw = Math.PI;
+    } else if (lock === L_MIRRORS) {
+      this.mirrors.reset();
+      this.playerPos.set(10.9, 0, 16.5);
+      this.camYaw = -Math.PI / 2;
     } else {
       this.tesseractPhase = 0.15;
       this.wShiftProgress = 0;
@@ -1535,6 +1639,10 @@ export class Chamber3D_Monolith implements ChamberController {
         return 'INTUITION: The ring is inside the little room with the tiny mouse door. Press [Z] to become tiny, walk in, pick it up [SPACE], walk out, press [Z] again, then [X] to become a giant and put it on the high lotus altar [SPACE].';
       case L_PICTURE:
         return 'INTUITION: The floating golden pieces make a picture, but only from ONE spot. Stand on each pair of golden footprints and turn slowly (← → or drag). When the pieces join into a flower, hold still!';
+      case L_BELLS:
+        return this.bells.hint(this.templeHost());
+      case L_MIRRORS:
+        return this.mirrors.hint(this.templeHost());
       case L_CRYSTAL:
         return 'INTUITION: Pick up the left-handed cyan crystal [SPACE], carry it to the purple 4D well in the middle [SPACE], hold [E] to turn it 180° through W into a right-handed green crystal, then put it in the green frame on the east side.';
       case L_BOXES:
@@ -1713,6 +1821,17 @@ export class Chamber3D_Monolith implements ChamberController {
     } else if (lock === L_PICTURE) {
       ({ metricText, centerPrompt } = this.updatePictureTrial(dt, elapsed));
       strain = 0.1 + this.alignCloseness * 0.3;
+    } else if (lock === L_BELLS || lock === L_MIRRORS) {
+      const trial = lock === L_BELLS ? this.bells : this.mirrors;
+      const step = trial.update(dt, elapsed, input, this.templeHost());
+      metricText = step.metricText;
+      centerPrompt = step.centerPrompt;
+      if (step.reaching) handPose = 'reach_down';
+      strain = step.strain ?? strain;
+      if (step.solved) {
+        if (lock === L_BELLS) this.solveLock(L_BELLS, 'LOCK V SOLVED · THE BELLS SING! BACK TO THE HALL: THE CRYSTAL AWAITS');
+        else this.solveLock(L_MIRRORS, 'LOCK VIII SOLVED · THE LOTUS LAMP SHINES · BACK TO THE HALL: HANUMĀN IS WAITING');
+      }
     } else if (lock === L_CRYSTAL) {
       // Lock V: 4D Chirality Reversal (Left-Handed det=-1 -> XW 180° flip -> Right-Handed det=+1!)
       this.wellRing.rotation.z = elapsed * 0.8;
@@ -1749,7 +1868,7 @@ export class Chamber3D_Monolith implements ChamberController {
           } else if (distLock < 2.0) {
             if (isRightHanded) {
               this.holdingCrystal = false;
-              this.solveLock(L_CRYSTAL, 'LOCK V SOLVED · HANUMĀN GIVES YOU THE W-BLINK · THE SOUTH GATE OPENS');
+              this.solveLock(L_CRYSTAL, 'LOCK VI SOLVED · HANUMĀN GIVES YOU THE W-BLINK · THE SOUTH GATE OPENS');
             } else {
               this.ctx.audio.playErrorThud();
               this.ctx.notifyCenterToast(
@@ -2230,7 +2349,7 @@ export class Chamber3D_Monolith implements ChamberController {
     }
 
     if (this.alignHold >= 1.0) {
-      this.solveLock(L_PICTURE, 'LOCK IV SOLVED · A LOTUS! BACK TO THE HALL: THE CRYSTAL AWAITS');
+      this.solveLock(L_PICTURE, 'LOCK IV SOLVED · A LOTUS! THE BELL COURT OPENS (WEST GATE OF THIS COURT)');
       return { metricText: '', centerPrompt: '' };
     }
 
@@ -2263,10 +2382,16 @@ export class Chamber3D_Monolith implements ChamberController {
       hit = this.playerPos.clone().addScaledVector(flat, reach);
     }
     hit.y = 0;
-    // Aim near a sealed box and the ring jumps inside it (easier for small hands)
-    if (this.boxAt(this.playerPos.x, this.playerPos.z) < 0) {
-      for (const c of BOXES) {
-        if (Math.hypot(hit.x - c.x, hit.z - c.z) < 2.3) hit.set(c.x, 0, c.z);
+    // Aim near your sealed box and the ring jumps inside it (easier for small hands)
+    if (this.lockIndex === L_BOXES && this.boxAt(this.playerPos.x, this.playerPos.z) < 0) {
+      BOXES.forEach((c, i) => {
+        if (isMyPart(i, this.team) && Math.hypot(hit!.x - c.x, hit!.z - c.z) < 2.3) hit!.set(c.x, 0, c.z);
+      });
+    }
+    // …and near the island in Surya's pool
+    if (this.lockIndex === L_MIRRORS) {
+      for (const snap of this.mirrors.blinkSnaps(this.templeHost())) {
+        if (Math.hypot(hit.x - snap.x, hit.z - snap.z) < 2.3) hit.set(snap.x, 0, snap.z);
       }
     }
     this.blinkTarget.copy(hit);
@@ -2328,7 +2453,7 @@ export class Chamber3D_Monolith implements ChamberController {
       this.ctx.audio.playPulse(792, 0.24, 'sine');
       const left = this.lampState.filter((x) => x !== 2).length;
       if (left === 0) {
-        this.solveLock(L_BOXES, 'LOCK VI SOLVED · ALL THREE LAMPS ARE LIT · RETURN TO THE HALL…');
+        this.solveLock(L_BOXES, 'LOCK VII SOLVED · ALL THREE LAMPS ARE LIT · SURYA’S COURT OPENS (EAST GATE OF THIS COURT)');
         return { metricText: '', centerPrompt: '', handPose };
       }
       this.ctx.notifyCenterToast(`THE LAMP IS LIT ON THE STAND! ${left} MORE TO FIND`, 2.0);
@@ -2346,8 +2471,12 @@ export class Chamber3D_Monolith implements ChamberController {
       centerPrompt = distStand < 2.0 ? 'PRESS [SPACE] TO PUT YOUR LAMPS ON THE STAND' : 'BRING THE LAMPS TO THE BRASS STAND BY THE GATE';
     } else if (!has) {
       centerPrompt = 'THE LAMPS ARE SEALED IN GLASS BOXES WITH NO DOORS';
+    } else if (this.blinkBox >= 0 && !isMyPart(this.blinkBox, this.team)) {
+      centerPrompt = `THAT IS THE ${partName(this.blinkBox, this.team)} PLAYER’S BOX · AIM AT YOUR OWN COLOUR`;
     } else if (this.blinkBox >= 0 && this.lampState[this.blinkBox] === 0) {
       centerPrompt = 'THE GOLDEN RING IS INSIDE A BOX · PRESS [F] TO W-BLINK IN!';
+    } else if (this.team.size > 1) {
+      centerPrompt = `YOUR PART: ${myPartsLabel(BOXES.length, this.team, 'box').toUpperCase()} · AIM THE RING INSIDE IT, THEN PRESS [F]`;
     } else {
       centerPrompt = 'TURN UNTIL THE GOLDEN RING ON THE FLOOR IS INSIDE A BOX, THEN PRESS [F]';
     }
@@ -2359,6 +2488,10 @@ export class Chamber3D_Monolith implements ChamberController {
   // ======================= THE TEMPLE EACH FRAME =======================
 
   private updateTemple(dt: number, elapsed: number): void {
+    const host = this.templeHost();
+    this.bells.animate(dt, elapsed, host);
+    this.mirrors.animate(dt, elapsed, host);
+    this.paintParts();
     // (Gates stay open after their trial; all close when the cube seals you in for the breakout.)
     for (let i = 0; i < this.gates.length; i++) {
       const g = this.gates[i];
@@ -2425,7 +2558,12 @@ export class Chamber3D_Monolith implements ChamberController {
         return null;
       case L_PICTURE:
         return p.z > -8 ? v(0, -9) : null;
+      case L_BELLS:
+        return this.bells.objective(this.templeHost());
+      case L_MIRRORS:
+        return this.mirrors.objective(this.templeHost());
       case L_CRYSTAL:
+        if (p.x < -9.3) return v(-9.2, -16.5);
         if (p.z < -7.5) return v(0, -7);
         if (this.crystalInWell || this.holdingCrystal) {
           return this.xwAngle > 2.85 ? v(5.2, -2.5) : v(0, -2.5);
@@ -2434,7 +2572,7 @@ export class Chamber3D_Monolith implements ChamberController {
       case L_BOXES: {
         if (p.z < 8) return v(0, 9);
         if (this.lampsMine.size > 0 && this.boxAt(p.x, p.z) < 0) return v(LAMP_STAND.x, LAMP_STAND.z);
-        const next = this.lampState.findIndex((st) => st === 0);
+        const next = this.lampState.findIndex((st, i) => st === 0 && isMyPart(i, this.team));
         return next >= 0 && this.boxAt(p.x, p.z) < 0 ? v(BOXES[next].x, BOXES[next].z) : null;
       }
       default:
@@ -2548,6 +2686,8 @@ export class Chamber3D_Monolith implements ChamberController {
       { key: 'xwAngle', kind: 'any', get: () => this.xwAngle, set: (v) => (this.xwAngle = v as number) },
       { key: 'lampState', kind: 'max', get: () => [...this.lampState], set: (v) => (this.lampState = [...(v as number[])]) },
       { key: 'tesseractPhase', kind: 'any', get: () => this.tesseractPhase, set: (v) => (this.tesseractPhase = v as number) },
+      ...this.bells.sharedFields(),
+      ...this.mirrors.sharedFields(),
     ];
   }
 

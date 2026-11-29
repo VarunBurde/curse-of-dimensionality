@@ -28,6 +28,7 @@ const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
 import { CoopSession, PLAYER_COLORS, StageCommand, normaliseRoomCode } from './net/CoopSession';
 import { blockedKeys, jobInfo, jobsFor } from './core/Roles';
 import { PowerSet } from './core/Powers';
+import { SOLO } from './core/TeamParts';
 import { PowerCard } from './ui/PowerCard';
 import { CoopCompanions } from './net/CoopCompanions';
 import { SharedPatch, SharedWorld } from './net/SharedWorld';
@@ -270,6 +271,7 @@ class CurseOfDimensionalityApp {
     this.lastJobHtml = '';
     this.creatureCard.setJob(null);
     this.activeChamber?.setTeamSize?.(1);
+    this.activeChamber?.setTeam?.(SOLO);
     document.body.classList.remove('coop-guest');
     this.companions.clear();
     this.lobby.showStart();
@@ -745,8 +747,21 @@ class CurseOfDimensionalityApp {
       STAGE_CATALOG[stage].lockTitles.length - 1
     );
 
+    // Puzzles with a part for every player: nobody's keys are blocked, and the chip says your part
+    const teamChamber: ChamberController | null = this.activeChamber;
+    teamChamber?.setTeam?.({
+      rank: Math.max(0, team.findIndex((p) => p.id === 'self')),
+      size: team.length,
+      colours: team.map((p) => p.color),
+    });
+    const free = teamChamber?.freeTeamPlay?.() ?? false;
+    if (free) this.blockedKeys = new Set();
+    const part = free && this.teamSize > 1 ? teamChamber?.teamPart?.() ?? null : null;
+
     let html: string | null = null;
-    if (this.teamSize > 1) {
+    if (part) {
+      html = `YOUR PART · ${part}`;
+    } else if (this.teamSize > 1 && !free) {
       const jobs = mine.map((j) => jobInfo(stage, j)).filter((j) => j.keys.length > 0 || mine.length === 1);
       const shown = jobs.length > 0 ? jobs : [jobInfo(stage, mine[0])];
       html = `YOUR JOB · ${shown.map((j) => `<b>${j.title}</b> ${j.what}`).join(' · ')}`;

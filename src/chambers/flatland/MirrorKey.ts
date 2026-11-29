@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { InputState, SharedField } from '../../core/types';
 import { flatDisk, FlatShape, rgbFromHex } from '../../core/FlatlandOptics';
+import { isMyPart, myPartsLabel, partColourHex, partName, TeamInfo } from '../../core/TeamParts';
 import {
   beacon,
   buildWallMeshes,
@@ -88,6 +89,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export class MirrorKey implements FlatPage {
   readonly group = new THREE.Group();
   readonly start: [number, number] = [-8.2, 0];
+  readonly free = true;
   readonly controls =
     '<strong>WASD</strong> Slither · <strong>SPACE</strong> Pick up / Put in door · <strong>Q / E</strong> Turn the key · <strong>F</strong> Hop (flips what you carry!) · <strong>H</strong> Hint';
 
@@ -107,6 +109,8 @@ export class MirrorKey implements FlatPage {
   private insertT = 0;
   private goal = beacon();
   private tmp = new THREE.Matrix4();
+  private keyRing: THREE.Mesh;
+  private lastTeamKey = '';
 
   constructor() {
     for (const k of KEYS) {
@@ -154,6 +158,13 @@ export class MirrorKey implements FlatPage {
 
     this.goal.position.set(7.8, 0.06, 0);
     this.group.add(this.goal);
+    // A ring in its owner's colour follows the key
+    this.keyRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.05, 1.18, 48),
+      new THREE.MeshBasicMaterial({ color: 0xf5c451, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    this.keyRing.rotation.x = -Math.PI / 2;
+    this.group.add(this.keyRing);
   }
 
   reset(): void {
@@ -203,6 +214,7 @@ export class MirrorKey implements FlatPage {
 
   update(dt: number, elapsed: number, input: InputState, host: FlatHost): FlatStep {
     this.goal.rotation.y = elapsed * 1.4;
+    this.keyRing.visible = this.round < KEYS.length;
     this.keyMeshes.forEach((m, i) => (m.visible = i === this.round || (i < this.round && true)));
 
     if (this.round >= KEYS.length) {
@@ -213,6 +225,13 @@ export class MirrorKey implements FlatPage {
     const k = KEYS[this.round];
     const key = this.keyMeshes[this.round];
     const doorSpot = new THREE.Vector2(k.wallX - 1.05, 0);
+    const team = host.team;
+    const myKey = isMyPart(this.round, team);
+    if (this.lastTeamKey !== `${this.round}/${team.rank}/${team.size}/${team.colours.join()}`) {
+      this.lastTeamKey = `${this.round}/${team.rank}/${team.size}/${team.colours.join()}`;
+      (this.keyRing.material as THREE.MeshBasicMaterial).color.setHex(partColourHex(this.round, team));
+    }
+    this.keyRing.position.set(this.pos.x, 0.03, this.pos.y);
 
     if (this.insertT > 0) {
       // The key slides into the door's picture, then the door opens
@@ -234,9 +253,9 @@ export class MirrorKey implements FlatPage {
 
     // Q / E turns the key (whoever holds it)
     const qe = (input.keys.has('KeyE') ? 1 : 0) - (input.keys.has('KeyQ') ? 1 : 0) + input.wheelDelta * 0.25;
-    if (qe !== 0) this.angle = wrap(this.angle + qe * 1.6 * dt);
+    if (qe !== 0 && myKey) this.angle = wrap(this.angle + qe * 1.6 * dt);
 
-    const nearKey = !this.held && !host.hopping && host.player.distanceTo(this.pos) < 1.3;
+    const nearKey = myKey && !this.held && !host.hopping && host.player.distanceTo(this.pos) < 1.3;
     const nearDoor = this.held && !host.hopping && host.player.distanceTo(doorSpot) < 1.7;
     const chiralOk = this.flip === k.wantFlip;
     const angleOk = Math.abs(wrap(this.angle - k.wantAngle)) < (14 * Math.PI) / 180;
@@ -281,7 +300,8 @@ export class MirrorKey implements FlatPage {
     key.matrix.copy(this.tmp);
 
     let prompt: string;
-    if (!this.held && this.carried) prompt = 'YOUR FRIEND IS CARRYING THE KEY · HELP THEM TURN IT (Q / E)';
+    if (!myKey) prompt = `THE ${k.letter} KEY IS YOUR FRIEND'S (${partName(this.round, team)}) · SHOW THEM THE WAY!`;
+    else if (!this.held && this.carried) prompt = 'YOUR FRIEND IS CARRYING THE KEY';
     else if (!this.held) prompt = nearKey ? `PRESS [SPACE] TO PICK UP THE ${k.letter} KEY` : `FIND THE GOLDEN ${k.letter} KEY AND PICK IT UP`;
     else if (!chiralOk) prompt = 'THE DOOR WANTS IT BACKWARDS! TURNING WON’T DO IT… HOP [F] WHILE CARRYING IT';
     else if (!angleOk) prompt = 'RIGHT WAY ROUND! NOW TURN IT (Q / E) TO MATCH THE DOOR’S PICTURE';
@@ -307,6 +327,10 @@ export class MirrorKey implements FlatPage {
       shapes.push(flatDisk(7.8, 0, 0.84, rgbFromHex(0x10b981, 1.6), 3.5));
     }
     return shapes;
+  }
+
+  teamPart(team: TeamInfo): string {
+    return `Fit ${myPartsLabel(2, team, 'key')} into its door: flip it by hopping (F) and turn it (Q / E).`;
   }
 
   hint(): string {

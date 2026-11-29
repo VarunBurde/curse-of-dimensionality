@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { InputState, SharedField } from '../../core/types';
 import { flatDisk, FlatShape, rgbFromHex } from '../../core/FlatlandOptics';
+import { isMyPart, myPartsLabel, partColourHex, partName, TeamInfo } from '../../core/TeamParts';
 import {
   buildWallMeshes,
   FlatHost,
@@ -31,6 +32,7 @@ const POT = new THREE.Vector2(7.2, 3.0);
 export class GangaDrops implements FlatPage {
   readonly group = new THREE.Group();
   readonly start: [number, number] = [-8.2, 0];
+  readonly free = true;
   readonly controls =
     '<strong>WASD</strong> Slither · <strong>F</strong> Hop over a line · <strong>H</strong> Hint · <strong>Drag</strong> Look around';
 
@@ -42,6 +44,9 @@ export class GangaDrops implements FlatPage {
   private potWater: THREE.Mesh;
   private trail: THREE.Group[] = [];
   private hops = 0;
+  private dropRings: THREE.Mesh[] = [];
+  private lastTeamKey = '';
+  private notMineNote = '';
 
   constructor() {
     this.walls.push(
@@ -81,6 +86,14 @@ export class GangaDrops implements FlatPage {
       g.position.set(x, 0.45, z);
       this.dropMeshes.push(g);
       this.group.add(g);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.5, 0.62, 40),
+        new THREE.MeshBasicMaterial({ color: 0xf5c451, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x, 0.03, z);
+      this.dropRings.push(ring);
+      this.group.add(ring);
       // Collected drops follow the worm in a little line
       const follower = g.clone(true);
       follower.scale.setScalar(0.6);
@@ -142,11 +155,17 @@ export class GangaDrops implements FlatPage {
 
   update(dt: number, elapsed: number, _input: InputState, host: FlatHost): FlatStep {
     const count = this.got.filter(Boolean).length;
+    const team = host.team;
+    this.paintParts(team);
+    this.notMineNote = '';
     this.dropMeshes.forEach((g, i) => {
       g.visible = !this.got[i];
+      this.dropRings[i].visible = !this.got[i];
       g.position.y = 0.45 + Math.sin(elapsed * 2 + i) * 0.08;
       g.rotation.y = elapsed;
-      if (!this.got[i] && !host.hopping && host.player.distanceTo(new THREE.Vector2(DROPS[i][0], DROPS[i][1])) < 0.8) {
+      const touching = !this.got[i] && !host.hopping && host.player.distanceTo(new THREE.Vector2(DROPS[i][0], DROPS[i][1])) < 0.8;
+      if (touching && !isMyPart(i, team)) this.notMineNote = `THAT'S YOUR FRIEND'S ${partName(i, team)} DROP · LEAVE IT FOR THEM`;
+      if (touching && isMyPart(i, team)) {
         this.got[i] = true;
         host.ctx.audio.playPulse(784 + i * 98, 0.2, 'sine');
         host.ctx.notifyCenterToast(`A DROP OF GANGĀ! (${this.got.filter(Boolean).length} / 4)`, 1.8);
@@ -178,7 +197,8 @@ export class GangaDrops implements FlatPage {
     }
 
     let prompt = '';
-    if (this.hops === 0) prompt = 'YOU CAN HOP NOW! FACE THE SQUARE AND PRESS [F] TO HOP OVER ITS WALL';
+    if (this.notMineNote) prompt = this.notMineNote;
+    else if (this.hops === 0) prompt = 'YOU CAN HOP NOW! FACE THE SQUARE AND PRESS [F] TO HOP OVER ITS WALL';
     else if (count < 4) prompt = 'HOP INTO EACH SEALED SQUARE FOR ITS DROP · RED WALLS ARE TOO TALL TO HOP';
     else prompt = 'ALL FOUR DROPS! HOP INTO THE LOTUS POT’S SQUARE (BOTTOM RIGHT)';
     return {
@@ -194,6 +214,17 @@ export class GangaDrops implements FlatPage {
     });
     shapes.push(flatDisk(POT.x, POT.y, 0.55, rgbFromHex(0xe0a526, 1.6), 6));
     return shapes;
+  }
+
+  private paintParts(team: TeamInfo): void {
+    const k = `${team.rank}/${team.size}/${team.colours.join()}`;
+    if (k === this.lastTeamKey) return;
+    this.lastTeamKey = k;
+    this.dropRings.forEach((r, i) => (r.material as THREE.MeshBasicMaterial).color.setHex(partColourHex(i, team)));
+  }
+
+  teamPart(team: TeamInfo): string {
+    return `Hop in and collect ${myPartsLabel(4, team, 'drop')} (the ones with your colour ring), then meet at the lotus pot.`;
   }
 
   hint(): string {

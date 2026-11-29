@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ChamberContext, InputState, SharedField } from '../../core/types';
 import { FlatShape, FlatSolid, RGB } from '../../core/FlatlandOptics';
+import { TeamInfo } from '../../core/TeamParts';
 
 /**
  * One page of the Flatland storybook: a puzzle laid out on the sheet of graph paper.
@@ -19,6 +20,10 @@ export interface FlatHost {
   hopT: number;
   /** H pulse, 0..1. */
   hintIntensity: number;
+  /** Co-op: your place in the team (solo: rank 0 of 1). */
+  team: TeamInfo;
+  /** Co-op: where your friends' worms are on the page. */
+  friends: { x: number; z: number }[];
 }
 
 export interface FlatStep {
@@ -34,6 +39,10 @@ export interface FlatPage {
   readonly start: [number, number];
   /** Shown in the controls bar while this page is open. */
   readonly controls: string;
+  /** Co-op: every player has their own part on this page (nobody's keys are blocked). */
+  readonly free?: boolean;
+  /** Co-op: "YOUR PART: …" on this page. */
+  teamPart?(team: TeamInfo): string;
   /** Put everything back to the beginning of the page. */
   reset(): void;
   /** True if the worm can't be at (x, z) (inside a wall). */

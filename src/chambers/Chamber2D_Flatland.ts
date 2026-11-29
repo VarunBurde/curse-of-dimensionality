@@ -26,10 +26,14 @@ import {
 import { DeskStudio } from '../render/DeskStudio';
 import { loadPBRSet } from '../render/Environment';
 import { FlatHost, FlatPage, PAPER } from './flatland/FlatTrial';
+import { SOLO, TeamInfo } from '../core/TeamParts';
 import { VisitorGuess } from './flatland/VisitorGuess';
 import { ShadowDoors } from './flatland/ShadowDoors';
 import { GangaDrops } from './flatland/GangaDrops';
 import { MirrorKey } from './flatland/MirrorKey';
+import { SunMirrors } from './flatland/SunMirrors';
+import { PaperBoxes } from './flatland/PaperBoxes';
+import { ThreeStrides } from './flatland/ThreeStrides';
 import {
   castFlatlandEye,
   createEyeResult,
@@ -44,16 +48,17 @@ const EYE_FOV = (150 * Math.PI) / 180;
 const FAN_LENGTH = 8.5;
 
 /**
- * The Flatland storybook: seven pages, each a puzzle. The original three (the donut bridge,
- * the arch over the vault, the sphere that lifts you out) are pages 2, 4 and 7.
+ * The Flatland storybook: ten pages, each a puzzle. The original three (the donut bridge,
+ * the arch over the vault, the sphere that lifts you out) are pages 2, 5 and 10.
  */
-const PAGES = ['visit', 'torus', 'shadow', 'arch', 'drops', 'mirror', 'sphere'] as const;
+const PAGES = ['visit', 'torus', 'shadow', 'mirrors', 'arch', 'drops', 'boxes', 'mirror', 'strides', 'sphere'] as const;
 type PageId = (typeof PAGES)[number];
 const OLD_PAGE_START: Partial<Record<PageId, [number, number]>> = {
   torus: [-5.5, 0],
   arch: [-4.8, 0],
   sphere: [-2.6, 0],
 };
+const HOP_PAGES: readonly PageId[] = ['drops', 'boxes', 'mirror', 'strides'];
 const HOP_DIST = 2.3;
 const HOP_TIME = 0.7;
 const TURN_TIME = 1.1;
@@ -121,6 +126,9 @@ export class Chamber2D_Flatland implements ChamberController {
   private turnPivot = new THREE.Group();
   /** The page whose things are on the paper (changes when the turning sheet lands). */
   private shownPage = -1;
+  // ---- Co-op ----
+  private team: TeamInfo = SOLO;
+  private friends: { x: number; z: number }[] = [];
   private hintIntensity = 0;
 
   // ---- Two Eyes: the flatworm's 1D retina + the 3D Watcher's orbitable view ----
@@ -232,8 +240,11 @@ export class Chamber2D_Flatland implements ChamberController {
     this.trials = {
       visit: new VisitorGuess(),
       shadow: new ShadowDoors(),
+      mirrors: new SunMirrors(),
       drops: new GangaDrops(),
+      boxes: new PaperBoxes(),
       mirror: new MirrorKey(),
+      strides: new ThreeStrides(),
     };
     for (const t of Object.values(this.trials)) this.root.add(t.group);
     const self = this;
@@ -251,6 +262,12 @@ export class Chamber2D_Flatland implements ChamberController {
       },
       get hintIntensity() {
         return self.hintIntensity;
+      },
+      get team() {
+        return self.team;
+      },
+      get friends() {
+        return self.friends;
       },
     } as FlatHost;
     this.buildTurnSheet();
@@ -640,7 +657,7 @@ export class Chamber2D_Flatland implements ChamberController {
   /** Trivikrama's Hop: F lifts the worm out of the page; it lands a little way ahead. */
   private updateHop(dt: number, input: InputState): void {
     const page = this.page;
-    const canHop = this.ctx.hasPower('hop') && (page === 'drops' || page === 'mirror');
+    const canHop = this.ctx.hasPower('hop') && HOP_PAGES.includes(page);
     if (!this.hopping && canHop && input.justPressed.has('KeyF')) {
       const h = this.flatworm.getHeading();
       let tx = this.playerPos.x + Math.cos(h) * HOP_DIST;
@@ -688,8 +705,24 @@ export class Chamber2D_Flatland implements ChamberController {
     }
   }
 
+  setTeam(team: TeamInfo): void {
+    this.team = team;
+  }
+
+  setCoopFriends(friends: { x: number; y: number; z: number; w: number }[]): void {
+    this.friends = friends.map((f) => ({ x: f.x, z: f.z }));
+  }
+
+  freeTeamPlay(): boolean {
+    return Boolean(this.trial?.free);
+  }
+
+  teamPart(): string | null {
+    return this.trial?.teamPart?.(this.team) ?? null;
+  }
+
   usablePowers(): PowerId[] {
-    return this.page === 'drops' || this.page === 'mirror' ? ['hop'] : [];
+    return HOP_PAGES.includes(this.page) ? ['hop'] : [];
   }
 
   resetCurrentLock(): void {

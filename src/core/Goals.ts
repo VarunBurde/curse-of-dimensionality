@@ -40,10 +40,13 @@ export const GOALS: Goal[][] = [
   [
     { goal: 'Guess which 3D toy is visiting your page (3 visitors).', how: 'Watch the golden slice grow and shrink, then stand on the picture of the toy it is.' },
     { goal: 'Cross the gap to the green hexagon.', how: 'The donut above can make a bridge. Hold Q or E until its two circles join, then slither across.' },
-    { goal: 'Open all three doors and reach the green hexagon.', how: 'Turn each toy (Q / E) until its shadow matches the shape drawn on its door.' },
+    { goal: 'Open all three doors and reach the green hexagon.', how: 'Turn each toy (Q / E) until its shadow matches the shape drawn on its door. Together: each of you turns the toy over your own coloured door.' },
+    { goal: 'Bounce the sunbeam into the blue crystal.', how: 'Stand next to a mirror and turn it with Q / E (it clicks into place when you let go). Use all three mirrors. Together: each of you turns your own coloured mirror.' },
     { goal: 'Get the golden key out of the box that has no door.', how: 'Turn the rainbow (Q / E) so one foot lands on the key. Stand in the other foot, press SPACE, then take the key to the green hexagon.' },
-    { goal: 'Collect 4 drops of Gangā and fill the lotus pot.', how: 'Face a square and press F to hop over its wall. Red walls are too tall to hop.' },
+    { goal: 'Collect 4 drops of Gangā and fill the lotus pot.', how: 'Face a square and press F to hop over its wall. Red walls are too tall to hop. Together: collect the drops with YOUR colour ring.' },
+    { goal: 'Build a bridge of boxes across the ink river.', how: 'Walk into a box to push it. Line all three boxes up in ONE row, then push them into the ink one after another. Stuck? Press R.' },
     { goal: 'Open both doors with the letter keys.', how: 'SPACE picks up a key. If the door wants it backwards, HOP (F) while carrying it. Turn it with Q / E, then SPACE at the door.' },
+    { goal: 'Press all three footprints at the same time.', how: 'Hop into each square and stand on its footprint. Each one glows for 12 seconds after you leave it, so be quick! Together: each of you stands on one.' },
     { goal: 'Ride the giant ball up out of Flatland!', how: 'Go to the middle of the circle. When it turns green (rising), hold SPACE.' },
   ],
   // 3D: the temple
@@ -52,8 +55,10 @@ export const GOALS: Goal[][] = [
     { goal: 'Push the magic block through all three holes.', how: 'Pick it up with SPACE and carry it to the wall. Q / E turns it to show its circle, square or triangle side (watch its shadow on the wall). Stand at the matching hole and press SPACE to push it through.' },
     { goal: 'Bring Rāma’s ring to the high altar.', how: 'Press Z to become tiny, walk through the mouse door and pick up the ring (SPACE). Walk out, press Z again, then X to become a giant and put the ring on the tall altar (SPACE).' },
     { goal: 'Find the hidden picture.', how: 'There are three pairs of golden footprints. Stand on one (you will look through your own eyes) and turn slowly with ← → or by dragging. Only one spot makes the pieces join into a picture. Then hold still!' },
+    { goal: 'Play the temple’s tune back on the bells (3 tunes).', how: 'Watch and listen: the bells glow as they ring. Then ring them in the same order (SPACE next to a bell). Forgot it? SPACE at the big gong plays it again. Playing together: ring only the bells in your colour, when their turn comes.' },
     { goal: 'Turn the left-handed crystal into a right-handed one.', how: 'Pick up the cyan crystal (SPACE) and put it in the purple well in the middle (SPACE). Hold E to turn it through W until it turns green, then put it in the green frame on the east side (SPACE).' },
-    { goal: 'Rescue the 3 lamps from the sealed glass boxes.', how: 'Turn until the golden ring on the floor is inside a box: that is where you will land. Press F to blink inside, SPACE to take the lamp, blink out again with F, and put the lamps on the brass stand by the gate (SPACE).' },
+    { goal: 'Rescue the 3 lamps from the sealed glass boxes.', how: 'Turn until the golden ring on the floor is inside a box: that is where you will land. Press F to blink inside, SPACE to take the lamp, blink out again with F, and put the lamps on the brass stand by the gate (SPACE). Playing together: each box has one player’s colour, and only that player can blink into it.' },
+    { goal: 'Bounce the sunbeam all the way to the lotus lamp.', how: 'Stand next to a mirror and hold Q / E to turn it (let go and it clicks into place). Send the beam from mirror to mirror. The last mirror is on an island in the pool, so W-Blink (F) onto it. Playing together: each player turns the mirror in their colour.' },
     { goal: 'Leap out of the sealed room after Hanumān!', how: 'Hold Q / E until the tesseract glows pink, step into its middle, then hold SPACE to follow Him through W.' },
   ],
   // 4D

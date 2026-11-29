@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TeamInfo } from './TeamParts';
 
 export interface StageMetadata {
   index: number;
@@ -158,6 +159,12 @@ export interface ChamberController {
   sharedFields?(): SharedField[];
   /** Co-op: how many players share this world (some team powers only exist with 2+). */
   setTeamSize?(players: number): void;
+  /** Co-op: your place in the team (rank 0 = first) and everyone's colour, for puzzles with parts. */
+  setTeam?(team: TeamInfo): void;
+  /** Co-op: the puzzle you're on gives every player their own part, so nobody's keys are blocked. */
+  freeTeamPlay?(): boolean;
+  /** Co-op: "YOUR PART: …" for the puzzle you're on (null: show the stage's usual job). */
+  teamPart?(): string | null;
   /** Co-op: friends standing in this world, for puzzles that need several players. */
   setCoopFriends?(friends: { x: number; y: number; z: number; w: number }[]): void;
   /** Powers that do something in this stage (shown as key chips in the HUD). */
@@ -213,18 +220,21 @@ export const STAGE_CATALOG: StageMetadata[] = [
     title: 'FLATLAND · THREE STRIDES',
     axesLabel: 'X · Y · PLANARIAN FLATWORM',
     accentHex: '#F5C451',
-    parSeconds: 420,
-    casualMinutes: 20,
-    shortDesc: 'A storybook of seven paper pages: guess 3D visitors from their slices, fit shadows, earn Trivikrama’s Hop, and flip a key through the third dimension.',
+    parSeconds: 480,
+    casualMinutes: 28,
+    shortDesc: 'A storybook of ten paper pages: guess 3D visitors from their slices, fit shadows, bounce sunlight, earn Trivikrama’s Hop, build a bridge of boxes, and flip a key through the third dimension.',
     poeticScript:
       'Four lines make an eternal prison to a flat worm. When a circle swells from nothing, do not flee—it is a footstep, and it can lift you.',
     lockTitles: [
       'PAGE 1 · WHO’S VISITING FROM 3D?',
       'PAGE 2 · THE DONUT BRIDGE',
       'PAGE 3 · SHADOW DOORS',
-      'PAGE 4 · ONE STRIDE OVER THE SEALED VAULT',
-      'PAGE 5 · DROPS OF GANGĀ (HOP!)',
-      'PAGE 6 · THE BACKWARDS KEY',
+      'PAGE 4 · MIRRORS OF THE SUN',
+      'PAGE 5 · ONE STRIDE OVER THE SEALED VAULT',
+      'PAGE 6 · DROPS OF GANGĀ (HOP!)',
+      'PAGE 7 · PAPER BOXES',
+      'PAGE 8 · THE BACKWARDS KEY',
+      'PAGE 9 · THREE STRIDES AT ONCE',
       'BREAKOUT · LIFTED BY THE FOOT FROM ABOVE (2D → 3D)',
     ],
     controlsHint: '<strong>WASD</strong> Slither · <strong>Q / E</strong> Move the 3D thing above the page · <strong>SPACE</strong> Pick up / Use · <strong>F</strong> Hop (once you have it) · <strong>H</strong> Hint',
@@ -236,9 +246,9 @@ export const STAGE_CATALOG: StageMetadata[] = [
     title: 'THE MONOLITH',
     axesLabel: 'X · Y · Z · HUMAN · WATCHED FROM W',
     accentHex: '#10B981',
-    parSeconds: 390,
-    casualMinutes: 18,
-    shortDesc: 'Explore Hanumān’s temple: lift the flatworm’s ring, turn one block into three shapes, go tiny and giant, find the hidden lotus, flip a crystal through W, and W-Blink into sealed boxes.',
+    parSeconds: 365,
+    casualMinutes: 25,
+    shortDesc: 'Explore Hanumān’s temple: lift the flatworm’s ring, turn one block into three shapes, go tiny and giant, find the hidden lotus, play the temple bells, flip a crystal through W, W-Blink into sealed boxes, and bounce Sūrya’s light to the lotus lamp.',
     poeticScript:
       'You tower like a god above a flat worm’s cage—yet six walls hold you. One who grows and shrinks at will is watching. Turn your hand through W, and leap after Him.',
     lockTitles: [
@@ -246,8 +256,10 @@ export const STAGE_CATALOG: StageMetadata[] = [
       'LOCK II · ONE BLOCK, THREE HOLES',
       'LOCK III · RĀMA’S RING (TINY & GIANT)',
       'LOCK IV · THE HIDDEN PICTURE',
-      'LOCK V · LEFT BECOMES RIGHT THROUGH W',
-      'LOCK VI · THE SEALED BOXES (W-BLINK)',
+      'LOCK V · TEMPLE BELLS',
+      'LOCK VI · LEFT BECOMES RIGHT THROUGH W',
+      'LOCK VII · THE SEALED BOXES (W-BLINK)',
+      'LOCK VIII · SŪRYA’S MIRRORS',
       'BREAKOUT · HANUMĀN’S LEAP (3D → 4D)',
     ],
     controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Look · <strong>C</strong> Camera · <strong>SPACE</strong> Pick up / Place · <strong>Q / E</strong> Turn · <strong>Z / X</strong> Tiny / Giant · <strong>F</strong> W-Blink',

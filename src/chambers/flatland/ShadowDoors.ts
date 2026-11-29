@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { InputState, SharedField } from '../../core/types';
 import { flatDisk, FlatShape, rgbFromHex } from '../../core/FlatlandOptics';
 import { createDonut } from '../../entities/FlatlandToys';
+import { isMyPart, myPartsLabel, partColourHex, partName, TeamInfo } from '../../core/TeamParts';
 import {
   beacon,
   buildWallMeshes,
@@ -118,6 +119,7 @@ function buildDonut(): THREE.Object3D {
 export class ShadowDoors implements FlatPage {
   readonly group = new THREE.Group();
   readonly start: [number, number] = [-7.8, 0];
+  readonly free = true;
   readonly controls =
     '<strong>WASD</strong> Slither · <strong>Q / E</strong> Turn the toy above the door · <strong>H</strong> Hint · <strong>Drag</strong> Look around';
 
@@ -138,6 +140,8 @@ export class ShadowDoors implements FlatPage {
     side: THREE.DoubleSide,
   });
   private flatten = new THREE.Matrix4();
+  private partRings: THREE.Mesh[] = [];
+  private lastTeamKey = '';
 
   constructor() {
     for (const d of DOORS) {
@@ -165,6 +169,14 @@ export class ShadowDoors implements FlatPage {
     DOORS.forEach((d, i) => {
       const outline = paperDecal(outlineTexture(d.target, false), 3.3, 3.3);
       outline.position.set(d.x, 0.022, 0);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.85, 2.0, 56),
+        new THREE.MeshBasicMaterial({ color: 0xf5c451, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(d.x, 0.03, 0);
+      this.partRings.push(ring);
+      this.group.add(ring);
       this.outlines.push(outline);
       this.group.add(outline);
 
@@ -212,8 +224,20 @@ export class ShadowDoors implements FlatPage {
 
   update(dt: number, elapsed: number, input: InputState, host: FlatHost): FlatStep {
     const qe = (input.keys.has('KeyE') ? 1 : 0) - (input.keys.has('KeyQ') ? 1 : 0) + input.wheelDelta * 0.25;
+    const team = host.team;
+    this.paintParts(team);
+    // Q / E turns the toy over the nearest shut door that is yours (doors can open in any order)
+    let mine = -1;
+    let best = Infinity;
+    DOORS.forEach((d, i) => {
+      const dist = Math.abs(host.player.x - d.x) + Math.abs(host.player.y) * 0.3;
+      if (!this.opened[i] && isMyPart(i, team) && dist < best) {
+        best = dist;
+        mine = i;
+      }
+    });
+    if (mine >= 0) this.tilt[mine] += qe * 1.3 * dt;
     const a = this.active;
-    if (a < DOORS.length) this.tilt[a] += qe * 1.3 * dt;
 
     DOORS.forEach((d, i) => {
       const toy = this.toys[i];
@@ -225,9 +249,7 @@ export class ShadowDoors implements FlatPage {
       toy.updateMatrixWorld(true);
       this.shadows[i].matrix.copy(this.flatten).multiply(toy.matrix);
       this.shadows[i].matrixWorldNeedsUpdate = true;
-      toy.visible = !this.opened[i] || i === a - 1;
-
-      if (!this.opened[i] && i === a && d.goal(this.tilt[i])) {
+      if (!this.opened[i] && d.goal(this.tilt[i])) {
         this.opened[i] = true;
         this.gates[i].open = true;
         this.gateMeshes[i].visible = false;
@@ -251,8 +273,12 @@ export class ShadowDoors implements FlatPage {
     const doorText = DOORS.map((d, i) => `${this.opened[i] ? '✓' : '○'} ${d.target.toUpperCase()}`).join('   ');
     let prompt = '';
     if (a < DOORS.length) {
-      const d = DOORS[a];
-      prompt = `HOLD Q OR E TO TURN THE ${d.name} UNTIL ITS SHADOW FITS THE ${d.target.toUpperCase()} ON DOOR ${a + 1}`;
+      if (mine >= 0) {
+        const d = DOORS[mine];
+        prompt = `HOLD Q OR E TO TURN THE ${d.name} UNTIL ITS SHADOW FITS THE ${d.target.toUpperCase()} ON DOOR ${mine + 1}`;
+      } else {
+        prompt = `YOUR DOORS ARE OPEN! HELP YOUR FRIENDS: THE ${partName(a, team)} DOOR STILL NEEDS ITS SHADOW`;
+      }
     } else {
       prompt = 'ALL DOORS OPEN · SLITHER TO THE GREEN BEACON';
     }
@@ -268,6 +294,17 @@ export class ShadowDoors implements FlatPage {
     });
     if (this.active >= DOORS.length) shapes.push(flatDisk(7.8, 0, 0.84, rgbFromHex(0x10b981, 1.6), 3.5));
     return shapes;
+  }
+
+  private paintParts(team: TeamInfo): void {
+    const k = `${team.rank}/${team.size}/${team.colours.join()}`;
+    if (k === this.lastTeamKey) return;
+    this.lastTeamKey = k;
+    this.partRings.forEach((r, i) => (r.material as THREE.MeshBasicMaterial).color.setHex(partColourHex(i, team)));
+  }
+
+  teamPart(team: TeamInfo): string {
+    return `Turn the toy above ${myPartsLabel(3, team, 'door')} (Q / E) until its shadow fits the shape on the door.`;
   }
 
   hint(): string {

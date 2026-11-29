@@ -33,3 +33,20 @@ describe('Co-op jobs: everyone has a different power', () => {
     expect(blockedKeys(3, [0, 1, 2], 1, 0).size).toBe(0);
   });
 });
+
+import { isMyPart, myPartsLabel, partColour } from '../src/core/TeamParts';
+
+describe('Co-op parts: everyone gets their own share of a team puzzle', () => {
+  const team = (rank: number, size: number) => ({ rank, size, colours: ['#f5c451', '#22d3ee', '#f472b6'].slice(0, size) });
+  it('splits parts between players, and gives every part to a solo player', () => {
+    expect([0, 1, 2].filter((i) => isMyPart(i, team(0, 3)))).toEqual([0]);
+    expect([0, 1, 2].filter((i) => isMyPart(i, team(1, 2)))).toEqual([1]);
+    expect([0, 1, 2].filter((i) => isMyPart(i, team(0, 1)))).toEqual([0, 1, 2]);
+  });
+  it('draws each part in its owner colour and names your parts', () => {
+    expect(partColour(1, team(0, 2))).toBe('#22d3ee');
+    expect(myPartsLabel(3, team(0, 2), 'mirror')).toBe('the 2 GOLD mirrors');
+    expect(myPartsLabel(3, team(1, 2), 'mirror')).toBe('the CYAN mirror');
+    expect(myPartsLabel(3, team(0, 1), 'mirror')).toBe('all the mirrors');
+  });
+});
