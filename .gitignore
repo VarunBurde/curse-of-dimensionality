@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.mp4
+.DS_Store
+*.log
+.env*
+# being prepared separately; added once integrated
+public/assets/statues/

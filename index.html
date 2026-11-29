@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CURSE OF DIMENSIONALITY — 0D → 11D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Tiro+Devanagari+Sanskrit&family=JetBrains+Mono:wght@300;400;600&family=Space+Grotesk:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Title Overlay -->
+      <div id="title-screen" class="overlay visible">
+        <div class="title-card">
+          <div class="dimension-badge">0D &longrightarrow; 11D &longrightarrow; 0D</div>
+          <h1 class="game-title">CURSE OF DIMENSIONALITY</h1>
+          <div class="game-subtitle">ANANTA · THE SPARK THAT FORGOT</div>
+          <p id="title-tagline" class="game-tagline"></p>
+          <div class="title-actions">
+            <button id="btn-begin" class="btn-primary">BEGIN AS THE SPARK</button>
+            <button id="btn-continue" class="btn-ghost hidden">CONTINUE</button>
+            <button id="btn-chapters-title" class="btn-ghost">DIMENSION SELECT</button>
+            <button id="btn-coop" class="btn-ghost btn-coop">PLAY TOGETHER · 1–3</button>
+          </div>
+          <div class="title-meta">
+            <span>8 Chambers · 24 Higher-Dimensional Locks</span>
+            <span>·</span>
+            <span>Target Par: 15:00 Speedrun / 60:00 Discovery</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Gameplay HUD -->
+      <div id="hud" class="hud hidden">
+        <!-- Top-Left Axis Compass & Stage Info -->
+        <div class="hud-top-left">
+          <div class="axis-pill">
+            <span id="hud-dim-tag" class="dim-tag">0D</span>
+            <div class="dim-meta">
+              <div id="hud-stage-name" class="stage-name">THE SINGULARITY</div>
+              <div id="hud-axes-list" class="axes-list">• NO SPATIAL AXES</div>
+            </div>
+          </div>
+          <div class="lock-row">
+            <div id="lock-pip-0" class="lock-pip active" title="Lock I"></div>
+            <div id="lock-pip-1" class="lock-pip" title="Lock II"></div>
+            <div id="lock-pip-2" class="lock-pip" title="Breakout Lock III"></div>
+            <span id="hud-lock-title" class="lock-title">LOCK I · HARMONIC OBSERVATION</span>
+          </div>
+          <div id="hud-metric-bar" class="metric-readout"></div>
+        </div>
+
+        <!-- Top-Right Action Icons & Compact Timer -->
+        <div class="hud-top-right">
+          <div id="hud-mini-timer" class="mini-timer" title="Press Tab for Speedrun Splits">
+            <span class="timer-label">RUN</span>
+            <span id="hud-timer-value">00:00.0</span>
+          </div>
+          <button id="btn-pov" class="hud-btn hidden" title="Cycle 3D Perspective: Human POV / 3rd-Person / 4D Being Gaze [C]">
+            <span class="keycap">C</span> HUMAN 1ST-POV
+          </button>
+          <button id="btn-cartesian" class="hud-btn" title="Toggle Cartesian Missing-Axis Diagram [V]">
+            <span class="keycap">V</span> CARTESIAN ON
+          </button>
+          <button id="btn-hint" class="hud-btn" title="Pulse Ghost-Echo Intuition [H]">
+            <span class="keycap">H</span> INTUITION
+          </button>
+          <button id="btn-reset-lock" class="hud-btn" title="Reset Current Lock [R]">
+            <span class="keycap">R</span> RESET
+          </button>
+          <button id="btn-chapters" class="hud-btn" title="Dimension Selector [M]">
+            <span class="keycap">M</span> DIMENSIONS
+          </button>
+          <button id="btn-audio" class="hud-btn" title="Toggle Audio [N]">
+            AUDIO ON
+          </button>
+        </div>
+
+        <!-- Ghost Echo Indicator -->
+        <div id="hud-hint-banner" class="hint-banner hidden">
+          <span class="hint-pulse-dot"></span>
+          <span id="hud-hint-text">HIGHER-DIMENSIONAL ECHO DETECTED</span>
+        </div>
+
+        <!-- Live Higher-Dimensional Cartesian Plane Observer (Toggle with V) -->
+        <aside id="cartesian-panel" class="cartesian-panel">
+          <div class="cartesian-header">
+            <span class="cartesian-title">CARTESIAN VIEW</span>
+            <span id="cartesian-missing-tag" class="cartesian-missing">MISSING: X</span>
+          </div>
+          <canvas id="cartesian-canvas"></canvas>
+          <div id="cartesian-caption" class="cartesian-caption"></div>
+        </aside>
+
+        <!-- Co-op: who is playing with you -->
+        <div id="coop-chip" class="coop-chip hidden"></div>
+
+        <!-- Bottom Action Prompt, Poetic Script & Contextual Controls -->
+        <div class="hud-bottom">
+          <div id="hud-center-prompt" class="center-prompt hidden"></div>
+          <div id="hud-script" class="poetic-script"></div>
+          <!-- Two Eyes: the creature's own perception, under the Watcher's view -->
+          <div id="eye-panel" class="eye-panel hidden">
+            <div class="eye-header">
+              <span class="eye-watcher-tag">&#9650; <span id="eye-watcher">THE 3D WATCHER'S VIEW</span></span>
+              <span class="eye-title-tag">&#9660; <span id="eye-title">WHAT THE CREATURE SEES</span></span>
+            </div>
+            <div id="eye-strip-wrap" class="eye-strip-wrap">
+              <span id="eye-edge-left" class="eye-edge eye-edge-left">LEFT</span>
+              <canvas id="eye-canvas"></canvas>
+              <span id="eye-edge-right" class="eye-edge eye-edge-right">RIGHT</span>
+            </div>
+            <!-- 3D: two eyes. The main renderer draws each eye's view into these windows. -->
+            <div id="eye-stereo" class="eye-stereo hidden">
+              <div id="eye-window-left" class="eye-window"><span>LEFT EYE</span></div>
+              <div id="eye-window-right" class="eye-window"><span>RIGHT EYE</span></div>
+            </div>
+            <div id="eye-caption" class="eye-caption"></div>
+          </div>
+          <div id="hud-controls" class="controls-strip"></div>
+        </div>
+      </div>
+
+      <!-- Speedrun Splits Overlay (Toggle with Tab) -->
+      <div id="splits-panel" class="splits-panel hidden">
+        <div class="splits-header">
+          <span>SPEEDRUN SPLITS</span>
+          <span class="splits-par">PAR 14:45</span>
+        </div>
+        <div id="splits-rows" class="splits-rows"></div>
+        <div class="splits-footer">
+          <span>TOTAL</span>
+          <span id="splits-total">00:00.0</span>
+        </div>
+      </div>
+
+      <!-- Co-op lobby: create a room or join one (up to 3 players) -->
+      <div id="coop-modal" class="overlay hidden">
+        <div class="title-card coop-card">
+          <div class="dimension-badge">PLAY TOGETHER · UP TO 3 PLAYERS</div>
+          <h2 class="cc-title">CO-OP</h2>
+          <label class="coop-label">YOUR NAME
+            <input id="coop-name" maxlength="16" autocomplete="nickname" />
+          </label>
+          <div id="coop-start" class="coop-section">
+            <button id="btn-coop-host" class="btn-primary">CREATE A ROOM</button>
+            <div class="coop-or">or join a friend's room</div>
+            <div class="coop-row">
+              <input id="coop-code" placeholder="ROOM CODE, e.g. LOTUS-4821" autocomplete="off" />
+              <button id="btn-coop-join" class="btn-ghost">JOIN</button>
+            </div>
+          </div>
+          <div id="coop-room" class="coop-section hidden">
+            <div class="coop-code-label">ROOM CODE</div>
+            <div id="coop-room-code" class="coop-code-big"></div>
+            <div class="coop-row">
+              <input id="coop-link" readonly />
+              <button id="btn-coop-copy" class="btn-ghost">COPY INVITE LINK</button>
+            </div>
+            <a id="coop-whatsapp" class="coop-share" target="_blank" rel="noopener noreferrer">Share the invite on WhatsApp</a>
+            <ul id="coop-players" class="coop-players"></ul>
+            <div id="coop-status" class="coop-status"></div>
+            <div class="title-actions">
+              <button id="btn-coop-begin" class="btn-primary">START THE JOURNEY</button>
+              <button id="btn-coop-leave" class="btn-ghost">LEAVE ROOM</button>
+            </div>
+          </div>
+          <button id="btn-coop-close" class="hud-btn coop-close">ESC · CLOSE</button>
+        </div>
+      </div>
+
+      <!-- Creature Card: who you become, and who watches from one dimension up -->
+      <div id="creature-card" class="overlay creature-overlay hidden">
+        <div class="creature-card">
+          <div class="cc-head">
+            <div id="cc-badge" class="dimension-badge">ENTERING 0D</div>
+            <h2 id="cc-title" class="cc-title">BINDU</h2>
+          </div>
+          <div class="cc-columns">
+            <section class="cc-col cc-you">
+              <div class="cc-label">YOU BECOME</div>
+              <div class="cc-hero">
+                <figure class="cc-visual">
+                  <canvas id="cc-sense" class="cc-sense"></canvas>
+                  <figcaption id="cc-sense-caption" class="cc-visual-caption"></figcaption>
+                </figure>
+                <div class="cc-hero-text">
+                  <div class="cc-identity">
+                    <div id="cc-you-emblem" class="cc-emblem"></div>
+                    <div>
+                      <div id="cc-you-name" class="cc-name"></div>
+                      <div id="cc-you-sub" class="cc-sub"></div>
+                    </div>
+                  </div>
+                  <p id="cc-you-kid" class="cc-kid"></p>
+                </div>
+              </div>
+              <div class="cc-lists">
+                <div>
+                  <div class="cc-list-title cc-can-title">CAN</div>
+                  <ul id="cc-can" class="cc-list cc-can"></ul>
+                </div>
+                <div>
+                  <div class="cc-list-title cc-cannot-title">CANNOT</div>
+                  <ul id="cc-cannot" class="cc-list cc-cannot"></ul>
+                </div>
+              </div>
+              <div id="cc-senses" class="cc-senses"></div>
+            </section>
+            <section class="cc-col cc-watcher">
+              <div class="cc-label">WATCHING FROM ONE DIMENSION UP</div>
+              <div class="cc-hero">
+                <figure class="cc-visual cc-visual-portrait">
+                  <canvas id="cc-portrait" class="cc-portrait"></canvas>
+                </figure>
+                <div class="cc-hero-text">
+                  <div class="cc-identity">
+                    <div id="cc-w-emblem" class="cc-emblem cc-emblem-gold"></div>
+                    <div>
+                      <div id="cc-w-name" class="cc-name cc-name-gold"></div>
+                      <div id="cc-w-epithet" class="cc-sub"></div>
+                    </div>
+                  </div>
+                  <p id="cc-w-kid" class="cc-kid"></p>
+                  <div class="cc-gift"><span class="cc-gift-tag">GIFT</span> <span id="cc-w-gift"></span></div>
+                </div>
+              </div>
+              <details id="cc-more" class="cc-more">
+                <summary>READ THE STORY</summary>
+                <div id="cc-w-dim" class="cc-dim"></div>
+                <div id="cc-w-story" class="cc-story"></div>
+                <blockquote class="cc-quote">
+                  <div id="cc-q-orig" class="cc-q-orig" lang="sa"></div>
+                  <div id="cc-q-iast" class="cc-q-iast"></div>
+                  <div id="cc-q-tr" class="cc-q-tr"></div>
+                  <cite id="cc-q-src" class="cc-q-src"></cite>
+                </blockquote>
+              </details>
+            </section>
+          </div>
+          <div class="cc-footer">
+            <div class="cc-narada">
+              <span id="cc-narada-emblem" class="cc-narada-emblem"></span>
+              <div>
+                <div class="cc-narada-name">NĀRADA MUNI</div>
+                <div id="cc-narada" class="cc-narada-line"></div>
+              </div>
+            </div>
+            <button id="btn-cc-begin" class="btn-primary">BEGIN <span class="cc-key">SPACE</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dimension Selector Modal (Toggle with M) -->
+      <div id="chapter-modal" class="overlay hidden">
+        <div class="chapter-card">
+          <div class="chapter-header">
+            <div>
+              <div class="dimension-badge">DIMENSIONAL ATLAS</div>
+              <h2>SELECT CHAMBER (0D &rarr; 11D)</h2>
+            </div>
+            <button id="btn-close-chapters" class="hud-btn">ESC · CLOSE</button>
+          </div>
+          <div id="chapter-grid" class="chapter-grid"></div>
+          <div class="codex-header">STORIES OF THE WATCHERS</div>
+          <div id="codex-grid" class="codex-grid"></div>
+        </div>
+      </div>
+
+      <!-- Completion Screen: the spark remembers -->
+      <div id="complete-modal" class="overlay hidden">
+        <div class="title-card complete-card">
+          <div id="complete-badge" class="dimension-badge"></div>
+          <h1 id="complete-title" class="game-title"></h1>
+          <div id="complete-tagline" class="game-tagline"></div>
+          <div id="complete-stats" class="complete-stats"></div>
+          <div class="title-actions">
+            <button id="btn-play-again" class="btn-primary">BEGIN AGAIN AS THE SPARK</button>
+            <button id="btn-complete-atlas" class="btn-ghost">OPEN DIMENSION ATLAS</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

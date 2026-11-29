@@ -1,0 +1,117 @@
+import * as THREE from 'three';
+
+/**
+ * Custom GLSL shader for Chamber 0D: The Singularity.
+ * Renders an OLED void with radial gravitational wave interference,
+ * cold (-X) / warm (+X) scalar phase fields, and dramatic horizontal symmetry rupture (0D -> 1D).
+ */
+export function createSingularityBackdropMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: false,
+    depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uResolution: { value: new THREE.Vector2(1280, 720) },
+      uPulseWave: { value: 0 },
+      uWaveSignal: { value: 0 },
+      uColdCharge: { value: 0 },
+      uWarmCharge: { value: 0 },
+      uStretch: { value: 0 }, // 0 = pure 0D point, 1 = ruptured 1D laser line
+      uHintGlow: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      varying vec2 vUv;
+
+      uniform float uTime;
+      uniform vec2 uResolution;
+      uniform float uPulseWave;
+      uniform float uWaveSignal;
+      uniform float uColdCharge;
+      uniform float uWarmCharge;
+      uniform float uStretch;
+      uniform float uHintGlow;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      void main() {
+        vec2 aspect = vec2(uResolution.x / max(1.0, uResolution.y), 1.0);
+        vec2 p = (vUv - 0.5) * 2.0 * aspect;
+
+        // When uStretch rises, the 0D point tears horizontally into a 1D line segment
+        float halfLen = uStretch * 1.45;
+        vec2 q = p;
+        q.x = p.x - clamp(p.x, -halfLen, halfLen);
+        float d = length(q);
+
+        // Deep OLED void with subtle cosmic dust warped by scalar ripples
+        float ripple = sin(d * 18.0 - uTime * 3.2) * exp(-d * 2.4) * (0.18 + 0.65 * uPulseWave);
+        vec2 dustUv = p * 3.5 + normalize(p + 0.0001) * ripple * 0.25;
+        float dust = pow(noise(dustUv + uTime * 0.06), 4.0) * 0.45;
+        dust += pow(noise(dustUv * 2.3 - uTime * 0.09), 6.0) * 0.35;
+
+        // Scalar standing wave interference halo (1D wave observed from 0D!)
+        float waveRing = exp(-abs(d - (0.35 + 0.22 * uWaveSignal)) * 16.0);
+        float secondHarmonic = exp(-abs(d - (0.62 - 0.16 * uWaveSignal)) * 12.0) * 0.5;
+
+        // Plasma core glow
+        float core = exp(-d * (14.0 - uStretch * 5.0)) * 1.9;
+        float corona = exp(-d * 3.6) * (0.42 + 0.28 * abs(uWaveSignal) + 0.45 * uPulseWave);
+
+        vec3 col = vec3(0.01, 0.012, 0.022);
+        col += vec3(0.35, 0.42, 0.65) * dust * (0.55 + uPulseWave * 0.9);
+
+        // Cold Cyan (-X) and Warm Gold (+X) phase separation aura
+        float leftMask = smoothstep(0.15, -0.75, p.x);
+        float rightMask = smoothstep(-0.15, 0.75, p.x);
+        vec3 coldCol = vec3(0.0, 0.92, 1.0);
+        vec3 warmCol = vec3(1.0, 0.78, 0.28);
+
+        col += coldCol * (uColdCharge * 0.45 * exp(-d * 2.2) * (0.45 + 0.55 * leftMask));
+        col += warmCol * (uWarmCharge * 0.45 * exp(-d * 2.2) * (0.45 + 0.55 * rightMask));
+
+        // Standing wave concentric ring
+        vec3 ringColor = mix(coldCol, warmCol, 0.5 + 0.5 * uWaveSignal);
+        col += ringColor * (waveRing * 0.65 + secondHarmonic * 0.35);
+
+        // Incandescent core
+        vec3 coreColor = mix(vec3(1.0), vec3(0.95, 0.98, 1.0), uStretch);
+        col += coreColor * (core + corona * 0.7);
+
+        // Ghost hint reveals the hidden 1D X-axis line running through the 0D point!
+        if (uHintGlow > 0.001) {
+          float axisLine = exp(-abs(p.y) * 42.0) * uHintGlow;
+          float travelingNode = exp(-length(p - vec2(sin(uTime * 2.2) * 0.95, 0.0)) * 9.0) * uHintGlow;
+          col += vec3(0.0, 0.94, 1.0) * (axisLine * 0.55 + travelingNode * 1.1);
+        }
+
+        // Shockwave ring on Space pulse
+        float shockR = fract(uTime * 0.8) * 1.8;
+        float shock = exp(-abs(d - shockR) * 20.0) * uPulseWave * 0.5;
+        col += vec3(0.85, 0.92, 1.0) * shock;
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
