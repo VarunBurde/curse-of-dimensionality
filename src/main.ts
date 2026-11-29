@@ -347,7 +347,7 @@ class CurseOfDimensionalityApp {
   }
 
   private renderRoster(): void {
-    const players = this.coop ? [...this.coop.players.values()] : [];
+    const players = this.coop ? [this.coop.me, ...this.coop.friends] : [];
     const stage = this.director.getCurrentStageIndex();
     const titles = new Map<string, string>();
     if (this.teamSize > 1) {
@@ -1118,6 +1118,15 @@ class CurseOfDimensionalityApp {
       const sameStage = this.coop.smoothedFriends(now).filter((f) => f.stage === stage && f.pos);
       this.companions.update(dt, this.elapsed, sameStage);
       coopChamber.setCoopFriends?.(sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0 })));
+      if (now - this.lastRosterRender > 1000) {
+        this.lastRosterRender = now;
+        this.renderRoster();
+      }
+    } else if (this.coop) {
+      // On the island / title screen: still tell friends we're here, and a guest who joins a game
+      // that's already going is pulled into the host's stage
+      this.coop.publishPresence(this.director.getCurrentStageIndex(), false, this.worldTime(), -1, null, null);
+      this.keepGuestInSync(now);
       if (now - this.lastRosterRender > 1000) {
         this.lastRosterRender = now;
         this.renderRoster();

@@ -11,6 +11,10 @@ import { SharedPatch, SharedVersions } from './SharedWorld';
  */
 
 export const MAX_PLAYERS = 3;
+/** A friend we haven't heard from for this long has gone quiet (e.g. they refreshed the page). */
+export const QUIET_MS = 6000;
+/** …and after this long they are dropped from the room. */
+const GONE_MS = 20000;
 const APP_ID = 'curse-of-dimensionality-coop-v1';
 /** Player colours in join order: host gold, then cyan, then pink (also each player's slot). */
 export const PLAYER_COLORS = ['#f5c451', '#22d3ee', '#f472b6'];
@@ -80,7 +84,16 @@ export function playbackDelay(track: TrackSample[]): number {
 export type StageCommand = { type: 'start' | 'jump' | 'advance'; stage: number };
 
 type Hello = { name: string; host: boolean; slot: number; stage: number; running: boolean };
-type Presence = { stage: number; running: boolean; t: number; ready: number; pos: [number, number, number] | null; w: number | null };
+type Presence = {
+  stage: number;
+  running: boolean;
+  t: number;
+  ready: number;
+  pos: [number, number, number] | null;
+  w: number | null;
+  /** The colour the host gave this player: everyone shows the same colours. */
+  color?: string;
+};
 type WorldMsg = { stage: number; patch: SharedPatch; ver?: SharedVersions };
 type Full = { reason: string };
 
@@ -147,6 +160,11 @@ export class CoopSession {
   private myRunning = false;
   /** Peers connected but not yet introduced (counted toward the room limit). */
   private pending = new Set<string>();
+  /** What we last told everyone (re-sent every second as a heartbeat, even in the lobby). */
+  private lastPresenceData: Presence = { stage: 0, running: false, t: 0, ready: -1, pos: null, w: null };
+  private heartbeat: ReturnType<typeof setInterval>;
+  /** Host: the colour slot given to each newcomer when they arrived. */
+  private assignedSlot = new Map<string, number>();
 
   private constructor(
     readonly roomCode: string,
@@ -209,12 +227,17 @@ export class CoopSession {
     void this.room.getSelf().then((s) => (this.selfId = s.peerId));
 
     this.room.onPeerJoin(({ peerId }) => {
-      if (this.isHost && this.players.size + this.pending.size >= MAX_PLAYERS) {
+      // Only friends who are really here count (a refreshed page leaves its old self behind)
+      if (this.isHost && 1 + this.friends.length + this.pending.size >= MAX_PLAYERS) {
         this.sendFull({ reason: `This room already has ${MAX_PLAYERS} players.` }, peerId);
         return;
       }
-      const slot = this.isHost ? this.players.size + this.pending.size : 0;
-      if (this.isHost) this.pending.add(peerId);
+      // The host gives each newcomer a colour nobody in the room is using
+      const slot = this.isHost ? this.freeSlot() : 0;
+      if (this.isHost) {
+        this.pending.add(peerId);
+        this.assignedSlot.set(peerId, slot);
+      }
       this.sendHello({ name: myName, host: isHost, slot, stage: this.myStage, running: this.myRunning }, peerId);
       if (this.isHost) this.onPeerJoined(peerId);
     });
@@ -223,6 +246,7 @@ export class CoopSession {
       const p = this.players.get(peerId);
       this.pending.delete(peerId);
       this.players.delete(peerId);
+      this.assignedSlot.delete(peerId);
       if (p?.isHost) this.onHostLeft();
       this.onPlayersChanged();
     });
@@ -238,7 +262,11 @@ export class CoopSession {
       this.players.set(peerId, {
         id: peerId,
         name: (data.name || 'Friend').slice(0, 16),
-        color: data.host ? COLORS[0] : existing?.color ?? COLORS[Math.min(MAX_PLAYERS - 1, this.players.size)],
+        color: data.host
+          ? COLORS[0]
+          : this.isHost
+            ? COLORS[this.assignedSlot.get(peerId) ?? this.freeSlot()]
+            : existing?.color ?? COLORS[Math.min(MAX_PLAYERS - 1, Math.max(1, data.slot))],
         isHost: data.host,
         stage: data.stage,
         pos: existing?.pos ?? null,
@@ -257,6 +285,14 @@ export class CoopSession {
     presence.onMessage((data, { peerId }) => {
       const p = this.players.get(peerId);
       if (!p) return;
+      // Each player reports the colour the host gave them, so every screen agrees
+      // (the host's own records win on the host)
+      if (data.color && COLORS.includes(data.color) && !(this.isHost && this.assignedSlot.has(peerId))) {
+        if (p.color !== data.color) {
+          p.color = data.color;
+          this.onPlayersChanged();
+        }
+      }
       p.running = data.running;
       p.t = data.t;
       p.ready = data.ready;
@@ -281,6 +317,30 @@ export class CoopSession {
       if (this.isHost && cmd.type === 'advance') this.onAdvanceRequest(cmd.stage);
     });
     full.onMessage(() => this.onRoomFull());
+
+    // Heartbeat: keeps us in everyone's room even when we're not in a stage, and lets us notice
+    // friends whose connection silently dropped (a refreshed page leaves its old self behind)
+    this.heartbeat = setInterval(() => {
+      this.sendPresence({ ...this.lastPresenceData, color: this.me.color });
+      const now = performance.now();
+      let changed = false;
+      for (const [id, p] of this.players) {
+        if (id === 'self' || now - p.lastSeen < GONE_MS) continue;
+        this.players.delete(id);
+        this.assignedSlot.delete(id);
+        this.pending.delete(id);
+        changed = true;
+        if (p.isHost) this.onHostLeft();
+      }
+      if (changed) this.onPlayersChanged();
+    }, 1000);
+  }
+
+  /** First colour slot (1 or 2) that no friend in the room is using (or has just been given). */
+  private freeSlot(): number {
+    const used = new Set([...this.friends.map((f) => COLORS.indexOf(f.color)), ...this.assignedSlot.values()]);
+    for (let s = 1; s < MAX_PLAYERS; s++) if (!used.has(s)) return s;
+    return MAX_PLAYERS - 1;
   }
 
   static host(name: string): CoopSession {
@@ -300,9 +360,10 @@ export class CoopSession {
     return this.friends.find((p) => p.isHost) ?? null;
   }
 
-  /** Other players (not you). */
+  /** Other players (not you) that are still here: anyone quiet for a few seconds doesn't count. */
   get friends(): CoopPlayer[] {
-    return [...this.players.values()].filter((p) => p.id !== 'self');
+    const now = performance.now();
+    return [...this.players.values()].filter((p) => p.id !== 'self' && now - p.lastSeen < QUIET_MS);
   }
 
   /** Friends with their positions as they should be drawn now (smoothly, slightly in the past). */
@@ -327,7 +388,8 @@ export class CoopSession {
     if (now - this.lastPresence < 80) return;
     this.lastPresence = now;
     const r = (v: number) => Math.round(v * 1000) / 1000;
-    this.sendPresence({ stage, running, t: r(t), ready, pos: pos && [r(pos[0]), r(pos[1]), r(pos[2])], w: w === null ? null : r(w) });
+    this.lastPresenceData = { stage, running, t: r(t), ready, pos: pos && [r(pos[0]), r(pos[1]), r(pos[2])], w: w === null ? null : r(w) };
+    this.sendPresence({ ...this.lastPresenceData, color: me.color });
   }
 
   /** Send changes to the shared world of `stage` (to everyone, or one player). */
@@ -348,6 +410,7 @@ export class CoopSession {
 
   leave(): void {
     clearInterval(this.pingTimer);
+    clearInterval(this.heartbeat);
     void this.room.leave();
   }
 }
