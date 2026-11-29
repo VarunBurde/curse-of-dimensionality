@@ -32,6 +32,18 @@ import { PowerCard } from './ui/PowerCard';
 import { CoopCompanions } from './net/CoopCompanions';
 import { SharedPatch, SharedWorld } from './net/SharedWorld';
 import { CoopLobby } from './ui/CoopLobby';
+import { Overworld } from './overworld/Overworld';
+import { GuideDialog, GuideOption } from './ui/GuideDialog';
+import { ABILITIES, GATE_COUNT, abilitiesGrantedBy } from './overworld/OverworldRules';
+import {
+  BODY_FRAMING,
+  FINALE_LINES,
+  PROLOGUE_LINES,
+  RETURN_LINES,
+  WAY_LINES,
+  WELCOME_BACK,
+} from './overworld/GuideScript';
+import { YOU_ARE, goalFor } from './core/Goals';
 
 /** Which divine Watcher looms over each stage (one dimension up). */
 const SKY_WATCHERS: WatcherVariant[] = ['narada', 'ananta', 'trivikrama', 'hanuman', 'krishna', 'brahma', 'shiva', 'mahavishnu'];
@@ -132,6 +144,13 @@ class CurseOfDimensionalityApp {
   private cartesianPreferred = false;
 
   private activeChamber: ChamberController | null = null;
+  // ---- The journey (solo): the island hub between shrines, and Patra the guide ----
+  private overworld: Overworld | null = null;
+  private guide: GuideDialog;
+  /** Shrines cleared, in order, on this journey. */
+  private cleared = 0;
+  /** Solo journey: finishing a shrine returns to the island instead of going straight on. */
+  private journeyMode = false;
   private lastTime = performance.now();
   private elapsed = 0;
   private transitionWarp = 0;
@@ -162,9 +181,13 @@ class CurseOfDimensionalityApp {
     this.povBtnEl = document.getElementById('btn-pov');
     this.povBtnEl?.addEventListener('click', () => this.cycle3DPerspective());
 
+    this.guide = new GuideDialog(
+      () => this.openGuideMenu(),
+      () => this.audio.playPulse(1760 + Math.random() * 300, 0.012, 'sine')
+    );
     this.hud = new GameHUD({
-      onBeginRun: () => this.startNewRun(0),
-      onContinueRun: () => this.startNewRun(this.progress.getFurthestStage()),
+      onBeginRun: () => this.beginJourney(),
+      onContinueRun: () => this.continueJourney(),
       onSelectStage: (idx) => this.jumpToStage(idx),
       onTriggerHint: () => this.fireGhostHint(),
       onResetLock: () => this.activeChamber?.resetCurrentLock(),
@@ -187,8 +210,9 @@ class CurseOfDimensionalityApp {
     const invited = new URLSearchParams(window.location.search).get('room');
     if (invited) this.lobby.open(normaliseRoomCode(invited));
 
-    // Mount Chamber 0D live behind the title overlay as an animated OLED plasma backdrop!
-    this.mountStage(0);
+    // The island, slowly circling, behind the title screen
+    this.cleared = this.progress.getFurthestStage();
+    this.openOverworld({ attract: true });
 
     window.addEventListener('resize', this.onResize);
     this.exposeDebugAPI();
@@ -204,6 +228,18 @@ class CurseOfDimensionalityApp {
       jumpToStage: (idx: number) => this.jumpToStage(idx),
       triggerHint: () => this.fireGhostHint(),
       startNewRun: () => this.startNewRun(0),
+      /** Testing: finish the current stage as if its breakout were solved. */
+      completeStage: () => this.completeStage(),
+      island_state: () => this.overworld?.debugState() ?? null,
+      guideOpen: () => this.guide.isOpen(),
+      teleport: (x: number, z: number) => this.overworld?.debugTeleport(x, z),
+      /** Testing: stand on the island having cleared `n` shrines. */
+      island: (n: number) => {
+        this.journeyMode = true;
+        this.cleared = Math.max(0, Math.min(GATE_COUNT, n));
+        if (!this.director.isRunActive()) this.director.startNewRun(0);
+        this.openOverworld();
+      },
     };
   }
 
@@ -328,6 +364,9 @@ class CurseOfDimensionalityApp {
   private startNewRun(startIdx = 0, fromNetwork = false): void {
     if (this.guestMustWait(fromNetwork)) return;
     if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'start', stage: startIdx });
+    this.closeOverworld();
+    if (this.coop) this.journeyMode = false;
+    this.guide.setChipVisible(true);
     this.audio.unlock();
     this.director.startNewRun(startIdx);
     this.powers.reset();
@@ -340,12 +379,202 @@ class CurseOfDimensionalityApp {
   private jumpToStage(stageIndex: number, fromNetwork = false): void {
     if (this.guestMustWait(fromNetwork)) return;
     if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'jump', stage: stageIndex });
+    this.closeOverworld();
+    if (this.coop) this.journeyMode = false;
+    this.guide.setChipVisible(true);
     this.audio.unlock();
     this.director.jumpToStage(stageIndex);
     this.hud.showGameplayHUD();
     this.mountStage(stageIndex);
     this.showCreatureCard(stageIndex);
     this.transitionWarp = 0.75;
+  }
+
+  // ───────────── The journey: the island, the gates, and Patra ─────────────
+
+  /** BEGIN: alone you wake on the island; in a co-op room the team goes straight to 0D. */
+  private beginJourney(): void {
+    if (this.coop) {
+      this.startNewRun(0);
+      return;
+    }
+    this.journeyMode = true;
+    this.cleared = 0;
+    this.director.startNewRun(0);
+    this.powers.reset();
+    this.openOverworld({ prologue: true });
+  }
+
+  private continueJourney(): void {
+    if (this.coop) {
+      this.startNewRun(this.progress.getFurthestStage());
+      return;
+    }
+    this.journeyMode = true;
+    this.cleared = this.progress.getFurthestStage();
+    this.director.startNewRun(this.cleared);
+    this.openOverworld({ welcome: true });
+  }
+
+  private openOverworld(opts: { prologue?: boolean; welcome?: boolean; returnedFrom?: number; newlyCleared?: boolean; attract?: boolean } = {}): void {
+    if (!opts.attract) this.audio.unlock();
+    this.closeOverworld();
+    this.clearStage();
+    document.body.classList.toggle('island-backdrop', !!opts.attract);
+    if (!opts.attract) this.hud.showOverworldMode();
+    this.creatureCard.close();
+    this.cartesian.setVisible(false);
+    this.eyePanel.render(null);
+    this.senseView = null;
+    const ow = new Overworld(this.scene, this.camera, {
+      audio: this.audio,
+      onEnterGate: (stage) => this.enterGate(stage),
+      onFinale: () => this.finale(),
+      say: (lines) => this.guide.say(lines),
+      callForAttention: () => this.guide.attention(true),
+    });
+    ow.enter(this.cleared, opts.returnedFrom ?? null, !!opts.attract);
+    this.overworld = ow;
+    this.post.setRealisticOutput(ow.realisticOutput);
+    this.post.cleanLens = true;
+    if (opts.attract) return;
+    this.guide.setChipVisible(true);
+    this.transitionWarp = 0.8;
+
+    const point = () => this.overworld?.pointToObjective();
+    if (opts.prologue) {
+      this.guide.say(PROLOGUE_LINES, point);
+    } else if (opts.returnedFrom !== undefined && opts.newlyCleared) {
+      const naradaLines = getStageStory(opts.returnedFrom).narada.locks;
+      const farAway = `(Far away, Nārada’s veena: “${naradaLines[naradaLines.length - 1]}”)`;
+      this.guide.say([farAway, ...(RETURN_LINES[opts.returnedFrom] ?? [])], point);
+    } else if (opts.welcome) {
+      this.guide.say([WELCOME_BACK], point);
+    } else {
+      point();
+    }
+  }
+
+  private closeOverworld(): void {
+    document.body.classList.remove('island-backdrop');
+    this.post.cleanLens = false;
+    if (!this.overworld) return;
+    this.overworld.dispose();
+    this.overworld = null;
+  }
+
+  /** Take the current stage (and its sky statue) out of the scene. */
+  private clearStage(): void {
+    if (this.activeChamber) {
+      this.activeChamber.dispose();
+      this.activeChamber = null;
+    }
+    if (this.skyStatue) {
+      this.scene.remove(this.skyStatue.group);
+      this.skyStatue.dispose();
+      this.skyStatue = null;
+    }
+    if (this.skyWatcher) {
+      this.scene.remove(this.skyWatcher.mesh);
+      this.skyWatcher.dispose();
+      this.skyWatcher = null;
+    }
+  }
+
+  private enterGate(stage: number): void {
+    this.closeOverworld();
+    this.guide.close();
+    this.journeyMode = true;
+    if (!this.director.isRunActive()) this.director.startNewRun(stage);
+    else this.director.jumpToStage(stage);
+    this.hud.showGameplayHUD();
+    this.mountStage(stage);
+    this.showCreatureCard(stage);
+    this.transitionWarp = 0.9;
+    this.audio.playBreakoutRiser(stage);
+  }
+
+  /** All eight shrines walked: Ajita sits beneath the flowering Nāga tree. */
+  private finale(): void {
+    this.audio.playBreakoutRiser(7);
+    this.guide.say(FINALE_LINES, () => {
+      this.progress.clear();
+      this.hud.setContinueTarget(null);
+      this.cleared = 0;
+      this.guide.setChipVisible(false);
+      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits());
+    });
+  }
+
+  /** G: talk to Patra. What she can help with depends on where you are. */
+  private openGuideMenu(): void {
+    if (this.guide.isOpen() || this.hud.isModalOpen()) return;
+    const options: GuideOption[] = [];
+    if (this.overworld) {
+      const ow = this.overworld;
+      options.push({
+        label: 'Where do I go next?',
+        run: () => {
+          const i = ow.objectiveIndex();
+          this.guide.say([i >= GATE_COUNT ? 'The Nāga tree is flowering! Walk to it and press SPACE.' : WAY_LINES[i]]);
+          ow.pointToObjective();
+        },
+      });
+      options.push({
+        label: 'What can my powers do?',
+        run: () => {
+          const mine = ABILITIES.filter((a) => ow.getAbilities().has(a.id));
+          this.guide.say(
+            mine.length === 0
+              ? ['No powers yet! Each shrine gate gives you one. Walk to the first gate and see.']
+              : mine.map((a) => `${a.name}${a.key ? ` (${a.key})` : ''}: ${a.what}`)
+          );
+        },
+      });
+      options.push({
+        label: 'Who am I?',
+        run: () =>
+          this.guide.say([
+            PROLOGUE_LINES[1],
+            this.cleared < GATE_COUNT
+              ? 'And there’s something else about you, something old and wonderful. I’ll tell you when the tree flowers.'
+              : 'The tree is flowering. Go and sit beneath it, and you’ll know.',
+          ]),
+      });
+      options.push({ label: 'Tell me the story again', run: () => this.guide.say(PROLOGUE_LINES) });
+    } else if (this.activeChamber) {
+      const stage = this.director.getCurrentStageIndex();
+      const lock = this.director.getCurrentLockIndex();
+      const story = getStageStory(stage);
+      options.push({
+        label: 'What do I do here?',
+        run: () => {
+          const g = goalFor(stage, lock);
+          this.guide.say(g ? [g.goal, g.how] : ['Look around and try every key. Something will answer.']);
+        },
+      });
+      options.push({
+        label: 'Give me a hint',
+        run: () => {
+          if (!this.activeChamber) return;
+          this.director.hintSystem.triggerManualEcho();
+          this.guide.say([this.activeChamber.triggerGhostHint().replace(/<[^>]+>/g, '')]);
+        },
+      });
+      options.push({
+        label: 'Who am I here?',
+        run: () => this.guide.say([`You are ${YOU_ARE[stage]}.`, story.creature.kidLine, BODY_FRAMING[stage]]),
+      });
+      options.push({
+        label: 'Who is watching me?',
+        run: () => this.guide.say([`${story.watcher.name}, from one dimension up.`, story.watcher.kidLine, `Their gift: ${story.watcher.gift}.`]),
+      });
+      if (this.journeyMode && !this.coop) {
+        options.push({ label: 'Take me back to the island', run: () => this.openOverworld() });
+      }
+    }
+    options.push({ label: 'Nothing, thanks!', run: () => {} });
+    this.guide.menu('Yes, Ajita? What would you like to know?', options);
   }
 
   /** Who you become and who watches: shown before every stage; the run timer waits for it. */
@@ -367,6 +596,7 @@ class CurseOfDimensionalityApp {
   }
 
   private mountStage(stageIndex: number): void {
+    this.closeOverworld();
     if (this.activeChamber) {
       this.activeChamber.dispose();
       this.activeChamber = null;
@@ -597,7 +827,20 @@ class CurseOfDimensionalityApp {
 
   /** Finish the current stage: next stage (with its creature card), or the ending after 11D. */
   private completeStage(): void {
+    const finishedStage = this.director.getCurrentStageIndex();
     const outcome = this.director.completeCurrentStage();
+    if (this.journeyMode && !this.coop) {
+      const newlyCleared = finishedStage === this.cleared;
+      if (newlyCleared) this.cleared += 1;
+      this.progress.recordReached(Math.min(this.cleared, STAGE_CATALOG.length - 1));
+      this.hud.setContinueTarget(STAGE_CATALOG[Math.min(this.cleared, STAGE_CATALOG.length - 1)]);
+      if (newlyCleared) {
+        const gifts = abilitiesGrantedBy(finishedStage);
+        if (gifts.length > 0) this.audio.playLockChime(finishedStage);
+      }
+      this.openOverworld({ returnedFrom: finishedStage, newlyCleared });
+      return;
+    }
     if (outcome.finishedOuroboros) {
       // The loop is closed: a fresh run starts from 0D again.
       this.progress.clear();
@@ -657,6 +900,18 @@ class CurseOfDimensionalityApp {
 
     const snapshot = this.input.getSnapshot();
 
+    // Patra's dialogue box takes the keys while it is open
+    this.guide.update(dt);
+    if (this.guide.isOpen()) {
+      this.guide.handleKeys(snapshot.justPressed);
+      snapshot.justPressed.clear();
+      snapshot.keys.clear();
+    }
+    if (this.guide.closedThisFrame) {
+      this.guide.closedThisFrame = false;
+      snapshot.justPressed.clear();
+    }
+
     // The creature card is dismissed here (not in a DOM handler) so the same key press can be
     // swallowed instead of also counting as a puzzle input.
     if (this.creatureCard.isOpen()) {
@@ -688,6 +943,10 @@ class CurseOfDimensionalityApp {
         else this.fireGhostHint();
       }
       if (snapshot.justPressed.has('KeyV')) this.toggleCartesian();
+      if (snapshot.justPressed.has('KeyG') && (this.overworld || this.activeChamber) && !this.guide.isOpen()) {
+        this.openGuideMenu();
+        snapshot.justPressed.clear();
+      }
       if (snapshot.justPressed.has('KeyR')) this.activeChamber?.resetCurrentLock();
       if (snapshot.justPressed.has('KeyN')) {
         const muted = this.audio.toggleMute();
@@ -698,9 +957,13 @@ class CurseOfDimensionalityApp {
     let strain = 0.08;
     let warp = this.transitionWarp;
 
-    if (this.activeChamber) {
+    if (this.overworld) {
+      strain = 0; // the island is a calm, clean picture (no lens fringing)
+      this.overworld.setFrozen(this.guide.isOpen() || this.hud.isModalOpen());
+      this.overworld.update(dt, this.elapsed, snapshot);
+    } else if (this.activeChamber) {
       // Allow backdrop animation on title screen, but only process gameplay input & timer when playing
-      const playing = !this.hud.isModalOpen();
+      const playing = !this.hud.isModalOpen() && !this.guide.isOpen();
       const effectiveInput = playing
         ? this.filterForMyJob(snapshot, now)
         : {
@@ -716,6 +979,7 @@ class CurseOfDimensionalityApp {
       if (playing) {
         const autoHintFired = this.director.tick(dt);
         if (autoHintFired) {
+          this.guide.attention(true);
           this.fireGhostHint();
         }
       }

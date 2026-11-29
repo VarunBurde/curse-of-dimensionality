@@ -1,7 +1,9 @@
 /**
  * "The Spark that Forgot": the story layer.
  *
- * You are a spark of consciousness climbing from 0D to 11D, taking one body after another.
+ * You are Ajita, a man who wakes on an island beneath a Nāga tree, and who borrows smaller
+ * bodies (0D–2D) before coming home to his own (3D) and growing beyond it (4D–11D).
+ * His destiny, to become Maitreya, is named only at the end (see overworld/GuideScript.ts).
  * In every world a divine WATCHER from one dimension higher looks down, passes through your
  * world in ways that look impossible from inside it, and gives you the gift you need to climb.
  * Nārada Muni, who travels every world with his veena, narrates.
@@ -10,6 +12,8 @@
  * traps, defeats or controls a deity. Humour comes only from Nārada (as in the traditional
  * tellings). Every quote carries its source.
  */
+
+import { EPILOGUE_BADGE, EPILOGUE_SOURCES, EPILOGUE_TITLE, TITLE_TAGLINE } from '../overworld/GuideScript';
 
 export type EmblemId =
   // creatures (what you become)
@@ -81,15 +85,19 @@ export interface StageStory {
   narada: NaradaLines;
 }
 
-export const PROLOGUE =
-  'You are a spark smaller than the tip of a hair, and you have forgotten who you are. Climb through eleven dimensions. In every world, Someone is watching from one direction higher.';
+export const PROLOGUE = TITLE_TAGLINE;
 
+/**
+ * The ending, after all eight shrines (see overworld/GuideScript.ts for the whole script):
+ * Ajita sits beneath the flowering Nāga tree and wakes as Maitreya, the kind one.
+ */
 export const EPILOGUE = {
-  badge: 'THE BREATH RETURNS · 11D → 0D',
-  title: 'THE SPARK REMEMBERS',
+  badge: EPILOGUE_BADGE,
+  title: EPILOGUE_TITLE,
   lines: [
     'aṇor aṇīyān mahato mahīyān: smaller than the smallest, greater than the greatest. (Kaṭha Upaniṣad 1.2.20)',
-    'The One who watched you from above every world was within the spark all along. Ananta remains, and the climb begins again.',
+    'Ajita borrowed the smallest bodies, came home to his own, and grew beyond it. Beneath the Nāga tree he remembered why: to be large, and kind to the small.',
+    ...EPILOGUE_SOURCES,
   ],
 };
 
@@ -261,8 +269,8 @@ export const STAGE_STORIES: StageStory[] = [
   {
     stageIndex: 3,
     creature: {
-      name: 'THE HUMAN',
-      kidLine: 'I\'m a person with TWO eyes! I can walk around, look down at the paper world, and see how far away things are.',
+      name: 'AJITA · YOUR OWN BODY',
+      kidLine: 'I\'m back in my own body, a person with TWO eyes! I can walk around, look down at the paper world, and see how far away things are.',
       subtitle: 'length, width and height',
       can: [
         'Walk, run and look around (WASD, drag the mouse)',

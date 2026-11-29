@@ -106,6 +106,9 @@ export class PostPipeline {
    * The neon chambers were tuned without a final tone-map/sRGB step; realistic chambers
    * (real 3D humans, HDR lighting) need it or skin and materials look wrong.
    */
+  /** No lens fringing at all (the island is meant to look clean and painted). */
+  cleanLens = false;
+
   setRealisticOutput(enabled: boolean): void {
     this.outputPass.enabled = enabled;
     this.bloomPass.threshold = enabled ? 1.2 : 0.28;
@@ -120,7 +123,7 @@ export class PostPipeline {
 
   render(elapsed: number, strainLevel: number, warpPulse: number): void {
     this.lensPass.uniforms.uTime.value = elapsed;
-    this.lensPass.uniforms.uChromatic.value = 0.0014 + strainLevel * 0.0085;
+    this.lensPass.uniforms.uChromatic.value = this.cleanLens ? 0 : 0.0014 + strainLevel * 0.0085;
     this.lensPass.uniforms.uWarp.value = warpPulse;
     const bloomBase = this.outputPass.enabled ? 0.18 : 0.78;
     this.bloomPass.strength = bloomBase + strainLevel * 0.45 + warpPulse * 0.7;

@@ -20,16 +20,16 @@
         <div class="title-card">
           <div class="dimension-badge">0D &longrightarrow; 11D &longrightarrow; 0D</div>
           <h1 class="game-title">CURSE OF DIMENSIONALITY</h1>
-          <div class="game-subtitle">ANANTA · THE SPARK THAT FORGOT</div>
+          <div class="game-subtitle">AJITA · THE KIND ONE WHO FORGOT</div>
           <p id="title-tagline" class="game-tagline"></p>
           <div class="title-actions">
-            <button id="btn-begin" class="btn-primary">BEGIN AS THE SPARK</button>
+            <button id="btn-begin" class="btn-primary">BEGIN THE JOURNEY</button>
             <button id="btn-continue" class="btn-ghost hidden">CONTINUE</button>
             <button id="btn-chapters-title" class="btn-ghost">DIMENSION SELECT</button>
             <button id="btn-coop" class="btn-ghost btn-coop">PLAY TOGETHER · 1–3</button>
           </div>
           <div class="title-meta">
-            <span>8 Worlds · 32 Puzzles · 3 Superpowers</span>
+            <span>1 Island · 8 Gates · 32 Puzzles · 8 Powers</span>
             <span>·</span>
             <span>About an hour of discovery · Par 25:00 speedrun</span>
           </div>
@@ -143,6 +143,49 @@
           </div>
           <div id="hud-controls" class="controls-strip"></div>
         </div>
+      </div>
+
+      <!-- The island between shrines: hearts, petals, powers -->
+      <div id="ow-hud" class="ow-hud hidden">
+        <div class="ow-vignette"></div>
+        <div class="ow-tilt ow-tilt-top"></div>
+        <div class="ow-tilt ow-tilt-bottom"></div>
+        <div class="ow-top-left">
+          <div id="ow-hearts" class="ow-hearts"></div>
+          <div class="ow-petals">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3c2 3 2.6 6 0 10-2.6-4-2-7 0-10zM4 9c3 .4 5.4 2.2 6.6 6.4C6.8 15 4.6 13 4 9zm16 0c-.6 4-2.8 6-6.6 6.4C14.6 11.2 17 9.4 20 9zM5 17.5c2.4-1 5-.6 7 1.5 2-2.1 4.6-2.5 7-1.5-1.7 2.3-4.2 3.5-7 3.5s-5.3-1.2-7-3.5z" fill="#ffa8cf" stroke="#7a2350" stroke-width=".8"/></svg>
+            <span id="ow-petals">0</span>
+          </div>
+        </div>
+        <div class="ow-top-right">
+          <div id="ow-abilities" class="ow-abilities"></div>
+        </div>
+        <div class="ow-map-wrap">
+          <canvas id="ow-map" width="360" height="360"></canvas>
+          <div class="ow-map-label">NĀGA ISLE</div>
+        </div>
+        <div class="ow-keys"><kbd>WASD</kbd> Walk &nbsp;·&nbsp; <kbd>G</kbd> Talk to Patra &nbsp;·&nbsp; <kbd>M</kbd> Atlas</div>
+        <div id="ow-prompt" class="ow-prompt hidden"></div>
+        <div id="ow-toast" class="ow-toast hidden"></div>
+        <div id="ow-area" class="ow-area">
+          <div class="ow-area-small">THE ISLE OF THE</div>
+          <div class="ow-area-big">NĀGA TREE</div>
+          <div class="ow-area-line"></div>
+        </div>
+      </div>
+
+      <!-- Patra, the leaf-spirit guide: her chip and her dialogue box -->
+      <button id="guide-chip" class="guide-chip hidden" title="Talk to Patra [G]">
+        <span class="guide-chip-leaf"></span>
+        <span class="keycap">G</span> PATRA
+        <span id="guide-chip-badge" class="guide-chip-badge hidden">!</span>
+      </button>
+      <div id="guide-box" class="guide-box hidden">
+        <div class="guide-portrait"><span class="guide-portrait-leaf"></span></div>
+        <div id="guide-name" class="guide-name">PATRA</div>
+        <div id="guide-text" class="guide-text"></div>
+        <div id="guide-options" class="guide-options"></div>
+        <div id="guide-more" class="guide-more hidden">▼</div>
       </div>
 
       <!-- Speedrun Splits Overlay (Toggle with Tab) -->
@@ -315,7 +358,7 @@
           <div id="complete-tagline" class="game-tagline"></div>
           <div id="complete-stats" class="complete-stats"></div>
           <div class="title-actions">
-            <button id="btn-play-again" class="btn-primary">BEGIN AGAIN AS THE SPARK</button>
+            <button id="btn-play-again" class="btn-primary">BEGIN AGAIN</button>
             <button id="btn-complete-atlas" class="btn-ghost">OPEN DIMENSION ATLAS</button>
           </div>
         </div>

@@ -199,6 +199,15 @@ export class GameHUD {
     );
   }
 
+  /** The island between shrines: its own HUD, none of the stage HUD. */
+  showOverworldMode(): void {
+    this.titleScreen.classList.add('hidden');
+    this.completeModal.classList.add('hidden');
+    this.chapterModal.classList.add('hidden');
+    this.splitsPanel.classList.add('hidden');
+    this.hudRoot.classList.add('hidden');
+  }
+
   showGameplayHUD(): void {
     this.titleScreen.classList.add('hidden');
     this.completeModal.classList.add('hidden');
