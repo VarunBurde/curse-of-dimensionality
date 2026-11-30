@@ -81,6 +81,16 @@ export function playbackDelay(track: TrackSample[]): number {
   return Math.max(MIN_DELAY, Math.min(MAX_DELAY, p90 + 30));
 }
 
+/**
+ * A guest's view of another player's colour: the host is gold, a guest that knows its slot says so,
+ * otherwise keep what we had or guess the next free slot after the `known` players.
+ */
+export function friendColor(from: { host: boolean; slot: number }, existing: string | undefined, known: number): string {
+  if (from.host) return COLORS[0];
+  if (from.slot > 0) return COLORS[Math.min(MAX_PLAYERS - 1, from.slot)];
+  return existing ?? COLORS[Math.min(MAX_PLAYERS - 1, Math.max(1, known))];
+}
+
 export type StageCommand = { type: 'start' | 'jump' | 'advance'; stage: number };
 
 /** `slot`: from the host, the slot it gives you; from a guest, its own slot (0 = not told yet). */
@@ -234,7 +244,7 @@ export class CoopSession {
         return;
       }
       // The host gives each newcomer a colour nobody in the room is using
-      const slot = this.isHost ? this.freeSlot() : 0;
+      const slot = this.isHost ? this.freeSlot() : this.mySlot();
       if (this.isHost) {
         this.pending.set(peerId, performance.now());
         this.assignedSlot.set(peerId, slot);
@@ -272,7 +282,7 @@ export class CoopSession {
           ? COLORS[0]
           : this.isHost
             ? COLORS[this.assignedSlot.get(peerId) ?? this.freeSlot()]
-            : existing?.color ?? COLORS[Math.min(MAX_PLAYERS - 1, Math.max(1, data.slot))],
+            : friendColor(data, existing?.color, this.players.size),
         isHost: data.host,
         stage: data.stage,
         pos: existing?.pos ?? null,
