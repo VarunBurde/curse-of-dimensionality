@@ -36,9 +36,13 @@ import { CoopLobby } from './ui/CoopLobby';
 import { Overworld } from './overworld/Overworld';
 import { GuideDialog, GuideOption } from './ui/GuideDialog';
 import { ABILITIES, GATE_COUNT, abilitiesGrantedBy } from './overworld/OverworldRules';
+import { BOONS } from './overworld/Villagers';
+import { codexPages } from './overworld/Codex';
 import {
   BODY_FRAMING,
   FINALE_LINES,
+  RAINBOW_FINALE,
+  TWELFTH_FINALE,
   PROLOGUE_LINES,
   RETURN_LINES,
   WAY_LINES,
@@ -172,6 +176,7 @@ class CurseOfDimensionalityApp {
 
     this.post = new PostPipeline(this.canvas, this.scene, this.camera);
     this.audio = new AudioEngine();
+    this.wireMusicButton();
     this.input = new InputManager(this.canvas);
     this.director = new StageDirector(240);
     this.progress = new ProgressStore(getBrowserStorage(), STAGE_CATALOG.length);
@@ -221,6 +226,32 @@ class CurseOfDimensionalityApp {
     requestAnimationFrame(this.loop);
   }
 
+  /** The always-visible music button (sound effects stay on). The choice survives a reload. */
+  private wireMusicButton(): void {
+    const btn = document.getElementById('btn-music');
+    if (!btn) return;
+    const store = getBrowserStorage();
+    const show = (muted: boolean) => {
+      btn.classList.toggle('off', muted);
+      btn.setAttribute('aria-pressed', String(muted));
+      btn.title = muted ? 'Music off (click to turn on)' : 'Music on (click to mute)';
+    };
+    const muted = store?.getItem('cod.musicMuted') === '1';
+    this.audio.setMusicMuted(muted);
+    show(muted);
+    btn.addEventListener('click', () => {
+      const next = !this.audio.isMusicMuted();
+      this.audio.setMusicMuted(next);
+      show(next);
+      try {
+        store?.setItem('cod.musicMuted', next ? '1' : '0');
+      } catch {
+        // private mode: the button still works for this visit
+      }
+      btn.blur(); // keep SPACE etc. for the game
+    });
+  }
+
   private exposeDebugAPI(): void {
     (window as unknown as Record<string, unknown>).__CURSE_DIM__ = {
       stageCount: STAGE_CATALOG.length,
@@ -246,6 +277,7 @@ class CurseOfDimensionalityApp {
       island_state: () => this.overworld?.debugState() ?? null,
       guideOpen: () => this.guide.isOpen(),
       teleport: (x: number, z: number) => this.overworld?.debugTeleport(x, z),
+      setHearts: (n: number) => this.overworld?.debugSetHearts(n),
       /** Testing: stand on the island having cleared `n` shrines. */
       island: (n: number) => {
         this.journeyMode = true;
@@ -537,7 +569,10 @@ class CurseOfDimensionalityApp {
   /** All eight shrines walked: Ajita sits beneath the flowering Nāga tree. */
   private finale(): void {
     this.audio.playBreakoutRiser(7);
-    this.guide.say(FINALE_LINES, () => {
+    const lines = [...FINALE_LINES];
+    if (Overworld.walkedTwelfth()) lines.splice(3, 0, ...TWELFTH_FINALE);
+    if (this.overworld?.getAbilities().has('rainbow')) lines.push(RAINBOW_FINALE);
+    this.guide.say(lines, () => {
       this.progress.clear();
       this.hud.setContinueTarget(null);
       this.cleared = 0;
@@ -564,11 +599,23 @@ class CurseOfDimensionalityApp {
         label: 'What can my powers do?',
         run: () => {
           const mine = ABILITIES.filter((a) => ow.getAbilities().has(a.id));
+          const boons = BOONS.filter((b) => ow.getBoons().has(b.id));
           this.guide.say(
             mine.length === 0
               ? ['No powers yet! Each shrine gate gives you one. Walk to the first gate and see.']
-              : mine.map((a) => `${a.name}${a.key ? ` (${a.key})` : ''}: ${a.what}`)
+              : [
+                  'Tip: click any power at the top right to use it, or scroll (or , and .) to choose one and click anywhere.',
+                  ...mine.map((a) => `${a.name}${a.key ? ` (${a.key})` : ''}: ${a.what}`),
+                  ...boons.map((b) => `✦ ${b.name}${b.key ? ` (${b.key})` : ''}: ${b.what}`),
+                ]
           );
+        },
+      });
+      options.push({
+        label: 'The Siddhi Codex: every power the old books name',
+        run: () => {
+          const holds = (p: string) => ow.getAbilities().has(p as never) || ow.getBoons().has(p as never);
+          this.guide.say(codexPages(holds));
         },
       });
       options.push({

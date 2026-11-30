@@ -83,6 +83,7 @@ export function playbackDelay(track: TrackSample[]): number {
 
 export type StageCommand = { type: 'start' | 'jump' | 'advance'; stage: number };
 
+/** `slot`: from the host, the slot it gives you; from a guest, its own slot (0 = not told yet). */
 type Hello = { name: string; host: boolean; slot: number; stage: number; running: boolean };
 type Presence = {
   stage: number;
@@ -257,7 +258,12 @@ export class CoopSession {
       // The host decides colours: it tells each newcomer which slot it fills
       if (data.host && !this.isHost) {
         const me = this.players.get('self')!;
-        me.color = COLORS[Math.min(MAX_PLAYERS - 1, Math.max(1, data.slot))];
+        const color = COLORS[Math.min(MAX_PLAYERS - 1, Math.max(1, data.slot))];
+        if (me.color !== color) {
+          me.color = color;
+          // Tell the other guests too, so nobody has to guess our colour
+          this.sendHello({ name: myName, host: false, slot: this.mySlot(), stage: this.myStage, running: this.myRunning });
+        }
       }
       this.players.set(peerId, {
         id: peerId,
@@ -359,6 +365,11 @@ export class CoopSession {
 
   get me(): CoopPlayer {
     return this.players.get('self')!;
+  }
+
+  /** Our colour slot (0 for a guest the host hasn't answered yet). */
+  private mySlot(): number {
+    return Math.max(0, COLORS.indexOf(this.me.color));
   }
 
   /** The room's host (null when you are the host or they have left). */

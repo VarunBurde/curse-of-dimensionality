@@ -35,6 +35,9 @@ export class AudioEngine implements AudioHooks {
   private droneOscs: OscillatorNode[] = [];
   private droneGains: GainNode[] = [];
   private muted = false;
+  /** The drone chord (the music) has its own fader, so sound effects can stay on. */
+  private musicGain: GainNode | null = null;
+  private musicMuted = false;
   private currentDim = 0;
 
   // A chord built on 528 Hz, one more voice for each dimension you climb (0D → 11D)
@@ -69,7 +72,10 @@ export class AudioEngine implements AudioHooks {
     this.droneFilter.type = 'lowpass';
     this.droneFilter.frequency.value = 360;
     this.droneFilter.Q.value = 2.4;
-    this.droneFilter.connect(this.masterGain);
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = this.musicMuted ? 0 : 1;
+    this.musicGain.connect(this.masterGain);
+    this.droneFilter.connect(this.musicGain);
 
     for (let i = 0; i < this.harmonicFreqs.length; i++) {
       const osc = this.ctx.createOscillator();
@@ -96,6 +102,15 @@ export class AudioEngine implements AudioHooks {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.26, this.ctx.currentTime, 0.08);
     }
     return this.muted;
+  }
+
+  setMusicMuted(muted: boolean): void {
+    this.musicMuted = muted;
+    if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.15);
+  }
+
+  isMusicMuted(): boolean {
+    return this.musicMuted;
   }
 
   isMuted(): boolean {

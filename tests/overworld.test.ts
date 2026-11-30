@@ -7,19 +7,46 @@ import {
   PETALS_PER_HEART,
   abilitiesFor,
   collectPetals,
+  TWELFTH,
+  hopSeconds,
+  nextFold,
   gateState,
   newArcadeState,
   ringBlock,
   takeHit,
   treeBlooms,
 } from '../src/overworld/OverworldRules';
-import { GATE_LINES, RETURN_LINES, WAY_LINES, BODY_FRAMING } from '../src/overworld/GuideScript';
+import { GATE_LINES, RETURN_LINES, WAY_LINES, BODY_FRAMING, MEMORY_STONES, SAINT_STONES } from '../src/overworld/GuideScript';
 import { STAGE_CATALOG } from '../src/core/types';
 
 describe('the island: one gate per stage, each opened by the power before it', () => {
   it('has a gate, barrier and script lines for every stage', () => {
     expect(GATE_COUNT).toBe(STAGE_CATALOG.length);
-    for (const list of [GATE_LINES, RETURN_LINES, WAY_LINES, BODY_FRAMING]) expect(list).toHaveLength(GATE_COUNT);
+    for (const list of [GATE_LINES, RETURN_LINES, WAY_LINES, BODY_FRAMING, MEMORY_STONES]) expect(list).toHaveLength(GATE_COUNT);
+  });
+
+  it('every dimension gives at least two powers, each drawn from a named siddhi, with no key clashes', () => {
+    for (let stage = 0; stage < GATE_COUNT; stage++) {
+      expect(ABILITIES.filter((a) => a.fromStage === stage).length).toBeGreaterThanOrEqual(3);
+    }
+    expect(ABILITIES.filter((a) => a.fromStage === TWELFTH).length).toBeGreaterThanOrEqual(2);
+    // every saint stone wakes with a real power
+    for (const st of SAINT_STONES) expect(ABILITIES.some((a) => a.id === st.power)).toBe(true);
+    for (const a of ABILITIES) expect(a.siddhi.length).toBeGreaterThan(0);
+    const codes = ABILITIES.flatMap((a) => a.codes);
+    expect(new Set(codes).size).toBe(codes.length);
+    // keys the rest of the game already uses on every screen
+    for (const taken of ['KeyG', 'KeyM', 'KeyH', 'KeyV', 'KeyN', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Tab', 'Enter']) expect(codes).not.toContain(taken);
+  });
+
+  it('Page Fold cycles the tree and every walked gate, and Long Leap doubles a hop', () => {
+    expect(nextFold(-1, 0)).toBeNull();
+    expect(nextFold(-1, 3)).toBe(0);
+    expect(nextFold(0, 3)).toBe(1);
+    expect(nextFold(2, 3)).toBe(-1);
+    expect(nextFold(-1, GATE_COUNT)).toBe(0);
+    expect(hopSeconds(abilitiesFor(0))).toBeCloseTo(0.55);
+    expect(hopSeconds(abilitiesFor(GATE_COUNT))).toBeCloseTo(1.1);
   });
 
   it('every barrier needs a power you already have by the time that gate is next', () => {
@@ -33,7 +60,13 @@ describe('the island: one gate per stage, each opened by the power before it', (
 
   it('grants powers in order and gates open one at a time', () => {
     expect(abilitiesFor(0).size).toBe(0);
-    expect(abilitiesFor(GATE_COUNT).size).toBe(ABILITIES.length);
+    expect(abilitiesFor(GATE_COUNT).size).toBe(ABILITIES.length - 2);
+    expect(abilitiesFor(GATE_COUNT, true).size).toBe(ABILITIES.length);
+    // the 12D powers come only from the secret gate, never from clearing stages
+    expect(abilitiesFor(GATE_COUNT).has('touch')).toBe(false);
+    // ...and a new run starts small again, even if the gate was walked in an earlier run
+    expect(abilitiesFor(0, true).has('touch')).toBe(false);
+    expect(abilitiesFor(0, true).size).toBe(0);
     expect(gateState(0, 0)).toBe('open');
     expect(gateState(1, 0)).toBe('sealed');
     expect(gateState(0, 3)).toBe('cleared');

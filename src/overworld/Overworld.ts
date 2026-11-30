@@ -1,14 +1,20 @@
 import * as THREE from 'three';
 import { AudioHooks, InputState, STAGE_CATALOG } from '../core/types';
+import { getBrowserStorage } from '../core/ProgressStore';
 import {
   ABILITIES,
   AbilityId,
+  abilityInfo,
   ArcadeState,
   GATE_COUNT,
   abilitiesFor,
   collectPetals,
   gateState,
   newArcadeState,
+  TWELFTH,
+  dimLabel,
+  hopSeconds,
+  nextFold,
   ringBlock,
   takeHit,
   treeBlooms,
@@ -28,7 +34,8 @@ import {
   toon,
   ToonParams,
 } from './IslandArt';
-import { CHEST_LINE, DOUBT_TOUCH_LINES, FAINT_LINE, GATE_LINES, NOT_YET } from './GuideScript';
+import { BOONS, BoonId, GUARD_HINTS, SHRINES, ShrineGuard, TEMPLES, TRADITION_COLOR, VILLAGERS, Villager, boonInfo, boonsFrom, cooldown, isSolved, kaivalyaReady } from './Villagers';
+import { CHEST_LINE, DOUBT_TOUCH_LINES, FAINT_LINE, GATE_LINES, ICE_HINT, MEMORY_STONES, NOT_YET, SAINT_STONES, TWELFTH_LINES } from './GuideScript';
 
 /**
  * The island hub, seen from above at an angle like a classic top-down adventure.
@@ -50,24 +57,28 @@ export interface OverworldCallbacks {
 }
 
 // ───────────── Map layout ─────────────
-const ISLAND_R = 33;
+/** The whole map is laid out at this scale: distances between landmarks, not the landmarks themselves. */
+const S = 2.6;
+/** Stones, saints, villagers and the ice casket were placed on the map as drawn at scale 1.9; L scales them with it. */
+const L = S / 1.9;
+const ISLAND_R = 33 * S;
 const START = new THREE.Vector2(0, 5);
 const TREE_R = 1.3;
-const RIVER_Z: [number, number] = [-26, -17]; // [north edge, south edge]
-const ISLET = { x: -4, z: -21.5, r: 1.8 };
-const BRIDGE = { x: -4, halfW: 0.8, zFrom: -16.9, zTo: -20 };
+const ISLET = { x: -4 * S, z: -21.5 * S, r: 1.8 };
+const RIVER_Z: [number, number] = [ISLET.z - 4.5, ISLET.z + 4.5]; // [north edge, south edge]
+const BRIDGE = { x: ISLET.x, halfW: 0.8, zFrom: RIVER_Z[1] + 0.1, zTo: ISLET.z + 1.5 };
 const POND_INNER = 1.6;
 const POND_OUTER = 4.6;
 
 const GATE_POS: [number, number][] = [
-  [8, 8],
-  [16, 0],
-  [13, -11],
-  [-8, 11],
-  [-18, 1],
-  [-13, -10],
+  [8 * S, 8 * S],
+  [16 * S, 0],
+  [13 * S, -11 * S],
+  [-8 * S, 11 * S],
+  [-18 * S, 1 * S],
+  [-13 * S, -10 * S],
   [ISLET.x, ISLET.z],
-  [6, -30],
+  [6 * S, -30 * S],
 ];
 const RING_R = [0, 3.2, 0, 3.2, 3.4, 3.2, 0, 0];
 const RING_T = 0.32;
@@ -78,12 +89,42 @@ const EXIT_DIST = [2.4, 4.5, POND_OUTER + 1, 4.5, 4.7, 4.5, 5.4, 2.4];
 const CRACK_HALF = 0.09;
 const DOOR_HALF = 0.3;
 
-type CasketNeed = 'hop' | 'giant' | 'echo' | 'lightness';
+type CasketNeed = 'hop' | 'giant' | 'echo' | 'lightness' | 'tummo';
 const CASKETS: { x: number; z: number; need: CasketNeed }[] = [
-  { x: 24, z: 12, need: 'hop' },
-  { x: -24, z: 14, need: 'giant' },
-  { x: -27, z: -6, need: 'echo' },
-  { x: -14, z: -28, need: 'lightness' },
+  { x: 24 * S, z: 12 * S, need: 'hop' },
+  { x: -24 * S, z: 14 * S, need: 'giant' },
+  { x: -27 * S, z: -6 * S, need: 'echo' },
+  { x: -14 * S, z: -28 * S, need: 'lightness' },
+  { x: -33 * L, z: 45 * L, need: 'tummo' }, // ringed with ice
+];
+/** One stone per saint, in SAINT_STONES order. */
+const SAINT_POS: [number, number][] = [
+  [-10 * L, -22 * L], // Ramaṇa
+  [-25 * L, 45 * L], // Milarepa, beside the ice casket
+  [50 * L, 5 * L], // Shirdi Sai Baba
+  [-55 * L, 5 * L], // Giri Bala
+  [32 * L, 46 * L], // Pranabananda
+  [50 * L, -25 * L], // the Buddha
+  [30 * L, -50 * L], // Trailaṅga, across the river
+  [-38 * L, -30 * L], // Bhaduri
+  [12 * L, -28 * L], // Gandha Bābā
+  [-12 * L, -55 * L], // the Tibetan yogis
+  [-10 * L, 57 * L], // Neem Karoli Bābā, near the twelfth gate
+];
+/** The secret twelfth gate on the south shore: it appears when the tree flowers. */
+const TWELFTH_POS: [number, number] = [8 * L, 54 * L];
+const ICE_R = 1.6;
+const ISLAND_MEMORY_KEY = 'cod.islandMemory';
+/** Standing stones that remember the worlds; Patra reads each one the first time you come close. */
+const MEMORY_POS: [number, number][] = [
+  [0 * L, 26 * L], // 0D's stone is the first you meet, just south of the tree
+  [42 * L, -14 * L],
+  [40 * L, -28 * L],
+  [-2 * L, 44 * L],
+  [-46 * L, 34 * L],
+  [-48 * L, -30 * L],
+  [-32 * L, -49 * L], // the Law-Fold's and the Breath's stones wait across the river
+  [24 * L, -54 * L],
 ];
 const CASKET_HEDGE_R = 1.6;
 
@@ -99,6 +140,10 @@ interface Wisp {
   alive: boolean;
   respawn: number;
   phase: number;
+  /** Seconds left of Mauna's stillness. */
+  still: number;
+  /** Seconds left as a friend (Vaśitā): it hunts the other doubts. */
+  ally: number;
 }
 
 interface Petal {
@@ -120,6 +165,10 @@ interface Ring {
   R: number;
   /** Angle of the gap facing the tree. */
   gapAngle: number;
+  /** Shrine and casket rings: what they are made of, their meshes, and whether they've been opened. */
+  kind?: 'ice' | 'hedge' | 'stone';
+  meshes?: THREE.Object3D[];
+  open?: boolean;
 }
 
 function mulberry32(seed: number): () => number {
@@ -309,8 +358,60 @@ const ABILITY_ICONS: Record<AbilityId, string> = {
   blink: ICON('<path d="M4 16h6M13 16h4" stroke="#c07aff"/><path d="M20 10l7 6-7 6" stroke="#c07aff"/><rect x="11" y="6" width="3" height="20" rx="1" fill="#c07aff" stroke="none" opacity=".4"/>'),
   twin: ICON('<circle cx="11" cy="9" r="4" stroke="#fff"/><path d="M4 27c0-6 3-9 7-9s7 3 7 9" stroke="#fff"/><circle cx="21" cy="9" r="4" stroke="#8fb6ff" stroke-dasharray="2 2"/><path d="M14 27c0-6 3-9 7-9s7 3 7 9" stroke="#8fb6ff" stroke-dasharray="2 2"/>'),
   timefold: ICON('<path d="M20 4a12 12 0 1 0 8 18A10 10 0 0 1 20 4z" fill="#ffb800" stroke="#ffb800"/><circle cx="24" cy="8" r="1.4" fill="#fff" stroke="none"/>'),
+  ward: ICON('<circle cx="16" cy="16" r="12" stroke="#ffe08a" stroke-dasharray="4 3"/><text x="16" y="21" text-anchor="middle" font-size="13" fill="#ffe08a" stroke="none">ॐ</text>'),
+  dash: ICON('<path d="M3 16h20" stroke="#67f5d8"/><path d="M19 9l8 7-8 7" stroke="#67f5d8"/><path d="M4 10h7M4 22h7" stroke="#67f5d8" opacity=".5"/>'),
+  fold: ICON('<path d="M5 6h11v20H5z" stroke="#f5c451"/><path d="M16 6l11 4v20l-11-4" stroke="#f5c451" opacity=".6"/><circle cx="10" cy="12" r="2" fill="#f5c451" stroke="none"/><circle cx="22" cy="22" r="2" fill="#f5c451" stroke="none"/>'),
+  farsight: ICON('<path d="M3 16c4-7 9-10 13-10s9 3 13 10c-4 7-9 10-13 10S7 23 3 16z" stroke="#8fb6ff"/><circle cx="16" cy="16" r="4.5" fill="#8fb6ff" stroke="none"/>'),
+  rewind: ICON('<path d="M7 9a11 11 0 1 1-2 9" stroke="#ffb800"/><path d="M3 4v6h6" stroke="#ffb800"/><path d="M16 10v6l4 3" stroke="#ffb800"/>'),
+  leap: ICON('<path d="M4 26 C10 2 22 2 28 26" stroke="#5fc4ff" stroke-dasharray="3 3"/><path d="M14 18l2-4 2 4" stroke="#5fc4ff"/>'),
+  seeall: ICON('<circle cx="16" cy="16" r="12" stroke="#d9b3ff"/><circle cx="16" cy="16" r="5" stroke="#d9b3ff"/><circle cx="16" cy="16" r="1.6" fill="#d9b3ff" stroke="none"/><path d="M16 1v6M16 25v6M1 16h6M25 16h6" stroke="#d9b3ff"/>'),
+  petalwind: ICON('<path d="M4 12c6-4 12 4 20 0M4 20c6-4 12 4 20 0" stroke="#ffa8cf"/><path d="M26 8c2 3 2 5 0 7-2-2-2-4 0-7z" fill="#ffa8cf" stroke="none"/>'),
+  mauna: ICON('<path d="M8 16h16" stroke="#ffe08a"/><circle cx="16" cy="16" r="12" stroke="#ffe08a" opacity=".5"/>'),
+  tummo: ICON('<path d="M16 4c5 6 7 10 7 14a7 7 0 0 1-14 0c0-3 2-5 3-7 1 3 2 4 4 4-1-4-1-7 0-11z" fill="#ff8a3a" stroke="#ffb15a"/>'),
+  kamarupa: ICON('<circle cx="12" cy="18" r="7" fill="#4caf45" stroke="#7fe07a"/><circle cx="21" cy="15" r="6" fill="#4caf45" stroke="#7fe07a"/><path d="M16 26v4" stroke="#8a5a32"/>'),
+  anurmi: ICON('<path d="M4 22l6-6 5 4 8-10 5 4" stroke="#10b981"/><circle cx="26" cy="8" r="3" fill="#10b981" stroke="none"/>'),
+  bilocate: ICON('<circle cx="8" cy="10" r="3.5" stroke="#8fb6ff"/><circle cx="24" cy="10" r="3.5" stroke="#8fb6ff"/><path d="M8 18c4 6 12 6 16 0" stroke="#8fb6ff"/><path d="M22 16l2 2 2-3M10 16l-2 2-2-3" stroke="#8fb6ff"/>'),
+  recall: ICON('<path d="M16 4a12 12 0 1 0 12 12" stroke="#ffb800"/><path d="M16 9a7 7 0 1 0 7 7" stroke="#ffb800" opacity=".7"/><circle cx="16" cy="16" r="2" fill="#ffb800" stroke="none"/>'),
+  dive: ICON('<path d="M3 14h26" stroke="#c9a46a"/><path d="M16 4v18M11 17l5 5 5-5" stroke="#5fc4ff"/><path d="M5 20h22M7 26h18" stroke="#c9a46a" opacity=".6"/>'),
+  rainbow: ICON('<path d="M4 24a12 12 0 0 1 24 0" stroke="#ff6a6a"/><path d="M8 24a8 8 0 0 1 16 0" stroke="#ffd23a"/><path d="M12 24a4 4 0 0 1 8 0" stroke="#5fc4ff"/>'),
+  touch: ICON('<path d="M10 28V14a2 2 0 0 1 4 0v6-9a2 2 0 0 1 4 0v9-7a2 2 0 0 1 4 0v11c0 4-3 6-7 6h-1c-3 0-5-2-6-4l-3-5a2 2 0 0 1 3-2l2 2" stroke="#fff6e0"/>'),
+  samadhi: ICON('<circle cx="16" cy="7" r="3" stroke="#fff6e0"/><path d="M6 26c3-2 6-3 10-3s7 1 10 3M10 22l6-9 6 9" stroke="#fff6e0"/>'),
   lightness: ICON('<path d="M3 20c3-3 5-3 8 0s5 3 8 0 5-3 8 0" stroke="#5fc4ff"/><path d="M3 26c3-3 5-3 8 0s5 3 8 0 5-3 8 0" stroke="#5fc4ff" opacity=".6"/><path d="M16 4c3 4 3 7 0 10-3-3-3-6 0-10z" fill="#bfe8ff" stroke="#bfe8ff"/>'),
 };
+
+/** A villager: a simple robed figure with a head and a little headscarf. */
+function buildVillagerFigure(robe: number, skin: number): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.45, 0.95, 12), std(robe));
+  body.position.y = 0.5;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 10), std(skin));
+  head.position.y = 1.2;
+  const scarf = new THREE.Mesh(new THREE.SphereGeometry(0.29, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(robe));
+  scarf.position.y = 1.24;
+  g.add(body, head, scarf);
+  addOutline(g, 0.03);
+  return shadowed(g);
+}
+
+/** A little four-legged animal (the deer, the calf). */
+function buildAnimal(color: number, size: number): THREE.Group {
+  const g = new THREE.Group();
+  const mat = std(color);
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.6, 4, 10), mat);
+  body.rotation.z = Math.PI / 2;
+  body.position.y = 0.7;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mat);
+  head.position.set(0.55, 1.0, 0);
+  g.add(body, head);
+  for (const [x, z] of [[0.3, 0.15], [0.3, -0.15], [-0.3, 0.15], [-0.3, -0.15]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 6), mat);
+    leg.position.set(x, 0.28, z);
+    g.add(leg);
+  }
+  g.scale.setScalar(size);
+  addOutline(g, 0.03);
+  return shadowed(g);
+}
 
 export class Overworld {
   readonly realisticOutput = true;
@@ -348,6 +449,101 @@ export class Overworld {
   private twinPos: THREE.Vector2 | null = null;
   private dusk = false;
   private duskMix = 0;
+  private wardT = 0;
+  private wardCooldown = 0;
+  private wardGlow: THREE.Sprite;
+  private dashT = -1;
+  private dashCooldown = 0;
+  /** Page Fold: where the last fold landed (-1 = the tree). */
+  private foldAt = -1;
+  private farsight = false;
+  private zoomNow = 1;
+  /** Rewind: where Ajita stood over the last few seconds, oldest first. */
+  private trail: THREE.Vector2[] = [];
+  private trailT = 0;
+  private memories: { id: string; pos: THREE.Vector2; glow: THREE.Sprite; color: string; lines: string[]; ready: () => boolean }[] = [];
+  private maunaCooldown = 0;
+  // ---- villagers, shrines and the boons they give ----
+  private boons = new Set<BoonId>();
+  private villagers: { v: Villager; group: THREE.Group; label: THREE.Sprite; pos: THREE.Vector2; prop: THREE.Object3D | null; revealed: boolean }[] = [];
+  private nearVillager: string | null = null;
+  private shrines: { boon: BoonId; guard: ShrineGuard; pos: THREE.Vector2; group: THREE.Group; revealed: boolean }[] = [];
+  /** Powers pressed this frame (villagers watch for them). */
+  private used = new Set<AbilityId>();
+  private usedFrom = new THREE.Vector2();
+  /** Codes "pressed" by clicking a power or the selected-power click. */
+  private injected = new Set<string>();
+  private injectedNext = new Set<string>();
+  private selected = 0;
+  private wishCooldown = 0;
+  private allyCooldown = 0;
+  private swapCooldown = 0;
+  private videhaT = 0;
+  private videhaCooldown = 0;
+  private dreamT = 0;
+  private dreamCooldown = 0;
+  private flyT = 0;
+  private flyCooldown = 0;
+  private runT = 0;
+  private stopNext = false;
+  private foldSpot = 0;
+  private glow: THREE.Sprite;
+  private healT = 0;
+  private rizqT = 0;
+  private barakaT = 0;
+  private fireCooldown = 0;
+  private tayyCooldown = 0;
+  private refilled = new Map<object, number>();
+  private temples: { id: string; pos: THREE.Vector2; lines: string[] }[] = [];
+  private listeners: [EventTarget, string, EventListener][] = [];
+  private bushForm = false;
+  private bush: THREE.Group;
+  private diveT = -1;
+  private diveCooldown = 0;
+  private stillT = 0;
+  private rainbowT = -1;
+  private rainbowGlow: THREE.Sprite;
+  private twelfthGate: THREE.Group | null = null;
+  private sitting = false;
+  /** Saved in the browser: the twelfth gate walked, and which stones have spoken. */
+  private static twelfthWalked = false;
+  private static memorySaid = new Set<string>();
+  private static helped = new Set<string>();
+  private static shrinesFound = new Set<string>();
+  private static memoryLoaded = false;
+
+  /** Read the island's memory from the browser once (a fresh or private browser starts empty). */
+  private static loadMemory(): void {
+    if (Overworld.memoryLoaded) return;
+    Overworld.memoryLoaded = true;
+    try {
+      const raw = getBrowserStorage()?.getItem(ISLAND_MEMORY_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw) as { twelfth?: unknown; stones?: unknown; helped?: unknown; shrines?: unknown };
+      Overworld.twelfthWalked = data.twelfth === true;
+      const load = (list: unknown, into: Set<string>) => {
+        if (Array.isArray(list)) for (const id of list) if (typeof id === 'string') into.add(id);
+      };
+      load(data.stones, Overworld.memorySaid);
+      load(data.helped, Overworld.helped);
+      load(data.shrines, Overworld.shrinesFound);
+    } catch {
+      // unreadable memory: start fresh
+    }
+  }
+
+  private static saveMemory(): void {
+    try {
+      getBrowserStorage()?.setItem(ISLAND_MEMORY_KEY, JSON.stringify({
+          twelfth: Overworld.twelfthWalked,
+          stones: [...Overworld.memorySaid],
+          helped: [...Overworld.helped],
+          shrines: [...Overworld.shrinesFound],
+        }));
+    } catch {
+      // storage full or blocked: keep playing, it just won't be remembered
+    }
+  }
 
   // ---- world ----
   private gates: { group: THREE.Group; portal: THREE.Mesh; beam: THREE.Mesh; lotus: THREE.Object3D; label: THREE.Sprite }[] = [];
@@ -389,6 +585,8 @@ export class Overworld {
   private heartsEl = document.getElementById('ow-hearts')!;
   private petalsEl = document.getElementById('ow-petals')!;
   private abilitiesEl = document.getElementById('ow-abilities')!;
+  private boonsEl = document.getElementById('ow-boons')!;
+  private selectedEl = document.getElementById('ow-selected')!;
   private promptEl = document.getElementById('ow-prompt')!;
   private toastEl = document.getElementById('ow-toast')!;
   private toastT = 0;
@@ -420,13 +618,31 @@ export class Overworld {
     );
     this.echoRing.rotation.x = -Math.PI / 2;
     this.blinkFlash = glowSprite(0xc070ff, 3, 0);
+    this.wardGlow = glowSprite(0xffe08a, 4.2, 0);
+    this.rainbowGlow = glowSprite(0xffffff, 6, 0);
+    this.glow = glowSprite(0xfff1b0, 5, 0);
+    this.bush = new THREE.Group();
+    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), std(0x4caf45));
+    leaves.scale.y = 0.8;
+    leaves.position.y = 0.45;
+    addOutline(leaves, 0.035);
+    this.bush.add(leaves);
+    this.bush.visible = false;
+  }
+
+  /** The finale asks: did Ajita walk the twelfth direction first? */
+  static walkedTwelfth(): boolean {
+    Overworld.loadMemory();
+    return Overworld.twelfthWalked;
   }
 
   /** Build the island for a player who has cleared `cleared` shrines. */
   enter(cleared: number, fromGate: number | null = null, attract = false): void {
     this.attract = attract;
     this.cleared = Math.max(0, Math.min(GATE_COUNT, cleared));
-    this.abilities = abilitiesFor(this.cleared);
+    Overworld.loadMemory();
+    this.abilities = abilitiesFor(this.cleared, Overworld.twelfthWalked);
+    this.boons = boonsFrom(Overworld.helped, Overworld.shrinesFound);
     // Barriers you have already passed stay open
     this.soundOpen = this.cleared > 1;
     this.doorOpen = this.cleared > 5;
@@ -446,21 +662,24 @@ export class Overworld {
     this.buildGates();
     this.buildBarriers();
     this.buildCaskets();
+    this.buildMemories();
+    this.buildVillagers();
+    this.buildTemples();
+    this.buildShrines();
+    this.buildTwelfthGate();
     this.buildDecor();
     this.buildGuide();
     this.spawnWisps();
     this.scatterPetals();
 
-    this.root.add(this.hero.root, this.pulseRing, this.echoRing, this.blinkFlash);
+    this.root.add(this.hero.root, this.pulseRing, this.echoRing, this.blinkFlash, this.wardGlow, this.rainbowGlow, this.bush, this.glow);
     this.scene.add(this.root);
     this.respawnAtStart();
     if (fromGate !== null && GATE_POS[fromGate]) {
       // Step out of the shrine you just left, facing the tree
-      const [gx, gz] = GATE_POS[fromGate];
-      const out = new THREE.Vector2(-gx, -gz).normalize();
-      const d = EXIT_DIST[fromGate];
-      this.pos.set(gx + out.x * d, gz + out.y * d);
-      this.facing.copy(out);
+      this.pos.copy(this.gateExit(fromGate));
+      this.facing.set(-GATE_POS[fromGate][0], -GATE_POS[fromGate][1]).normalize();
+      this.foldAt = fromGate;
     }
     this.guidePos.set(this.pos.x + 1, 2, this.pos.y);
     this.cb.audio.setDimensionAmbience(3);
@@ -473,6 +692,86 @@ export class Overworld {
       this.renderHud(true, 0);
     }
     this.snapCamera();
+    if (!attract) this.listenForPicks();
+  }
+
+  // ───────────── Picking powers: click a slot, or choose with the wheel / , . and left-click ─────────────
+
+  private listen(target: EventTarget, type: string, fn: EventListener): void {
+    target.addEventListener(type, fn);
+    this.listeners.push([target, type, fn]);
+  }
+
+  private listenForPicks(): void {
+    this.listen(document.getElementById('ow-hud')!, 'click', (e) => {
+      const slot = (e.target as HTMLElement).closest('[data-power]') as HTMLElement | null;
+      if (!slot || this.frozen) return;
+      const id = slot.dataset.power!;
+      const list = this.pickList();
+      if (list.includes(id)) this.selected = list.indexOf(id);
+      this.usePick(id);
+      this.lastHud = '';
+    });
+    this.listen(window, 'wheel', (e) => {
+      if (this.frozen) return;
+      this.cyclePick((e as WheelEvent).deltaY > 0 ? 1 : -1);
+    });
+    const canvas = document.getElementById('game-canvas');
+    if (canvas)
+      this.listen(canvas, 'pointerdown', (e) => {
+        if (this.frozen || (e as PointerEvent).button !== 0) return;
+        const id = this.pickList()[this.selected];
+        if (id) this.usePick(id);
+      });
+  }
+
+  /** Powers you can press, in HUD order: abilities with a key, then boons with a key ('b:' prefix). */
+  private pickList(): string[] {
+    return [
+      ...ABILITIES.filter((a) => a.codes.length && this.has(a.id)).map((a) => a.id as string),
+      ...BOONS.filter((b) => b.codes.length && this.boons.has(b.id)).map((b) => `b:${b.id}`),
+    ];
+  }
+
+  private cyclePick(step: number): void {
+    const n = this.pickList().length;
+    if (!n) return;
+    this.selected = (((this.selected + step) % n) + n) % n;
+    this.lastHud = '';
+  }
+
+  /** Use a power as if its key had been pressed (next frame). */
+  private usePick(id: string): void {
+    if (id.startsWith('b:')) {
+      const b = boonInfo(id.slice(2) as BoonId);
+      if (!b.codes.length) this.toast(`${b.name}: ${b.what}`, 3);
+      else this.injectedNext.add(b.codes[0]);
+      return;
+    }
+    const a = abilityInfo(id as AbilityId);
+    if (!a.codes.length) {
+      this.toast(`${a.name}: ${a.what}`, 3);
+      return;
+    }
+    // Tiny / Giant cycles normal → tiny → giant → normal
+    if (a.id === 'size') this.injectedNext.add(this.size === 'normal' ? 'KeyZ' : 'KeyX');
+    else this.injectedNext.add(a.codes[0]);
+  }
+
+  private hit(input: InputState, code: string): boolean {
+    return input.justPressed.has(code) || this.injected.has(code);
+  }
+
+  /** A boon's key was pressed (and you hold it). */
+  private boonPressed(input: InputState, id: BoonId): boolean {
+    return this.boons.has(id) && boonInfo(id).codes.some((c) => this.hit(input, c));
+  }
+
+  /** Where you step out in front of a gate: always outside its barrier, on dry land, facing the tree. */
+  private gateExit(gate: number): THREE.Vector2 {
+    const [gx, gz] = GATE_POS[gate];
+    const out = new THREE.Vector2(-gx, -gz).normalize();
+    return new THREE.Vector2(gx + out.x * EXIT_DIST[gate], gz + out.y * EXIT_DIST[gate]);
   }
 
   /** Patra darts off to show where to go next. */
@@ -498,7 +797,18 @@ export class Overworld {
       doorOpen: this.doorOpen,
       stonesRevealed: this.stonesRevealed,
       near: this.nearInteractable(),
+      sitting: this.sitting,
+      twelfth: Overworld.twelfthWalked,
+      wisps: this.wisps.filter((w) => w.alive).map((w) => [+w.pos.x.toFixed(2), +w.pos.y.toFixed(2)]),
+      boons: [...this.boons],
+      villagers: this.villagers.map((v) => ({ id: v.v.id, x: +v.pos.x.toFixed(1), z: +v.pos.y.toFixed(1), visible: v.group.visible, helped: Overworld.helped.has(v.v.id) })),
+      shrines: this.shrines.map((sh) => ({ boon: sh.boon, guard: sh.guard, x: +sh.pos.x.toFixed(1), z: +sh.pos.y.toFixed(1), visible: sh.group.visible })),
     };
+  }
+
+  /** Testing only. */
+  debugSetHearts(n: number): void {
+    this.arcade.hearts = Math.max(1, Math.min(MAX_HEARTS, n));
   }
 
   /** Testing only. */
@@ -514,6 +824,10 @@ export class Overworld {
 
   getAbilities(): Set<AbilityId> {
     return this.abilities;
+  }
+
+  getBoons(): Set<BoonId> {
+    return this.boons;
   }
 
   getArcade(): ArcadeState {
@@ -540,8 +854,8 @@ export class Overworld {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = sc.bottom = -40;
-    sc.right = sc.top = 40;
+    sc.left = sc.bottom = -45;
+    sc.right = sc.top = 45;
     sc.near = 1;
     sc.far = 90;
     this.sun.shadow.bias = -0.0008;
@@ -588,10 +902,10 @@ export class Overworld {
     this.root.add(beach);
     const rng = mulberry32(5);
     const rockMat = std(0x9d988f);
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 46 * S; i++) {
       const a = rng() * Math.PI * 2;
       const r = ISLAND_R + 0.6 + rng() * 3.2;
-      if (Math.sin(a) < 0 && Math.abs(r * Math.sin(a) + 21.5) < 5) continue; // keep the river mouth clear
+      if (Math.abs(r * Math.sin(a) - ISLET.z) < 5) continue; // keep the river mouth clear
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3 + rng() * 0.6, 0), rockMat);
       rock.position.set(Math.cos(a) * r, -0.6, Math.sin(a) * r);
       rock.rotation.set(rng() * 3, rng() * 3, 0);
@@ -599,7 +913,7 @@ export class Overworld {
       addOutline(rock, 0.04);
       this.root.add(shadowed(rock));
     }
-    const seaGeo = new THREE.PlaneGeometry(320, 320);
+    const seaGeo = new THREE.PlaneGeometry(700, 700);
     seaGeo.rotateX(-Math.PI / 2);
     this.addWater(seaGeo, buildWaterMaterial({ mode: 'sea', shape: [ISLAND_R + 4.4] }), -0.78);
 
@@ -951,27 +1265,635 @@ export class Overworld {
       addOutline(lid, 0.03);
       g.position.set(c.x, 0, c.z);
       g.rotation.y = Math.atan2(-c.x, -c.z);
-      const hidden = c.need === 'echo';
+      const hidden = c.need === 'echo' && !this.has('seeall') && !this.boons.has('siddhadarsana');
       g.visible = !hidden;
       this.root.add(g);
       this.caskets.push({ ...c, mesh: g, opened: false, hidden });
       if (c.need === 'hop') {
         this.rings.push({ gate: -1, cx: c.x, cz: c.z, R: CASKET_HEDGE_R, gapAngle: 0 });
         this.hedgeRing(c.x, c.z, CASKET_HEDGE_R);
+      } else if (c.need === 'tummo') {
+        this.iceRing(c.x, c.z, ICE_R);
       } else if (c.need === 'giant') {
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          const r = 0.78;
-          const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), std(0x8a8580));
-          const p = new THREE.Vector2(c.x + Math.cos(a) * 1.7, c.z + Math.sin(a) * 1.7);
-          m.position.set(p.x, r * 0.8, p.y);
-          m.rotation.set(i, i * 2, 0);
-          addOutline(m, 0.04);
-          this.root.add(shadowed(m));
-          this.boulders.push({ mesh: m, pos: p, r });
-        }
+        this.boulderRing(c.x, c.z);
       }
     }
+  }
+
+  private iceRing(cx: number, cz: number, R: number): void {
+    const meshes: THREE.Object3D[] = [];
+    const iceMat = new THREE.MeshStandardMaterial({ color: 0xcdefff, emissive: 0x7fc8ff, emissiveIntensity: 0.35, transparent: true, opacity: 0.8, roughness: 0.1 });
+    const count = Math.ceil((Math.PI * 2 * R) / 0.55);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), iceMat);
+      m.scale.y = 1.8;
+      m.position.set(cx + Math.cos(a) * R, 0.65, cz + Math.sin(a) * R);
+      m.rotation.y = a;
+      this.root.add(m);
+      meshes.push(m);
+    }
+    this.rings.push({ gate: -2, cx, cz, R, gapAngle: 0, kind: 'ice', meshes, open: false });
+  }
+
+  /** A closed stone ring with no door: Blink, Earth Dive or Flight gets you in. */
+  private stoneRing(cx: number, cz: number, R: number): void {
+    this.rings.push({ gate: -3, cx, cz, R, gapAngle: 0, kind: 'stone' });
+    const count = Math.ceil((Math.PI * 2 * R) / 0.62);
+    const mat = std(0x9a958d);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.7 * (0.9 + ((i * 37) % 10) / 50), 0.62), mat);
+      b.position.set(cx + Math.cos(a) * R, 0.85, cz + Math.sin(a) * R);
+      b.rotation.y = -a;
+      addOutline(b, 0.03);
+      this.root.add(shadowed(b));
+    }
+  }
+
+  /** Boulders only a giant (or Bhūta-jaya) can shove. */
+  private boulderRing(cx: number, cz: number): void {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = 0.78;
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), std(0x8a8580));
+      const p = new THREE.Vector2(cx + Math.cos(a) * 1.7, cz + Math.sin(a) * 1.7);
+      m.position.set(p.x, r * 0.8, p.y);
+      m.rotation.set(i, i * 2, 0);
+      addOutline(m, 0.04);
+      this.root.add(shadowed(m));
+      this.boulders.push({ mesh: m, pos: p, r });
+    }
+  }
+
+  private buildMemories(): void {
+    const stoneMat = std(0xb9b1c9);
+    const saintMat = std(0xe9dcc0);
+    const add = (id: string, x: number, z: number, color: string, mat: THREE.Material, lines: string[], ready: () => boolean) => {
+      const g = new THREE.Group();
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.2, 0.35), mat);
+      slab.position.y = 1.1;
+      slab.rotation.z = ((this.memories.length % 3) - 1) * 0.06;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.18, 16), std(0xd8cdb4));
+      base.position.y = 0.09;
+      const rune = new THREE.Mesh(new THREE.CircleGeometry(0.22, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
+      rune.position.set(0, 1.45, 0.18);
+      g.add(shadowed(slab), shadowed(base), rune);
+      addOutline(slab, 0.03);
+      const glow = glowSprite(new THREE.Color(color).getHex(), 2.2, 0.5);
+      glow.position.y = 1.5;
+      g.add(glow);
+      g.position.set(x, 0, z);
+      g.rotation.y = Math.atan2(-x, -z);
+      this.root.add(g);
+      this.trunks.push({ x, z, r: 0.6 });
+      this.memories.push({ id, pos: new THREE.Vector2(x, z), glow, color, lines, ready });
+    };
+    MEMORY_POS.forEach(([x, z], i) => add(`world${i}`, x, z, STAGE_CATALOG[i].accentHex, stoneMat, MEMORY_STONES[i], () => this.cleared > i));
+    SAINT_STONES.forEach((st, i) => {
+      const [x, z] = SAINT_POS[i];
+      add(`saint${i}`, x, z, '#ffd27a', saintMat, st.lines, () => this.abilities.has(st.power as AbilityId));
+    });
+  }
+
+  private buildTwelfthGate(): void {
+    if (!treeBlooms(this.cleared)) return;
+    const g = new THREE.Group();
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.2, 10, 40), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d0, emissiveIntensity: 1.6 }));
+    arch.position.y = 1.9;
+    const portalMat = buildPortalMaterial(new THREE.Color(0xfff6e0), false);
+    this.windies.push(portalMat);
+    const portal = new THREE.Mesh(new THREE.CircleGeometry(1.25, 40), portalMat);
+    portal.position.y = 1.9;
+    portal.userData.noOutline = true;
+    const label = labelSprite('12D', Overworld.twelfthWalked ? 'WALKED' : 'THE TWELFTH DIRECTION', '#fff6e0');
+    label.position.y = 4.2;
+    g.add(arch, portal, label, glowSprite(0xfff6e0, 7, 0.45));
+    g.position.set(TWELFTH_POS[0], 0, TWELFTH_POS[1]);
+    g.rotation.y = Math.atan2(-TWELFTH_POS[0], -TWELFTH_POS[1]);
+    this.root.add(g);
+    this.twelfthGate = g;
+  }
+
+  private walkTwelfth(): void {
+    Overworld.twelfthWalked = true;
+    Overworld.saveMemory();
+    this.abilities = abilitiesFor(this.cleared, true);
+    this.cb.audio.playLockChime(5);
+    this.cb.say(TWELFTH_LINES);
+  }
+
+  /** A stone speaks the first time you come close, once you have walked its world (or hold its power). */
+  private updateMemories(): void {
+    for (const m of this.memories) {
+      if (Overworld.memorySaid.has(m.id) || Math.hypot(this.pos.x - m.pos.x, this.pos.y - m.pos.y) > 2.4) continue;
+      if (m.ready()) {
+        Overworld.memorySaid.add(m.id);
+        Overworld.saveMemory();
+        this.cb.say(m.lines);
+        return;
+      }
+      this.hintOnce(m.id, 'This stone is asleep. It remembers something you haven’t found yet. Come back later!');
+    }
+  }
+
+  // ───────────── Villagers ─────────────
+
+  private buildVillagers(): void {
+    for (const v of VILLAGERS) {
+      const g = new THREE.Group();
+      const [x, z] = [v.pos[0] * L, v.pos[1] * L];
+      g.add(v.id === 'deer' ? buildAnimal(v.color, 1) : buildVillagerFigure(v.color, v.id === 'sadhu' ? 0x9fd0ff : 0xe0b48a));
+      const helped = Overworld.helped.has(v.id);
+      const label = labelSprite(v.name, helped ? '✓ HELPED' : '!  NEEDS HELP', helped ? '#7fe07a' : '#ffd23a');
+      label.position.y = 2.6;
+      label.scale.multiplyScalar(0.8);
+      g.add(label);
+      g.position.set(x, 0, z);
+      g.rotation.y = Math.atan2(-x, -z);
+      const revealed = !v.hidden || helped || this.has('seeall') || this.boons.has('siddhadarsana');
+      g.visible = revealed;
+      this.root.add(g);
+      this.trunks.push({ x, z, r: 0.45 });
+      const prop = this.buildVillagerProp(v, helped);
+      this.villagers.push({ v, group: g, label, pos: new THREE.Vector2(x, z), prop, revealed });
+    }
+  }
+
+  /** The thing each villager is worried about (the calf, the stone, the net, the bells…). */
+  private buildVillagerProp(v: Villager, helped: boolean): THREE.Object3D | null {
+    const s = v.solve;
+    const at = (p: [number, number], y = 0) => new THREE.Vector3(p[0] * L, y, p[1] * L);
+    let prop: THREE.Object3D | null = null;
+    if (v.id === 'cowherd' && s.kind === 'use') prop = buildAnimal(0xf5efe6, 0.7);
+    else if (v.id === 'grandmother' && s.kind === 'use') prop = glowSprite(0xffe08a, 0.6, 0.5);
+    else if (v.id === 'potter' && s.kind === 'state') {
+      prop = new THREE.Group();
+      const kiln = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.4, 12), std(0xb5651d));
+      kiln.position.set(1.6, 0.7, 0);
+      const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), std(0x8a8580));
+      stone.position.y = 0.9;
+      stone.name = 'stone';
+      stone.visible = !helped;
+      prop.add(shadowed(kiln), shadowed(stone));
+    } else if (v.id === 'fisher' && s.kind === 'reach') {
+      const net = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.08, 6, 20), std(0xe8d8a0));
+      net.rotation.x = Math.PI / 2;
+      net.position.y = 0.12;
+      prop = net;
+      prop.visible = !helped;
+    } else if (v.id === 'twins' && s.kind === 'bells') {
+      prop = new THREE.Group();
+      for (const p of [s.a, s.b]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.2, 6), std(0x8a5a32));
+        post.position.set(p[0] * L, 1.1, p[1] * L);
+        const bell = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.6, 12, 1, true), std(0xd9a441, { metalness: 0.6, roughness: 0.3 }));
+        bell.position.set(p[0] * L, 1.9, p[1] * L);
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.06, 18), std(0xd8cdb4));
+        pad.position.set(p[0] * L, 0.03, p[1] * L);
+        prop.add(shadowed(post), shadowed(bell), pad);
+      }
+      this.root.add(prop);
+      return prop;
+    } else if (v.id === 'weaver') {
+      const loom = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 0.5), std(0xa0522d));
+      loom.position.y = 0.6;
+      prop = shadowed(loom);
+    } else if (v.id === 'moles' && s.kind === 'use') {
+      prop = new THREE.Group();
+      for (let i = -2; i <= 2; i++) {
+        const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), std(0x8a8580));
+        r.position.set(i * 0.8, 0.4, 0);
+        prop.add(shadowed(r));
+      }
+    }
+    if (!prop) return null;
+    const p = s.kind === 'bells' ? v.pos : s.at;
+    prop.position.copy(v.id === 'weaver' ? at([v.pos[0] + 1.6, v.pos[1]]) : at(p));
+    this.root.add(prop);
+    return prop;
+  }
+
+  private updateVillagers(): void {
+    const twin = this.twin && this.twinPos ? { x: this.twinPos.x, z: this.twinPos.y } : null;
+    for (const vr of this.villagers) {
+      const { v } = vr;
+      if (!vr.group.visible && (this.has('seeall') || this.boons.has('siddhadarsana'))) {
+        vr.revealed = true;
+        vr.group.visible = true;
+      }
+      const helped = Overworld.helped.has(v.id);
+      const d = Math.hypot(this.pos.x - vr.pos.x, this.pos.y - vr.pos.y);
+      if (vr.group.visible && d < 2.8 && this.nearVillager !== v.id) {
+        this.nearVillager = v.id;
+        if (helped) this.toast(`${v.name} waves at you.`, 1.8);
+        else {
+          const need = abilityInfo(v.needs);
+          const hint = this.has(v.needs)
+            ? `Patra: “You can do this one! Your ${need.name}${need.key ? ` (${need.key})` : ''} would help.”`
+            : `Patra: “That needs ${need.name}. You’ll find it in the ${dimLabel(need.fromStage, STAGE_CATALOG.map((m) => m.dimTag))} world.”`;
+          this.cb.say([...v.problem, hint]);
+        }
+      } else if (this.nearVillager === v.id && d > 6) this.nearVillager = null;
+      if (helped || !vr.group.visible) continue;
+      const from = v.solve.kind === 'use' ? this.usedFrom : this.pos;
+      const solved = isSolved(v.solve, { x: from.x, z: from.y, size: this.size, bush: this.bushForm, twin, used: this.used }, L);
+      if (solved) this.helpVillager(vr);
+    }
+  }
+
+  private helpVillager(vr: (typeof this.villagers)[number]): void {
+    const { v } = vr;
+    Overworld.helped.add(v.id);
+    Overworld.saveMemory();
+    this.boons = boonsFrom(Overworld.helped, Overworld.shrinesFound);
+    collectPetals(this.arcade, 5, this.petalsPerHeart());
+    if (this.boons.has('healing')) this.arcade.hearts = MAX_HEARTS;
+    this.cb.audio.playLockChime(4);
+    vr.group.remove(vr.label);
+    vr.label = labelSprite(v.name, '✓ HELPED', '#7fe07a');
+    vr.label.position.y = 2.6;
+    vr.label.scale.multiplyScalar(0.8);
+    vr.group.add(vr.label);
+    if (vr.prop && (v.id === 'fisher')) vr.prop.visible = false;
+    vr.prop?.getObjectByName('stone')?.removeFromParent();
+    const b = boonInfo(v.boon);
+    this.cb.say([...v.thanks, `NEW SIDDHI · ${b.name}${b.key ? ` (${b.key})` : ''}: ${b.what}  (${b.siddhi})`]);
+    this.lastHud = '';
+  }
+
+  // ───────────── Temples of the four traditions ─────────────
+
+  private buildTemples(): void {
+    // north-east, north-west, south-west, south-east of the tree, out in the wide fields
+    const spots: [number, number][] = [
+      [44 * L, 12 * L],
+      [-30 * L, -2 * L],
+      [-36 * L, 20 * L],
+      [24 * L, 52 * L],
+    ];
+    TEMPLES.forEach((t, i) => {
+      const [x, z] = spots[i];
+      const g = new THREE.Group();
+      const white = std(0xf3e9d2);
+      const tint = TRADITION_COLOR[t.tradition];
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 3.2), std(0xd8cdb4));
+      base.position.y = 0.15;
+      g.add(base);
+      if (t.tradition === 'jain') {
+        for (let k = 0; k < 3; k++) {
+          const tier = new THREE.Mesh(new THREE.CylinderGeometry(1.3 - k * 0.35, 1.4 - k * 0.35, 1, 8), white);
+          tier.position.y = 0.8 + k * 0.95;
+          g.add(tier);
+        }
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.2, 8), white);
+        spire.position.y = 3.9;
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.35), std(tint));
+        flag.position.set(0.3, 4.4, 0);
+        g.add(spire, flag);
+      } else if (t.tradition === 'taoist') {
+        const hall = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.6, 2.2), std(0xb5442b));
+        hall.position.y = 1.1;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.1, 4), std(0x2e6b4f));
+        roof.position.y = 2.45;
+        roof.rotation.y = Math.PI / 4;
+        g.add(hall, roof);
+      } else if (t.tradition === 'sufi') {
+        const hall = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.7, 2.4), white);
+        hall.position.y = 1.15;
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.2, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), std(tint));
+        dome.position.y = 2;
+        g.add(hall, dome);
+      } else {
+        const hall = new THREE.Mesh(new THREE.BoxGeometry(2, 1.7, 2.8), white);
+        hall.position.y = 1.15;
+        const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1.5, 1.1, 4, 1), std(0x8a5a32));
+        roof.position.y = 2.55;
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(1, 1, 1.35);
+        const bell = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.1, 0.5), white);
+        bell.position.set(0, 3.4, 1);
+        g.add(hall, roof, bell);
+      }
+      addOutline(g, 0.035);
+      shadowed(g);
+      const label = labelSprite(t.name, t.keeper.toUpperCase().slice(0, 34), `#${tint.toString(16).padStart(6, '0')}`);
+      label.position.y = 5.4;
+      g.add(label);
+      g.position.set(x, 0, z);
+      g.rotation.y = Math.atan2(-x, -z);
+      this.root.add(g);
+      this.trunks.push({ x, z, r: 1.9 });
+      this.temples.push({ id: `temple-${t.tradition}`, pos: new THREE.Vector2(x, z), lines: t.lines });
+      const keeper = buildVillagerFigure(t.tradition === 'christian' ? 0x7a5230 : t.tradition === 'jain' ? 0xf5f5f0 : t.tradition === 'sufi' ? 0x3a6a8a : 0x5a7a5a, 0xe0b48a);
+      const out = new THREE.Vector2(-x, -z).normalize();
+      keeper.position.set(x + out.x * 2.6, 0, z + out.y * 2.6);
+      keeper.rotation.y = Math.atan2(out.x, out.y);
+      this.root.add(keeper);
+    });
+  }
+
+  private updateTemples(): void {
+    for (const t of this.temples) {
+      if (Math.hypot(this.pos.x - t.pos.x, this.pos.y - t.pos.y) > 4.4 || Overworld.memorySaid.has(t.id)) continue;
+      Overworld.memorySaid.add(t.id);
+      Overworld.saveMemory();
+      this.cb.say(t.lines);
+      return;
+    }
+  }
+
+  // ───────────── Siddhi shrines ─────────────
+
+  private buildShrines(): void {
+    const rng = mulberry32(2024); // same places every visit
+    for (const sh of SHRINES) {
+      const tint = sh.tradition ? TRADITION_COLOR[sh.tradition] : 0xc07aff;
+      let x = 0;
+      let z = -7;
+      if (sh.guard !== 'all') {
+        let placed = false;
+        for (let tries = 0; tries < 4000 && !placed; tries++) {
+          if (sh.guard === 'water') {
+            x = (rng() * 2 - 1) * ISLAND_R * 0.75;
+            z = ISLET.z + (rng() * 2 - 1) * 2.2;
+            if (Math.abs(x - ISLET.x) < 10 || Math.hypot(x, z) > ISLAND_R - 4) continue;
+          } else {
+            const a = rng() * Math.PI * 2;
+            const r = 14 + rng() * (ISLAND_R - 20);
+            x = Math.cos(a) * r;
+            z = Math.sin(a) * r;
+            if (this.isWater(x, z) || !this.clearOfLandmarks(x, z, 3)) continue;
+          }
+          if (this.shrines.some((o) => Math.hypot(o.pos.x - x, o.pos.y - z) < 10)) continue;
+          placed = true;
+        }
+      }
+      const found = Overworld.shrinesFound.has(sh.boon);
+      const g = new THREE.Group();
+      const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 0.7, 10), std(0xe9dcc0));
+      pedestal.position.y = 0.35;
+      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), new THREE.MeshStandardMaterial({ color: tint, emissive: tint, emissiveIntensity: found ? 0.3 : 2.2 }));
+      orb.position.y = 1.25;
+      orb.name = 'orb';
+      g.add(shadowed(pedestal), orb, glowSprite(tint, found ? 1.2 : 2.6, found ? 0.25 : 0.7));
+      g.position.set(x, sh.guard === 'water' ? -0.2 : 0, z);
+      const hidden = sh.guard === 'hidden' || sh.guard === 'all';
+      g.visible = found || !hidden || this.boons.has('siddhadarsana');
+      this.root.add(g);
+      const entry = { boon: sh.boon, guard: sh.guard, pos: new THREE.Vector2(x, z), group: g, revealed: g.visible };
+      this.shrines.push(entry);
+      if (found) continue; // its guard has already been passed
+      if (sh.guard === 'hedge') {
+        this.rings.push({ gate: -1, cx: x, cz: z, R: CASKET_HEDGE_R, gapAngle: 0, kind: 'hedge' });
+        this.hedgeRing(x, z, CASKET_HEDGE_R);
+      } else if (sh.guard === 'ice') this.iceRing(x, z, ICE_R);
+      else if (sh.guard === 'stone') this.stoneRing(x, z, 1.7);
+      else if (sh.guard === 'boulders') this.boulderRing(x, z);
+    }
+  }
+
+  private updateShrines(): void {
+    for (const sh of this.shrines) {
+      if (Overworld.shrinesFound.has(sh.boon)) continue;
+      if (!sh.group.visible) {
+        const wake = sh.guard === 'all' ? kaivalyaReady(this.boons) : this.boons.has('siddhadarsana') || this.has('seeall');
+        if (!wake) continue;
+        sh.group.visible = true;
+        sh.revealed = true;
+      }
+      const d = Math.hypot(this.pos.x - sh.pos.x, this.pos.y - sh.pos.y);
+      if (d < 4.5 && GUARD_HINTS[sh.guard]) this.hintOnce(`guard-${sh.guard}`, GUARD_HINTS[sh.guard]);
+      if (d > 1.4) continue;
+      Overworld.shrinesFound.add(sh.boon);
+      Overworld.saveMemory();
+      this.boons = boonsFrom(Overworld.helped, Overworld.shrinesFound);
+      const orb = sh.group.getObjectByName('orb') as THREE.Mesh | undefined;
+      if (orb) (orb.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.3;
+      if (this.boons.has('healing')) this.arcade.hearts = MAX_HEARTS;
+      this.cb.audio.playLockChime(5);
+      const b = boonInfo(sh.boon);
+      const total = ABILITIES.length + BOONS.length;
+      const held = ABILITIES.filter((a) => this.has(a.id)).length + this.boons.size;
+      this.cb.say([`A SIDDHI SHRINE · ${b.name}${b.key ? ` (${b.key})` : ''}`, `${b.what}`, `(${b.siddhi}) · ${held} of ${total} siddhis`]);
+      this.lastHud = '';
+    }
+  }
+
+  // ───────────── Boon powers with keys ─────────────
+
+  private updateBoonKeys(dt: number, input: InputState): void {
+    this.wishCooldown -= dt;
+    this.allyCooldown -= dt;
+    this.swapCooldown -= dt;
+    this.videhaCooldown -= dt;
+    this.dreamCooldown -= dt;
+    this.flyCooldown -= dt;
+    this.videhaT = Math.max(0, this.videhaT - dt);
+    this.dreamT = Math.max(0, this.dreamT - dt);
+    if (this.flyT > 0) {
+      this.flyT -= dt;
+      // never come down onto water you can't stand on
+      if (this.flyT <= 0 && this.isWater(this.pos.x, this.pos.y) && !this.has('lightness')) this.flyT = 0.2;
+    }
+    if (this.boonPressed(input, 'prakamya') && this.wishCooldown <= 0) {
+      this.wishCooldown = cooldown(30, this.boons);
+      for (let i = 0; i < 3; i++) this.dropPetal(this.pos.x + Math.cos(i * 2.1) * 1.2, this.pos.y + Math.sin(i * 2.1) * 1.2);
+      this.cb.audio.playLockChime(2);
+      this.toast('You wish… and three petals drift down.', 2);
+    }
+    if (this.boonPressed(input, 'vasita') && this.allyCooldown <= 0) {
+      const w = this.nearestWisp(8);
+      if (w) {
+        w.ally = this.boons.has('discernment') ? 30 : 15;
+        this.allyCooldown = cooldown(20, this.boons);
+        this.cb.audio.playPulse(660, 0.1, 'sine');
+        this.toast('The doubt turns gold. It’s on your side now!', 2);
+      } else this.toast('No doubt close enough to ask.', 1.6);
+    }
+    if (this.boonPressed(input, 'parakaya') && this.swapCooldown <= 0) {
+      const w = this.nearestWisp(15);
+      if (w) {
+        const here = this.pos.clone();
+        this.pos.copy(w.pos);
+        w.pos.copy(here);
+        this.swapCooldown = cooldown(5, this.boons);
+        this.blinkFlash.position.set(here.x, 1, here.y);
+        this.blinkT = 0;
+        this.arcade.grace = Math.max(this.arcade.grace, 1);
+        this.snapCamera();
+        this.cb.audio.playPulse(392, 0.1, 'triangle');
+      } else this.toast('No doubt near enough to slip into.', 1.6);
+    }
+    if (this.boonPressed(input, 'phowa')) {
+      const stage = this.foldAt >= 0 && this.foldAt < GATE_COUNT ? this.foldAt : this.cleared - 1;
+      if (stage < 0) this.toast('You haven’t walked any world yet.', 1.8);
+      else this.cb.onEnterGate(Math.min(stage, GATE_COUNT - 1));
+    }
+    if (this.boonPressed(input, 'videha') && this.videhaCooldown <= 0) {
+      this.videhaT = 8;
+      this.videhaCooldown = cooldown(16, this.boons);
+      this.toast('You let go of your body. The doubts can’t find you.', 2);
+    }
+    if (this.boonPressed(input, 'flight') && this.flyCooldown <= 0) {
+      this.flyT = 3;
+      this.flyCooldown = cooldown(6, this.boons);
+      this.cb.audio.playPulse(784, 0.1, 'sine');
+    }
+    this.fireCooldown -= dt;
+    this.tayyCooldown -= dt;
+    if (this.boonPressed(input, 'tejolesya') && this.fireCooldown <= 0) this.fireRay();
+    if (this.boonPressed(input, 'tayy') && this.tayyCooldown <= 0) {
+      this.tayyCooldown = cooldown(10, this.boons);
+      const o = this.cleared < GATE_COUNT ? this.gateExit(this.cleared) : START.clone();
+      this.blinkFlash.position.set(this.pos.x, 1, this.pos.y);
+      this.blinkT = 0;
+      this.pos.copy(o);
+      this.vel.set(0, 0);
+      this.trail.length = 0;
+      this.snapCamera();
+      this.cb.audio.playPulse(440, 0.1, 'triangle');
+      this.toast('The earth folded under your feet.', 1.8);
+    }
+    // slow healing gifts
+    const hurt = this.arcade.hearts < MAX_HEARTS;
+    this.healT = hurt && this.boons.has('ausadhi') ? this.healT + dt : 0;
+    if (this.healT > 30) {
+      this.healT = 0;
+      this.arcade.hearts += 1;
+      this.toast('+1 ♥ (sarvauṣadhi)', 1.4);
+    }
+    this.rizqT = hurt && this.boons.has('rizq') ? this.rizqT + dt : 0;
+    if (this.rizqT > 12) {
+      this.rizqT = 0;
+      this.dropPetal(this.pos.x + 1.2, this.pos.y + 0.6);
+      this.dropPetal(this.pos.x - 1.1, this.pos.y + 0.9);
+    }
+    const blessed = hurt && this.boons.has('baraka') && this.villagers.some((v) => Overworld.helped.has(v.v.id) && Math.hypot(v.pos.x - this.pos.x, v.pos.y - this.pos.y) < 4);
+    this.barakaT = blessed ? this.barakaT + dt : 0;
+    if (this.barakaT > 4) {
+      this.barakaT = 0;
+      this.arcade.hearts += 1;
+      this.toast('+1 ♥ (baraka)', 1.4);
+    }
+    if (this.boonPressed(input, 'dream') && this.dreamCooldown <= 0) {
+      this.dreamT = 8;
+      this.dreamCooldown = cooldown(16, this.boons);
+      this.toast('Dreaming awake… everything slows.', 2);
+    }
+  }
+
+  private nearestWisp(within: number): Wisp | null {
+    let best: Wisp | null = null;
+    let bestD = within;
+    for (const w of this.wisps) {
+      if (!w.alive || w.ally > 0) continue;
+      const d = Math.hypot(w.pos.x - this.pos.x, w.pos.y - this.pos.y);
+      if (d < bestD) {
+        bestD = d;
+        best = w;
+      }
+    }
+    return best;
+  }
+
+  /** A befriended doubt (Vaśitā) hunts the others and turns them into petals. */
+  private updateAlly(w: Wisp, dt: number): void {
+    w.ally -= dt;
+    const aura = w.mesh.children[0] as THREE.Sprite;
+    aura.material.color.setHex(w.ally > 0 ? 0xffd27a : 0x6a2aa8);
+    let prey: Wisp | null = null;
+    let pd = 14;
+    for (const o of this.wisps) {
+      if (o === w || !o.alive || o.ally > 0) continue;
+      const d = Math.hypot(o.pos.x - w.pos.x, o.pos.y - w.pos.y);
+      if (d < pd) {
+        pd = d;
+        prey = o;
+      }
+    }
+    const target = prey ? prey.pos : this.pos;
+    const to = new THREE.Vector2(target.x - w.pos.x, target.y - w.pos.y);
+    if (to.length() > 1.2 || prey) w.vel.lerp(to.normalize().multiplyScalar(3.6), Math.min(1, dt * 3));
+    else w.vel.multiplyScalar(0.9);
+    w.pos.addScaledVector(w.vel, dt);
+    if (prey && pd < 0.7) {
+      prey.alive = false;
+      prey.respawn = 7;
+      this.dropPetal(prey.pos.x, prey.pos.y);
+      this.cb.audio.playPulse(990, 0.05, 'sine');
+    }
+  }
+
+  private petalsPerHeart(): number {
+    return this.boons.has('neidan') ? 6 : 12;
+  }
+
+  private hopLength(): number {
+    return hopSeconds(this.abilities) * (this.boons.has('yufeng') ? 1.5 : 1);
+  }
+
+  /** On one of the dirt paths from the tree to a gate? */
+  private onPath(): boolean {
+    for (const [x0, z0, x1, z1] of this.pathSegments()) {
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const t = Math.max(0, Math.min(1, ((this.pos.x - x0) * dx + (this.pos.y - z0) * dz) / (dx * dx + dz * dz)));
+      if (Math.hypot(this.pos.x - (x0 + dx * t), this.pos.y - (z0 + dz * t)) < 1.3) return true;
+    }
+    return false;
+  }
+
+  /** Tejoleśyā: a ray of fire melts the first doubt ahead, up to 14 steps away. */
+  private fireRay(): void {
+    this.fireCooldown = cooldown(3, this.boons);
+    let best: Wisp | null = null;
+    let bestD = 14;
+    for (const w of this.wisps) {
+      if (!w.alive || w.ally > 0) continue;
+      const dx = w.pos.x - this.pos.x;
+      const dz = w.pos.y - this.pos.y;
+      const d = Math.hypot(dx, dz);
+      if (d < bestD && (dx * this.facing.x + dz * this.facing.y) / Math.max(d, 1e-5) > 0.85) {
+        bestD = d;
+        best = w;
+      }
+    }
+    this.cb.audio.playPulse(220, 0.12, 'sawtooth');
+    if (!best) {
+      this.toast('The ray of fire finds nothing ahead.', 1.4);
+      return;
+    }
+    best.alive = false;
+    best.respawn = 7;
+    this.dropPetal(best.pos.x, best.pos.y);
+    this.blinkFlash.position.set(best.pos.x, 1, best.pos.y);
+    this.blinkT = 0;
+  }
+
+  private pulseReach(): number {
+    return this.boons.has('hastibala') ? 5.8 : 3.4;
+  }
+
+  /** Page Fold with Bhuvana-jñāna: every gate walked, every stone read and every shrine found is a stop. */
+  private foldEverywhere(): void {
+    const spots: { name: string; p: THREE.Vector2 }[] = [{ name: 'the Nāga tree', p: START.clone() }];
+    for (let i = 0; i < Math.min(this.cleared, GATE_COUNT); i++) spots.push({ name: `${STAGE_CATALOG[i].dimTag} · ${STAGE_CATALOG[i].title}`, p: this.gateExit(i) });
+    const stepToward = (p: THREE.Vector2) => p.clone().add(new THREE.Vector2(-p.x, -p.y).normalize().multiplyScalar(2.4));
+    for (const m of this.memories) if (Overworld.memorySaid.has(m.id)) spots.push({ name: 'a memory stone', p: stepToward(m.pos) });
+    for (const sh of this.shrines) if (Overworld.shrinesFound.has(sh.boon)) spots.push({ name: `the shrine of ${boonInfo(sh.boon).name}`, p: stepToward(sh.pos) });
+    for (const t of this.temples) if (Overworld.memorySaid.has(t.id)) spots.push({ name: 'a temple', p: t.pos.clone().add(new THREE.Vector2(-t.pos.x, -t.pos.y).normalize().multiplyScalar(4.5)) });
+    const ok = spots.filter((s) => this.walkable(s.p.x, s.p.y));
+    this.foldSpot = (this.foldSpot + 1) % ok.length;
+    const to = ok[this.foldSpot];
+    this.blinkFlash.position.set(this.pos.x, 1, this.pos.y);
+    this.blinkT = 0;
+    this.pos.copy(to.p);
+    this.vel.set(0, 0);
+    this.trail.length = 0;
+    this.snapCamera();
+    this.cb.audio.playPulse(587, 0.1, 'triangle');
+    this.toast(`Folded to ${to.name} (${this.foldSpot + 1}/${ok.length})`, 1.8);
   }
 
   private clearOfLandmarks(x: number, z: number, margin: number): boolean {
@@ -980,7 +1902,11 @@ export class Overworld {
     for (const [gx, gz] of GATE_POS) if (Math.hypot(x - gx, z - gz) < 6.6 + margin) return false;
     for (const c of CASKETS) if (Math.hypot(x - c.x, z - c.z) < 3.4 + margin) return false;
     if (z < RIVER_Z[1] + 2 + margin && z > RIVER_Z[0] - 1.5 - margin) return false;
-    if (Math.abs(x - BRIDGE.x) < 2.5 && z > -17 && z < -12) return false;
+    if (Math.abs(x - BRIDGE.x) < 2.5 && z > RIVER_Z[1] && z < RIVER_Z[1] + 5) return false;
+    for (const [mx, mz] of [...MEMORY_POS, ...SAINT_POS, TWELFTH_POS]) if (Math.hypot(x - mx, z - mz) < 2.6 + margin) return false;
+    for (const v of VILLAGERS) if (Math.hypot(x - v.pos[0] * L, z - v.pos[1] * L) < 3.4 + margin) return false;
+    for (const sh of this.shrines) if (Math.hypot(x - sh.pos.x, z - sh.pos.y) < 3.2 + margin) return false;
+    for (const t of this.temples) if (Math.hypot(x - t.pos.x, z - t.pos.y) < 5 + margin) return false;
     // keep the paths from the tree clear
     for (const [gx, gz] of GATE_POS) {
       const len = Math.hypot(gx, gz);
@@ -996,9 +1922,9 @@ export class Overworld {
     const leafMats = [std(0x3fa64a), std(0x2f8a40), std(0x63bf4e), std(0x87cc50)];
     const pineMat = std(0x237a4a);
     let trees = 0;
-    for (let tries = 0; tries < 500 && trees < 52; tries++) {
+    for (let tries = 0; tries < 3600 && trees < 280; tries++) {
       const a = rng() * Math.PI * 2;
-      const r = 6 + rng() * 26;
+      const r = 6 + rng() * (ISLAND_R - 7);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (Math.hypot(x, z) > ISLAND_R - 1.2 || !this.clearOfLandmarks(x, z, 0.6)) continue;
@@ -1038,9 +1964,9 @@ export class Overworld {
     // bushes and rocks
     const bushMat = std(0x4caf45);
     const rockMat = std(0xa29d94);
-    for (let i = 0, placed = 0; i < 300 && placed < 40; i++) {
+    for (let i = 0, placed = 0; i < 1800 && placed < 200; i++) {
       const a = rng() * Math.PI * 2;
-      const r = 5 + rng() * 27;
+      const r = 5 + rng() * (ISLAND_R - 6);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (this.isWater(x, z) || !this.clearOfLandmarks(x, z, 0)) continue;
@@ -1058,9 +1984,9 @@ export class Overworld {
     const flowerColors = [0xffe36e, 0xff8fb3, 0xffffff, 0xb79cff, 0xff7a5a];
     const stemMat = std(0x3f9a3a);
     const petalMats = flowerColors.map((c) => std(c, { emissive: c, emissiveIntensity: 0.25 }));
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < 1100; i++) {
       const a = rng() * Math.PI * 2;
-      const r = 2 + rng() * 30;
+      const r = 2 + rng() * (ISLAND_R - 3);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (this.isWater(x, z) || Math.hypot(x, z) < 3.6) continue;
@@ -1076,7 +2002,7 @@ export class Overworld {
     }
     // swaying grass
     const paths = this.pathSegments();
-    const grass = buildGrass(9000, () => {
+    const grass = buildGrass(44000, () => {
       const a = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * (ISLAND_R - 0.6);
       const x = Math.cos(a) * r;
@@ -1097,10 +2023,10 @@ export class Overworld {
     this.root.add(grass);
 
     // living things
-    const butterflies = buildButterflies(12, ISLAND_R);
-    const clouds = buildCloudShadows(7, ISLAND_R);
-    this.pollen = buildMotes(160, 0xfffbe0, 0.13, [66, 5, 66]);
-    this.fireflies = buildMotes(70, 0xfff27a, 0.42, [62, 2.6, 62]);
+    const butterflies = buildButterflies(50, ISLAND_R);
+    const clouds = buildCloudShadows(28, ISLAND_R);
+    this.pollen = buildMotes(700, 0xfffbe0, 0.13, [ISLAND_R * 2, 5, ISLAND_R * 2]);
+    this.fireflies = buildMotes(320, 0xfff27a, 0.42, [ISLAND_R * 1.9, 2.6, ISLAND_R * 1.9]);
     (this.fireflies.material as THREE.PointsMaterial).opacity = 0;
     this.windies.push(butterflies, clouds, this.pollen as unknown as Windy, this.fireflies as unknown as Windy);
     this.root.add(butterflies, clouds, this.pollen, this.fireflies);
@@ -1126,7 +2052,7 @@ export class Overworld {
 
   private spawnWisps(): void {
     if (this.cleared < 1) return;
-    const count = Math.min(10, 3 + this.cleared);
+    const count = Math.min(30, 8 + this.cleared * 3);
     for (let i = 0; i < count; i++) {
       const g = new THREE.Group();
       const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 0), new THREE.MeshStandardMaterial({ color: 0x1a0d2e, emissive: 0x3a1666, emissiveIntensity: 0.8, flatShading: true }));
@@ -1139,7 +2065,7 @@ export class Overworld {
       const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: getGlowTexture(), color: 0x6a2aa8, transparent: true, opacity: 0.7, depthWrite: false }));
       aura.scale.set(1.5, 1.5, 1);
       g.add(aura, core);
-      const w: Wisp = { mesh: g, pos: new THREE.Vector2(), vel: new THREE.Vector2(), alive: true, respawn: 0, phase: i * 1.7 };
+      const w: Wisp = { mesh: g, pos: new THREE.Vector2(), vel: new THREE.Vector2(), alive: true, respawn: 0, phase: i * 1.7, still: 0, ally: 0 };
       this.placeWisp(w);
       this.wisps.push(w);
       this.root.add(g);
@@ -1149,10 +2075,10 @@ export class Overworld {
   private placeWisp(w: Wisp): void {
     for (let tries = 0; tries < 40; tries++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 6 + Math.random() * 25;
+      const r = 6 + Math.random() * (ISLAND_R - 8);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (Math.hypot(x - this.pos.x, z - this.pos.y) < 10) continue;
+      if (Math.hypot(x - this.pos.x, z - this.pos.y) < (this.boons.has('prophecy') ? 24 : 10)) continue;
       w.pos.set(x, z);
       break;
     }
@@ -1163,9 +2089,9 @@ export class Overworld {
 
   private scatterPetals(): void {
     const rng = mulberry32(99 + this.cleared);
-    for (let tries = 0; tries < 300 && this.petals.length < 18; tries++) {
+    for (let tries = 0; tries < 1800 && this.petals.length < 80; tries++) {
       const a = rng() * Math.PI * 2;
-      const r = 5 + rng() * 26;
+      const r = 5 + rng() * (ISLAND_R - 7);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (!this.walkable(x, z) || !this.clearOfLandmarks(x, z, -2)) continue;
@@ -1194,7 +2120,7 @@ export class Overworld {
 
   private walkable(x: number, z: number): boolean {
     if (Math.hypot(x, z) > ISLAND_R) return false;
-    if (!this.isWater(x, z)) return true;
+    if (!this.isWater(x, z) || this.flyT > 0) return true;
     if (this.abilities.has('lightness')) return true;
     if (this.stonesRevealed && this.stones.some((s) => Math.hypot(x - s.pos.x, z - s.pos.y) < 0.66)) return true;
     if (this.duskMix > 0.6 && Math.abs(x - BRIDGE.x) < BRIDGE.halfW && z <= BRIDGE.zFrom + 0.2 && z >= BRIDGE.zTo) return true;
@@ -1207,6 +2133,8 @@ export class Overworld {
 
   private ringIsSolid(ring: Ring): boolean {
     if (ring.gate === 1) return !this.soundOpen;
+    if (ring.kind === 'ice') return !ring.open && !this.boons.has('zhenren');
+    if (this.boons.has('zhenren') && this.isHedge(ring)) return false;
     return true;
   }
 
@@ -1217,14 +2145,15 @@ export class Overworld {
   }
 
   private isHedge(ring: Ring): boolean {
-    return ring.gate === 3 || ring.gate === -1;
+    return ring.gate === 3 || ring.gate === -1 || ring.kind === 'hedge';
   }
 
   /** Move from pos towards next, respecting walls, water, trunks and boulders. */
   private resolveMove(next: THREE.Vector2, ignoreWalls = false): void {
     const body = this.bodyRadius();
     const airborne = this.hopT >= 0;
-    if (!ignoreWalls) {
+    const underground = this.diveT >= 0 || this.flyT > 0; // under the ground or above it: nothing is in the way
+    if (!ignoreWalls && !underground) {
       for (const ring of this.rings) {
         if (!this.ringIsSolid(ring)) continue;
         if (this.isHedge(ring) && airborne) continue;
@@ -1242,21 +2171,21 @@ export class Overworld {
         }
       }
     }
-    for (const t of this.trunks) {
+    for (const t of underground ? [] : this.trunks) {
       const dx = next.x - t.x;
       const dz = next.y - t.z;
       const d = Math.hypot(dx, dz);
       const min = t.r + body;
       if (d < min && d > 1e-5) next.set(t.x + (dx / d) * min, t.z + (dz / d) * min);
     }
-    for (const b of this.boulders) {
+    for (const b of underground ? [] : this.boulders) {
       const dx = next.x - b.pos.x;
       const dz = next.y - b.pos.y;
       const d = Math.hypot(dx, dz);
       const min = b.r + body;
       if (d < min && d > 1e-5) {
-        if (this.size === 'giant') {
-          // a giant shoves boulders aside
+        if (this.size === 'giant' || this.boons.has('bhutajaya')) {
+          // a giant (or a master of the elements) shoves boulders aside
           const push = min - d;
           b.pos.x -= (dx / d) * push;
           b.pos.y -= (dz / d) * push;
@@ -1391,6 +2320,65 @@ export class Overworld {
         g.stroke();
       }
     });
+    // memory stones (lit once read), and with Seeing All every unopened casket
+    for (const m of this.memories) {
+      g.fillStyle = Overworld.memorySaid.has(m.id) ? m.color : '#b9b1c9';
+      g.fillRect(X(m.pos.x) - 3, Z(m.pos.y) - 5, 6, 10);
+    }
+    for (const t of this.temples) {
+      g.fillStyle = '#f3e9d2';
+      g.fillRect(X(t.pos.x) - 5, Z(t.pos.y) - 5, 10, 10);
+    }
+    for (const v of this.villagers) {
+      if (!v.group.visible) continue;
+      g.fillStyle = Overworld.helped.has(v.v.id) ? '#7fe07a' : '#ffd23a';
+      g.beginPath();
+      g.arc(X(v.pos.x), Z(v.pos.y), 4, 0, Math.PI * 2);
+      g.fill();
+      if (this.boons.has('firasa') && !Overworld.helped.has(v.v.id)) {
+        g.fillStyle = '#ffffff';
+        g.font = '700 13px sans-serif';
+        g.fillText(abilityInfo(v.v.needs).key || abilityInfo(v.v.needs).name.slice(0, 4), X(v.pos.x) + 6, Z(v.pos.y) + 4);
+      }
+    }
+    for (const sh of this.shrines) {
+      if (!sh.group.visible) continue;
+      const tr = SHRINES.find((x) => x.boon === sh.boon)?.tradition;
+      g.fillStyle = Overworld.shrinesFound.has(sh.boon) ? '#555a70' : tr ? `#${TRADITION_COLOR[tr].toString(16).padStart(6, '0')}` : '#d9b3ff';
+      g.save();
+      g.translate(X(sh.pos.x), Z(sh.pos.y));
+      g.rotate(Math.PI / 4);
+      g.fillRect(-3.5, -3.5, 7, 7);
+      g.restore();
+    }
+    if (this.boons.has('paracitta')) {
+      for (const w of this.wisps) {
+        if (!w.alive) continue;
+        g.fillStyle = w.ally > 0 ? '#ffd27a' : '#6a2aa8';
+        g.fillRect(X(w.pos.x) - 2, Z(w.pos.y) - 2, 4, 4);
+      }
+    }
+    if (this.boons.has('dhruva')) {
+      const o = this.objective();
+      g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      g.setLineDash([6, 5]);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(X(this.pos.x), Z(this.pos.y));
+      g.lineTo(X(o.x), Z(o.y));
+      g.stroke();
+      g.setLineDash([]);
+    }
+    if (this.twelfthGate) {
+      g.fillStyle = '#fff6e0';
+      g.beginPath();
+      g.arc(X(TWELFTH_POS[0]), Z(TWELFTH_POS[1]), 1.6 * k + 2, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (this.has('seeall')) {
+      g.fillStyle = '#ffd27a';
+      for (const c of this.caskets) if (!c.opened) g.fillRect(X(c.x) - 4, Z(c.z) - 3, 8, 6);
+    }
     // Ajita: an arrow pointing where he faces
     const px = X(this.pos.x);
     const pz = Z(this.pos.y);
@@ -1418,16 +2406,25 @@ export class Overworld {
 
   private pressed(input: InputState, id: AbilityId): boolean {
     const info = ABILITIES.find((a) => a.id === id)!;
-    const hit = info.codes.some((c) => input.justPressed.has(c));
+    const hit = info.codes.some((c) => this.hit(input, c));
     if (hit && !this.has(id)) {
       if (this.notYetT <= 0) this.toast(NOT_YET, 2.2);
       this.notYetT = 2.5;
       return false;
     }
+    if (hit) this.used.add(id);
     return hit;
   }
 
   private updatePlay(dt: number, input: InputState): void {
+    const swap = this.injected;
+    swap.clear();
+    this.injected = this.injectedNext;
+    this.injectedNext = swap;
+    this.used.clear();
+    this.usedFrom.copy(this.pos); // where powers were used from (Rewind and Fold move you before villagers look)
+    if (this.hit(input, 'Comma')) this.cyclePick(-1);
+    if (this.hit(input, 'Period')) this.cyclePick(1);
     const k = input.keys;
     this.notYetT -= dt;
     this.idleT += dt;
@@ -1438,17 +2435,26 @@ export class Overworld {
       (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0),
       (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0)
     );
-    const speed = this.size === 'tiny' ? 3.6 : this.size === 'giant' ? 5.2 : 5.6;
+    const speed = (this.size === 'tiny' ? 3.6 : this.size === 'giant' ? 5.2 : 5.6) * (this.has('anurmi') ? 1.3 : 1) * (this.boons.has('lunggom') && this.runT > 3 ? 1.5 : 1) * (this.boons.has('carana') && this.onPath() ? 1.4 : 1);
+    if (move.lengthSq() > 0) {
+      this.sitting = false; // walking stands you up
+      this.runT += dt;
+    } else this.runT = 0;
+    if (this.bushForm || this.sitting) move.set(0, 0); // a bush stays planted; a sitter stays sitting
     if (move.lengthSq() > 0) {
       move.normalize();
       this.facing.lerp(move, Math.min(1, dt * 14)).normalize();
       this.idleT = 0;
     }
     const target = move.multiplyScalar(speed);
-    this.vel.lerp(target, Math.min(1, dt * (this.hopT >= 0 ? 2 : 12)));
+    if (this.dashT >= 0) {
+      this.dashT += dt;
+      this.vel.copy(this.facing).multiplyScalar(18);
+      if (this.dashT > (this.boons.has('ksut') ? 0.33 : 0.22)) this.dashT = -1;
+    } else this.vel.lerp(target, Math.min(1, dt * (this.hopT >= 0 ? 2 : 12)));
     if (this.hopT >= 0) {
       this.hopT += dt;
-      if (this.hopT > 0.55) {
+      if (this.hopT > this.hopLength()) {
         this.hopT = -1;
         this.cb.audio.playPulse(180, 0.06, 'triangle');
       }
@@ -1460,9 +2466,12 @@ export class Overworld {
 
     // ---- the gate / tree in front of you takes SPACE first ----
     const near = this.nearInteractable();
-    const spaceUsed = near !== null && input.justPressed.has('Space');
+    const spaceUsed = near !== null && this.hit(input, 'Space');
     if (spaceUsed) {
-      if (near === 'tree') this.cb.onFinale();
+      if (near === 'tree') {
+        if (this.has('rainbow')) this.rainbowT = 0;
+        this.cb.onFinale();
+      } else if (near === 'twelfth') this.walkTwelfth();
       else this.cb.onEnterGate(near);
       return;
     }
@@ -1476,14 +2485,118 @@ export class Overworld {
       this.vel.copy(this.facing).multiplyScalar(Math.max(speed, 6.5));
       this.cb.audio.playPulse(520, 0.08, 'sine');
     }
-    if (input.justPressed.has('KeyZ') && this.pressed(input, 'size')) this.setSize(this.size === 'tiny' ? 'normal' : 'tiny');
-    if (input.justPressed.has('KeyX') && this.pressed(input, 'size')) this.setSize(this.size === 'giant' ? 'normal' : 'giant');
+    if (this.hit(input, 'KeyZ') && this.pressed(input, 'size')) this.setSize(this.size === 'tiny' ? 'normal' : 'tiny');
+    if (this.hit(input, 'KeyX') && this.pressed(input, 'size')) this.setSize(this.size === 'giant' ? 'normal' : 'giant');
     if (this.pressed(input, 'blink')) this.fireBlink();
     if (this.pressed(input, 'twin')) this.toggleTwin();
+    this.wardCooldown -= dt;
+    this.dashCooldown -= dt;
+    this.wardT = Math.max(0, this.wardT - dt);
+    if (this.pressed(input, 'ward') && this.wardCooldown <= 0) {
+      this.wardT = 4;
+      this.wardCooldown = cooldown(9, this.boons);
+      this.cb.audio.playPulse(136.1, 0.2, 'sine'); // Om, the "earth year" tone
+      this.toast('OMMMM… the doubts can’t touch you for a moment.', 2);
+    }
+    if (this.pressed(input, 'dash') && this.dashCooldown <= 0 && this.hopT < 0) {
+      this.dashT = 0;
+      this.dashCooldown = cooldown(0.9, this.boons);
+      this.cb.audio.playPulse(990, 0.07, 'triangle');
+    }
+    if (this.pressed(input, 'fold')) this.pageFold();
+    if (this.pressed(input, 'farsight')) {
+      this.farsight = !this.farsight;
+      this.cb.audio.playPulse(this.farsight ? 660 : 440, 0.08, 'sine');
+    }
+    this.trailT += dt;
+    if (this.trailT > 0.25) {
+      this.trailT = 0;
+      this.trail.push(this.pos.clone());
+      if (this.trail.length > 16) this.trail.shift();
+    }
+    if (this.pressed(input, 'rewind')) this.rewind();
+
+    this.maunaCooldown -= dt;
+    this.diveCooldown -= dt;
+    if (this.pressed(input, 'mauna') && this.maunaCooldown <= 0) {
+      this.maunaCooldown = cooldown(10, this.boons);
+      let n = 0;
+      for (const w of this.wisps) {
+        if (w.alive && Math.hypot(w.pos.x - this.pos.x, w.pos.y - this.pos.y) < 12) {
+          w.still = 6;
+          n++;
+        }
+      }
+      this.cb.audio.playPulse(66, 0.05, 'sine');
+      this.toast(n ? '…………  (the doubts hang still)' : '…………', 2);
+    }
+    if (this.pressed(input, 'tummo')) {
+      this.pulseT = 0; // the fire shows as a warm ring
+      this.cb.audio.playPulse(150, 0.14, 'sawtooth');
+      for (const ring of this.rings) {
+        if (ring.kind !== 'ice' || ring.open || Math.hypot(this.pos.x - ring.cx, this.pos.y - ring.cz) > ring.R + 4) continue;
+        ring.open = true;
+        for (const m of ring.meshes ?? []) m.visible = false;
+        this.cb.audio.playLockChime(3);
+        this.toast('Hsssss… the ice melts into steam.', 2.4);
+      }
+    }
+    if (this.pressed(input, 'kamarupa')) {
+      this.bushForm = !this.bushForm;
+      this.cb.audio.playPulse(this.bushForm ? 280 : 420, 0.08, 'triangle');
+      if (this.bushForm) this.toast('You are a bush. (L to be Ajita again)', 2);
+    }
+    if (this.pressed(input, 'bilocate')) {
+      if (this.twin && this.twinPos) {
+        const here = this.pos.clone();
+        this.pos.copy(this.twinPos);
+        this.twinPos.copy(here);
+        this.twin.root.position.set(here.x, 0, here.y);
+        this.blinkFlash.position.set(here.x, 1, here.y);
+        this.blinkT = 0;
+        this.trail.length = 0;
+        this.snapCamera();
+        this.cb.audio.playPulse(784, 0.1, 'sine');
+      } else this.toast('Leave your second self somewhere first (C).', 2);
+    }
+    if (this.pressed(input, 'recall')) this.recall();
+    if (this.pressed(input, 'dive') && this.diveCooldown <= 0 && this.hopT < 0) {
+      this.diveT = 0;
+      this.diveCooldown = cooldown(1.6, this.boons);
+      this.vel.copy(this.facing).multiplyScalar(Math.max(speed, 6));
+      this.cb.audio.playPulse(98, 0.12, 'triangle');
+    }
+    if (this.diveT >= 0) {
+      this.diveT += dt;
+      if (this.diveT > 1.0) this.diveT = -1;
+    }
+    // Samādhi: sit (0) and breathe, and the hearts come back one breath at a time
+    if (this.pressed(input, 'samadhi')) {
+      this.sitting = !this.sitting;
+      this.stillT = 0;
+      this.cb.audio.playPulse(this.sitting ? 132 : 264, 0.1, 'sine');
+      if (this.sitting) this.toast(this.arcade.hearts < MAX_HEARTS ? 'You sit, and breathe…' : 'You sit, and breathe. Your heart is already full.', 2);
+    }
+    if (this.sitting) {
+      this.stillT += dt;
+      if (this.stillT > 1.5) {
+        this.stillT = 0;
+        if (this.arcade.hearts < MAX_HEARTS) {
+          this.arcade.hearts += 1;
+          this.cb.audio.playPulse(528, 0.08, 'sine');
+          this.toast('+1 ♥  (breathe…)', 1.4);
+        }
+      }
+    } else this.stillT = 0;
+    for (const ring of this.rings) {
+      if (ring.kind === 'ice' && !ring.open && Math.hypot(this.pos.x - ring.cx, this.pos.y - ring.cz) < ring.R + 2.2) this.hintOnce('ice', ICE_HINT);
+    }
+    this.updateBoonKeys(dt, input);
     if (this.pressed(input, 'timefold')) {
       this.dusk = !this.dusk;
       this.cb.audio.playPulse(this.dusk ? 196 : 392, 0.12, 'sine');
       this.toast(this.dusk ? 'DUSK · the bridge of light appears' : 'DAWN', 2);
+      if (this.boons.has('sunmoon')) for (const w of this.wisps) if (w.alive && w.ally <= 0) w.still = Math.max(w.still, 3);
     }
 
     this.updateWisps(dt);
@@ -1491,6 +2604,10 @@ export class Overworld {
     this.updatePlates();
     this.updateCaskets();
     this.updateGateLines();
+    this.updateMemories();
+    this.updateVillagers();
+    this.updateTemples();
+    this.updateShrines();
 
     if (this.idleT > 45) {
       this.idleT = 0;
@@ -1498,8 +2615,9 @@ export class Overworld {
     }
   }
 
-  private nearInteractable(): number | 'tree' | null {
+  private nearInteractable(): number | 'tree' | 'twelfth' | null {
     if (treeBlooms(this.cleared) && Math.hypot(this.pos.x, this.pos.y) < TREE_R + 1.6) return 'tree';
+    if (this.twelfthGate && !Overworld.twelfthWalked && Math.hypot(this.pos.x - TWELFTH_POS[0], this.pos.y - TWELFTH_POS[1]) < 2.2) return 'twelfth';
     for (let i = 0; i < GATE_POS.length; i++) {
       if (gateState(i, this.cleared) === 'sealed') continue;
       if (Math.hypot(this.pos.x - GATE_POS[i][0], this.pos.y - GATE_POS[i][1]) < 2.0) return i;
@@ -1511,13 +2629,14 @@ export class Overworld {
     this.pulseT = 0;
     this.pulseCooldown = 0.7;
     this.cb.audio.playPulse(432, 0.16, 'sine');
-    const reach = 3.4;
+    const reach = this.pulseReach();
     for (const w of this.wisps) {
-      if (!w.alive) continue;
+      if (!w.alive || w.ally > 0) continue;
       if (Math.hypot(w.pos.x - this.pos.x, w.pos.y - this.pos.y) < reach) {
         w.alive = false;
         w.respawn = 7;
         this.dropPetal(w.pos.x, w.pos.y);
+        if (this.boons.has('maitri')) this.dropPetal(w.pos.x + 0.6, w.pos.y + 0.4);
         this.cb.audio.playPulse(660, 0.08, 'triangle');
       }
     }
@@ -1543,6 +2662,20 @@ export class Overworld {
       this.cb.audio.playLockChime(2);
       this.toast('Ping… ping… ping! Stepping-stones answer from under the water.', 3);
     }
+    for (const v of this.villagers) {
+      if (!v.revealed && Math.hypot(this.pos.x - v.pos.x, this.pos.y - v.pos.y) < reach + 4) {
+        v.revealed = true;
+        v.group.visible = true;
+        this.toast('Your echo bounced off… someone sitting perfectly still!', 2.6);
+      }
+    }
+    for (const sh of this.shrines) {
+      if (!sh.revealed && sh.guard === 'hidden' && Math.hypot(this.pos.x - sh.pos.x, this.pos.y - sh.pos.y) < reach + 4) {
+        sh.revealed = true;
+        sh.group.visible = true;
+        this.toast('Your echo found a hidden siddhi shrine!', 2.6);
+      }
+    }
     for (const c of this.caskets) {
       if (c.hidden && Math.hypot(this.pos.x - c.x, this.pos.y - c.z) < reach) {
         c.hidden = false;
@@ -1557,6 +2690,65 @@ export class Overworld {
     this.cb.audio.playPulse(s === 'tiny' ? 880 : s === 'giant' ? 110 : 330, 0.1, 'sine');
     // Growing next to a wall? Make room (giant pushes you out of walls via the normal move).
     this.resolveMove(this.pos.clone());
+  }
+
+  private pageFold(): void {
+    if (this.boons.has('bhuvana')) {
+      this.foldEverywhere();
+      return;
+    }
+    const to = nextFold(this.foldAt, this.cleared);
+    if (to === null) return;
+    this.foldAt = to;
+    this.blinkFlash.position.set(this.pos.x, 1, this.pos.y);
+    this.blinkT = 0;
+    if (to < 0) this.respawnAtStart();
+    else {
+      this.pos.copy(this.gateExit(to));
+      this.facing.set(-GATE_POS[to][0], -GATE_POS[to][1]).normalize();
+    }
+    this.vel.set(0, 0);
+    this.trail.length = 0;
+    this.snapCamera();
+    this.cb.audio.playPulse(587, 0.1, 'triangle');
+    this.toast(to < 0 ? 'Folded to the Nāga tree' : `Folded to ${STAGE_CATALOG[to].dimTag} · ${STAGE_CATALOG[to].title}`, 1.8);
+  }
+
+  /** Past-life recall: Patra flies to the nearest stone or casket you haven't found yet. */
+  private recall(): void {
+    let best: THREE.Vector2 | null = null;
+    let bestD = Infinity;
+    const consider = (x: number, z: number) => {
+      const d = Math.hypot(x - this.pos.x, z - this.pos.y);
+      if (d < bestD) {
+        bestD = d;
+        best = new THREE.Vector2(x, z);
+      }
+    };
+    for (const m of this.memories) if (!Overworld.memorySaid.has(m.id) && m.ready()) consider(m.pos.x, m.pos.y);
+    for (const c of this.caskets) if (!c.opened) consider(c.x, c.z);
+    for (const v of this.villagers) if (!Overworld.helped.has(v.v.id)) consider(v.pos.x, v.pos.y);
+    for (const sh of this.shrines) if (!Overworld.shrinesFound.has(sh.boon) && (sh.guard !== 'all' || kaivalyaReady(this.boons))) consider(sh.pos.x, sh.pos.y);
+    if (!best) {
+      this.toast('You remember everything there is to find here.', 2.2);
+      return;
+    }
+    const b = best as THREE.Vector2;
+    this.guideTarget = new THREE.Vector3(b.x, 3.2, b.y);
+    this.guideTargetT = 4;
+    this.cb.audio.playPulse(523, 0.08, 'sine');
+    this.toast(`You remember… something ${Math.round(bestD)} steps away. Follow Patra!`, 2.6);
+  }
+
+  private rewind(): void {
+    const back = this.trail.find((p) => this.walkable(p.x, p.y));
+    if (!back) return;
+    this.blinkFlash.position.set(this.pos.x, 1, this.pos.y);
+    this.blinkT = 0;
+    this.pos.copy(back);
+    this.vel.set(0, 0);
+    this.trail.length = 0;
+    this.cb.audio.playPulse(330, 0.1, 'sawtooth');
   }
 
   private fireBlink(): void {
@@ -1590,6 +2782,10 @@ export class Overworld {
     }
     this.twin = buildHero(true);
     this.twinPos = this.pos.clone();
+    if (this.boons.has('illusory')) {
+      const ahead = this.pos.clone().addScaledVector(this.facing, 6);
+      if (this.walkable(ahead.x, ahead.y)) this.twinPos.copy(ahead);
+    }
     this.twin.root.position.set(this.twinPos.x, 0, this.twinPos.y);
     this.twin.root.rotation.y = Math.atan2(this.facing.x, this.facing.y);
     this.root.add(this.twin.root);
@@ -1618,6 +2814,16 @@ export class Overworld {
 
   private updateCaskets(): void {
     for (const c of this.caskets) {
+      if (c.opened && this.boons.has('aksina') && Math.hypot(this.pos.x - c.x, this.pos.y - c.z) < 1.4) {
+        // Akṣīṇa-mahānasa: the casket that never runs out
+        const now = performance.now();
+        const last = this.refilled.get(c) ?? 0;
+        if (now - last > 60000) {
+          this.refilled.set(c, now);
+          collectPetals(this.arcade, 3, this.petalsPerHeart());
+          this.toast('The casket is full again! +3 petals', 1.8);
+        }
+      }
       if (c.opened || c.hidden) continue;
       if (Math.hypot(this.pos.x - c.x, this.pos.y - c.z) < 1.1) {
         c.opened = true;
@@ -1657,22 +2863,59 @@ export class Overworld {
         continue;
       }
       w.phase += dt;
+      if (w.ally > 0) {
+        this.updateAlly(w, dt);
+        continue;
+      }
+      if (w.still > 0) {
+        w.still -= dt; // Mauna: it hangs still, and can't hurt anyone
+        w.vel.set(0, 0);
+        w.mesh.position.set(w.pos.x, 0.8, w.pos.y);
+        continue;
+      }
       const to = new THREE.Vector2(this.pos.x - w.pos.x, this.pos.y - w.pos.y);
       const d = to.length();
+      const lost = this.bushForm || this.videhaT > 0 || (this.boons.has('tara') && this.dusk);
+      const slow = (this.boons.has('ruta') ? 0.67 : 1) * (this.dreamT > 0 ? 0.5 : 1) * (this.boons.has('jvalana') && d < 2.5 ? 0.5 : 1);
+      const aura = w.mesh.children[0] as THREE.Sprite;
+      aura.material.color.setHex(this.boons.has('aparanta') && d < 3 ? 0xff2a4a : 0x6a2aa8);
       const desired =
-        d < 7.5
-          ? to.normalize().multiplyScalar(chase)
+        d < (this.boons.has('wuwei') ? 3 : 7.5)
+          ? lost
+            ? new THREE.Vector2(Math.cos(w.phase * 0.4 + w.mesh.id), Math.sin(w.phase * 0.33 + w.mesh.id)).multiplyScalar(0.9)
+            : to.normalize().multiplyScalar(this.wardT > 0 ? -chase * 1.8 : chase * slow)
           : new THREE.Vector2(Math.cos(w.phase * 0.4 + w.mesh.id), Math.sin(w.phase * 0.33 + w.mesh.id)).multiplyScalar(0.9);
       w.vel.lerp(desired, Math.min(1, dt * 2));
       w.pos.addScaledVector(w.vel, dt);
       if (Math.hypot(w.pos.x, w.pos.y) > ISLAND_R) w.pos.multiplyScalar(ISLAND_R / Math.hypot(w.pos.x, w.pos.y));
-      if (d < 0.55 + this.bodyRadius() && this.hopT < 0) {
+      if (d < 0.55 + this.bodyRadius() && this.has('touch') && this.flyT <= 0) {
+        // Divine Touch: the doubt becomes a lotus
+        w.alive = false;
+        w.respawn = 7;
+        this.dropPetal(w.pos.x, w.pos.y);
+        this.cb.audio.playPulse(880, 0.06, 'sine');
+        continue;
+      }
+      const steady = this.boons.has('kurma') && this.vel.length() < 0.2;
+      if (d < 0.55 + this.bodyRadius() && this.hopT < 0 && this.wardT <= 0 && !this.bushForm && this.diveT < 0 && this.flyT <= 0 && this.videhaT <= 0 && !steady && this.arcade.grace <= 0) {
+        if (this.boons.has('advandva') && this.arcade.hearts <= 1) {
+          this.arcade.grace = 1; // beyond opposites: the last heart can't be taken
+          this.hintOnce('advandva', 'The doubt reached for your last heart… and found nothing to take.');
+          continue;
+        }
+        if (this.boons.has('pratistambha') && (this.stopNext = !this.stopNext)) {
+          this.arcade.grace = 1;
+          this.toast('Stopped! (Pratiṣṭambha)', 1.2);
+          continue;
+        }
         const hit = takeHit(this.arcade);
         if (hit.landed) {
           this.cb.audio.playErrorThud();
-          this.knock.copy(to.lengthSq() > 0 ? to.clone().normalize().multiplyScalar(9) : new THREE.Vector2(0, 9));
+          if (this.boons.has('kayasampat')) this.arcade.grace *= 2;
+          if (!this.boons.has('garima')) this.knock.copy(to.lengthSq() > 0 ? to.clone().normalize().multiplyScalar(9) : new THREE.Vector2(0, 9));
           if (hit.fainted) {
-            this.respawnAtStart();
+            if (!this.boons.has('svacchanda')) this.respawnAtStart();
+            if (this.boons.has('bardo')) this.arcade.grace = 6;
             this.cb.say([FAINT_LINE]);
           } else if (!this.doubtLineSaid) {
             this.doubtLineSaid = true;
@@ -1689,11 +2932,12 @@ export class Overworld {
     for (const p of this.petals) {
       if (p.taken) continue;
       const d = Math.hypot(this.pos.x - p.pos.x, this.pos.y - p.pos.y);
-      if (d < 2.4) p.pos.lerp(this.pos, Math.min(1, dt * 5));
+      const pull = this.boons.has('odor') ? 16 : this.has('petalwind') ? 9 : 2.4;
+      if (d < pull) p.pos.lerp(this.pos, Math.min(1, dt * (d < 2.4 ? 5 : 2)));
       if (d < 0.7 + this.bodyRadius()) {
         p.taken = true;
         this.root.remove(p.mesh);
-        const { healed } = collectPetals(this.arcade, 1);
+        const { healed } = collectPetals(this.arcade, this.boons.has('kamavasayita') ? 2 : 1, this.petalsPerHeart());
         this.cb.audio.playPulse(1046 + (this.arcade.petals % 5) * 120, 0.05, 'sine');
         if (healed) this.toast('+1 ♥', 1.4);
       }
@@ -1708,6 +2952,10 @@ export class Overworld {
     this.facing.set(0.3, 1).normalize(); // turned toward the camera, so you see his face
     this.size = 'normal';
     this.hopT = -1;
+    this.bushForm = false;
+    this.diveT = -1;
+    this.sitting = false;
+    this.flyT = 0;
   }
 
   // ───────────── Look ─────────────
@@ -1716,10 +2964,29 @@ export class Overworld {
     // Ajita
     const targetScale = this.size === 'tiny' ? 0.42 : this.size === 'giant' ? 1.9 : 1;
     this.scaleNow += (targetScale - this.scaleNow) * Math.min(1, dt * 10);
-    const hopY = this.hopT >= 0 ? Math.sin((this.hopT / 0.55) * Math.PI) * 1.3 : 0;
+    const hopLen = this.hopLength();
+    const hopY = this.hopT >= 0 ? Math.sin((this.hopT / hopLen) * Math.PI) * 1.3 * (hopLen / 0.55) ** 0.5 : 0;
+    this.wardGlow.position.set(this.pos.x, 1, this.pos.y);
+    this.wardGlow.material.opacity = Math.min(0.75, this.wardT) * (0.8 + Math.sin(elapsed * 9) * 0.2);
+    for (const m of this.memories) m.glow.material.opacity = 0.35 + Math.sin(elapsed * 2 + m.pos.x) * 0.2;
     const moving = this.vel.length() > 0.4;
     const bob = moving ? Math.abs(Math.sin(this.walkPhase * 2)) * 0.08 : Math.sin(elapsed * 2) * 0.015;
-    this.hero.root.position.set(this.pos.x, hopY + bob * this.scaleNow, this.pos.y);
+    const sitDrop = (this.sitting ? -0.35 : 0) + (this.flyT > 0 ? 1.8 + Math.sin(elapsed * 3) * 0.15 : 0);
+    this.glow.position.set(this.pos.x, 1.2, this.pos.y);
+    this.glow.material.opacity = this.boons.has('jvalana') ? 0.35 + Math.sin(elapsed * 4) * 0.08 : 0;
+    const sink = sitDrop + (this.diveT >= 0 ? -Math.sin(Math.min(1, this.diveT / 1.0) * Math.PI) * 1.9 : 0);
+    this.hero.root.position.set(this.pos.x, hopY + bob * this.scaleNow + sink, this.pos.y);
+    this.hero.root.visible = !this.bushForm && (this.rainbowT < 0 || this.rainbowT < 2.5) && (this.videhaT <= 0 || Math.floor(elapsed * 6) % 2 === 0);
+    this.bush.visible = this.bushForm;
+    this.bush.position.set(this.pos.x, 0, this.pos.y);
+    if (this.rainbowT >= 0) {
+      // the rainbow body: the hero fades into a light that cycles through every colour
+      this.rainbowT += dt;
+      this.rainbowGlow.position.set(this.pos.x, 1.4, this.pos.y);
+      this.rainbowGlow.material.color.setHSL((elapsed * 0.3) % 1, 0.9, 0.65);
+      this.rainbowGlow.material.opacity = Math.min(1, this.rainbowT * 0.5);
+      this.rainbowGlow.scale.setScalar(3 + this.rainbowT * 1.5);
+    }
     this.hero.root.scale.setScalar(this.scaleNow * HERO_LOOK);
     this.hero.root.rotation.y = Math.atan2(this.facing.x, this.facing.y);
     const swing = moving ? Math.sin(this.walkPhase * 2) * 0.5 : 0;
@@ -1735,7 +3002,7 @@ export class Overworld {
       this.pulseT += dt;
       const t = this.pulseT / 0.4;
       this.pulseRing.position.set(this.pos.x, 0.2, this.pos.y);
-      this.pulseRing.scale.setScalar(0.3 + t * 3.4);
+      this.pulseRing.scale.setScalar(0.3 + t * this.pulseReach());
       (this.pulseRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
       if (t >= 1) this.pulseT = -1;
     }
@@ -1761,15 +3028,16 @@ export class Overworld {
     if (this.scene.fog) this.scene.fog.color.copy(bg);
     this.hemi.color.copy(SKY.dawn.hemiSky).lerp(SKY.dusk.hemiSky, m);
     this.hemi.groundColor.copy(SKY.dawn.hemiGround).lerp(SKY.dusk.hemiGround, m);
-    this.hemi.intensity = THREE.MathUtils.lerp(SKY.dawn.hemi, SKY.dusk.hemi, m);
+    const lit = this.boons.has('clearlight') ? m * 0.3 : m; // Clear Light: dusk never gets dark
+    this.hemi.intensity = THREE.MathUtils.lerp(SKY.dawn.hemi, SKY.dusk.hemi, lit);
     this.sun.color.copy(SKY.dawn.sun).lerp(SKY.dusk.sun, m);
-    this.sun.intensity = THREE.MathUtils.lerp(SKY.dawn.sunI, SKY.dusk.sunI, m);
+    this.sun.intensity = THREE.MathUtils.lerp(SKY.dawn.sunI, SKY.dusk.sunI, lit);
     this.bridge.visible = m > 0.05;
     (this.bridge.material as THREE.MeshStandardMaterial).opacity = m * 0.9;
 
     // water, grass, portals, little living things
     for (const w of this.windies) w.update(elapsed, m);
-    (this.fireflies.material as THREE.PointsMaterial).opacity = m * 0.95;
+    (this.fireflies.material as THREE.PointsMaterial).opacity = Math.max(m, this.boons.has('devakrida') ? 0.7 : 0) * 0.95;
     (this.pollen.material as THREE.PointsMaterial).opacity = (1 - m) * 0.55;
     this.lamps.forEach((l, i) => (l.material.opacity = 0.65 + Math.sin(elapsed * 9 + i * 2.1) * 0.15 + m * 0.3));
     this.crystals.forEach((c, i) => {
@@ -1856,7 +3124,14 @@ export class Overworld {
 
   private camTarget = new THREE.Vector3();
   private updateCamera(dt: number): void {
-    const zoom = this.size === 'giant' ? 1.3 : this.size === 'tiny' ? 0.75 : 1;
+    const want0 = (this.size === 'giant' ? 1.3 : this.size === 'tiny' ? 0.75 : 1) * (this.farsight ? (this.boons.has('dibbacakkhu') ? 3.8 : 2.6) : 1);
+    this.zoomNow += (want0 - this.zoomNow) * Math.min(1, dt * 3);
+    const zoom = this.zoomNow;
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog && 'near' in fog) {
+      fog.near = 34 * zoom;
+      fog.far = 90 * zoom;
+    }
     const look = new THREE.Vector3(this.pos.x, 0.6, this.pos.y - 1.2);
     this.camTarget.lerp(look, Math.min(1, dt * 6));
     const want = this.camTarget.clone().add(new THREE.Vector3(0, 11.5 * zoom, 9.2 * zoom));
@@ -1868,7 +3143,7 @@ export class Overworld {
 
   private snapCamera(): void {
     this.camTarget.set(this.pos.x, 0.6, this.pos.y - 1.2);
-    this.camera.position.copy(this.camTarget).add(new THREE.Vector3(0, 11.5, 9.2));
+    this.camera.position.copy(this.camTarget).add(new THREE.Vector3(0, 11.5 * this.zoomNow, 9.2 * this.zoomNow));
     this.camera.lookAt(this.camTarget);
   }
 
@@ -1888,13 +3163,14 @@ export class Overworld {
     const near = this.nearInteractable();
     let prompt = '';
     if (near === 'tree') prompt = '<kbd>SPACE</kbd> SIT BENEATH THE NĀGA TREE';
+    else if (near === 'twelfth') prompt = '<kbd>SPACE</kbd> STEP INTO THE TWELFTH DIRECTION';
     else if (near !== null) {
       const meta = STAGE_CATALOG[near];
       const again = gateState(near, this.cleared) === 'cleared' ? ' AGAIN' : '';
       prompt = `<kbd>SPACE</kbd> ENTER ${meta.dimTag}${again} · ${meta.title}`;
     }
     const hearts = String(this.arcade.hearts);
-    const ab = ABILITIES.map((a) => `${a.id}:${this.has(a.id) ? 1 : 0}`).join(',') + `|${this.size}|${this.dusk}|${this.twin ? 1 : 0}`;
+    const ab = ABILITIES.map((a) => `${a.id}:${this.has(a.id) ? 1 : 0}`).join(',') + `|${this.size}|${this.dusk}|${this.twin ? 1 : 0}|${this.farsight}|${this.wardT > 0}|${this.bushForm}|${this.sitting}|${this.selected}|${[...this.boons].join(',')}|${this.flyT > 0}|${this.videhaT > 0}|${this.dreamT > 0}`;
     const key = `${hearts}|${this.arcade.petals}|${prompt}|${ab}`;
     if (!force && key === this.lastHud) return;
     this.lastHud = key;
@@ -1906,16 +3182,37 @@ export class Overworld {
     this.petalsEl.textContent = String(this.arcade.petals);
     this.promptEl.innerHTML = prompt;
     this.promptEl.classList.toggle('hidden', !prompt);
+    const picks = this.pickList();
+    const sel = picks[this.selected] ?? '';
+    const tags = STAGE_CATALOG.map((m) => m.dimTag);
     this.abilitiesEl.innerHTML = ABILITIES.map((a) => {
       const got = this.has(a.id);
-      const on = (a.id === 'size' && this.size !== 'normal') || (a.id === 'timefold' && this.dusk) || (a.id === 'twin' && !!this.twin);
-      return `<div class="ow-slot${got ? '' : ' locked'}${on ? ' active' : ''}" title="${got ? `${a.name}: ${a.what}` : 'Not found yet'}">
+      const on = (a.id === 'size' && this.size !== 'normal') || (a.id === 'timefold' && this.dusk) || (a.id === 'twin' && !!this.twin) || (a.id === 'farsight' && this.farsight) || (a.id === 'ward' && this.wardT > 0) || (a.id === 'kamarupa' && this.bushForm) || (a.id === 'samadhi' && this.sitting);
+      const dim = dimLabel(a.fromStage, tags);
+      return `<div class="ow-slot${got ? '' : ' locked'}${on ? ' active' : ''}${sel === a.id ? ' selected' : ''}" ${got ? `data-power="${a.id}"` : ''} title="${got ? `${dim} · ${a.name}\n${a.siddhi}\n${a.what}\n(click to use)` : `A power of ${dim}. Walk that world to find it.`}">
         ${got ? ABILITY_ICONS[a.id] : '<span class="ow-slot-q">?</span>'}
         <span class="ow-slot-key">${a.key || 'ALWAYS'}</span></div>`;
     }).join('');
+    const keyed = BOONS.filter((b) => b.codes.length && this.boons.has(b.id));
+    const onBoon = (id: BoonId) => (id === 'flight' && this.flyT > 0) || (id === 'videha' && this.videhaT > 0) || (id === 'dream' && this.dreamT > 0);
+    const held = ABILITIES.filter((a) => this.has(a.id)).length + this.boons.size;
+    this.boonsEl.innerHTML =
+      keyed
+        .map(
+          (b) => `<div class="ow-slot ow-boon${onBoon(b.id) ? ' active' : ''}${sel === `b:${b.id}` ? ' selected' : ''}" data-power="b:${b.id}" title="${b.name}\n${b.siddhi}\n${b.what}\n(click to use)">
+        <span class="ow-boon-glyph">✦</span><span class="ow-slot-key">${b.key}</span></div>`
+        )
+        .join('') + `<div class="ow-siddhi-count" title="Siddhis held: powers from the worlds, boons from villagers and shrines">✦ ${held} / ${ABILITIES.length + BOONS.length} SIDDHIS</div>`;
+    const selName = sel ? (sel.startsWith('b:') ? boonInfo(sel.slice(2) as BoonId).name : abilityInfo(sel as AbilityId).name) : '';
+    this.selectedEl.innerHTML = sel
+      ? `<kbd>,</kbd> <b>${selName}</b> <kbd>.</kbd> &nbsp;·&nbsp; scroll to choose · <kbd>CLICK</kbd> to use`
+      : '';
+    this.selectedEl.classList.toggle('hidden', !sel);
   }
 
   dispose(): void {
+    for (const [t, type, fn] of this.listeners) t.removeEventListener(type, fn);
+    this.listeners = [];
     this.hud.classList.add('hidden');
     this.toastEl.classList.add('hidden');
     this.scene.remove(this.root);

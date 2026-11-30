@@ -111,7 +111,7 @@ function segDist(px: number, pz: number, s: [number, number, number, number]): n
 /** A painted grass ground with soft dirt paths, sloping down into the beach at the edge. */
 export function buildTerrain(spec: TerrainSpec): THREE.Mesh {
   const size = (spec.radius + 4) * 2;
-  const seg = 190;
+  const seg = Math.round(size * 2.2); // keep paths crisp however big the island is
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;

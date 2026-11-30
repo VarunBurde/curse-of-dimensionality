@@ -1626,7 +1626,10 @@ body.coop-guest #btn-chapters-title {
   font: 700 16px 'JetBrains Mono', monospace; color: #3a1028; box-shadow: 0 3px 0 rgba(58, 16, 40, 0.5); }
 
 .ow-top-right { position: absolute; top: 16px; right: 20px; }
-.ow-abilities { display: grid; grid-template-columns: repeat(4, 58px); gap: 10px 8px; }
+/* one column per dimension, its powers stacked */
+.ow-abilities { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 44px); grid-auto-columns: 44px; gap: 12px 6px; }
+.ow-abilities .ow-slot { width: 44px; height: 44px; }
+.ow-abilities .ow-slot svg { width: 24px; height: 24px; }
 .ow-slot { position: relative; width: 58px; height: 58px; border-radius: 50%; pointer-events: auto;
   background: radial-gradient(circle at 50% 35%, #2b3a6a, #121a38 70%);
   border: 3px solid #e7c768; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.35), 0 4px 0 rgba(10, 14, 30, 0.6);
@@ -1717,9 +1720,9 @@ body.island-backdrop #title-screen .title-card {
 }
 
 @media (max-width: 640px) {
-  .ow-abilities { grid-template-columns: repeat(4, 42px); gap: 8px 6px; }
-  .ow-slot { width: 42px; height: 42px; }
-  .ow-slot svg { width: 22px; height: 22px; }
+  .ow-abilities { grid-template-rows: repeat(3, 30px); grid-auto-columns: 30px; gap: 10px 4px; }
+  .ow-abilities .ow-slot { width: 30px; height: 30px; }
+  .ow-abilities .ow-slot svg { width: 18px; height: 18px; }
   .ow-map-wrap { width: 120px; height: 120px; bottom: 64px; }
   .ow-prompt { bottom: 190px; font-size: 13px; white-space: normal; text-align: center; }
   .ow-area-big { font-size: 34px; }
@@ -1736,4 +1739,31 @@ body.island-backdrop #title-screen .title-card {
 .coop-chip small.ping-bad {
   opacity: 1;
   color: #f87171;
+}
+
+/* Music on/off: always on top, every screen */
+.music-btn { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 9999; width: 40px; height: 40px; border-radius: 50%;
+  border: 2px solid #e7c768; background: rgba(18, 26, 56, 0.8); color: #fff3b0; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.music-btn:hover { background: rgba(43, 58, 106, 0.95); }
+.music-btn:focus-visible { outline: 3px solid #fff3b0; outline-offset: 2px; }
+.music-btn .slash { display: none; }
+.music-btn.off { color: rgba(255, 255, 255, 0.55); border-color: rgba(255, 255, 255, 0.35); }
+.music-btn.off .slash { display: inline; }
+
+/* Boons with keys, the siddhi counter, and the selected power */
+.ow-top-right { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
+.ow-boons { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: 520px; }
+.ow-boons .ow-slot { width: 38px; height: 38px; cursor: pointer; }
+.ow-boon-glyph { font-size: 18px; color: #d9b3ff; }
+.ow-siddhi-count { padding: 4px 10px; border-radius: 999px; background: rgba(18, 26, 56, 0.8); border: 2px solid #c07aff;
+  color: #f1e3ff; font: 700 11px 'JetBrains Mono', monospace; letter-spacing: 0.06em; }
+.ow-abilities .ow-slot[data-power] { cursor: pointer; }
+.ow-slot.selected { outline: 3px solid #ffffff; outline-offset: 3px; }
+.ow-selected { pointer-events: none; padding: 6px 12px; border-radius: 10px; background: rgba(10, 14, 30, 0.75); color: #fff;
+  font: 600 12px 'Space Grotesk', sans-serif; }
+.ow-selected kbd { background: #fff; color: #1a1f3a; border-radius: 4px; padding: 0 5px; font: 700 10px 'JetBrains Mono', monospace; }
+.ow-selected.hidden { display: none; }
+@media (max-width: 720px) {
+  .ow-boons .ow-slot { width: 28px; height: 28px; }
+  .ow-selected { font-size: 10px; }
 }
