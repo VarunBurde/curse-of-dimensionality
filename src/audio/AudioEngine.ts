@@ -44,9 +44,13 @@ export class AudioEngine implements AudioHooks {
     (ROOT_HZ / 4) * 1.5, // 2D: 198 Hz, a fifth
     ROOT_HZ / 2, // 3D: 264 Hz
     (ROOT_HZ / 2) * 1.25, // 4D: 330 Hz, a major third
-    (ROOT_HZ / 2) * 1.5, // 5D–6D: 396 Hz
-    (ROOT_HZ / 2) * (5 / 3), // 7D–9D: 440 Hz
-    ROOT_HZ, // 10D–11D: 528 Hz itself
+    (ROOT_HZ / 2) * 1.5, // 5D: 396 Hz
+    (ROOT_HZ / 2) * (5 / 3), // 6D: 440 Hz
+    ROOT_HZ, // 7D: 528 Hz itself
+    ROOT_HZ * (9 / 8), // 8D: 594 Hz
+    ROOT_HZ * (5 / 4), // 9D: 660 Hz
+    ROOT_HZ * (3 / 2), // 10D: 792 Hz
+    ROOT_HZ * (5 / 3), // 11D: 880 Hz (all on the 528 Hz pentatonic scale)
   ];
 
   unlock(): void {
@@ -123,6 +127,29 @@ export class AudioEngine implements AudioHooks {
     const baseCutoff = 260 + this.currentDim * 165;
     const targetCutoff = Math.min(4800, Math.max(180, baseCutoff + amount * 1400 + (wOffset + 2) * 140));
     this.droneFilter.frequency.setTargetAtTime(targetCutoff, now, 0.08);
+  }
+
+  /**
+   * Two notes at once, exactly as given (not snapped to the scale), so you can hear "beats":
+   * when two notes are nearly the same, their sum wobbles, faster the further apart they are.
+   */
+  playTwoTones(f1: number, f2: number, seconds = 1.2, gain = 0.12): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(gain, now + 0.08);
+    env.gain.setValueAtTime(gain, now + seconds - 0.25);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+    env.connect(this.masterGain);
+    for (const f of [f1, f2]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      osc.connect(env);
+      osc.start(now);
+      osc.stop(now + seconds + 0.05);
+    }
   }
 
   playPulse(freq = 220, gain = 0.22, type: OscillatorType = 'sine'): void {

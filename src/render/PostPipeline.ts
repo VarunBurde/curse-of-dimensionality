@@ -76,7 +76,9 @@ export class PostPipeline {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Phones and tablets have very dense screens but small GPUs: draw at most 1.5 pixels per point there
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -108,6 +110,8 @@ export class PostPipeline {
    */
   /** No lens fringing at all (the island is meant to look clean and painted). */
   cleanLens = false;
+  /** Settings → calm visuals: no colour fringing anywhere. */
+  calm = false;
 
   setRealisticOutput(enabled: boolean): void {
     this.outputPass.enabled = enabled;
@@ -123,7 +127,7 @@ export class PostPipeline {
 
   render(elapsed: number, strainLevel: number, warpPulse: number): void {
     this.lensPass.uniforms.uTime.value = elapsed;
-    this.lensPass.uniforms.uChromatic.value = this.cleanLens ? 0 : 0.0014 + strainLevel * 0.0085;
+    this.lensPass.uniforms.uChromatic.value = this.cleanLens || this.calm ? 0 : 0.0014 + strainLevel * 0.0085;
     this.lensPass.uniforms.uWarp.value = warpPulse;
     const bloomBase = this.outputPass.enabled ? 0.18 : 0.78;
     this.bloomPass.strength = bloomBase + strainLevel * 0.45 + warpPulse * 0.7;

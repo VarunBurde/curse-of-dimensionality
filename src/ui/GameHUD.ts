@@ -3,6 +3,8 @@ import { SplitRecord, StageDirector } from '../core/StageDirector';
 import { EPILOGUE, PROLOGUE, STAGE_STORIES, getStageStory } from '../core/characters';
 import { emblemSvg } from './emblems';
 import { YOU_ARE, goalFor } from '../core/Goals';
+import { DIMENSIONS } from '../core/DimensionGuide';
+import { POWERS } from '../core/Powers';
 
 export interface HUDCallbacks {
   onBeginRun: () => void;
@@ -66,7 +68,7 @@ export class GameHUD {
   private hintTimer = 0;
   /** Seconds of play left before the narration folds away. */
   private scriptTimer = 0;
-  private static readonly SCRIPT_READ_SECONDS = 11;
+  private static readonly SCRIPT_READ_SECONDS = 8;
 
   constructor(private callbacks: HUDCallbacks) {
     document.getElementById('btn-begin')?.addEventListener('click', () => {
@@ -112,6 +114,21 @@ export class GameHUD {
 
   private fillStoryText(): void {
     document.getElementById('title-tagline')!.textContent = PROLOGUE;
+    // The ladder of twelve dimensions, so the whole journey is clear before it starts
+    const ladder = document.getElementById('title-ladder');
+    if (ladder) {
+      ladder.replaceChildren(
+        ...STAGE_CATALOG.map((m, i) => {
+          const chip = document.createElement('button');
+          chip.className = 'ladder-chip';
+          chip.style.setProperty('--rung', m.accentHex);
+          chip.title = `${m.dimTag} · ${DIMENSIONS[i].name}: adds ${DIMENSIONS[i].adds}`;
+          chip.innerHTML = `<span class="ladder-dim">${m.dimTag}</span><span class="ladder-name">${DIMENSIONS[i].name.toLowerCase()}</span>`;
+          chip.addEventListener('click', () => this.callbacks.onSelectStage(i));
+          return chip;
+        })
+      );
+    }
     document.getElementById('complete-badge')!.textContent = EPILOGUE.badge;
     document.getElementById('complete-title')!.textContent = EPILOGUE.title;
     const tagline = document.getElementById('complete-tagline')!;
@@ -390,7 +407,35 @@ export class GameHUD {
     this.splitsTotalEl.textContent = StageDirector.formatTime(totalSeconds);
   }
 
+  /** The whole ladder, one line per dimension, with the power you gained there. */
+  private renderLearned(): void {
+    const el = document.getElementById('complete-learned');
+    if (!el) return;
+    el.replaceChildren(
+      ...STAGE_CATALOG.map((m, i) => {
+        const li = document.createElement('li');
+        li.style.setProperty('--rung', m.accentHex);
+        const powers = Object.values(POWERS)
+          .filter((p) => p.stage === i)
+          .map((p) => p.chip)
+          .join(' · ');
+        const dim = document.createElement('b');
+        dim.textContent = m.dimTag;
+        const text = document.createElement('span');
+        text.textContent = `${DIMENSIONS[i].name.toLowerCase()}: adds ${DIMENSIONS[i].adds}`;
+        li.append(dim, text);
+        if (powers) {
+          const pw = document.createElement('em');
+          pw.textContent = powers;
+          li.append(pw);
+        }
+        return li;
+      })
+    );
+  }
+
   showCompletionScreen(totalSeconds: number, splits: ReadonlyArray<SplitRecord>): void {
+    this.renderLearned();
     const totalPar = splits.reduce((acc, s) => acc + s.parSeconds, 0);
     const beatPar = totalSeconds <= totalPar;
 

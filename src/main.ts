@@ -11,10 +11,26 @@ import { CartesianObserver } from './ui/CartesianObserver';
 import { BeingEyePanel } from './ui/BeingEyePanel';
 import { CreatureCard } from './ui/CreatureCard';
 import { getStageStory } from './core/characters';
+import { dimensionInfo } from './core/DimensionGuide';
 import { CelestialWatcher, WatcherVariant } from './entities/CelestialWatcher';
 import { CelestialStatue, StatueId, StatueOptions } from './entities/CelestialStatue';
+import { CoopSession, PLAYER_COLORS, StageCommand, normaliseRoomCode } from './net/CoopSession';
+import { blockedKeys, jobInfo, jobsFor } from './core/Roles';
+import { POWERS, PowerSet } from './core/Powers';
+import { SOLO } from './core/TeamParts';
+import { PowerCard } from './ui/PowerCard';
+import { CoopCompanions } from './net/CoopCompanions';
+import { SharedPatch, SharedVersions, SharedWorld } from './net/SharedWorld';
+import { CoopLobby } from './ui/CoopLobby';
+import { GuideDialog, GuideOption } from './ui/GuideDialog';
+import { NarrationBar } from './ui/NarrationBar';
+import { StoryBook } from './ui/StoryBook';
+import { TouchControls, isTouchDevice } from './ui/TouchControls';
+import { Settings } from './ui/Settings';
+import { YOU_ARE, goalFor } from './core/Goals';
+import { lockIntro } from './core/LockStory';
 
-/** The Watcher statue standing in each stage's sky (null: no suitable model, e.g. Nārada). */
+/** The Watcher statue standing in each stage's sky (null: no suitable model, e.g. Nārada, Gaṅgā). */
 const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
   null,
   { id: 'ananta', glow: 0x8ff5d6 },
@@ -22,32 +38,25 @@ const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
   { id: 'hanuman', glow: 0xffb35a, breathe: true },
   { id: 'krishna', glow: 0x8fb6ff, selfLight: 1.6 }, // dark bronze: let it glow
   { id: 'brahma', glow: 0xffd27a, selfLight: 0.3 }, // bright gilt: keep it calm
+  { id: 'brahma', glow: 0xffd27a, selfLight: 0.3 },
+  null, // Gaṅgā: she is the river itself
+  { id: 'shiva', glow: 0xffb27a },
   { id: 'shiva', glow: 0xbfe3ff },
+  { id: 'vishnu', glow: 0x9cc4ff },
   { id: 'vishnu', glow: 0x9cc4ff, companion: 'ananta' },
 ];
-import { CoopSession, PLAYER_COLORS, StageCommand, normaliseRoomCode } from './net/CoopSession';
-import { blockedKeys, jobInfo, jobsFor } from './core/Roles';
-import { PowerSet } from './core/Powers';
-import { SOLO } from './core/TeamParts';
-import { PowerCard } from './ui/PowerCard';
-import { CoopCompanions } from './net/CoopCompanions';
-import { SharedPatch, SharedVersions, SharedWorld } from './net/SharedWorld';
-import { CoopLobby } from './ui/CoopLobby';
-import { Overworld } from './overworld/Overworld';
-import { GuideDialog, GuideOption } from './ui/GuideDialog';
-import { ABILITIES, GATE_COUNT, abilitiesGrantedBy } from './overworld/OverworldRules';
-import {
-  BODY_FRAMING,
-  FINALE_LINES,
-  PROLOGUE_LINES,
-  RETURN_LINES,
-  WAY_LINES,
-  WELCOME_BACK,
-} from './overworld/GuideScript';
-import { YOU_ARE, goalFor } from './core/Goals';
+
+/** Co-op quick messages (keys 1–4, or the buttons by the co-op bar). */
+const EMOTES = ['👋 Hi!', '👉 Over here!', '🆘 Help!', '🎉 Yay!'];
+
+/** After this long on one puzzle, Nārada offers to help you past it (G). */
+const HELP_PAST_AFTER_SECONDS = 300;
 
 /** Which divine Watcher looms over each stage (one dimension up). */
-const SKY_WATCHERS: WatcherVariant[] = ['narada', 'ananta', 'trivikrama', 'hanuman', 'krishna', 'brahma', 'shiva', 'mahavishnu'];
+const SKY_WATCHERS: WatcherVariant[] = [
+  'narada', 'ananta', 'trivikrama', 'hanuman', 'krishna', 'brahma',
+  'brahma', 'shiva', 'shiva', 'shiva', 'mahavishnu', 'mahavishnu',
+];
 const SHOW_PAINTED_SKY_GODS = false;
 /** Where each cosmic form stands, as seen from the stage's opening camera: [ndcX, ndcY, distance, screen height]. */
 const SKY_PLACEMENT: [number, number, number, number][] = [
@@ -57,9 +66,14 @@ const SKY_PLACEMENT: [number, number, number, number][] = [
   [0.5, 0.42, 36, 0.95],
   [0.45, 0.25, 75, 0.95],
   [0.52, 0.12, 70, 0.95],
-  [0.52, 0.12, 70, 0.95],
-  [0.52, 0.1, 70, 0.95],
-  [0.52, 0.12, 70, 0.95],
+  // The human-scale worlds: far beyond the horizon, above the land
+  [0.3, 0.66, 140, 0.4],
+  [0.3, 0.66, 140, 0.4],
+  [0.3, 0.66, 140, 0.4],
+  [0.3, 0.66, 140, 0.4],
+  [0.3, 0.66, 140, 0.4],
+  [0.3, 0.66, 140, 0.4],
+  [0.3, 0.66, 140, 0.42],
 ];
 
 import { Chamber0D_Singularity } from './chambers/Chamber0D_Singularity';
@@ -67,30 +81,30 @@ import { Chamber1D_Thread } from './chambers/Chamber1D_Thread';
 import { Chamber2D_Flatland } from './chambers/Chamber2D_Flatland';
 import { Chamber3D_Monolith } from './chambers/Chamber3D_Monolith';
 import { Chamber4D_Tesseract } from './chambers/Chamber4D_Tesseract';
-import { Chamber5D6D_WorldlineLoom } from './chambers/Chamber5D6D_WorldlineLoom';
-import { Chamber7D9D_LawFold } from './chambers/Chamber7D9D_LawFold';
-import { Chamber10D11D_Ouroboros } from './chambers/Chamber10D11D_Ouroboros';
+import { Chamber5D_Time } from './chambers/Chamber5D_Time';
+import { Chamber6D_Branches } from './chambers/Chamber6D_Branches';
+import { Chamber7D_Fold } from './chambers/Chamber7D_Fold';
+import { Chamber8D_Matter } from './chambers/Chamber8D_Matter';
+import { Chamber9D_Laws } from './chambers/Chamber9D_Laws';
+import { Chamber10D_Lotus } from './chambers/Chamber10D_Lotus';
+import { Chamber11D_Ocean } from './chambers/Chamber11D_Ocean';
 
 function createChamber(stageIndex: number): ChamberController {
-  switch (stageIndex) {
-    case 0:
-      return new Chamber0D_Singularity();
-    case 1:
-      return new Chamber1D_Thread();
-    case 2:
-      return new Chamber2D_Flatland();
-    case 3:
-      return new Chamber3D_Monolith();
-    case 4:
-      return new Chamber4D_Tesseract();
-    case 5:
-      return new Chamber5D6D_WorldlineLoom();
-    case 6:
-      return new Chamber7D9D_LawFold();
-    case 7:
-    default:
-      return new Chamber10D11D_Ouroboros();
-  }
+  const makers: (() => ChamberController)[] = [
+    () => new Chamber0D_Singularity(),
+    () => new Chamber1D_Thread(),
+    () => new Chamber2D_Flatland(),
+    () => new Chamber3D_Monolith(),
+    () => new Chamber4D_Tesseract(),
+    () => new Chamber5D_Time(),
+    () => new Chamber6D_Branches(),
+    () => new Chamber7D_Fold(),
+    () => new Chamber8D_Matter(),
+    () => new Chamber9D_Laws(),
+    () => new Chamber10D_Lotus(),
+    () => new Chamber11D_Ocean(),
+  ];
+  return makers[Math.max(0, Math.min(makers.length - 1, stageIndex))]();
 }
 
 class CurseOfDimensionalityApp {
@@ -144,15 +158,24 @@ class CurseOfDimensionalityApp {
   private lastPovLabel = '';
   /** The player's own Cartesian on/off choice for stages without a Two-Eyes view. */
   private cartesianPreferred = false;
+  /** …and for the human-scale worlds' "view from one dimension up" (on unless turned off). */
+  private higherViewPreferred = true;
 
   private activeChamber: ChamberController | null = null;
-  // ---- The journey (solo): the island hub between shrines, and Patra the guide ----
-  private overworld: Overworld | null = null;
+  /** Nārada: answers questions (G), tells story moments, and asks you to choose. */
   private guide: GuideDialog;
-  /** Shrines cleared, in order, on this journey. */
-  private cleared = 0;
-  /** Solo journey: finishing a shrine returns to the island instead of going straight on. */
-  private journeyMode = false;
+  /** Nārada's running narration while you play (kept for the Story Book). */
+  private narration: NarrationBar;
+  /** B: what this dimension means, your powers, the Watcher, the story so far. */
+  private book: StoryBook;
+  /** The title screen shows the first world quietly behind it. */
+  private attractMode = true;
+  /** The puzzle Nārada last offered to help with ("stage:lock"). */
+  private helpOfferedFor = '';
+  /** ⚙ Comfort and reading: bigger text, calm visuals, read aloud. */
+  private settings!: Settings;
+  /** Phones and tablets: a joystick, the stage's buttons, and drag-to-look. */
+  private touch: TouchControls | null = null;
   private lastTime = performance.now();
   private elapsed = 0;
   private transitionWarp = 0;
@@ -187,13 +210,55 @@ class CurseOfDimensionalityApp {
       () => this.openGuideMenu(),
       () => this.audio.playPulse(1760 + Math.random() * 300, 0.012, 'sine')
     );
+    this.narration = new NarrationBar(document.querySelector('.hud-top-left') as HTMLElement, () =>
+      this.audio.playPulse(1320 + Math.random() * 200, 0.006, 'sine')
+    );
+    this.narration.muted = () => this.audio.isMuted();
+    this.settings = new Settings((prefs) => {
+      this.narration.setVoice(prefs.readAloud);
+      this.post.calm = prefs.calm;
+    });
+    this.narration.onVoiceChange = (on) => this.settings.set('readAloud', on);
+    for (const id of ['btn-settings', 'btn-settings-title']) {
+      document.getElementById(id)?.addEventListener('click', () => this.settings.open());
+    }
+    this.book = new StoryBook({
+      stage: () => this.director.getCurrentStageIndex(),
+      lock: () => this.director.getCurrentLockIndex(),
+      powers: () => (Object.keys(POWERS) as (keyof typeof POWERS)[]).filter((id) => this.powers.has(id)),
+      log: () => this.narration.getLog(),
+    });
+    document.getElementById('btn-book')?.addEventListener('click', () => this.book.toggle());
+    if (isTouchDevice()) {
+      this.touch = new TouchControls(
+        (code) => this.input.press(code),
+        (code) => this.input.release(code),
+        document.getElementById('hud-controls')!
+      );
+    }
+    document.querySelectorAll<HTMLButtonElement>('#emote-bar button').forEach((b) =>
+      b.addEventListener('click', () => this.sendEmote(Number(b.dataset.emote)))
+    );
+    // Invite friends mid-game: they join straight into the dimension you're in
+    document.getElementById('btn-invite')?.addEventListener('click', () => {
+      this.lobby.open();
+      this.lobby.setBeginLabel(this.director.isRunActive() ? 'PLAY THIS DIMENSION TOGETHER' : 'START THE JOURNEY');
+    });
     this.hud = new GameHUD({
-      onBeginRun: () => this.beginJourney(),
-      onContinueRun: () => this.continueJourney(),
+      onBeginRun: () => {
+        // BEGIN THE JOURNEY (not CONTINUE): the story starts again
+        if (!this.coop || this.coop.isHost) this.narration.clearLog();
+        this.startNewRun(0);
+      },
+      onContinueRun: () => this.startNewRun(this.progress.getFurthestStage()),
       onSelectStage: (idx) => this.jumpToStage(idx),
       onTriggerHint: () => this.fireGhostHint(),
       onResetLock: () => this.activeChamber?.resetCurrentLock(),
-      onToggleAudio: () => this.audio.toggleMute(),
+      onToggleAudio: () => {
+        const muted = this.audio.toggleMute();
+        if (muted) this.narration.stopSpeaking();
+        return muted;
+      },
       getStoriesSeen: () => this.progress.getStoriesSeen(),
     });
 
@@ -205,16 +270,22 @@ class CurseOfDimensionalityApp {
       onJoin: (code, name) => this.joinRoom(code, name),
       onBegin: () => {
         this.lobby.close();
-        this.startNewRun(this.director.isRunActive() ? this.director.getCurrentStageIndex() : 0);
+        if (this.director.isRunActive()) {
+          // Mid-game: carry on right here. Friends who join are brought to this dimension with
+          // everything you have already solved (they follow the host), so nothing restarts.
+          const meta = STAGE_CATALOG[this.director.getCurrentStageIndex()];
+          this.hud.showHintBanner(`Friends who join come straight to you, here in ${meta.dimTag}, with your progress.`, 4);
+          return;
+        }
+        this.startNewRun(0);
       },
       onLeave: () => this.leaveRoom(),
     });
     const invited = new URLSearchParams(window.location.search).get('room');
     if (invited) this.lobby.open(normaliseRoomCode(invited));
 
-    // The island, slowly circling, behind the title screen
-    this.cleared = this.progress.getFurthestStage();
-    this.openOverworld({ attract: true });
+    // The first world, quietly alive, behind the title screen
+    this.mountStage(0);
 
     window.addEventListener('resize', this.onResize);
     this.exposeDebugAPI();
@@ -243,16 +314,18 @@ class CurseOfDimensionalityApp {
           : null,
       /** Testing: finish the current stage as if its breakout were solved. */
       completeStage: () => this.completeStage(),
-      island_state: () => this.overworld?.debugState() ?? null,
       guideOpen: () => this.guide.isOpen(),
-      teleport: (x: number, z: number) => this.overworld?.debugTeleport(x, z),
-      /** Testing: stand on the island having cleared `n` shrines. */
-      island: (n: number) => {
-        this.journeyMode = true;
-        this.cleared = Math.max(0, Math.min(GATE_COUNT, n));
-        if (!this.director.isRunActive()) this.director.startNewRun(0);
-        this.openOverworld();
-      },
+      /** Testing: close Nārada's box (answering the first option of a choice). */
+      guidePick: (i: number) => this.guide.debugPick(i),
+      bookOpen: () => this.book.isOpen(),
+      /** Testing: pretend you've been on this puzzle for `s` seconds. */
+      stuckFor: (s: number) => this.director.hintSystem.debugSetLockElapsed(s),
+      touchButtons: () => this.touch?.getButtons() ?? null,
+      companionGhosts: () => this.companions.debugGhosts(),
+      companionPositions: () => this.companions.debugPositions(),
+      companionBubbles: () => this.companions.debugBubbles(),
+      narrationLog: () => this.narration.getLog().map((e) => `${e.dimTag}: ${e.text}`),
+      powers: () => (Object.keys(POWERS) as (keyof typeof POWERS)[]).filter((id) => this.powers.has(id)),
     };
   }
 
@@ -294,6 +367,7 @@ class CurseOfDimensionalityApp {
     this.activeChamber?.setTeamSize?.(1);
     this.activeChamber?.setTeam?.(SOLO);
     document.body.classList.remove('coop-guest');
+    document.getElementById('emote-bar')?.classList.add('hidden');
     this.companions.clear();
     this.lobby.showStart();
     this.renderRoster();
@@ -301,6 +375,7 @@ class CurseOfDimensionalityApp {
 
   private wireCoop(session: CoopSession): void {
     document.body.classList.toggle('coop-guest', !session.isHost);
+    document.getElementById('emote-bar')?.classList.remove('hidden');
     session.onPlayersChanged = () => {
       this.renderRoster();
       if (!session.isHost) {
@@ -326,6 +401,16 @@ class CurseOfDimensionalityApp {
       if (this.director.getCurrentStageIndex() === stage && this.director.isRunActive()) this.completeStage();
       session.broadcastStage({ type: 'advance', stage });
     };
+    session.onEmote = (peerId, e) => {
+      const friend = session.friends.find((f) => f.id === peerId);
+      const text = EMOTES[e] ?? '👋';
+      const shown = this.companions.showEmote(peerId, text, friend?.color ?? '#ffffff');
+      // Off in another world (or not drawn yet): say it on the banner instead
+      if (!shown || friend?.stage !== this.director.getCurrentStageIndex()) {
+        this.hud.showHintBanner(`${friend?.name ?? 'A friend'}: ${text}`, 3);
+      }
+      this.audio.playPulse(990, 0.08, 'sine');
+    };
     session.onRoomFull = () => {
       this.lobby.setStatus('That room is full (3 players). Ask your friends to make another one.');
       this.leaveRoom();
@@ -339,6 +424,18 @@ class CurseOfDimensionalityApp {
       this.hud.showHintBanner('The host left the room. You can keep playing on your own.', 6);
       this.leaveRoom();
     };
+  }
+
+  private lastEmoteAt = 0;
+
+  /** A quick message for your friends (shown over your head on their screens). */
+  private sendEmote(i: number): void {
+    if (!this.coop) return;
+    const now = performance.now();
+    if (now - this.lastEmoteAt < 600) return; // no spamming
+    this.lastEmoteAt = now;
+    this.coop.emote(i);
+    this.hud.showToast(`YOU: ${EMOTES[i]}`, 1.4);
   }
 
   private publishSnapshot(session: CoopSession, target?: string): void {
@@ -404,12 +501,13 @@ class CurseOfDimensionalityApp {
   private startNewRun(startIdx = 0, fromNetwork = false): void {
     if (this.guestMustWait(fromNetwork)) return;
     if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'start', stage: startIdx });
-    this.closeOverworld();
-    if (this.coop) this.journeyMode = false;
+    this.attractMode = false;
     this.guide.setChipVisible(true);
     this.audio.unlock();
     this.director.startNewRun(startIdx);
     this.powers.reset();
+    // A journey from 0D is a new story: the book's "story so far" starts empty (everyone in a room)
+    if (startIdx === 0) this.narration.clearLog();
     this.hud.showGameplayHUD();
     this.mountStage(startIdx);
     this.showCreatureCard(startIdx);
@@ -419,208 +517,91 @@ class CurseOfDimensionalityApp {
   private jumpToStage(stageIndex: number, fromNetwork = false): void {
     if (this.guestMustWait(fromNetwork)) return;
     if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'jump', stage: stageIndex });
-    this.closeOverworld();
-    if (this.coop) this.journeyMode = false;
+    this.attractMode = false;
     this.guide.setChipVisible(true);
     this.audio.unlock();
-    this.director.jumpToStage(stageIndex);
+    if (!this.director.isRunActive()) this.director.startNewRun(stageIndex);
+    else this.director.jumpToStage(stageIndex);
     this.hud.showGameplayHUD();
     this.mountStage(stageIndex);
     this.showCreatureCard(stageIndex);
     this.transitionWarp = 0.75;
   }
 
-  // ───────────── The journey: the island, the gates, and Patra ─────────────
-
-  /** BEGIN: alone you wake on the island; in a co-op room the team goes straight to 0D. */
-  private beginJourney(): void {
-    if (this.coop) {
-      this.startNewRun(0);
-      return;
-    }
-    this.journeyMode = true;
-    this.cleared = 0;
-    this.director.startNewRun(0);
-    this.powers.reset();
-    this.openOverworld({ prologue: true });
-  }
-
-  private continueJourney(): void {
-    if (this.coop) {
-      this.startNewRun(this.progress.getFurthestStage());
-      return;
-    }
-    this.journeyMode = true;
-    this.cleared = this.progress.getFurthestStage();
-    this.director.startNewRun(this.cleared);
-    this.openOverworld({ welcome: true });
-  }
-
-  private openOverworld(opts: { prologue?: boolean; welcome?: boolean; returnedFrom?: number; newlyCleared?: boolean; attract?: boolean } = {}): void {
-    if (!opts.attract) this.audio.unlock();
-    this.closeOverworld();
-    this.clearStage();
-    document.body.classList.toggle('island-backdrop', !!opts.attract);
-    if (!opts.attract) this.hud.showOverworldMode();
-    this.creatureCard.close();
-    this.cartesian.setVisible(false);
-    this.eyePanel.render(null);
-    this.senseView = null;
-    const ow = new Overworld(this.scene, this.camera, {
-      audio: this.audio,
-      onEnterGate: (stage) => this.enterGate(stage),
-      onFinale: () => this.finale(),
-      say: (lines) => this.guide.say(lines),
-      callForAttention: () => this.guide.attention(true),
-    });
-    ow.enter(this.cleared, opts.returnedFrom ?? null, !!opts.attract);
-    this.overworld = ow;
-    this.post.setRealisticOutput(ow.realisticOutput);
-    this.post.cleanLens = true;
-    if (opts.attract) return;
-    this.guide.setChipVisible(true);
-    this.transitionWarp = 0.8;
-
-    const point = () => this.overworld?.pointToObjective();
-    if (opts.prologue) {
-      this.guide.say(PROLOGUE_LINES, point);
-    } else if (opts.returnedFrom !== undefined && opts.newlyCleared) {
-      const naradaLines = getStageStory(opts.returnedFrom).narada.locks;
-      const farAway = `(Far away, Nārada’s veena: “${naradaLines[naradaLines.length - 1]}”)`;
-      this.guide.say([farAway, ...(RETURN_LINES[opts.returnedFrom] ?? [])], point);
-    } else if (opts.welcome) {
-      this.guide.say([WELCOME_BACK], point);
-    } else {
-      point();
-    }
-  }
-
-  private closeOverworld(): void {
-    document.body.classList.remove('island-backdrop');
-    this.post.cleanLens = false;
-    if (!this.overworld) return;
-    this.overworld.dispose();
-    this.overworld = null;
-  }
-
-  /** Take the current stage (and its sky statue) out of the scene. */
-  private clearStage(): void {
-    if (this.activeChamber) {
-      this.activeChamber.dispose();
-      this.activeChamber = null;
-    }
-    if (this.skyStatue) {
-      this.scene.remove(this.skyStatue.group);
-      this.skyStatue.dispose();
-      this.skyStatue = null;
-    }
-    if (this.skyWatcher) {
-      this.scene.remove(this.skyWatcher.mesh);
-      this.skyWatcher.dispose();
-      this.skyWatcher = null;
-    }
-  }
-
-  private enterGate(stage: number): void {
-    this.closeOverworld();
-    this.guide.close();
-    this.journeyMode = true;
-    if (!this.director.isRunActive()) this.director.startNewRun(stage);
-    else this.director.jumpToStage(stage);
-    this.hud.showGameplayHUD();
-    this.mountStage(stage);
-    this.showCreatureCard(stage);
-    this.transitionWarp = 0.9;
-    this.audio.playBreakoutRiser(stage);
-  }
-
-  /** All eight shrines walked: Ajita sits beneath the flowering Nāga tree. */
-  private finale(): void {
-    this.audio.playBreakoutRiser(7);
-    this.guide.say(FINALE_LINES, () => {
-      this.progress.clear();
-      this.hud.setContinueTarget(null);
-      this.cleared = 0;
-      this.guide.setChipVisible(false);
-      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits());
-    });
-  }
-
-  /** G: talk to Patra. What she can help with depends on where you are. */
+  /** G: ask Nārada. He knows what you're doing, why it works, and who is watching. */
   private openGuideMenu(): void {
-    if (this.guide.isOpen() || this.hud.isModalOpen()) return;
+    if (this.guide.isOpen() || this.hud.isModalOpen() || this.book.isOpen()) return;
+    if (!this.activeChamber || this.attractMode) return;
     const options: GuideOption[] = [];
-    if (this.overworld) {
-      const ow = this.overworld;
+    const stage = this.director.getCurrentStageIndex();
+    const lock = this.director.getCurrentLockIndex();
+    const story = getStageStory(stage);
+    const info = dimensionInfo(stage);
+    const meta = STAGE_CATALOG[stage];
+    options.push({
+      label: 'What do I do here?',
+      run: () => {
+        const g = goalFor(stage, lock);
+        this.guide.say(g ? [g.goal, g.how] : ['Look around and try every key. Something will answer.']);
+      },
+    });
+    options.push({
+      label: 'Give me a hint',
+      run: () => {
+        if (!this.activeChamber) return;
+        this.director.hintSystem.triggerManualEcho();
+        this.guide.say([this.activeChamber.triggerGhostHint().replace(/<[^>]+>/g, '')]);
+      },
+    });
+    // Stuck for a long time on one puzzle (not the breakout): Nārada can carry you past it
+    const lastLock = meta.lockTitles.length - 1;
+    const stuckFor = this.director.hintSystem.getLockElapsed();
+    if (lock < lastLock && stuckFor >= HELP_PAST_AFTER_SECONDS) {
       options.push({
-        label: 'Where do I go next?',
+        label: 'Help me past this puzzle',
         run: () => {
-          const i = ow.objectiveIndex();
-          this.guide.say([i >= GATE_COUNT ? 'The Nāga tree is flowering! Walk to it and press SPACE.' : WAY_LINES[i]]);
-          ow.pointToObjective();
+          const field = this.activeChamber?.sharedFields?.().find((f) => f.kind === 'lock');
+          if (!field) return;
+          field.set(lock + 1);
+          this.director.setLockIndex(lock + 1);
+          this.hud.setLockProgress(meta, lock + 1);
+          // Moving on may have said the lock's line and queued the next puzzle's instructions:
+          // put "There!" in front of the instructions, so neither is lost
+          this.narration.prepend(['There! Sometimes even the wisest need a helping hand. Ask me again whenever you are stuck.']);
+          const intro = lockIntro(stage, lock + 1);
+          if (intro) this.narration.say([intro]);
         },
       });
-      options.push({
-        label: 'What can my powers do?',
-        run: () => {
-          const mine = ABILITIES.filter((a) => ow.getAbilities().has(a.id));
-          this.guide.say(
-            mine.length === 0
-              ? ['No powers yet! Each shrine gate gives you one. Walk to the first gate and see.']
-              : mine.map((a) => `${a.name}${a.key ? ` (${a.key})` : ''}: ${a.what}`)
-          );
-        },
-      });
-      options.push({
-        label: 'Who am I?',
-        run: () =>
-          this.guide.say([
-            PROLOGUE_LINES[1],
-            this.cleared < GATE_COUNT
-              ? 'And there’s something else about you, something old and wonderful. I’ll tell you when the tree flowers.'
-              : 'The tree is flowering. Go and sit beneath it, and you’ll know.',
-          ]),
-      });
-      options.push({ label: 'Tell me the story again', run: () => this.guide.say(PROLOGUE_LINES) });
-    } else if (this.activeChamber) {
-      const stage = this.director.getCurrentStageIndex();
-      const lock = this.director.getCurrentLockIndex();
-      const story = getStageStory(stage);
-      options.push({
-        label: 'What do I do here?',
-        run: () => {
-          const g = goalFor(stage, lock);
-          this.guide.say(g ? [g.goal, g.how] : ['Look around and try every key. Something will answer.']);
-        },
-      });
-      options.push({
-        label: 'Give me a hint',
-        run: () => {
-          if (!this.activeChamber) return;
-          this.director.hintSystem.triggerManualEcho();
-          this.guide.say([this.activeChamber.triggerGhostHint().replace(/<[^>]+>/g, '')]);
-        },
-      });
-      options.push({
-        label: 'Who am I here?',
-        run: () => this.guide.say([`You are ${YOU_ARE[stage]}.`, story.creature.kidLine, BODY_FRAMING[stage]]),
-      });
-      options.push({
-        label: 'Who is watching me?',
-        run: () => this.guide.say([`${story.watcher.name}, from one dimension up.`, story.watcher.kidLine, `Their gift: ${story.watcher.gift}.`]),
-      });
-      if (this.journeyMode && !this.coop) {
-        options.push({ label: 'Take me back to the island', run: () => this.openOverworld() });
-      }
     }
+    options.push({
+      label: `What is ${meta.dimTag}, really?`,
+      run: () =>
+        this.guide.say([
+          `${meta.dimTag} adds ${info.adds}.`,
+          info.what,
+          `For example: ${info.examples[0]}`,
+          ...(info.asHuman ? [`And for a human like you: ${info.asHuman}`] : []),
+          'There’s more in the Story Book (B): more examples, the real science, and everything I’ve said so far.',
+        ]),
+    });
+    options.push({
+      label: 'Who am I here?',
+      run: () => this.guide.say([`You are ${YOU_ARE[stage]}.`, story.creature.kidLine]),
+    });
+    options.push({
+      label: 'Who is watching me?',
+      run: () => this.guide.say([`${story.watcher.name}, from one dimension up.`, story.watcher.kidLine, `Their gift: ${story.watcher.gift}.`]),
+    });
+    options.push({ label: 'Open the Story Book', run: () => this.book.open() });
     options.push({ label: 'Nothing, thanks!', run: () => {} });
-    this.guide.menu('Yes, Ajita? What would you like to know?', options);
+    this.guide.menu('Nārāyaṇa, Nārāyaṇa! What would you like to know?', options);
   }
 
   /** Who you become and who watches: shown before every stage; the run timer waits for it. */
   private showCreatureCard(stageIndex: number, previousBreakoutLine?: string): void {
     this.creatureCard.show(STAGE_CATALOG[stageIndex], previousBreakoutLine);
     this.progress.recordStorySeen(stageIndex);
+    this.narration.remember(getStageStory(stageIndex).narada.intro);
   }
 
   private closePowerCard(): void {
@@ -633,10 +614,21 @@ class CurseOfDimensionalityApp {
     if (!this.creatureCard.isOpen()) return;
     this.creatureCard.close();
     this.swallowInputFrame = true;
+    // The explanation keeps going while you play, a line at a time
+    const stage = this.director.getCurrentStageIndex();
+    const info = dimensionInfo(stage);
+    const first = lockIntro(stage, 0);
+    this.narration.prepend([
+      `${STAGE_CATALOG[stage].dimTag} adds ${info.adds}. ${info.examples[1] ?? info.examples[0]}`,
+      ...(first ? [first] : []),
+      `“${STAGE_CATALOG[stage].poeticScript}”`,
+    ]);
   }
 
   private mountStage(stageIndex: number): void {
-    this.closeOverworld();
+    this.guide.close();
+    this.narration.setStage(stageIndex, STAGE_CATALOG[stageIndex].dimTag);
+    this.touch?.setStage(stageIndex);
     if (this.activeChamber) {
       this.activeChamber.dispose();
       this.activeChamber = null;
@@ -652,11 +644,28 @@ class CurseOfDimensionalityApp {
         const lastLock = chamber.meta.lockTitles.length - 1;
         this.director.setLockIndex(Math.min(lastLock, lockIdx + 1));
         this.hud.setLockProgress(chamber.meta, Math.min(lastLock, lockIdx + 1));
-        // Nārada comments on locks I and II; his breakout line opens the next stage's card
+        // Nārada explains what just happened; his breakout line opens the next stage's card
         const lines = getStageStory(chamber.meta.index).narada.locks;
         if (lockIdx < lastLock && lockIdx < lines.length - 1 && lines[lockIdx]) {
-          this.hud.showHintBanner(`NĀRADA · “${lines[lockIdx]}”`, 6.5);
+          this.narration.interrupt([lines[lockIdx]]);
         }
+        // …and what the next puzzle is about (the human-scale worlds tell this themselves)
+        const next = lockIntro(chamber.meta.index, Math.min(lastLock, lockIdx + 1));
+        if (next) this.narration.say([next]);
+      },
+      narrate: (lines) => this.narration.say(lines),
+      narrateNow: (lines) => this.narration.interrupt(lines),
+      ask: (prompt, options) => {
+        this.narration.remember(prompt);
+        this.guide.menu(
+          prompt,
+          options.map((o) => ({ label: o.label, run: () => { this.narration.remember(`You chose: ${o.label}`); o.run(); } })),
+          true // a choice in the story must be answered (closing it could leave the puzzle waiting forever)
+        );
+      },
+      tell: (lines, onDone) => {
+        lines.forEach((l) => this.narration.remember(l));
+        this.guide.say(lines, onDone);
       },
       notifyCenterToast: (msg, dur = 2.0) => this.hud.showToast(msg, dur),
       notifyHintText: (msg, dur = 4.2) => this.hud.showHintBanner(msg, dur),
@@ -708,8 +717,11 @@ class CurseOfDimensionalityApp {
     this.scene.add(this.skyWatcher.mesh);
     }
     // Two-Eyes stages already show the missing axis as a full Watcher view
-    this.cartesian.setVisible(chamber.getSenseView ? false : this.cartesianPreferred);
+    // Human-scale worlds always open with their "view from one dimension up"
+    this.cartesian.setVisible(chamber.getSenseView ? false : chamber.drawHigherView ? this.higherViewPreferred : this.cartesianPreferred);
     this.post.setRealisticOutput(Boolean(chamber.realisticOutput));
+    // The human-scale worlds are clear daylight: no lens fringing
+    this.post.cleanLens = Boolean(chamber.drawHigherView);
     this.syncCartesianButton();
     this.hud.applyStageMetadata(chamber.meta);
     this.syncPovButton();
@@ -747,13 +759,14 @@ class CurseOfDimensionalityApp {
 
   private toggleCartesian(): void {
     const shown = this.cartesian.toggle();
-    if (!this.activeChamber?.getSenseView) this.cartesianPreferred = shown;
+    if (this.activeChamber?.drawHigherView) this.higherViewPreferred = shown;
+    else if (!this.activeChamber?.getSenseView) this.cartesianPreferred = shown;
     this.syncCartesianButton();
   }
 
   private syncCartesianButton(): void {
     if (this.cartesianBtnEl) {
-      this.cartesianBtnEl.innerHTML = `<span class="keycap">V</span> CARTESIAN ${this.cartesian.isVisible() ? 'ON' : 'OFF'}`;
+      this.cartesianBtnEl.innerHTML = `<span class="keycap">V</span> VIEW ${this.cartesian.isVisible() ? 'ON' : 'OFF'}`;
     }
   }
 
@@ -791,6 +804,7 @@ class CurseOfDimensionalityApp {
       rank: Math.max(0, team.findIndex((p) => p.id === 'self')),
       size: team.length,
       colours: team.map((p) => p.color),
+      host: !this.coop || this.coop.isHost,
     });
     const free = teamChamber?.freeTeamPlay?.() ?? false;
     if (free) this.blockedKeys = new Set();
@@ -881,22 +895,9 @@ class CurseOfDimensionalityApp {
 
   /** Finish the current stage: next stage (with its creature card), or the ending after 11D. */
   private completeStage(): void {
-    const finishedStage = this.director.getCurrentStageIndex();
     const outcome = this.director.completeCurrentStage();
-    if (this.journeyMode && !this.coop) {
-      const newlyCleared = finishedStage === this.cleared;
-      if (newlyCleared) this.cleared += 1;
-      this.progress.recordReached(Math.min(this.cleared, STAGE_CATALOG.length - 1));
-      this.hud.setContinueTarget(STAGE_CATALOG[Math.min(this.cleared, STAGE_CATALOG.length - 1)]);
-      if (newlyCleared) {
-        const gifts = abilitiesGrantedBy(finishedStage);
-        if (gifts.length > 0) this.audio.playLockChime(finishedStage);
-      }
-      this.openOverworld({ returnedFrom: finishedStage, newlyCleared });
-      return;
-    }
     if (outcome.finishedOuroboros) {
-      // The loop is closed: a fresh run starts from 0D again.
+      // The loop is closed: back to the spark, and the ending
       this.progress.clear();
       this.hud.setContinueTarget(null);
       this.mountStage(0);
@@ -905,7 +906,9 @@ class CurseOfDimensionalityApp {
       const prevLines = getStageStory(outcome.nextStage.index - 1).narada.locks;
       const breakoutLine = prevLines[prevLines.length - 1];
       this.progress.recordReached(outcome.nextStage.index);
+      this.hud.setContinueTarget(outcome.nextStage);
       this.mountStage(outcome.nextStage.index);
+      this.narration.remember(breakoutLine);
       this.showCreatureCard(outcome.nextStage.index, breakoutLine);
       this.transitionWarp = 1.0;
     }
@@ -954,8 +957,22 @@ class CurseOfDimensionalityApp {
 
     const snapshot = this.input.getSnapshot();
 
-    // Patra's dialogue box takes the keys while it is open
+    // Nārada's dialogue box (and the Story Book) take the keys while open
     this.guide.update(dt);
+    this.narration.setHeld(this.hud.isModalOpen() || this.book.isOpen() || this.guide.isOpen() || this.settings.isOpen());
+    if (this.settings.isOpen()) {
+      if (snapshot.justPressed.has('Escape')) this.settings.close();
+      snapshot.justPressed.clear();
+      snapshot.keys.clear();
+    }
+    this.narration.update(dt);
+    if (this.book.isOpen()) {
+      this.book.handleKeys(snapshot.justPressed);
+      if (snapshot.justPressed.has('KeyB') || snapshot.justPressed.has('Escape')) this.book.close();
+      snapshot.justPressed.clear();
+      snapshot.keys.clear();
+      this.swallowInputFrame = true;
+    }
     if (this.guide.isOpen()) {
       this.guide.handleKeys(snapshot.justPressed);
       snapshot.justPressed.clear();
@@ -970,6 +987,11 @@ class CurseOfDimensionalityApp {
     // swallowed instead of also counting as a puzzle input.
     if (this.creatureCard.isOpen()) {
       const jp = snapshot.justPressed;
+      if (jp.has('KeyB')) {
+        // The Story Book opens over the card (the card waits underneath)
+        this.book.open();
+        jp.clear();
+      }
       if (jp.has('Space') || jp.has('Enter') || jp.has('NumpadEnter') || jp.has('Escape')) {
         this.beginStageFromCard();
       }
@@ -997,7 +1019,14 @@ class CurseOfDimensionalityApp {
         else this.fireGhostHint();
       }
       if (snapshot.justPressed.has('KeyV')) this.toggleCartesian();
-      if (snapshot.justPressed.has('KeyG') && (this.overworld || this.activeChamber) && !this.guide.isOpen()) {
+      if (this.coop && this.activeChamber && !this.attractMode) {
+        for (let i = 0; i < EMOTES.length; i++) if (snapshot.justPressed.has(`Digit${i + 1}`)) this.sendEmote(i);
+      }
+      if (snapshot.justPressed.has('KeyB') && this.activeChamber && !this.attractMode) {
+        this.book.open();
+        snapshot.justPressed.clear();
+      }
+      if (snapshot.justPressed.has('KeyG') && this.activeChamber && !this.guide.isOpen()) {
         this.openGuideMenu();
         snapshot.justPressed.clear();
       }
@@ -1005,19 +1034,17 @@ class CurseOfDimensionalityApp {
       if (snapshot.justPressed.has('KeyN')) {
         const muted = this.audio.toggleMute();
         this.hud.setAudioMuted(muted);
+        if (muted) this.narration.stopSpeaking();
       }
     }
 
     let strain = 0.08;
     let warp = this.transitionWarp;
 
-    if (this.overworld) {
-      strain = 0; // the island is a calm, clean picture (no lens fringing)
-      this.overworld.setFrozen(this.guide.isOpen() || this.hud.isModalOpen());
-      this.overworld.update(dt, this.elapsed, snapshot);
-    } else if (this.activeChamber) {
+    if (this.activeChamber) {
       // Allow backdrop animation on title screen, but only process gameplay input & timer when playing
-      const playing = !this.hud.isModalOpen() && !this.guide.isOpen();
+      const playing = !this.hud.isModalOpen() && !this.guide.isOpen() && !this.book.isOpen() && !this.settings.isOpen();
+      this.touch?.setVisible(playing && !this.attractMode);
       const effectiveInput = playing
         ? this.filterForMyJob(snapshot, now)
         : {
@@ -1035,6 +1062,18 @@ class CurseOfDimensionalityApp {
         if (autoHintFired) {
           this.guide.attention(true);
           this.fireGhostHint();
+        }
+        // Five minutes on one puzzle: Nārada offers to help you past it (once per puzzle)
+        const helpKey = `${this.director.getCurrentStageIndex()}:${this.director.getCurrentLockIndex()}`;
+        const lastLock = STAGE_CATALOG[this.director.getCurrentStageIndex()].lockTitles.length - 1;
+        if (
+          this.helpOfferedFor !== helpKey &&
+          this.director.getCurrentLockIndex() < lastLock &&
+          this.director.hintSystem.getLockElapsed() >= HELP_PAST_AFTER_SECONDS
+        ) {
+          this.helpOfferedFor = helpKey;
+          this.guide.attention(true);
+          this.narration.say(['Stuck? Press G (or tap ASK NĀRADA): I can help you past this puzzle.']);
         }
       }
 
@@ -1093,7 +1132,7 @@ class CurseOfDimensionalityApp {
         this.cartesian.render(
           this.director.getCurrentStageIndex(),
           result.lockIndex,
-          this.elapsed,
+          worldTime, // the clock the world runs on (the host's, for a co-op guest)
           this.activeChamber
         );
 
@@ -1127,7 +1166,14 @@ class CurseOfDimensionalityApp {
       coopChamber.setTeamSize?.(this.teamSize);
       this.checkTeamBreakout(now);
       const sameStage = this.coop.smoothedFriends(now).filter((f) => f.stage === stage && f.pos);
-      this.companions.update(dt, this.elapsed, sameStage);
+      // Some worlds draw a friend somewhere else from where they really are (e.g. shrunk into a tiny world)
+      const shown = coopChamber.placeFriend
+        ? sameStage.map((f) => {
+            const p = coopChamber.placeFriend!(new THREE.Vector3(f.pos![0], f.pos![1], f.pos![2]), f.w ?? 0);
+            return { ...f, pos: [p.x, p.y, p.z] as [number, number, number] };
+          })
+        : sameStage;
+      this.companions.update(dt, this.elapsed, shown, (f) => coopChamber.friendIsGhost?.(f.w ?? 0) ?? false);
       coopChamber.setCoopFriends?.(
         sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0, color: f.color }))
       );
@@ -1136,7 +1182,7 @@ class CurseOfDimensionalityApp {
         this.renderRoster();
       }
     } else if (this.coop) {
-      // On the island / title screen: still tell friends we're here, and a guest who joins a game
+      // On the title screen: still tell friends we're here, and a guest who joins a game
       // that's already going is pulled into the host's stage
       this.coop.publishPresence(this.director.getCurrentStageIndex(), false, this.worldTime(), -1, null, null);
       this.keepGuestInSync(now);
@@ -1146,6 +1192,11 @@ class CurseOfDimensionalityApp {
       }
     }
 
+    // Calm visuals: far less flashing, warping and colour fringing
+    if (this.settings.prefs.calm) {
+      strain *= 0.2;
+      warp *= 0.25;
+    }
     this.post.render(this.elapsed, strain, warp);
     if (this.senseView?.kind === 'stereo' && !this.hud.isModalOpen()) this.renderStereoEyes(this.senseView);
     this.input.endFrame();

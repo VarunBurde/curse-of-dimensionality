@@ -154,6 +154,9 @@ export class CoopSession {
   private sendRequest: (data: StageCommand) => void;
   private sendFull: (data: Full, target: string) => void;
   private sendWorld: (data: WorldMsg, target?: string) => void;
+  private sendEmote: (data: { e: number }) => void;
+  /** A friend sent a quick emote (1 hi · 2 over here · 3 help · 4 yay). */
+  onEmote: (peerId: string, emote: number) => void = () => {};
   private pingTimer: ReturnType<typeof setInterval>;
   private lastPresence = 0;
   private myStage = 0;
@@ -187,6 +190,11 @@ export class CoopSession {
     const request = this.room.makeAction<StageCommand>('req');
     const full = this.room.makeAction<Full>('full');
     const world = this.room.makeAction<WorldMsg>('world');
+    const emote = this.room.makeAction<{ e: number }>('emote');
+    this.sendEmote = (data) => void emote.send(data).catch(() => {});
+    emote.onMessage((data, { peerId }) => {
+      if (Number.isInteger(data?.e) && data.e >= 0 && data.e < 8) this.onEmote(peerId, data.e);
+    });
 
     this.sendHello = (data, target) => void hello.send(data, target ? { target } : undefined).catch(() => {});
     this.sendPresence = (data) => void presence.send(data).catch(() => {});
@@ -401,6 +409,11 @@ export class CoopSession {
   /** Send changes to the shared world of `stage` (to everyone, or one player). */
   publishWorld(stage: number, patch: SharedPatch, versions: SharedVersions, target?: string): void {
     this.sendWorld({ stage, patch, ver: versions }, target);
+  }
+
+  /** Send a quick emote to everyone. */
+  emote(e: number): void {
+    this.sendEmote({ e });
   }
 
   /** Host only: move everyone to a stage. */

@@ -1499,7 +1499,7 @@ body.coop-guest #btn-chapters-title {
 .power-bar {
   position: absolute;
   left: 22px;
-  bottom: 22px;
+  bottom: 84px; /* above Nārada's chip */
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1608,65 +1608,11 @@ body.coop-guest #btn-chapters-title {
   .goal-card { max-width: 240px; }
 }
 
-/* ───────────── The island (overworld) HUD ───────────── */
-.ow-hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; font-family: 'Space Grotesk', sans-serif; }
-.ow-hud.hidden { display: none; }
-.ow-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(10, 20, 40, 0.42) 100%); }
-.ow-tilt { position: absolute; left: 0; right: 0; height: 16vh; backdrop-filter: blur(2.5px); -webkit-backdrop-filter: blur(2.5px); }
-.ow-tilt-top { top: 0; mask-image: linear-gradient(to bottom, #000, transparent); -webkit-mask-image: linear-gradient(to bottom, #000, transparent); }
-.ow-tilt-bottom { bottom: 0; mask-image: linear-gradient(to top, #000, transparent); -webkit-mask-image: linear-gradient(to top, #000, transparent); }
 
-.ow-top-left { position: absolute; top: 18px; left: 22px; display: flex; flex-direction: column; gap: 8px; }
-.ow-hearts { display: flex; gap: 6px; filter: drop-shadow(0 3px 0 rgba(40, 8, 20, 0.55)); }
-.ow-heart { width: 36px; height: 32px; }
-.ow-heart.pop { animation: ow-heart-pop 0.45s ease-out; }
-@keyframes ow-heart-pop { 30% { transform: scale(1.35); } }
-.ow-petals { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 12px 4px 8px; border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(240, 228, 255, 0.92)); border: 2px solid #7a2350;
-  font: 700 16px 'JetBrains Mono', monospace; color: #3a1028; box-shadow: 0 3px 0 rgba(58, 16, 40, 0.5); }
 
-.ow-top-right { position: absolute; top: 16px; right: 20px; }
-.ow-abilities { display: grid; grid-template-columns: repeat(4, 58px); gap: 10px 8px; }
-.ow-slot { position: relative; width: 58px; height: 58px; border-radius: 50%; pointer-events: auto;
-  background: radial-gradient(circle at 50% 35%, #2b3a6a, #121a38 70%);
-  border: 3px solid #e7c768; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.35), 0 4px 0 rgba(10, 14, 30, 0.6);
-  display: flex; align-items: center; justify-content: center; color: #fff; transition: transform 0.15s; }
-.ow-slot svg { width: 30px; height: 30px; }
-.ow-slot.locked { border-color: rgba(255, 255, 255, 0.25); background: rgba(18, 26, 56, 0.55); color: rgba(255, 255, 255, 0.35); }
-.ow-slot.locked .ow-slot-q { font: 700 20px 'Cinzel', serif; }
-.ow-slot.active { border-color: #fff3b0; box-shadow: 0 0 0 3px rgba(255, 220, 100, 0.55), 0 0 22px rgba(255, 220, 100, 0.8), 0 4px 0 rgba(10, 14, 30, 0.6); transform: translateY(-2px); }
-.ow-slot-key { position: absolute; bottom: -8px; left: 50%; transform: translateX(-50%); padding: 1px 6px; border-radius: 6px;
-  background: #fff; color: #1a1f3a; font: 700 9px 'JetBrains Mono', monospace; white-space: nowrap; box-shadow: 0 2px 0 #8890b0; }
-.ow-slot.locked .ow-slot-key { display: none; }
 
-.ow-map-wrap { position: absolute; right: 20px; bottom: 24px; width: 180px; height: 180px; border-radius: 50%;
-  border: 4px solid #e7c768; box-shadow: 0 0 0 3px rgba(10, 14, 30, 0.7), 0 8px 18px rgba(0, 0, 0, 0.35); overflow: hidden; background: #2a83c9; }
-.ow-map-wrap canvas { width: 100%; height: 100%; display: block; }
-.ow-map-label { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font: 700 10px 'Cinzel', serif; letter-spacing: 0.2em;
-  color: #fff; text-shadow: 0 1px 2px #000; }
 
-.ow-keys { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font: 500 12px 'Space Grotesk', sans-serif; color: rgba(255, 255, 255, 0.92);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); white-space: nowrap; }
-.ow-hud kbd, .guide-box kbd { font: 700 11px 'JetBrains Mono', monospace; padding: 2px 7px; border-radius: 6px; background: #fff; color: #1a1f3a; box-shadow: 0 2px 0 #8890b0; }
-.ow-prompt { position: absolute; left: 50%; bottom: 200px; transform: translateX(-50%); padding: 10px 22px; border-radius: 14px;
-  background: linear-gradient(180deg, rgba(20, 30, 66, 0.92), rgba(10, 14, 36, 0.92)); border: 3px solid #e7c768; color: #fff;
-  font: 700 15px 'Space Grotesk', sans-serif; letter-spacing: 0.05em; white-space: nowrap; box-shadow: 0 5px 0 rgba(0, 0, 0, 0.35); animation: ow-bob 1.4s ease-in-out infinite; }
-.ow-prompt.hidden, .ow-toast.hidden { display: none; }
-.ow-toast { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); max-width: min(640px, 90vw); padding: 10px 20px; border-radius: 14px;
-  background: linear-gradient(180deg, #fffdf4, #f3ead2); color: #2a2140; border: 2px solid #c9a24a; font: 600 15px 'Space Grotesk', sans-serif; text-align: center;
-  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.25); animation: ow-toast-in 0.25s ease-out; }
-@keyframes ow-bob { 50% { transform: translateX(-50%) translateY(-4px); } }
-@keyframes ow-toast-in { from { opacity: 0; transform: translateX(-50%) translateY(-8px); } }
 
-.ow-area { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); text-align: center; opacity: 0; color: #fff;
-  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), 0 0 30px rgba(0, 0, 0, 0.4); }
-.ow-area.show { animation: ow-area 4.2s ease-in-out forwards; }
-.ow-area-small { font: 600 16px 'Cinzel', serif; letter-spacing: 0.4em; }
-.ow-area-big { font: 700 58px 'Cinzel', serif; letter-spacing: 0.12em; line-height: 1.1; }
-.ow-area-line { margin: 8px auto 0; height: 3px; width: 0; background: linear-gradient(90deg, transparent, #ffe08a, transparent); }
-.ow-area.show .ow-area-line { animation: ow-area-line 4.2s ease-in-out forwards; }
-@keyframes ow-area { 0% { opacity: 0; transform: translateX(-50%) translateY(10px); } 15%, 75% { opacity: 1; transform: translateX(-50%); } 100% { opacity: 0; } }
-@keyframes ow-area-line { 15% { width: 0; } 45%, 100% { width: 420px; } }
 
 /* ───────────── Patra: guide chip and dialogue box ───────────── */
 .guide-chip { position: fixed; left: 22px; bottom: 22px; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 10px;
@@ -1708,21 +1654,8 @@ body.coop-guest #btn-chapters-title {
 .guide-option.selected::before { content: '▶ '; color: #f5c451; }
 .guide-opt-num { font: 600 11px 'JetBrains Mono', monospace; color: #f5c451; margin-right: 6px; }
 
-/* The island sits behind the title: let it show through the card */
-body.island-backdrop #title-screen { background: radial-gradient(ellipse at 50% 50%, rgba(6, 10, 24, 0.1), rgba(6, 10, 24, 0.6)); backdrop-filter: blur(1.5px); }
-body.island-backdrop #title-screen .title-card {
-  background: linear-gradient(180deg, rgba(14, 22, 52, 0.82), rgba(8, 12, 30, 0.9)) padding-box,
-              linear-gradient(135deg, #fff2b8, #d9a93e 40%, #fff2b8 60%, #b8862a) border-box;
-  border: 3px solid transparent; box-shadow: 0 0 0 3px rgba(8, 12, 32, 0.7), 0 30px 80px rgba(0, 0, 0, 0.55);
-}
 
 @media (max-width: 640px) {
-  .ow-abilities { grid-template-columns: repeat(4, 42px); gap: 8px 6px; }
-  .ow-slot { width: 42px; height: 42px; }
-  .ow-slot svg { width: 22px; height: 22px; }
-  .ow-map-wrap { width: 120px; height: 120px; bottom: 64px; }
-  .ow-prompt { bottom: 190px; font-size: 13px; white-space: normal; text-align: center; }
-  .ow-area-big { font-size: 34px; }
   .guide-box { padding-left: 24px; }
   .guide-portrait { display: none; }
   .guide-name { left: 20px; }
@@ -1737,3 +1670,332 @@ body.island-backdrop #title-screen .title-card {
   opacity: 1;
   color: #f87171;
 }
+
+/* ───────────── Nārada's narration (under the goal card) ───────────── */
+.narration {
+  position: relative;
+  z-index: 6;
+  margin-top: 8px;
+  max-width: 360px;
+  padding: 10px 14px 12px;
+  border-radius: 14px;
+  background: rgba(10, 12, 26, 0.86);
+  border: 1px solid rgba(245, 196, 81, 0.45);
+  border-left: 4px solid #f5c451;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity 0.35s, transform 0.35s;
+}
+.narration.hidden { display: none; }
+.narration.narration-out { opacity: 0; transform: translateY(-6px); }
+.narration.narration-new { animation: narration-in 0.45s ease-out; }
+@keyframes narration-in {
+  0% { opacity: 0; transform: translateX(-10px); }
+  100% { opacity: 1; transform: none; }
+}
+.narration-head { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.narration-emblem { color: #f5c451; display: inline-flex; }
+.narration-name { font: 700 12px 'Cinzel', serif; letter-spacing: 0.16em; color: #f5c451; }
+.narration-count { font: 600 10px 'JetBrains Mono', monospace; color: rgba(245, 196, 81, 0.7); }
+.narration-book { margin-left: auto; font: 500 10px 'JetBrains Mono', monospace; color: rgba(226, 232, 240, 0.55); }
+.narration-book .keycap { font-size: 9px; padding: 0 4px; }
+.narration-text { font: 400 14.5px/1.45 'Space Grotesk', sans-serif; color: #f1f5f9; min-height: 1.45em; }
+
+/* ───────────── "What is nD?" on the opening card ───────────── */
+.cc-what {
+  margin: 10px 0 4px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  border: 1px solid color-mix(in srgb, var(--card-accent, #f5c451) 55%, transparent);
+}
+.cc-what p { margin: 4px 0; font: 400 15px/1.45 'Space Grotesk', sans-serif; color: #e2e8f0; }
+.cc-what-head { font: 700 12px 'JetBrains Mono', monospace; letter-spacing: 0.08em; color: var(--card-accent, #f5c451); }
+.cc-what-eg { font-style: italic; color: #cbd5e1 !important; }
+.cc-what-more { margin-top: 6px; font: 500 12px 'Space Grotesk', sans-serif; color: rgba(226, 232, 240, 0.7); }
+.cc-what-more kbd, .book-card kbd {
+  font: 700 11px 'JetBrains Mono', monospace; padding: 1px 6px; border-radius: 5px; background: #fff; color: #1a1f3a;
+}
+
+/* ───────────── The Story Book (B) ───────────── */
+#story-book { z-index: 60; }
+.book-card {
+  width: min(880px, calc(100% - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  padding: 22px 26px 18px;
+  border-radius: 22px;
+  background: rgba(8, 11, 24, 0.97);
+  border: 1px solid color-mix(in srgb, var(--card-accent, #f5c451) 45%, transparent);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  color: #e2e8f0;
+  font-family: 'Space Grotesk', sans-serif;
+}
+.book-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.book-title { margin: 6px 0 0; font: 700 26px 'Cinzel', serif; letter-spacing: 0.06em; color: var(--card-accent, #f5c451); }
+.book-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; }
+.book-tab {
+  padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1; font: 600 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.04em; cursor: pointer;
+}
+.book-tab.active { background: var(--card-accent, #f5c451); color: #0b0f1c; border-color: transparent; }
+.book-body { overflow-y: auto; padding-right: 6px; }
+.book-page p { font-size: 15.5px; line-height: 1.55; margin: 6px 0; }
+.book-hero { display: flex; align-items: center; gap: 16px; margin: 6px 0 10px; }
+.book-dim {
+  min-width: 72px; height: 72px; display: grid; place-items: center; border-radius: 18px;
+  border: 2px solid var(--card-accent, #f5c451); color: var(--card-accent, #f5c451); font: 700 28px 'Cinzel', serif;
+}
+.book-emblem { color: #e2e8f0; }
+.book-emblem.gold, .book-name.gold { color: #f5c451; }
+.book-name { font: 700 21px 'Cinzel', serif; letter-spacing: 0.05em; }
+.book-adds { font: 500 13px 'JetBrains Mono', monospace; color: #94a3b8; margin-top: 3px; }
+.book-what { font-size: 17px !important; color: #f8fafc; }
+.book-sub { margin: 16px 0 4px; font: 700 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.1em; color: var(--card-accent, #f5c451); }
+.book-sub.book-can { color: #4ade80; }
+.book-sub.book-cannot { color: #f87171; }
+.book-examples li, .book-cols li { margin: 5px 0; line-height: 1.5; }
+.book-human { color: #fde68a; }
+.book-science { color: #bae6fd; }
+.book-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.book-goal { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 196, 81, 0.08); border-left: 4px solid #f5c451; }
+.book-goal-how { margin-top: 4px; font-size: 13.5px; color: #cbd5e1; }
+.book-ladder { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.book-ladder li {
+  display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03); border-left: 4px solid color-mix(in srgb, var(--rung) 40%, transparent); opacity: 0.75;
+}
+.book-ladder li.done { opacity: 0.92; }
+.book-ladder li.here { opacity: 1; background: color-mix(in srgb, var(--rung) 16%, transparent); border-left-color: var(--rung); }
+.rung-dim { min-width: 46px; font: 700 17px 'Cinzel', serif; color: var(--rung); }
+.rung-body { font-size: 14px; line-height: 1.4; }
+.rung-body small { color: #94a3b8; font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.book-power { display: flex; gap: 14px; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.book-power-emblem { color: #f5c451; }
+.book-power-title { font: 700 14px 'JetBrains Mono', monospace; color: #f8fafc; }
+.book-power-what { margin-top: 4px; font-size: 14.5px; }
+.book-power-why { margin-top: 4px; font-size: 13px; color: #94a3b8; }
+.book-log-dim { margin: 14px 0 4px; font: 700 12px 'JetBrains Mono', monospace; color: var(--card-accent, #f5c451); letter-spacing: 0.06em; }
+.book-log-line { padding-left: 12px; border-left: 2px solid rgba(255, 255, 255, 0.12); color: #e2e8f0; }
+.hud-btn-book { border-color: rgba(245, 196, 81, 0.6) !important; color: #fde68a !important; }
+.guide-portrait .emblem, .guide-chip .emblem { color: #f5c451; }
+@media (max-width: 760px) {
+  .book-cols { grid-template-columns: 1fr; }
+  .narration { max-width: 240px; }
+  .narration-text { font-size: 13px; }
+}
+
+/* ───────────── Title: how it works + the ladder of 12 dimensions ───────────── */
+.title-how {
+  display: flex; flex-direction: column; gap: 4px; margin: 6px auto 12px; max-width: 560px; text-align: left;
+  font: 400 13.5px/1.45 'Space Grotesk', sans-serif; color: #cbd5e1;
+}
+.title-how b {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%;
+  background: rgba(245, 196, 81, 0.18); color: #f5c451; font: 700 11px 'JetBrains Mono', monospace;
+}
+.title-ladder { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 0 auto 16px; max-width: 620px; }
+.ladder-chip {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px; border-radius: 10px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--rung) 45%, transparent); background: color-mix(in srgb, var(--rung) 8%, transparent);
+  color: #e2e8f0; transition: transform 0.12s, background 0.12s;
+}
+.ladder-chip:hover { transform: translateY(-2px); background: color-mix(in srgb, var(--rung) 20%, transparent); }
+.ladder-dim { font: 700 15px 'Cinzel', serif; color: var(--rung); }
+.ladder-name { font: 500 9.5px 'JetBrains Mono', monospace; letter-spacing: 0.02em; color: #94a3b8; text-align: center; line-height: 1.2; }
+@media (max-width: 640px) {
+  .title-ladder { grid-template-columns: repeat(4, 1fr); }
+}
+.title-ladder { margin-top: 14px; }
+@media (max-height: 820px) {
+  #title-screen .game-title { font-size: clamp(30px, 5.2vw, 52px); }
+  #title-screen .game-tagline { font-size: 14px; margin: 6px auto; }
+  #title-screen .title-card { padding-top: 22px; padding-bottom: 18px; }
+  .title-how { font-size: 12.5px; margin-bottom: 8px; }
+  .ladder-chip { padding: 4px 3px; }
+}
+.hud-btn-invite { border-color: rgba(52, 211, 153, 0.6) !important; color: #a7f3d0 !important; }
+body.coop-guest .hud-btn-invite { display: none; }
+.book-cols ul, .book-examples { padding-left: 20px; margin: 4px 0; }
+/* Nārada's chip and the power bar step aside while a card, the map or the book is open */
+body:has(.overlay:not(.hidden)) .guide-chip,
+body:has(.overlay:not(.hidden)) .power-bar { display: none; }
+/* The stage's poem is now spoken by Nārada in the narration panel */
+#hud-script { display: none; }
+/* The opening card: Nārada's line and BEGIN always stay on screen, however long the card is */
+.creature-card .cc-footer {
+  position: sticky;
+  bottom: -18px;
+  z-index: 2;
+  margin: 14px -26px -18px;
+  padding: 12px 26px 16px;
+  border-radius: 0 0 20px 20px;
+  background: linear-gradient(180deg, rgba(8, 10, 20, 0.9), rgba(5, 7, 13, 0.99));
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(6px);
+}
+
+/* ───────────── Touch: joystick, buttons, drag-to-look ───────────── */
+body.touch #game-canvas { touch-action: none; }
+body.touch #hud-controls, body.touch .power-bar { display: none; }
+body.touch .guide-chip { left: 50%; transform: translateX(-50%); bottom: 12px; padding: 6px 14px 6px 8px; }
+.touch-controls { position: fixed; inset: 0; pointer-events: none; z-index: 25; }
+.touch-controls.hidden { display: none; }
+.touch-stick {
+  position: absolute; left: 26px; bottom: 26px; width: 136px; height: 136px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+  border: 2px solid rgba(255, 255, 255, 0.28); pointer-events: auto; touch-action: none;
+}
+.touch-knob {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%; transform: translate(-50%, -50%);
+  background: rgba(245, 196, 81, 0.75); box-shadow: 0 0 18px rgba(245, 196, 81, 0.6);
+}
+.touch-buttons {
+  position: absolute; right: 18px; bottom: 22px; display: grid; grid-template-columns: repeat(2, 78px); gap: 10px;
+  pointer-events: auto; direction: rtl;
+}
+.touch-btn {
+  direction: ltr; width: 78px; height: 64px; border-radius: 18px; border: 2px solid rgba(255, 255, 255, 0.3);
+  background: rgba(10, 14, 28, 0.72); color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.touch-btn.down { background: rgba(245, 196, 81, 0.45); border-color: #f5c451; transform: scale(0.95); }
+.touch-btn-big { grid-column: span 2; width: auto; height: 70px; border-color: rgba(245, 196, 81, 0.6); }
+.touch-key { font: 700 17px 'JetBrains Mono', monospace; }
+.touch-label { font: 500 9.5px 'Space Grotesk', sans-serif; color: #cbd5e1; max-width: 72px; text-align: center; line-height: 1.1; }
+.touch-btn-big .touch-label { max-width: none; }
+@media (max-width: 760px) {
+  body.touch .hud-top-right { flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
+  body.touch .narration { max-width: 200px; }
+}
+/* Narrower screens: the top-right buttons wrap into rows beside the stage card, never under it */
+.hud-top-right { max-width: calc(100% - 430px); }
+@media (max-width: 1180px) {
+  .hud-top-right .hud-btn { padding: 6px 9px; font-size: 10.5px; }
+  .cartesian-panel { top: 132px; }
+}
+
+/* ───────────── Phones (short touch screens): a compact HUD that leaves room to play ───────────── */
+@media (max-height: 560px) {
+  body.touch .hud-top-left { top: 8px; left: 10px; max-width: 280px; gap: 4px; }
+  body.touch .axis-pill { padding: 6px 10px; }
+  body.touch .dim-tag { font-size: 18px; padding: 4px 8px; }
+  body.touch .stage-name { font-size: 12px; }
+  body.touch .axes-list { display: none; }
+  body.touch .lock-row { padding: 4px 8px; }
+  body.touch .goal-card { padding: 6px 10px; }
+  body.touch .goal-how, body.touch .goal-who, body.touch .goal-icon { display: none; }
+  body.touch .goal-text { font-size: 12.5px; }
+  body.touch .metric-readout { display: none; }
+  /* Nārada's line: a subtitle over the middle of the bottom edge */
+  body.touch .narration { position: fixed; left: 50%; transform: translateX(-50%); bottom: 50px; top: auto; margin: 0;
+    width: min(440px, 48vw); max-width: none; padding: 6px 10px 8px; }
+  body.touch .narration.narration-new { animation: none; }
+  body.touch .narration-head { margin-bottom: 2px; }
+  body.touch .narration-book { display: none; }
+  body.touch .narration-text { font-size: 12px; line-height: 1.35; }
+  body.touch .hud-top-right { top: 6px; right: 8px; gap: 4px; max-width: calc(100% - 300px); }
+  body.touch .hud-top-right .hud-btn { padding: 4px 7px; font-size: 9.5px; }
+  body.touch .mini-timer, body.touch #btn-reset-lock, body.touch #btn-audio { display: none; }
+  /* The side panel is too big for a phone: the VIEW button still opens it */
+  body.touch .cartesian-panel { transform: scale(0.6); transform-origin: top right; top: 52px; right: 8px; }
+  body.touch .cartesian-caption { display: none; }
+  body.touch .touch-stick { left: 14px; bottom: 14px; width: 112px; height: 112px; }
+  body.touch .touch-knob { width: 48px; height: 48px; }
+  body.touch .touch-buttons { right: 10px; bottom: 10px; grid-template-columns: repeat(2, 64px); gap: 6px; }
+  body.touch .touch-btn { width: 64px; height: 50px; border-radius: 14px; }
+  body.touch .touch-btn-big { height: 54px; }
+  body.touch .guide-chip { bottom: 6px; }
+  body.touch .center-prompt { font-size: 11px; padding: 6px 12px; }
+  body.touch .hud-bottom { bottom: 104px; }
+}
+/* Overlays taller than the screen scroll from the top (centred with auto margins, never cut off) */
+#title-screen, #complete-modal, #coop-modal, #chapter-modal { overflow-y: auto; align-items: flex-start; }
+#title-screen > .title-card, #complete-modal > .title-card, #coop-modal > .title-card, #chapter-modal > .chapter-card { margin: auto; }
+@media (max-height: 560px) {
+  #title-screen .game-title { font-size: 26px; margin-bottom: 6px; }
+  #title-screen .title-card { padding: 16px 22px; }
+}
+.narration-voice {
+  margin-left: auto; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(245, 196, 81, 0.4);
+  background: transparent; color: #fde68a; font: 600 9.5px 'JetBrains Mono', monospace; cursor: pointer;
+}
+.narration-voice.on { background: rgba(245, 196, 81, 0.2); border-color: #f5c451; }
+.narration-voice + .narration-book { margin-left: 8px; }
+.book-intro { display: flex; gap: 16px; align-items: center; }
+.book-figure { flex: 0 0 200px; margin: 0; border-radius: 12px; overflow: hidden; background: #05070d; border: 1px solid rgba(255, 255, 255, 0.1); }
+.book-diagram { display: block; width: 200px; height: 140px; }
+.book-figure figcaption { padding: 4px 8px 6px; font: 500 11px 'Space Grotesk', sans-serif; color: #cbd5e1; text-align: center; }
+@media (max-width: 640px), (max-height: 560px) { .book-figure { flex-basis: 140px; } .book-diagram { width: 140px; height: 98px; } }
+.book-try { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: rgba(74, 222, 128, 0.08); border-left: 4px solid #4ade80; font-size: 14.5px; line-height: 1.5; }
+.book-try-tag { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: #4ade80; color: #052e16; font: 700 10.5px 'JetBrains Mono', monospace; }
+/* Co-op quick messages */
+.emote-bar { position: absolute; right: 22px; bottom: 96px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: auto; }
+body.touch .emote-bar { right: auto; bottom: auto; top: 52px; left: 50%; transform: translateX(-50%); flex-direction: row; }
+body.touch .em-t { display: none; }
+.emote-bar.hidden { display: none; }
+.emote-bar button {
+  padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(10, 14, 28, 0.75);
+  color: #f1f5f9; font: 500 12px 'Space Grotesk', sans-serif; cursor: pointer;
+}
+.emote-bar button:hover { border-color: #f5c451; }
+.emote-bar kbd { font: 700 10px 'JetBrains Mono', monospace; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); margin-right: 3px; }
+body.touch .emote-bar kbd { display: none; }
+@media (max-height: 560px) { body.touch .emote-bar { top: 40px; } .emote-bar button { font-size: 11px; padding: 3px 8px; } }
+.complete-learned-head { margin: 18px 0 6px; font: 700 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.1em; color: #f5c451; }
+.complete-learned { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; text-align: left; }
+.complete-learned li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font: 400 12.5px/1.35 'Space Grotesk', sans-serif; color: #cbd5e1; }
+.complete-learned li span { flex: 1 1 200px; }
+.complete-learned b { min-width: 30px; font: 700 13px 'Cinzel', serif; color: var(--rung); }
+.complete-learned em { flex-basis: 100%; margin-left: 38px; font: 600 9.5px 'JetBrains Mono', monospace; font-style: normal; color: #fde68a; }
+.complete-learned em::before { content: 'POWER · '; color: #94a3b8; }
+@media (max-width: 760px) { .complete-learned { grid-template-columns: 1fr; } }
+
+/* ───────────── Settings (⚙) ───────────── */
+#settings-modal { z-index: 62; }
+.settings-card {
+  width: min(560px, calc(100% - 32px)); padding: 22px 26px; border-radius: 22px; background: rgba(8, 11, 24, 0.97);
+  border: 1px solid rgba(245, 196, 81, 0.4); color: #e2e8f0; font-family: 'Space Grotesk', sans-serif;
+}
+.settings-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.settings-row {
+  display: flex; gap: 14px; align-items: center; text-align: left; padding: 12px 14px; border-radius: 14px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.04); color: #e2e8f0;
+}
+.settings-row b { display: block; font: 700 13px 'JetBrains Mono', monospace; letter-spacing: 0.06em; }
+.settings-row small { display: block; margin-top: 2px; font-size: 13px; color: #94a3b8; }
+.settings-switch { flex: 0 0 44px; height: 24px; border-radius: 999px; background: rgba(148, 163, 184, 0.35); position: relative; transition: background 0.2s; }
+.settings-switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 0.2s; }
+.settings-row.on .settings-switch { background: #4ade80; }
+.settings-row.on .settings-switch span { left: 23px; }
+.btn-link { margin: 4px auto 0; display: block; background: none; border: none; color: #94a3b8; font: 500 12px 'Space Grotesk', sans-serif; cursor: pointer; }
+.btn-link:hover { color: #f5c451; }
+
+/* Bigger text */
+body.large-text .goal-text { font-size: 16px; }
+body.large-text .goal-how { font-size: 15px; }
+body.large-text .narration-text { font-size: 17.5px; }
+body.large-text .center-prompt { font-size: 15px; }
+body.large-text .guide-text { font-size: 22px; }
+body.large-text .book-page p, body.large-text .book-examples li, body.large-text .book-try { font-size: 18px; }
+body.large-text .cc-what p, body.large-text .cc-kid { font-size: 17px; }
+body.large-text .hud-top-left, body.large-text .narration { max-width: 420px; }
+
+/* Calm visuals: no pulsing animations on panels */
+body.calm .narration.narration-new, body.calm .goal-card.goal-new, body.calm .guide-chip-calling { animation: none; }
+
+/* Phones held upright: ask to turn sideways */
+.rotate-hint { display: none; }
+@media (orientation: portrait) and (max-width: 600px) {
+  body.touch .rotate-hint {
+    display: flex; position: fixed; inset: 0; z-index: 90; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+    background: rgba(5, 7, 14, 0.94); color: #f1f5f9; font: 600 18px 'Space Grotesk', sans-serif; text-align: center; padding: 30px;
+  }
+  body.touch .rotate-hint span { font-size: 54px; animation: rotate-phone 2.4s ease-in-out infinite; }
+}
+@keyframes rotate-phone { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
+.cc-portrait.hidden, .cc-portrait-emblem.hidden { display: none; }
+.cc-portrait-emblem { display: grid; place-items: center; width: 100%; height: 100%; min-height: 160px; color: #7dd3fc;
+  background: radial-gradient(circle at 50% 45%, rgba(125, 211, 252, 0.18), transparent 70%); }

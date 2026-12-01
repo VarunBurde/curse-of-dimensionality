@@ -43,11 +43,17 @@ export class CoopLobby {
 
   open(prefillCode?: string): void {
     if (prefillCode) this.codeInput.value = prefillCode;
+    this.beginBtn.textContent = 'START THE JOURNEY';
     this.root.classList.remove('hidden');
   }
 
   close(): void {
     this.root.classList.add('hidden');
+  }
+
+  /** "START THE JOURNEY" from the title, "PLAY THIS DIMENSION TOGETHER" mid-game. */
+  setBeginLabel(text: string): void {
+    this.beginBtn.textContent = text;
   }
 
   isOpen(): boolean {

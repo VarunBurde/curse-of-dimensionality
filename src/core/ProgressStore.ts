@@ -11,9 +11,12 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-const STORAGE_KEY = 'curse-of-dimensionality.progress.v1';
+// v2: one stage per dimension (12 stages). v1 saves counted 8 stages, so their numbers mean other worlds now.
+const STORAGE_KEY = 'curse-of-dimensionality.progress.v2';
 /** Kept separately: finishing the loop resets progress but not the stories you have met. */
-const STORIES_KEY = 'curse-of-dimensionality.stories.v1';
+const STORIES_KEY = 'curse-of-dimensionality.stories.v2';
+/** The 8-stage layout's key: its stages 0–4 (0D–4D) are the same worlds today. */
+const OLD_STORIES_KEY = 'curse-of-dimensionality.stories.v1';
 
 export class ProgressStore {
   constructor(
@@ -45,6 +48,15 @@ export class ProgressStore {
   /** Stages whose Watcher story the player has met (seen on a creature card). */
   getStoriesSeen(): Set<number> {
     try {
+      // One-time move from the older save: keep the stories that are still the same worlds
+      if (this.storage && this.storage.getItem(STORIES_KEY) === null) {
+        const old = this.storage.getItem(OLD_STORIES_KEY);
+        const seen = old ? (JSON.parse(old) as { seen?: unknown }).seen : null;
+        if (Array.isArray(seen)) {
+          const kept = seen.filter((n): n is number => Number.isInteger(n) && n >= 0 && n <= 4);
+          this.storage.setItem(STORIES_KEY, JSON.stringify({ seen: kept.sort((a, b) => a - b) }));
+        }
+      }
       const raw = this.storage?.getItem(STORIES_KEY);
       if (!raw) return new Set();
       const value = (JSON.parse(raw) as { seen?: unknown }).seen;

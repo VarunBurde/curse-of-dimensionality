@@ -44,23 +44,47 @@ const JOBS: [Job, Job, Job][] = [
     { title: 'CORE KEEPER', what: 'SPACE carries the core and seals the cells.', keys: ['Space'] },
     { title: 'SEER', what: 'Press H to show everyone the hint.', keys: ['KeyH'] },
   ],
-  // 5D–6D
+  // 5D: time (every human has their own power; puzzles give each player a part)
   [
-    { title: 'FOLDER', what: 'Q/E folds space for the whole team so the branches touch. (You can ride the branches too.)', keys: ['KeyQ', 'KeyE'] },
-    { title: 'TIME RIDER', what: 'Ride the branches (A/D, W/S at the fork, SPACE to leap). Stand on the gold switch to hold the gate open for friends.', keys: [] },
-    { title: 'TIME RIDER', what: 'Ride the branches (A/D, W/S at the fork, SPACE to leap). Stand on the gold switch to hold the gate open for friends.', keys: [] },
+    { title: 'TIME KEEPER', what: 'Rewind (Q) and fast-forward (E) the pot, the bridge and the mango tree.', keys: [] },
+    { title: 'PLATE HOLDER', what: 'Stand on a temple plate so the door stays open.', keys: [] },
+    { title: 'SCOUT', what: 'Find the next thing that needs mending, and call your friends.', keys: [] },
   ],
-  // 7D–9D
+  // 6D: branches
   [
-    { title: 'GRAVITY', what: 'Q/E turns gravity up and down.', keys: ['KeyQ', 'KeyE'] },
-    { title: 'LOCKER', what: 'SPACE locks the monoliths in place.', keys: ['Space'] },
-    { title: 'CURVATURE', what: 'Z/C bends space.', keys: ['KeyZ', 'KeyC'] },
+    { title: 'BRANCH WALKER', what: 'Step between branches (Q / E) and find what each world is missing.', keys: [] },
+    { title: 'KEY CARRIER', what: 'Carry keys, lamps and garlands from one branch to another.', keys: [] },
+    { title: 'CHOOSER', what: 'Make the big choices (SPACE) when the world asks.', keys: [] },
   ],
-  // 10D–11D
+  // 7D: the fold
   [
-    { title: 'TUNER', what: 'Q/E tunes the chosen petal of the lotus.', keys: ['KeyQ', 'KeyE'] },
-    { title: 'LIGHT SENDER', what: 'SPACE sends light down to the chosen world.', keys: ['Space'] },
-    { title: 'CHOOSER', what: 'A/D chooses the petal and the world below.', keys: ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'] },
+    { title: 'FOLDER', what: 'Q / E / Z / C pick a world, SPACE folds everyone into it.', keys: [] },
+    { title: 'SEED SEEKER', what: 'Walk the new world and pick up the seeds.', keys: [] },
+    { title: 'MAP READER', what: 'Watch the map in the corner and tell the folder where to go.', keys: [] },
+  ],
+  // 8D: matter
+  [
+    { title: 'MAKER', what: 'Q makes stones and stars out of energy.', keys: [] },
+    { title: 'UNMAKER', what: 'E turns matter back into energy for the team.', keys: [] },
+    { title: 'SEED KEEPER', what: 'Set how much matter the golden egg starts with.', keys: [] },
+  ],
+  // 9D: laws
+  [
+    { title: 'GRAVITY', what: 'Q / E turns gravity down and up.', keys: [] },
+    { title: 'SPACE BENDER', what: 'Z / C bends space.', keys: [] },
+    { title: 'LEAPER', what: 'Jump (SPACE) and reach the high places.', keys: [] },
+  ],
+  // 10D: the hidden lotus
+  [
+    { title: 'PETAL TUNER', what: 'Q / E tunes the petal you stand at.', keys: [] },
+    { title: 'TINY WALKER', what: 'Z shrinks you to walk around the curled dimension.', keys: [] },
+    { title: 'CHOOSER', what: 'Look inside the universe bubbles and choose (SPACE).', keys: [] },
+  ],
+  // 11D: the ocean of universes
+  [
+    { title: 'SHEET MOVER', what: 'Q / E moves the sheet-worlds along the 11th dimension.', keys: [] },
+    { title: 'LIGHT SENDER', what: 'SPACE at a window sends light down to that world.', keys: [] },
+    { title: 'BUBBLE RIDER', what: 'Ride the universe bubbles across the ocean.', keys: [] },
   ],
 ];
 

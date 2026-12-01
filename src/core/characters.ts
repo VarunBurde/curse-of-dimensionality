@@ -1,19 +1,18 @@
 /**
  * "The Spark that Forgot": the story layer.
  *
- * You are Ajita, a man who wakes on an island beneath a Nāga tree, and who borrows smaller
- * bodies (0D–2D) before coming home to his own (3D) and growing beyond it (4D–11D).
- * His destiny, to become Maitreya, is named only at the end (see overworld/GuideScript.ts).
- * In every world a divine WATCHER from one dimension higher looks down, passes through your
- * world in ways that look impossible from inside it, and gives you the gift you need to climb.
- * Nārada Muni, who travels every world with his veena, narrates.
+ * You are Ajita ("the unconquered"), a spark smaller than a point who has forgotten who is
+ * inside it. To remember, it climbs every dimension: it borrows the smallest bodies (0D–2D),
+ * comes home to a human body (3D), and then stays human while each higher dimension gives it a
+ * new power over the world: a fourth direction, time, choice, possibility, matter, law, the
+ * hidden curled dimensions, and finally whole universes (4D–11D). Then it goes home to 0D.
+ * In every world a divine WATCHER from one dimension higher looks down and gives a gift.
+ * Nārada Muni, who travels every world with his veena, narrates and answers questions (G).
  *
  * Ground rules: the deities are only ever Watchers and helpers. The player never plays as,
  * traps, defeats or controls a deity. Humour comes only from Nārada (as in the traditional
- * tellings). Every quote carries its source.
+ * tellings). Every quote carries its source. The ending is Vaishnava: He was within you.
  */
-
-import { EPILOGUE_BADGE, EPILOGUE_SOURCES, EPILOGUE_TITLE, TITLE_TAGLINE } from '../overworld/GuideScript';
 
 export type EmblemId =
   // creatures (what you become)
@@ -25,6 +24,9 @@ export type EmblemId =
   | 'timeweave'
   | 'lawgrid'
   | 'lamp'
+  | 'hourglass'
+  | 'atom'
+  | 'bubbles'
   // watchers
   | 'veena'
   | 'hoods'
@@ -33,6 +35,7 @@ export type EmblemId =
   | 'flute'
   | 'lotus'
   | 'river'
+  | 'damaru'
   | 'conch';
 
 export interface CreatureProfile {
@@ -85,19 +88,19 @@ export interface StageStory {
   narada: NaradaLines;
 }
 
-export const PROLOGUE = TITLE_TAGLINE;
+export const HERO_NAME = 'AJITA';
 
-/**
- * The ending, after all eight shrines (see overworld/GuideScript.ts for the whole script):
- * Ajita sits beneath the flowering Nāga tree and wakes as Maitreya, the kind one.
- */
+export const PROLOGUE =
+  'A spark smaller than a point hears a song. To remember who is hidden inside it, it must climb every dimension: a point, a line, a page, a human body, and beyond, all the way to the ocean of universes.';
+
+/** The ending, after 11D: the spark is back at 0D, and knows who was inside it all along. */
 export const EPILOGUE = {
-  badge: EPILOGUE_BADGE,
-  title: EPILOGUE_TITLE,
+  badge: 'THE SPARK REMEMBERS',
+  title: 'HE WAS WITHIN YOU',
   lines: [
     'aṇor aṇīyān mahato mahīyān: smaller than the smallest, greater than the greatest. (Kaṭha Upaniṣad 1.2.20)',
-    'Ajita borrowed the smallest bodies, came home to his own, and grew beyond it. Beneath the Nāga tree he remembered why: to be large, and kind to the small.',
-    ...EPILOGUE_SOURCES,
+    'You were a point, a line, a page, a person, and then a person who could hold time, choice, matter, law and whole universes. At the very top, you found the One who rests beneath all the worlds, and He was the same One who was inside you at the very bottom.',
+    'Sources: Kaṭha Upaniṣad 1.2.20; Brahma Saṁhitā 5.48; Śrīmad Bhāgavatam.',
   ],
 };
 
@@ -149,6 +152,9 @@ export const STAGE_STORIES: StageStory[] = [
       locks: [
         'You felt the beat, three times in a row! Now feel which way the tide leans.',
         'Cold on one side, warm on the other. You, a point, have just discovered “sides”.',
+        'Ta, ta, taaa! You kept my rhythm. A point has no size at all, yet it knows “before” and “after”. Time came before space!',
+        'Perfectly in tune! When two notes are nearly the same they wobble; when they are exactly the same, the wobble disappears. Musicians tune their instruments this very way.',
+        'Stillness! Two waves, exactly opposite, cancel each other out. Noise-cancelling headphones do just this.',
         'Hold both notes… there! The point is stretched into a line. Welcome to length!',
       ],
     },
@@ -202,6 +208,9 @@ export const STAGE_STORIES: StageStory[] = [
       locks: [
         'A wall appeared and vanished? It was never a wall, only a slice of something round passing through.',
         'You slipped inside the ring! It was hollow all along; you just couldn’t see around it.',
+        'A square, a circle and a triangle, and you never saw any of them! Only their slices, growing and shrinking. Clever worm.',
+        'Through three doors you could not see, by echoes alone! Bats and dolphins find their way exactly like that.',
+        'Round and back again! Your line was never straight: it is Ananta’s coil, biting its own tail. A circle is still only one direction, if you’re a worm.',
         'Feel that? The line is bending. Ananta has stirred, and your world just grew a second direction!',
       ],
     },
@@ -348,12 +357,12 @@ export const STAGE_STORIES: StageStory[] = [
     watcher: {
       name: 'ŚRĪ KṚṢṆA',
       kidLine: 'Kṛṣṇa can be in many places at once! He showed Arjuna His giant form, with countless faces and arms, shining like a thousand suns.',
-      epithet: 'present in many places at once',
-      dimension: 'Not limited to one place or one moment: a 5th direction',
-      gift: 'Expansion: being in several places at the same moment',
+      epithet: 'who is Time itself, present in many places at once',
+      dimension: 'Not held by one moment: He sees time as a 5th direction',
+      gift: 'Many moments at once: a copy of you from another moment',
       story: [
         'Nārada once visited Dvārakā, curious how Kṛṣṇa could live with 16,108 queens. He walked from palace to palace, and found Kṛṣṇa in every one at the same moment, doing something different in each.',
-        'One being, many places, one “now”. That is beyond four dimensions. It needs a fifth: a direction for the self to branch along.',
+        'In the Gītā He tells Arjuna, “I am Time” (kālo ’smi, 11.32), and shows him past and future all at once. To Kṛṣṇa, every moment is open, the way every inside of a box is open to you now.',
         'Three plates in three W-slices must be pressed at once. You cannot do it alone, unless you learn to be more than one.',
       ],
       quote: {
@@ -371,41 +380,44 @@ export const STAGE_STORIES: StageStory[] = [
       locks: [
         'You carried the core across shifting slices. Floors vanished, walls appeared, and you kept walking.',
         'Sealed in every W-slice at once! Even a four-dimensional thief could not slip out of that.',
-        'Three of you, at once, on three plates! Now you understand what I saw in Dvārakā. Nārāyaṇa!',
+        'You took the key out of a locked chest without touching the lid! To a 4D being, every closed box is as open as a square drawn on paper.',
+        'Not one thread cut, and the knot is a plain loop! In four dimensions every knot falls open. Sailors would be very confused.',
+        'Three shadows, one tesseract! A 4D shape casts 3D shadows the way your toys cast flat ones in Flatland. Turn it, and the shadow changes.',
+        'Three of you, at once, on three plates, each a copy of you from a different moment! Now you understand what I saw in Dvārakā. Next stop: time itself. Nārāyaṇa!',
       ],
     },
   },
 
-  // ─────────────────────────── 5D–6D ───────────────────────────
+  // ───────────────────────────── 5D ─────────────────────────────
   {
     stageIndex: 5,
     creature: {
-      name: 'THE TIME-WEAVER',
-      kidLine: 'I can see all the ways my life could go, like the branches of a tree!',
-      subtitle: 'a self that branches like a tree',
+      name: 'AJITA · WHO CAN WALK IN TIME',
+      kidLine: 'I\'m still me, a human! But now time is like a road: I can walk things backwards to yesterday, or forwards to tomorrow.',
+      subtitle: 'a human for whom time is a direction',
       can: [
-        'Move along time (A / D)',
-        'Fork and switch between branches of its life (W / S, SPACE)',
-        'Fold phase space to jump sideways between branches (Q / E)',
+        'Rewind one thing back to how it was (hold Q)',
+        'Fast-forward one thing to how it will be (hold E)',
+        'Leave a Time Echo: the you of a few moments ago walks again beside you (T)',
       ],
       cannot: [
-        'Escape its seed: every branch begins at the same origin',
-        'Mend a flaw that was there from the very start',
-        'Reach a branch grown from a different beginning, yet',
+        'Change what is in another branch of the future',
+        'Undo a choice: rewinding a pot doesn’t un-choose dropping it',
+        'See the other ways things could have gone (that is 6D)',
       ],
-      senses: 'All of its possible lives at once, spread out like the branches of a tree.',
-      emblem: 'timeweave',
+      senses: 'Every object carries its past behind it and its future ahead of it, like a long ribbon.',
+      emblem: 'hourglass',
     },
     watcher: {
       name: 'BRAHMĀ',
-      kidLine: 'Brahmā was born on a lotus flower. He has four faces, so He can look in every direction at once!',
-      epithet: 'the creator, born on the lotus',
-      dimension: 'Beyond your time: one day of His lasts a thousand ages',
-      gift: 'Folding time: an instant in one world can be ages in another',
+      kidLine: 'Brahmā was born on a lotus flower. For Him, a single day lasts a thousand ages!',
+      epithet: 'the creator, for whom a day is a thousand ages',
+      dimension: 'Beyond your time: He sees it all laid out, like a road seen from a hill',
+      gift: 'Kāla’s touch: time as a road you can walk back and forth',
       story: [
-        'Brahmā was born on a lotus that grew from Viṣṇu’s navel. His four faces look in four directions at once.',
-        'King Kakudmi took his daughter Revatī to Brahmā’s world to ask Him to choose her husband. They waited only a little while, as a song was ending, but when they returned to Earth, ages had passed and everyone they knew was long gone.',
-        'Time is not one road. It can be folded, and a thread from another dawn can be woven in.',
+        'King Kakudmi took his daughter Revatī up to Brahmā’s world to ask Him to choose her husband. Brahmā was listening to music, so they waited politely until the song ended.',
+        'Brahmā laughed kindly: “While you waited, ages have passed on Earth. Everyone you knew is long gone.” A few minutes for them was a huge stretch of time below.',
+        'From high enough, time is not a river that carries you. It is a road you can look along, both ways.',
       ],
       quote: {
         original: 'सहस्रयुगपर्यन्तमहर्यद्ब्रह्मणो विदुः । रात्रिं युगसहस्रान्तां तेऽहोरात्रविदो जनाः ॥',
@@ -420,54 +432,223 @@ export const STAGE_STORIES: StageStory[] = [
     },
     narada: {
       intro:
-        'A creature that sees all its possible lives at once! Careful, it is easy to get lost in a tree. Ask King Kakudmi: he stepped out for a song and missed a whole age.',
+        'Look at you: a human again, in your own two feet! But time is different here. Yesterday is just behind you, like the road you walked. Try walking back.',
       locks: [
-        'Your timelines are braided, each branch now helping the other.',
-        'You stepped sideways between branches instead of walking the long way round. Brahmā’s world works like that.',
-        'A thread from an entirely different dawn, woven into yours! You are no longer only what your seed allowed.',
+        'The pot is whole again! You didn’t glue it. You moved it back along time, to a moment when it wasn’t broken yet.',
+        'The bridge came back plank by plank, exactly the way it fell, only backwards. Time has a direction, and you just walked it the other way.',
+        'A seed, a sapling, a tree: the same thing at different times. You only chose which moment to show!',
+        'Two of you at once! The one standing on the plate is you from a minute ago, still walking her old minute. Kṛṣṇa was in every palace; you managed two plates. Not bad.',
+        'There she is! You didn’t guess where she went: you looked back along time and followed her footsteps, one moment after another.',
+        'Look how the road splits ahead… Time is not one road after all. It branches, every time someone chooses.',
       ],
     },
   },
 
-  // ─────────────────────────── 7D–9D ───────────────────────────
+  // ───────────────────────────── 6D ─────────────────────────────
   {
     stageIndex: 6,
     creature: {
-      name: 'THE LAW-WALKER',
-      kidLine: 'In my world I can change the rules: make things light or heavy, and bend space like a hammock!',
-      subtitle: 'it travels across laws, not places',
+      name: 'AJITA · WHO SEES EVERY BRANCH',
+      kidLine: 'Every time I choose, the world splits like a tree branch. I can step sideways into the world where I chose the other way!',
+      subtitle: 'a human who can step between possible worlds',
       can: [
-        'Change the strength of gravity, G (Q / E)',
-        'Bend space itself: curvature κ (Z / C)',
-        'Fold two far-apart worlds together (hold SPACE)',
+        'See the other branches of the world (the ghostly ones beside you)',
+        'Step sideways into the next branch (Q / E)',
+        'Carry what you hold from one branch into another',
       ],
       cannot: [
-        'Reach the far shore by walking: it is infinitely far',
-        'Break a law, only choose a different one',
-        'Be in two worlds at once, until the fold',
+        'Jump to a far-away branch in one step: you walk branch by branch',
+        'Reach a world that grew from a different beginning',
+        'Change the laws of nature: every branch has the same rules',
       ],
-      senses: 'Distance, weight and shape feel like dials, not facts.',
+      senses: 'A crowd of almost-the-same worlds, side by side, each one a different choice.',
+      emblem: 'timeweave',
+    },
+    watcher: {
+      name: 'BRAHMĀ · WHO SAW TWO WORLDS',
+      kidLine: 'Brahmā has four faces, looking four ways at once. Once, He saw two whole worlds side by side, and both were real!',
+      epithet: 'the four-faced one, who looks every way at once',
+      dimension: 'He sees the branches from above, the way you see two paths from a hilltop',
+      gift: 'The branch-step: walking sideways between possible worlds',
+      story: [
+        'Brahmā once hid all of Kṛṣṇa’s cowherd friends and their calves in a cave, to see what Kṛṣṇa would do.',
+        'Kṛṣṇa simply became every boy and every calf, exactly the same, and life in the village went on as if nothing had happened. A year later Brahmā came back and saw two whole sets of friends: the ones in His cave, and the ones playing with Kṛṣṇa. Both were real.',
+        'Two versions of the same world, side by side. That is what a sixth-dimensional view looks like.',
+      ],
+      quote: {
+        original:
+          'यावद्वत्सपवत्सकाल्पकवपुर्यावत्कराङ्घ्र्यादिकं यावद्यष्टिविषाणवेणुदलशिग्यावद्विभूषाम्बरम् । यावच्छीलगुणाभिधाकृतिवयो यावद्विहारादिकं सर्वं विष्णुमयं गिरोऽङ्गवदजः सर्वस्वरूपो बभौ ॥',
+        transliteration:
+          'yāvad vatsapa-vatsakālpaka-vapur yāvat karāṅghry-ādikaṁ yāvad yaṣṭi-viṣāṇa-veṇu-dala-śig yāvad vibhūṣāmbaram, yāvac chīla-guṇābhidhākṛti-vayo yāvad vihārādikaṁ sarvaṁ viṣṇu-mayaṁ giro ’ṅga-vad ajaḥ sarva-svarūpo babhau',
+        translation:
+          'Exactly as many calves and cowherd boys, with the same small bodies, hands and feet, the same sticks, horns and flutes, the same clothes, habits, names, ages and games: the Unborn Lord became all of it.',
+        source: 'Śrīmad Bhāgavatam 10.13.19',
+      },
+      sources: ['Śrīmad Bhāgavatam, Canto 10, Ch. 13–14 (Brahmā and the hidden calves)'],
+      emblem: 'lotus',
+    },
+    narada: {
+      intro:
+        'Every choice you make, the world makes a copy and lets the copy choose the other way. Most people only ever see their own branch. You, my friend, are about to see the whole tree.',
+      locks: [
+        'You fed the calf AND opened the gate! Not by cheating: in one branch you chose one, in the other you chose the other. Both happened.',
+        'Three keys from three worlds! Each world was missing something the others had. You stitched them together.',
+        'Lamps saved in one branch, garlands in the other, and both together on one shrine! Every choice you didn’t make is still growing somewhere.',
+        'Three half-built bridges, and you crossed on all of them at once. That is how a sixth-dimensional traveller crosses a river.',
+        'Two tiny choices, and four very different worlds! A breeze here, a closed window there… Small choices grow into big differences.',
+        'Brahmā folds the whole tree like a cloth… every branch touches every other. Hold on!',
+      ],
+    },
+  },
+
+  // ───────────────────────────── 7D ─────────────────────────────
+  {
+    stageIndex: 7,
+    creature: {
+      name: 'AJITA · WHO FOLDS POSSIBILITY',
+      kidLine: 'I can fold the map of every possible world, so far-away worlds touch, and step straight into the one I want!',
+      subtitle: 'a human who can fold the plane of possible worlds',
+      can: [
+        'Choose any world that could have grown from the same beginning (Q / E rain, Z / C cold)',
+        'Fold to it in one step, without walking the long way through time (SPACE)',
+        'Bring things from one possible world to another',
+      ],
+      cannot: [
+        'Reach a world that began differently (with a different Big Bang)',
+        'Change the rules: every world here obeys the same laws',
+        'Stay in two worlds at once',
+      ],
+      senses: 'A great map of worlds: drier, wetter, warmer, colder, all from the same first moment.',
+      emblem: 'river',
+    },
+    watcher: {
+      name: 'GAṄGĀ · TRIPATHAGĀ',
+      kidLine: 'Gaṅgā is a river so holy that she flows through three worlds at once: heaven, our Earth, and the world below!',
+      epithet: 'she who flows on three paths at once',
+      dimension: 'One river touching three worlds at once: she is what a fold looks like',
+      gift: 'The fold: far-apart worlds made to touch',
+      story: [
+        'When Trivikrama’s great toe touched the shell of the universe, it made a tiny hole, and Gaṅgā poured in from beyond. (Remember the drop at His toe in Flatland?)',
+        'She flows through heaven, through our Earth and through the world below, all at the same time. That is why she is called Tripathagā: she who takes three paths.',
+        'Three worlds, one river. Fold the map until far places touch, and you will be standing in her water.',
+      ],
+      quote: {
+        original: 'पवनः पवतामस्मि रामः शस्त्रभृतामहम् । झषाणां मकरश्चास्मि स्रोतसामस्मि जाह्नवी ॥',
+        transliteration: 'pavanaḥ pavatām asmi rāmaḥ śastra-bhṛtām aham, jhaṣāṇāṁ makaraś cāsmi srotasām asmi jāhnavī',
+        translation:
+          'Of all that purifies I am the wind, of warriors I am Rāma, of sea creatures I am the makara, and of flowing rivers I am the Gaṅgā.',
+        source: 'Bhagavad Gītā 10.31',
+      },
+      sources: ['Śrīmad Bhāgavatam, Canto 5, Ch. 17 (Gaṅgā enters the universe)', 'Bhagavad Gītā 10.31'],
+      emblem: 'river',
+    },
+    narada: {
+      intro:
+        'Walking from branch to branch is slow, like visiting every house in a city to find one friend. Fold the city instead! Gaṅgā has been doing it since the beginning of time.',
+      locks: [
+        'You didn’t dig a riverbed or wait a thousand years. You folded over to the world where the rain never came, and walked across.',
+        'A world with an ice age, folded right under your feet! The lake froze, and the island was yours.',
+        'Three seeds from three worlds that never met, until you folded them together. Gaṅgā would be proud.',
+        'A sand dune from one world, an ice bridge from another, and you climbed them both. Gaṅgā flows through worlds; so, now, do you.',
+        'Sunshine and rain together, and there it is: a bridge of colours! Even a rainbow needs exactly the right world.',
+        'Every world here began from the same first moment. But what if the beginning had been different? Hold on to your matter…',
+      ],
+    },
+  },
+
+  // ───────────────────────────── 8D ─────────────────────────────
+  {
+    stageIndex: 8,
+    creature: {
+      name: 'AJITA · WHO MAKES AND UNMAKES',
+      kidLine: 'I can turn energy into matter, like making a stone out of light, and turn matter back into energy again!',
+      subtitle: 'a human at the beginning of universes',
+      can: [
+        'Create matter out of energy (Q): a stone, a star’s first spark',
+        'Destroy matter back into energy (E), and use that energy again',
+        'Choose how much matter a new universe begins with',
+      ],
+      cannot: [
+        'Make something from nothing: every stone costs energy',
+        'Change the laws of nature (that is 9D)',
+        'Make a universe with too little matter shine, or with too much survive',
+      ],
+      senses: 'Every universe that could ever begin, each a different seed, waiting to be planted.',
+      emblem: 'atom',
+    },
+    watcher: {
+      name: 'ŚIVA NAṬARĀJA',
+      kidLine: 'Śiva is the king of dancers! In one hand His drum makes new worlds begin; in another, His fire clears old ones away.',
+      epithet: 'lord of the dance of making and unmaking',
+      dimension: 'Above every beginning: His dance starts universes and ends them',
+      gift: 'Making and unmaking: matter from energy, and energy from matter',
+      story: [
+        'Śiva Naṭarāja dances inside a ring of fire. In one hand He holds a little drum, the ḍamaru: its beat is the first sound from which worlds begin. In another hand He holds fire, which clears worn-out worlds away so new ones can grow.',
+        'Remember the very first stage, when you were a spark that could only feel a sound? Every beginning starts with a beat.',
+        'Making and unmaking are one dance. Matter and energy are one thing, wearing two costumes.',
+      ],
+      quote: {
+        original: 'डमड्डमड्डमड्डमन्निनादवड्डमर्वयं चकार चण्डताण्डवं तनोतु नः शिवः शिवम् ॥',
+        transliteration: 'ḍamaḍ-ḍamaḍ-ḍamaḍ-ḍaman-ninādavaḍ-ḍamarvayaṁ cakāra caṇḍa-tāṇḍavaṁ tanotu naḥ śivaḥ śivam',
+        translation: 'To the drum’s ḍamat ḍamat ḍamat, He danced the mighty tāṇḍava. May Śiva bring us what is good.',
+        source: 'Śiva Tāṇḍava Stotram, verse 1',
+      },
+      sources: ['Śiva Tāṇḍava Stotram, verse 1', 'The Naṭarāja image (Chola bronzes, c. 10th century)'],
+      emblem: 'damaru',
+    },
+    narada: {
+      intro:
+        'Every universe begins with a measure of matter, like a cook measuring flour. Too little, and nothing rises; too much, and it’s a brick. Shall we bake?',
+      locks: [
+        'Stones out of light, and light out of stones! You didn’t make anything from nothing: you only changed energy’s costume.',
+        'Just the right amount! Too little and the universe stays a thin dark fog; too much and it crushes itself. Yours made stars.',
+        'You squeezed matter together until it lit itself. That’s all a star is: matter, pressed so hard it shines.',
+        'Not too hot, not too cold: a planet with oceans! Scientists call that the “Goldilocks zone”. Every world with life needs one.',
+        'Flash! Matter met its mirror twin, and both turned into pure light. Making and unmaking, in one bright moment.',
+        'Every universe here obeyed the same laws. Now… what if the laws themselves could change? Mind your step: gravity is about to become a dial.',
+      ],
+    },
+  },
+
+  // ───────────────────────────── 9D ─────────────────────────────
+  {
+    stageIndex: 9,
+    creature: {
+      name: 'AJITA · WHO TURNS THE LAWS',
+      kidLine: 'Here the laws of nature are dials! I can make gravity weak and leap like Hanumān, or bend space like a trampoline.',
+      subtitle: 'a human who can change the rules of a world',
+      can: [
+        'Turn gravity down or up (Q / E), and jump (SPACE)',
+        'Bend space itself, so far things come near (Z / C)',
+        'Feel what each law does to a whole world',
+      ],
+      cannot: [
+        'Break a law: only choose a different one',
+        'Keep stars shining if gravity is far too strong or too weak',
+        'See the hidden shape that decides every law (that is 10D)',
+      ],
+      senses: 'Weight, distance and the bending of space, all felt as dials you can turn.',
       emblem: 'lawgrid',
     },
     watcher: {
       name: 'GAṄGĀ · with ŚIVA',
-      kidLine: 'Gaṅgā is a river that fell from the sky. Śiva caught her in His hair so she could flow gently down to Earth.',
-      epithet: 'Tripathagā, she who flows on three paths',
-      dimension: 'Above all three worlds: one river through heaven, earth and the underworld at once',
-      gift: 'Laghimā (lightness) and the fold: three worlds touched by one river',
+      kidLine: 'Gaṅgā fell from the sky so hard she could have broken the Earth! So Śiva caught her in His long hair and let her flow down gently.',
+      epithet: 'the river who fell from heaven, and the one who caught her',
+      dimension: 'Above every law: Gaṅgā’s fall and Śiva’s hair decide how hard she lands',
+      gift: 'Laghimā (lightness) and the bending of space',
       story: [
-        'Gaṅgā entered our universe through the tiny opening that Trivikrama’s toe made in its shell: the drop you saw in Flatland.',
-        'When King Bhagīratha prayed for her to come down to Earth, her fall would have shattered the ground. So Śiva caught her in His matted hair, and she wound through its coils until she could flow down gently.',
-        'Lighten her fall, let His coils bend her path, then fold the worlds so one river touches all three.',
+        'King Bhagīratha prayed for Gaṅgā to come down from heaven and bring water to his dry land. But her fall would have shattered the Earth.',
+        'So Śiva stood beneath her and caught her in His matted hair. She wound around and around through its coils, slowing down, until she could flow gently onto the land.',
+        'Lighten her fall, bend her path, and the dry land will turn green.',
       ],
       quote: {
-        original: 'जटाटवीगलज्जलप्रवाहपावितस्थले',
-        transliteration: 'jaṭāṭavī-galaj-jala-pravāha-pāvita-sthale',
-        translation: 'Where the ground is made holy by the stream pouring down from the forest of His matted hair…',
+        original: 'जटाटवीगलज्जलप्रवाहपावितस्थले गलेऽवलम्ब्य लम्बितां भुजङ्गतुङ्गमालिकाम् ।',
+        transliteration: 'jaṭāṭavī-galaj-jala-pravāha-pāvita-sthale gale ’valambya lambitāṁ bhujaṅga-tuṅga-mālikām',
+        translation:
+          'Where the ground is made holy by the stream pouring down from the forest of His matted hair, a great serpent hangs around His neck like a garland…',
         source: 'Śiva Tāṇḍava Stotram, verse 1',
       },
       sources: [
-        'Śrīmad Bhāgavatam, Canto 5, Ch. 17 (Gaṅgā enters the universe)',
         'Vālmīki Rāmāyaṇa, Bāla Kāṇḍa (Bhagīratha and the descent of Gaṅgā)',
         'Śiva Tāṇḍava Stotram, verse 1',
       ],
@@ -477,43 +658,101 @@ export const STAGE_STORIES: StageStory[] = [
       intro:
         'Here the roads are made of law itself. Gravity is a dial, distance is a dial, and somewhere above, a river is falling from beyond the universe. Mind your head!',
       locks: [
-        'Gravity turned as light as Hanumān’s leap: laghimā! The bridge floats, and her fall is softened.',
-        'Bent along Śiva’s coils, the path arrives gently. No shattering today!',
-        'Three worlds folded into one place, and one river flows through all of them. Tripathagā!',
+        'Light as a feather: laghimā! With gravity weak, every jump becomes a leap. Hanumān would approve.',
+        'You didn’t build a bridge. You bent the space between the cliffs until they almost touched. That’s what gravity really is: bent space.',
+        'Gaṅgā arrives gently, spiralling down through Śiva’s coils, and the dry land drinks. You chose the laws that let a world live.',
+        'You turned up the magnet law and the iron obeyed. Gravity, magnets, light: every pull in nature is a law, and here every law is a dial.',
+        'You bent space, and the starlight curved around the planet! Astronomers see exactly this when light passes a heavy galaxy.',
+        'Every law at once… What decides the laws? Something very, very small, curled up inside every point. Let’s go and look.',
       ],
     },
   },
 
-  // ─────────────────────────── 10D–11D ──────────────────────────
+  // ───────────────────────────── 10D ─────────────────────────────
   {
-    stageIndex: 7,
+    stageIndex: 10,
     creature: {
-      name: 'THE VISITOR',
-      kidLine: 'I\'ve seen every world from above. Now I send my light down to help the little sparks still climbing!',
-      subtitle: 'a spark that has seen every world from above',
+      name: 'AJITA · WHO SEES THE CURLED DIMENSIONS',
+      kidLine: 'If I shrink small enough, a rope turns into a tube I can walk around! Tiny dimensions are curled up everywhere.',
+      subtitle: 'a human who can shrink down to the hidden dimensions',
       can: [
-        'Tune the hidden, curled-up dimensions (A / D, Q / E)',
-        'Reach down into every lower world at once',
-        'Send its own light down to the sparks still climbing (SPACE)',
+        'Shrink to the size of an ant, and smaller (Z)',
+        'Walk around a curled-up dimension and come back where you began',
+        'Tune the curled shape that decides a universe’s laws (Q / E)',
       ],
       cannot: [
-        'Find an “outside”: there is no further up',
-        'Hold on forever: universes breathe in and out',
-        'Remember everything, yet',
+        'See the curled dimensions at normal size: they are far too small',
+        'Find an “outside” of all universes yet (that is 11D)',
+        'Pick laws one by one: they all come from one shape',
       ],
-      senses: 'Whole universes, floating like bubbles.',
-      emblem: 'lamp',
+      senses: 'Every point of space is a tiny folded lotus, and its shape is the recipe for a universe.',
+      emblem: 'lotus',
     },
     watcher: {
-      name: 'ŚRĪ VIṢṆU',
-      kidLine: 'Viṣṇu is so vast that whole universes float out of Him like bubbles each time He breathes!',
-      epithet: 'Garbhodakaśāyī and Mahā-Viṣṇu, resting on Ananta',
-      dimension: 'Beyond all eleven: every universe comes from Him',
+      name: 'GARBHODAKAŚĀYĪ VIṢṆU',
+      kidLine: 'Viṣṇu rests on the waters inside the universe. A lotus grows from His navel, and on it Brahmā is born!',
+      epithet: 'who rests on the waters within the universe',
+      dimension: 'Inside every universe, beneath it all: the lotus of possibilities grows from Him',
+      gift: 'The hidden lotus: the curled shape inside every point',
+      story: [
+        'Inside each universe, Viṣṇu rests on the waters in yogic sleep. From His navel grows a lotus, and on that lotus Brahmā is born to shape the world.',
+        'The lotus is a bud before it opens: everything a universe could become is folded up inside it.',
+        'Scientists who study string theory say something like it too: tiny dimensions, curled up in every point, whose shape decides what a universe can be.',
+      ],
+      quote: {
+        original: 'यस्याम्भसि शयानस्य योगनिद्रां वितन्वतः । नाभिह्रदाम्बुजादासीद्ब्रह्मा विश्वसृजां पतिः ॥',
+        transliteration: 'yasyāmbhasi śayānasya yoga-nidrāṁ vitanvataḥ, nābhi-hradāmbujād āsīd brahmā viśva-sṛjāṁ patiḥ',
+        translation:
+          'As He lay on the waters in yogic sleep, from the lotus in the lake of His navel came Brahmā, the lord of the world’s makers.',
+        source: 'Śrīmad Bhāgavatam 1.3.2',
+      },
+      sources: ['Śrīmad Bhāgavatam, Canto 1, Ch. 3 (the lotus from the navel)'],
+      emblem: 'conch',
+    },
+    narada: {
+      intro:
+        'A rope from far away is a line. Ask an ant, and it is a whole round road! Shrink down, friend. The biggest secrets in the universe are very, very small.',
+      locks: [
+        'You walked around the rope, under the knot, and out the other side! That “around” direction was there all along, just curled up too small to see.',
+        'The petals are tuned and the lotus opens. Its shape is the recipe; every law you met in 9D is written in it.',
+        'You chose the universe Brahmā will shape. Stars, rivers, worms, flatworms, people… it all begins with a lotus.',
+        'Off one edge and back on the other! Two curled dimensions make a donut-shaped world. String theory needs six of them, all curled at once.',
+        'Three strings, three patterns, three particles! Some scientists think everything is made of tiny vibrating strings. I always said music came first.',
+        'Up the stem, up out of the universe itself! What could be outside everything? Something even greater.',
+      ],
+    },
+  },
+
+  // ───────────────────────────── 11D ─────────────────────────────
+  {
+    stageIndex: 11,
+    creature: {
+      name: 'AJITA · ON THE OCEAN OF UNIVERSES',
+      kidLine: 'I can see whole universes floating like bubbles! When two of them touch, a brand-new universe begins.',
+      subtitle: 'a human standing outside every universe',
+      can: [
+        'Walk among universes floating like bubbles',
+        'Move two sheet-worlds along the 11th dimension until they touch (Q / E)',
+        'Send your light down to the sparks still climbing (SPACE)',
+      ],
+      cannot: [
+        'Find an edge to the ocean',
+        'Stop the breath: universes rise and return',
+        'Stay up here forever: every journey goes home',
+      ],
+      senses: 'Countless universes, each a bubble of everything, rising and falling with a great slow breath.',
+      emblem: 'bubbles',
+    },
+    watcher: {
+      name: 'MAHĀ-VIṢṆU',
+      kidLine: 'Mahā-Viṣṇu is so vast that whole universes float out of Him like bubbles each time He breathes!',
+      epithet: 'who lies in the Causal Ocean, beyond all universes',
+      dimension: 'Beyond all eleven: every universe comes from Him and returns',
       gift: 'The return: the Greatest is found inside the smallest',
       story: [
-        'Inside each universe, Garbhodakaśāyī Viṣṇu rests on the waters. A lotus grows from His navel, and on it Brahmā is born to shape that world.',
-        'Beyond all universes, Mahā-Viṣṇu lies in the Causal Ocean. With each breath out, universes float from His pores like bubbles; with each breath in, they return. Countless Brahmās live for just one of His breaths.',
-        'He rests on Ananta, and the thread you swam along as a blind little worm was one strand of that endless coil.',
+        'Beyond all universes, Mahā-Viṣṇu lies in the Causal Ocean. With each breath out, universes float from His skin like bubbles; with each breath in, they return.',
+        'Countless Brahmās live for just one of His breaths. And He rests on Ananta, the endless serpent you once swam along as a little worm.',
+        'The greatest of all is also the smallest of all, hidden inside every spark. Even the one you began as.',
       ],
       quote: {
         original:
@@ -524,19 +763,18 @@ export const STAGE_STORIES: StageStory[] = [
           'The lords of the universes, born from the pores of His skin, live only for the span of one of His breaths. That great Viṣṇu is a portion of Govinda, the original Person, whom I worship.',
         source: 'Brahma Saṁhitā 5.48',
       },
-      sources: [
-        'Brahma Saṁhitā 5.48',
-        'Śrīmad Bhāgavatam, Canto 1, Ch. 3 (the Puruṣa forms and the lotus from the navel)',
-        'Kaṭha Upaniṣad 1.2.20',
-      ],
+      sources: ['Brahma Saṁhitā 5.48', 'Śrīmad Bhāgavatam, Canto 1, Ch. 3 (the Puruṣa forms)', 'Kaṭha Upaniṣad 1.2.20'],
       emblem: 'conch',
     },
     narada: {
       intro:
         'You made it. Look down: every world you crawled through is a bubble on His breath. And look beneath Him. Does that coil look familiar? Nārāyaṇa, Nārāyaṇa!',
       locks: [
-        'The petals are tuned and the lotus opens. Every universe needs a lotus, and a creator upon it.',
+        'You rode the breath from bubble to bubble. Each one you stood on was a whole universe, with its own Brahmā, its own worms, its own sparks.',
+        'Two worlds touched, and a new universe flashed into being! Some scientists think our own Big Bang began just like that.',
         'Your light went down to every spark still climbing. What you were given, you have given.',
+        'A spark, a worm, a flatworm, a person… you remembered every one of them. The coil you walked on was the same endless Ananta you once swam along as a worm.',
+        'A ripe mango, from a universe where time runs fast! Mmm. In Brahmā’s world a song lasts an age; in that bubble, a summer lasts a minute.',
         'Smaller than the smallest, greater than the greatest. Go back to the beginning, little spark. This time you know who is inside.',
       ],
     },

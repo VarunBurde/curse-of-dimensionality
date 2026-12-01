@@ -13,6 +13,24 @@ import { generateTesseract4D, project4DTo3D, rotate4D } from '../core/mathND';
 import { colorForW, createHyperSliceMaterial } from '../shaders/hyperSliceShaders';
 import { HigherDimensionalBeing, Human3DAvatar } from '../entities/DimensionalBeings';
 
+/** A trefoil knot that can relax into a plain loop (k = 0 knot … 1 untied circle). */
+class KnotCurve extends THREE.Curve<THREE.Vector3> {
+  k = 0;
+  constructor(private scale = 0.62) {
+    super();
+  }
+  getPoint(t: number, target = new THREE.Vector3()): THREE.Vector3 {
+    const a = t * Math.PI * 2;
+    const kx = Math.sin(a) + 2 * Math.sin(2 * a);
+    const ky = Math.cos(a) - 2 * Math.cos(2 * a);
+    const kz = -Math.sin(3 * a);
+    const cx = 2.6 * Math.cos(a);
+    const cy = 2.6 * Math.sin(a);
+    const e = this.k * this.k * (3 - 2 * this.k);
+    return target.set((kx + (cx - kx) * e) * this.scale, (ky + (cy - ky) * e) * this.scale, kz * (1 - e) * this.scale * 1.4);
+  }
+}
+
 interface HyperPlatform {
   mesh: THREE.Mesh;
   x: number;
@@ -55,7 +73,39 @@ export class Chamber4D_Tesseract implements ChamberController {
   private endcapNegMesh!: THREE.Mesh;
   private endcapPosMesh!: THREE.Mesh;
 
-  // Lock 3: Breakout (4D -> 5D Causal Split across w = -1.5, 0, +1.5 simultaneously!)
+  // Lock 3: three sealed chests. From W you see inside them and reach in without opening a lid.
+  private chestGroup = new THREE.Group();
+  private chests: { group: THREE.Group; walls: THREE.MeshStandardMaterial; inside: THREE.Object3D; x: number; z: number; hasKey: boolean; looked: boolean }[] = [];
+  private keyMesh!: THREE.Mesh;
+  private keyHeld = false;
+  private keyPlaced = false;
+  private readonly keyChest = 2;
+  private readonly keyPedestal = new THREE.Vector3(0, 0.55, 3.0);
+  private pedestalMesh!: THREE.Mesh;
+
+  // Lock 5: turn a tesseract through W until its 3D shadow matches an outline
+  private shadowGroup = new THREE.Group();
+  private shadowLines!: THREE.LineSegments;
+  private targetLines!: THREE.LineSegments;
+  private shadowStone!: THREE.Mesh;
+  private shadowAngle = 0;
+  private shadowRound = 0;
+  private shadowHold = 0;
+  private readonly shadowTargets = [0.42, 0.95, 1.28];
+  private readonly shadowTess = generateTesseract4D(1.0);
+  private readonly shadowStonePos = new THREE.Vector3(0, 0.55, 2.6);
+
+  // Lock 4: the knotted thread (in 4D every knot falls open: one strand slips past the other along W)
+  private knotGroup = new THREE.Group();
+  private knotCurve = new KnotCurve(0.82);
+  private knotMesh!: THREE.Mesh;
+  private knotMat!: THREE.MeshStandardMaterial;
+  private knotPlate!: THREE.Mesh;
+  private knotUntie = 0; // 0 knotted … 1 a plain loop
+  private knotUntying = false;
+  private readonly knotLiftW = 1.3;
+
+  // Lock 4: Breakout (4D -> 5D Causal Split across w = -1.5, 0, +1.5 simultaneously!)
   private lock3Group = new THREE.Group();
   private readonly plateWs = [-1.5, 0.0, 1.5];
   private plateMeshes: THREE.Mesh[] = [];
@@ -87,6 +137,10 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.shatterProgress = 0;
     this.breakoutTimer = 0;
     this.hintIntensity = 0;
+    this.knotUntie = 0;
+    this.knotUntying = false;
+    this.keyHeld = false;
+    this.keyPlaced = false;
 
     ctx.camera.position.set(0, 11.5, 13.5);
     ctx.camera.lookAt(0, 0.5, 0);
@@ -138,6 +192,9 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.root.add(miniMonolithGroup);
 
     this.buildLock1();
+    this.buildChests();
+    this.buildKnot();
+    this.buildShadow();
     this.buildLock2();
     this.buildLock3();
     this.updateLockVisibility();
@@ -285,10 +342,138 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.root.add(this.lock3Group);
   }
 
+  private buildChests(): void {
+    const xs = [-3.4, 0, 3.4];
+    this.chests = xs.map((x, i) => {
+      const group = new THREE.Group();
+      group.position.set(x, 0, -0.6);
+      const walls = new THREE.MeshStandardMaterial({ color: 0xb07a3c, emissive: 0x5a3210, emissiveIntensity: 0.9, roughness: 0.6, metalness: 0.1, transparent: true, opacity: 1 });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.4, 1.5), walls);
+      box.position.y = 0.7;
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 1.6), walls);
+      lid.position.y = 1.5;
+      // A glowing outline stays visible even when the walls fade (you always know where the box is)
+      const outline = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(2.0, 1.6, 1.5)),
+        new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9 })
+      );
+      outline.position.y = 0.8;
+      group.add(outline);
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.06), new THREE.MeshStandardMaterial({ color: 0xf5c451, metalness: 0.8, roughness: 0.3 }));
+      lock.position.set(0, 1.15, 0.78);
+      lock.scale.setScalar(1.4);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.1, 1.55), new THREE.MeshStandardMaterial({ color: 0x3f3f46, metalness: 0.7, roughness: 0.4, transparent: true }));
+      band.position.y = 1.0;
+      // What's inside: a pebble, a little shell, or the golden key
+      let inside: THREE.Object3D;
+      if (i === this.keyChest) {
+        this.keyMesh = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.05, 8, 20), new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xa86f00, emissiveIntensity: 0.8, metalness: 0.7 }));
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.07), new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xa86f00, emissiveIntensity: 0.8, metalness: 0.7 }));
+        shaft.position.x = 0.32;
+        this.keyMesh.add(shaft);
+        this.keyMesh.position.y = 0.6;
+        this.keyMesh.scale.setScalar(1.8);
+        inside = this.keyMesh;
+      } else if (i === 0) {
+        inside = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), new THREE.MeshStandardMaterial({ color: 0x9ca3af, emissive: 0x374151, emissiveIntensity: 0.6 }));
+        inside.position.y = 0.5;
+      } else {
+        inside = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.62, 7), new THREE.MeshStandardMaterial({ color: 0xfbcfe8, emissive: 0x7a2350, emissiveIntensity: 0.6 }));
+        inside.position.y = 0.5;
+      }
+      group.add(box, lid, lock, band, inside);
+      this.chestGroup.add(group);
+      return { group, walls, inside, x, z: -0.6, hasKey: i === this.keyChest, looked: false };
+    });
+    this.pedestalMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.7, 0.5, 20),
+      new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0x00f0ff, emissiveIntensity: 0.25 })
+    );
+    this.pedestalMesh.position.set(this.keyPedestal.x, 0.25, this.keyPedestal.z);
+    this.chestGroup.add(this.pedestalMesh);
+    const glow = new THREE.PointLight(0xffd27a, 2.5, 8);
+    glow.position.set(0, 3, 0);
+    this.chestGroup.add(glow);
+    this.root.add(this.chestGroup);
+  }
+
+  private buildKnot(): void {
+    this.knotMat = new THREE.MeshStandardMaterial({ color: 0xf5c451, emissive: 0xa86f00, emissiveIntensity: 0.9, roughness: 0.35, metalness: 0.3 });
+    this.knotMesh = new THREE.Mesh(new THREE.TubeGeometry(this.knotCurve, 220, 0.17, 10, true), this.knotMat);
+    this.knotMesh.position.set(0, 3.3, -1.0);
+    this.knotGroup.add(this.knotMesh);
+    this.knotPlate = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.15, 40),
+      new THREE.MeshBasicMaterial({ color: 0xff00aa, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
+    );
+    this.knotPlate.rotation.x = -Math.PI / 2;
+    this.knotPlate.position.set(0, 0.06, 0.6);
+    this.knotGroup.add(this.knotPlate);
+    const glow = new THREE.PointLight(0xffd27a, 3, 9);
+    glow.position.set(0, 3.2, 0.5);
+    this.knotGroup.add(glow);
+    this.root.add(this.knotGroup);
+  }
+
+  private buildShadow(): void {
+    const edges = this.shadowTess.edges.length;
+    const mk = (color: number, opacity: number) =>
+      new THREE.LineSegments(
+        new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(edges * 2 * 3), 3)),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+      );
+    this.shadowLines = mk(0x67e8f9, 0.95);
+    this.targetLines = mk(0x4ade80, 0.45);
+    for (const l of [this.shadowLines, this.targetLines]) {
+      l.position.set(0, 3.4, -1.2);
+      l.scale.setScalar(1.25);
+      this.shadowGroup.add(l);
+    }
+    this.shadowStone = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.15, 40),
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
+    );
+    this.shadowStone.rotation.x = -Math.PI / 2;
+    this.shadowStone.position.set(this.shadowStonePos.x, 0.06, this.shadowStonePos.z);
+    this.shadowGroup.add(this.shadowStone);
+    const glow = new THREE.PointLight(0x67e8f9, 2.5, 10);
+    glow.position.set(0, 3.4, 0);
+    this.shadowGroup.add(glow);
+    this.root.add(this.shadowGroup);
+    this.drawShadow(this.targetLines, this.shadowTargets[0]);
+  }
+
+  /** The tesseract turned by `angle` in the XW plane (plus a small fixed tilt), drawn as its 3D shadow. */
+  private drawShadow(lines: THREE.LineSegments, angle: number): void {
+    const pts = this.shadowTess.vertices.map((v) => project4DTo3D(rotate4D(rotate4D(v, 'XW', angle), 'YZ', 0.5), 3.4));
+    const attr = lines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    this.shadowTess.edges.forEach(([i, j], k) => {
+      attr.setXYZ(k * 2, pts[i].x, pts[i].y, pts[i].z);
+      attr.setXYZ(k * 2 + 1, pts[j].x, pts[j].y, pts[j].z);
+    });
+    attr.needsUpdate = true;
+  }
+
+  /** How far the shadow is from the outline (a quarter turn brings a tesseract back to the same shadow). */
+  private shadowOff(): number {
+    const q = Math.PI / 2;
+    const d = (((this.shadowAngle - this.shadowTargets[Math.min(2, this.shadowRound)]) % q) + q) % q;
+    return Math.min(d, q - d);
+  }
+
+  private rebuildKnot(): void {
+    this.knotCurve.k = this.knotUntie;
+    this.knotMesh.geometry.dispose();
+    this.knotMesh.geometry = new THREE.TubeGeometry(this.knotCurve, 220, 0.17, 10, true);
+  }
+
   private updateLockVisibility(): void {
     this.lock1Group.visible = this.lockIndex === 0;
     this.lock2Group.visible = this.lockIndex === 1;
-    this.lock3Group.visible = this.lockIndex === 2;
+    this.chestGroup.visible = this.lockIndex === 2;
+    this.knotGroup.visible = this.lockIndex === 3;
+    this.shadowGroup.visible = this.lockIndex === 4;
+    this.lock3Group.visible = this.lockIndex === 5;
   }
 
   resetCurrentLock(): void {
@@ -302,6 +487,23 @@ export class Chamber4D_Tesseract implements ChamberController {
       this.posWSealed = false;
       this.wCoord = 0;
       this.playerPos.set(0, 0.55, 3.8);
+    } else if (this.lockIndex === 2) {
+      this.keyHeld = false;
+      this.keyPlaced = false;
+      this.chests[this.keyChest].group.add(this.keyMesh);
+      this.keyMesh.position.set(0, 0.45, 0);
+      this.wCoord = 0;
+      this.playerPos.set(0, 0.55, 3.6);
+    } else if (this.lockIndex === 4) {
+      this.shadowAngle = 0;
+      this.shadowHold = 0;
+      this.playerPos.set(0, 0.55, 3.6);
+    } else if (this.lockIndex === 3) {
+      this.knotUntie = 0;
+      this.knotUntying = false;
+      this.rebuildKnot();
+      this.wCoord = 0;
+      this.playerPos.set(0, 0.55, 3.6);
     } else {
       this.pinnedEchoWs.clear();
       this.echoMeshes.forEach((m) => (m.visible = false));
@@ -329,6 +531,15 @@ export class Chamber4D_Tesseract implements ChamberController {
     }
     if (this.lockIndex === 1) {
       return 'INTUITION: A 3D box only has 6 walls—the core escapes along ±W! Slide W to -1.5 [Q] and press SPACE to cap -W, then slide W to +1.5 [E] and press SPACE to cap +W (8-Cell Cage)!';
+    }
+    if (this.lockIndex === 2) {
+      return 'HINT: At W = 0 the chests are solid wood. Slide along W (Q or E) until their walls turn see-through, look for the golden key, stand at that chest and press SPACE to reach in. Then put the key on the glowing pedestal (SPACE).';
+    }
+    if (this.lockIndex === 4) {
+      return 'HINT: Stand in the cyan ring. Hold Z or C to turn the tesseract through W. Watch the bright shadow: when it lies exactly on the faint green outline, let go and hold still.';
+    }
+    if (this.lockIndex === 3) {
+      return 'HINT: Stand in the pink ring under the knot. Slide yourself along W with E until the rope glows pink (W above +1.3), then press SPACE: the strand slips past along W and the knot falls open.';
     }
     return 'INTUITION: Visit each plate at its matching W-slice (w = -1.5 Cyan, w = 0.0 Violet, w = +1.5 Magenta) and press SPACE to fork a Golden 5D Self holding all three at once!';
   }
@@ -520,13 +731,163 @@ export class Chamber4D_Tesseract implements ChamberController {
 
       if (this.negWSealed && this.posWSealed) {
         this.lockIndex = 2;
-        this.playerPos.set(0, 0.55, 2.8);
-        this.wCoord = -1.5;
+        this.playerPos.set(0, 0.55, 3.6);
+        this.wCoord = 0;
         this.updateLockVisibility();
         this.ctx.audio.playLockChime(2);
         this.ctx.notifyLockSolved(1);
-        this.ctx.notifyCenterToast('8-CELL CAGE COMPLETE · SPLIT ACROSS 5D PROBABILITY!', 2.6);
+        this.ctx.notifyCenterToast('8-CELL CAGE COMPLETE · NOW, THE SEALED CHESTS', 2.6);
       }
+    } else if (this.lockIndex === 2) {
+      // Lock 3: see inside sealed chests from W, and reach in without opening them
+      const candidate = this.playerPos.clone().add(move);
+      const blockedByChest = this.chests.some((c) => Math.abs(candidate.x - c.x) < 1.3 && Math.abs(candidate.z - c.z) < 1.0);
+      if (Math.hypot(candidate.x, candidate.z) < 5.0 && !blockedByChest) this.playerPos.copy(candidate);
+      const see = Math.max(0, Math.min(1, (Math.abs(this.wCoord) - 0.35) / 0.75)); // 0 solid … 1 see-through
+      let near: (typeof this.chests)[number] | null = null;
+      for (const c of this.chests) {
+        c.walls.opacity = 1 - see * 0.85;
+        c.walls.depthWrite = see < 0.5;
+        c.group.children.forEach((o) => {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          // (The glowing outline stays bright, so you always know where the box is)
+          if (m && m !== c.walls && o !== c.inside && m.transparent && !(o as THREE.LineSegments).isLineSegments) m.opacity = 1 - see * 0.85;
+        });
+        c.inside.rotation.y = elapsed * 1.5;
+        if (Math.hypot(this.playerPos.x - c.x, this.playerPos.z - (c.z + 1.45)) < 1.2) near = c;
+        if (see > 0.6 && Math.hypot(this.playerPos.x - c.x, this.playerPos.z - c.z) < 2.2) c.looked = true;
+      }
+      const atPedestal = Math.hypot(this.playerPos.x - this.keyPedestal.x, this.playerPos.z - this.keyPedestal.z) < 1.1;
+      if (this.keyHeld) {
+        this.keyMesh.position.set(this.playerPos.x, 1.6, this.playerPos.z);
+        this.keyMesh.rotation.y = elapsed * 2;
+      }
+      if (input.justPressed.has('Space')) {
+        if (this.keyHeld && atPedestal) {
+          this.keyHeld = false;
+          this.keyPlaced = true;
+          this.keyMesh.position.set(this.keyPedestal.x, 0.9, this.keyPedestal.z);
+        } else if (!this.keyHeld && !this.keyPlaced && near) {
+          if (see < 0.6) {
+            this.ctx.audio.playErrorThud();
+            this.ctx.notifyCenterToast('THE LID IS LOCKED · FROM W = 0 YOU CAN’T EVEN SEE IN. SLIDE ALONG W (Q / E)', 2.4);
+          } else if (near.hasKey) {
+            this.keyHeld = true;
+            this.chestGroup.add(this.keyMesh);
+            this.ctx.audio.playPulse(784, 0.22, 'triangle');
+            this.ctx.notifyCenterToast('YOU REACHED IN ALONG W · NOT ONE LID OPENED!', 2.0);
+          } else {
+            this.ctx.audio.playPulse(220, 0.12, 'sine');
+            this.ctx.notifyCenterToast(near.x < 0 ? 'ONLY A PEBBLE IN THIS ONE' : 'ONLY A LITTLE SHELL IN THIS ONE', 1.6);
+          }
+        }
+      }
+      (this.pedestalMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = this.keyHeld ? 0.6 + Math.sin(elapsed * 5) * 0.3 : 0.25;
+      metricText = `W-SLICE: ${this.wCoord >= 0 ? '+' : ''}${this.wCoord.toFixed(2)} · CHEST WALLS: ${see > 0.6 ? 'SEE-THROUGH FROM W' : see > 0 ? 'FADING…' : 'SOLID'}\nKEY: ${this.keyPlaced ? 'ON THE PEDESTAL' : this.keyHeld ? 'IN YOUR HAND' : 'HIDDEN IN ONE OF THREE SEALED CHESTS'}`;
+      centerPrompt = this.keyHeld
+        ? atPedestal
+          ? 'PRESS [SPACE] TO PLACE THE KEY'
+          : 'CARRY THE KEY TO THE GLOWING PEDESTAL'
+        : see < 0.6
+          ? 'THREE SEALED CHESTS · SLIDE ALONG W (Q / E) TO SEE INSIDE THEM'
+          : near
+            ? 'PRESS [SPACE] TO REACH INSIDE (ALONG W)'
+            : 'YOU CAN SEE INSIDE EVERY CHEST! WALK TO THE ONE WITH THE KEY';
+      if (this.keyPlaced) {
+        this.lockIndex = 3;
+        this.playerPos.set(0, 0.55, 3.6);
+        this.wCoord = 0;
+        this.updateLockVisibility();
+        this.ctx.audio.playLockChime(2);
+        this.ctx.notifyLockSolved(2);
+        this.ctx.notifyCenterToast('THE KEY IS OUT · NOW, THE KNOTTED THREAD', 2.6);
+        this.ctx.narrate([
+          'A sacred thread is tied in a knot, and you may not cut it. In our 3D world that is impossible: try it with a shoelace!',
+          'But you can slide along W. Stand in the pink ring, slide to W +1.3 (E) until the rope glows, and press SPACE.',
+        ]);
+      }
+    } else if (this.lockIndex === 3) {
+      // Lock 4: untie the knot without cutting it (one strand passes the other along W)
+      const candidate = this.playerPos.clone().add(move);
+      if (Math.hypot(candidate.x, candidate.z) < 5.0) this.playerPos.copy(candidate);
+      const onPlate = Math.hypot(this.playerPos.x - 0, this.playerPos.z - 0.6) < 1.2;
+      const lifted = this.wCoord >= this.knotLiftW;
+      this.knotMesh.rotation.y = Math.sin(elapsed * 0.4) * 0.35;
+      const glowK = lifted ? 1 : Math.max(0, (this.wCoord + 0.2) / (this.knotLiftW + 0.2));
+      this.knotMat.color.setRGB(0.96 + 0.04 * glowK, 0.77 - 0.6 * glowK, 0.32 + 0.35 * glowK);
+      (this.knotPlate.material as THREE.MeshBasicMaterial).opacity = onPlate ? 0.95 : 0.45 + Math.sin(elapsed * 3) * 0.15;
+      if (!this.knotUntying && onPlate && lifted && input.justPressed.has('Space')) {
+        this.knotUntying = true;
+        this.ctx.audio.playPulse(660, 0.22, 'triangle');
+        this.ctx.notifyCenterToast('THE STRAND SLIPS PAST ALONG W…', 2.0);
+      } else if (!this.knotUntying && onPlate && !lifted && input.justPressed.has('Space')) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast('IN YOUR OWN W-SLICE THE STRANDS BUMP INTO EACH OTHER · SLIDE TO W ≥ +1.3 (E)', 2.2);
+      }
+      if (this.knotUntying) {
+        this.knotUntie = Math.min(1, this.knotUntie + dt * 0.45);
+        this.rebuildKnot();
+        warp = Math.max(warp, Math.sin(this.knotUntie * Math.PI) * 0.6);
+        if (this.knotUntie >= 1) {
+          this.lockIndex = 4;
+          this.playerPos.set(0, 0.55, 3.6);
+          this.wCoord = 0;
+          this.shadowAngle = 0;
+          this.shadowHold = 0;
+          this.updateLockVisibility();
+          this.ctx.audio.playLockChime(2);
+          this.ctx.notifyLockSolved(3);
+          this.ctx.notifyCenterToast('THE KNOT IS A PLAIN LOOP · NOT ONE THREAD CUT!', 2.6);
+        }
+      }
+      metricText = `W-SLICE: ${this.wCoord >= 0 ? '+' : ''}${this.wCoord.toFixed(2)}  (the rope's upper strand lives at W ≥ +${this.knotLiftW})\nKNOT: ${this.knotUntying ? `UNTYING ${Math.round(this.knotUntie * 100)}%` : 'TIED · 1 CROSSING TO CHANGE'}`;
+      centerPrompt = this.knotUntying
+        ? 'WATCH: NO CUT, NO BREAK, JUST A SLIP ALONG W'
+        : !onPlate
+          ? 'STAND IN THE PINK RING UNDER THE KNOT'
+          : lifted
+            ? 'THE ROPE GLOWS · PRESS [SPACE] TO PASS THE STRAND THROUGH ALONG W'
+            : 'SLIDE ALONG W WITH [E] UNTIL THE ROPE GLOWS PINK';
+    } else if (this.lockIndex === 4) {
+      // Lock 5: turn the tesseract through W; its 3D shadow changes shape. Match the outline.
+      const candidate = this.playerPos.clone().add(move);
+      if (Math.hypot(candidate.x, candidate.z) < 5.0) this.playerPos.copy(candidate);
+      const onStone = Math.hypot(this.playerPos.x - this.shadowStonePos.x, this.playerPos.z - this.shadowStonePos.z) < 1.2;
+      const turnL = input.keys.has('KeyZ');
+      const turnR = input.keys.has('KeyC');
+      if (onStone && turnL !== turnR) this.shadowAngle += (turnR ? 1 : -1) * 0.55 * dt;
+      this.drawShadow(this.shadowLines, this.shadowAngle);
+      this.shadowLines.rotation.y = Math.sin(elapsed * 0.3) * 0.25;
+      this.targetLines.rotation.y = this.shadowLines.rotation.y;
+      const off = this.shadowOff();
+      const match = off < 0.05;
+      this.shadowHold = match && !(turnL || turnR) ? this.shadowHold + dt : Math.max(0, this.shadowHold - dt * 2);
+      (this.shadowLines.material as THREE.LineBasicMaterial).color.setHex(match ? 0x4ade80 : off < 0.15 ? 0xfacc15 : 0x67e8f9);
+      (this.shadowStone.material as THREE.MeshBasicMaterial).opacity = onStone ? 0.95 : 0.45 + Math.sin(elapsed * 3) * 0.15;
+      if (this.shadowHold >= 1.0) {
+        this.shadowRound += 1;
+        this.shadowHold = 0;
+        this.ctx.audio.playPulse(587.33 + this.shadowRound * 80, 0.22, 'triangle');
+        if (this.shadowRound >= 3) {
+          this.lockIndex = 5;
+          this.playerPos.set(0, 0.55, 2.8);
+          this.wCoord = -1.5;
+          this.updateLockVisibility();
+          this.ctx.audio.playLockChime(2);
+          this.ctx.notifyLockSolved(4);
+          this.ctx.notifyCenterToast('THREE SHADOWS OF ONE TESSERACT · NOW, BE IN THREE PLACES AT ONCE', 2.6);
+        } else {
+          this.drawShadow(this.targetLines, this.shadowTargets[this.shadowRound]);
+          this.ctx.notifyCenterToast(`SHADOW ${this.shadowRound} / 3 MATCHES · A NEW OUTLINE`, 1.8);
+        }
+      }
+      metricText = `TESSERACT TURNED ${((Math.round((this.shadowAngle * 180) / Math.PI) % 360) + 360) % 360}° THROUGH W · SHADOW ${Math.min(3, this.shadowRound + 1)} / 3\nA 4D shape casts a 3D shadow, the way a toy casts a flat one.`;
+      centerPrompt = !onStone
+        ? 'STAND IN THE CYAN RING TO TURN THE TESSERACT'
+        : match
+          ? `IT MATCHES · HOLD STILL… ${Math.round(this.shadowHold * 100)}%`
+          : 'HOLD [Z] OR [C] TO TURN IT THROUGH W UNTIL THE SHADOW FITS THE GREEN OUTLINE';
+      strain = 0.15 + Math.min(0.3, off);
     } else {
       // Lock 3: Breakout (4D -> 5D Causal Split across w = -1.5, 0.0, +1.5 simultaneously!)
       if (this.breakoutTimer > 0) {
@@ -540,7 +901,7 @@ export class Chamber4D_Tesseract implements ChamberController {
         });
         if (this.breakoutTimer >= 1.7) {
           return {
-            lockIndex: 2,
+            lockIndex: 5,
             completed: true,
             strainLevel: 1,
             warpPulse: 1,
@@ -602,7 +963,7 @@ export class Chamber4D_Tesseract implements ChamberController {
         if (held.size >= 3) {
           this.breakoutTimer = 0.001;
           this.ctx.audio.playBreakoutRiser(4);
-          this.ctx.notifyLockSolved(2);
+          this.ctx.notifyLockSolved(5);
           this.ctx.notifyCenterToast('THREE W-SLICES PRESSED AT ONCE · 5D OMNI-PLANE BORN!', 1.8);
         }
       }
@@ -624,6 +985,10 @@ export class Chamber4D_Tesseract implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
       activePowers: this.blinkFx.isActive() ? ['blink'] : [],
+      controlsOverride:
+        this.lockIndex === 4
+          ? '<strong>WASD</strong> Move · <strong>Z / C</strong> Turn the tesseract through W · <strong>Q / E</strong> Slide W-Axis'
+          : undefined,
     };
   }
 
@@ -639,6 +1004,8 @@ export class Chamber4D_Tesseract implements ChamberController {
       );
     }
     if (this.lockIndex === 1) return Math.abs(x) <= 4.8 && Math.abs(z) <= 4.8;
+    // The sealed chests: you reach into them along W, you don't stand in them
+    if (this.lockIndex === 2 && this.chests.some((c) => Math.abs(x - c.x) < 1.3 && Math.abs(z - c.z) < 1.0)) return false;
     return Math.hypot(x, z) < 5.0;
   }
 
@@ -648,7 +1015,7 @@ export class Chamber4D_Tesseract implements ChamberController {
 
   /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
   private applyTeamLock(target: number): void {
-    while (this.lockIndex < Math.min(2, target)) {
+    while (this.lockIndex < Math.min(5, target)) {
       this.lockIndex += 1;
       this.onTeamLock(this.lockIndex);
     }
@@ -660,6 +1027,23 @@ export class Chamber4D_Tesseract implements ChamberController {
       this.wCoord = 0;
       this.holdingCore = false;
     } else if (lock === 2) {
+      this.playerPos.set(0, 0.55, 3.6);
+      this.wCoord = 0;
+    } else if (lock === 3) {
+      this.keyHeld = false;
+      this.keyPlaced = true;
+      this.keyMesh.position.set(this.keyPedestal.x, 0.75, this.keyPedestal.z);
+      this.chestGroup.add(this.keyMesh);
+      this.playerPos.set(0, 0.55, 3.6);
+      this.wCoord = 0;
+    } else if (lock === 4) {
+      this.knotUntie = 1;
+      this.knotUntying = false;
+      this.rebuildKnot();
+      this.playerPos.set(0, 0.55, 3.6);
+      this.wCoord = 0;
+      this.shadowAngle = 0;
+    } else if (lock === 5) {
       this.playerPos.set(0, 0.55, 2.8);
       this.wCoord = -1.5;
     }
@@ -681,7 +1065,40 @@ export class Chamber4D_Tesseract implements ChamberController {
       },
       { key: 'negWSealed', kind: 'max', get: () => this.negWSealed, set: (v) => (this.negWSealed = v as boolean) },
       { key: 'posWSealed', kind: 'max', get: () => this.posWSealed, set: (v) => (this.posWSealed = v as boolean) },
+      { key: 'shadowAngle', kind: 'any', get: () => Math.round(this.shadowAngle * 1000) / 1000, set: (v) => (this.shadowAngle = v as number) },
+      {
+        key: 'shadowRound',
+        kind: 'max',
+        get: () => this.shadowRound,
+        set: (v) => {
+          if ((v as number) > this.shadowRound) {
+            this.shadowRound = v as number;
+            this.drawShadow(this.targetLines, this.shadowTargets[Math.min(2, this.shadowRound)]);
+          }
+        },
+      },
       { key: 'sparkW', kind: 'host', get: () => this.sparkW, set: (v) => (this.sparkW = v as number) },
+      {
+        key: 'keyPlaced',
+        kind: 'max',
+        get: () => this.keyPlaced,
+        set: (v) => {
+          if (v && !this.keyPlaced) {
+            this.keyPlaced = true;
+            this.keyHeld = false;
+            this.chestGroup.add(this.keyMesh);
+            this.keyMesh.position.set(this.keyPedestal.x, 0.75, this.keyPedestal.z);
+          }
+        },
+      },
+      {
+        key: 'knotUntying',
+        kind: 'max',
+        get: () => this.knotUntying || this.knotUntie >= 1,
+        set: (v) => {
+          if (v && !this.knotUntying && this.knotUntie < 1) this.knotUntying = true;
+        },
+      },
     ];
   }
 

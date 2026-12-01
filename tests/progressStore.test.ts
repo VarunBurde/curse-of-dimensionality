@@ -28,9 +28,9 @@ describe('ProgressStore', () => {
   it('clamps and survives corrupt or hostile storage', () => {
     const storage = memoryStorage();
     const store = new ProgressStore(storage, 8);
-    storage.data.set('curse-of-dimensionality.progress.v1', '{"furthestStage":99}');
+    storage.data.set('curse-of-dimensionality.progress.v2', '{"furthestStage":99}');
     expect(store.getFurthestStage()).toBe(7);
-    storage.data.set('curse-of-dimensionality.progress.v1', 'not json');
+    storage.data.set('curse-of-dimensionality.progress.v2', 'not json');
     expect(store.getFurthestStage()).toBe(0);
 
     const throwing: StorageLike = {
@@ -66,5 +66,16 @@ describe('ProgressStore', () => {
     store.clear();
     expect([...store.getStoriesSeen()]).toEqual([0, 3]);
     expect(store.getStoriesSeen().has(1)).toBe(false); // skipped via Dimension Select: not met
+  });
+});
+
+describe('ProgressStore · moving from the 8-stage save', () => {
+  it('keeps the stories met in 0D–4D (same worlds) and drops the rest (renumbered)', () => {
+    const data = new Map<string, string>([['curse-of-dimensionality.stories.v1', '{"seen":[0,1,2,3,4,5,6,7]}']]);
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) };
+    const store = new ProgressStore(storage, 12);
+    expect([...store.getStoriesSeen()].sort()).toEqual([0, 1, 2, 3, 4]);
+    store.recordStorySeen(9);
+    expect(store.getStoriesSeen().has(9)).toBe(true);
   });
 });

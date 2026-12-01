@@ -1,11 +1,16 @@
 import { getStageStory } from '../core/characters';
+import { dimensionInfo } from '../core/DimensionGuide';
 import { StageMetadata } from '../core/types';
 import { emblemSvg } from './emblems';
 import { CardPortrait } from './CardPortrait';
 import { SenseDiagram, senseCaption } from './SenseDiagram';
 import { WatcherVariant } from '../entities/CelestialWatcher';
 
-const WATCHER_ART: WatcherVariant[] = ['narada', 'ananta', 'trivikrama', 'hanuman', 'krishna', 'brahma', 'shiva', 'mahavishnu'];
+/** The live portrait per stage (null: no painted form, e.g. Gaṅgā in 7D; her symbol is shown instead). */
+const WATCHER_ART: (WatcherVariant | null)[] = [
+  'narada', 'ananta', 'trivikrama', 'hanuman', 'krishna', 'brahma',
+  'brahma', null, 'shiva', 'shiva', 'mahavishnu', 'mahavishnu',
+];
 
 /**
  * The card shown before every stage: who you become (what it can and cannot sense) and the
@@ -39,8 +44,17 @@ export class CreatureCard {
   private senseCaptionEl = document.getElementById('cc-sense-caption')!;
   private moreEl = document.getElementById('cc-more') as HTMLDetailsElement;
   private jobEl = document.getElementById('cc-job')!;
+  private whatEl = document.getElementById('cc-what')!;
   private lastJob = '';
-  private portrait = new CardPortrait(document.getElementById('cc-portrait') as HTMLCanvasElement);
+  private portraitCanvas = document.getElementById('cc-portrait') as HTMLCanvasElement;
+  private portrait = new CardPortrait(this.portraitCanvas);
+  /** For Watchers with no painted form: their symbol, large. */
+  private portraitEmblem: HTMLElement = (() => {
+    const el = document.createElement('div');
+    el.className = 'cc-portrait-emblem hidden';
+    this.portraitCanvas.parentElement?.appendChild(el);
+    return el;
+  })();
   private senseDiagram = new SenseDiagram(document.getElementById('cc-sense') as HTMLCanvasElement);
 
   constructor(onBegin: () => void) {
@@ -59,6 +73,21 @@ export class CreatureCard {
     this.root.style.setProperty('--card-accent', meta.accentHex);
     this.badgeEl.textContent = `ENTERING ${meta.dimTag}`;
     this.titleEl.textContent = meta.title;
+
+    const info = dimensionInfo(meta.index);
+    this.whatEl.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'cc-what-head';
+    head.textContent = `WHAT IS ${meta.dimTag}? · ADDS ${info.adds.toUpperCase()}`;
+    const what = document.createElement('p');
+    what.textContent = info.what;
+    const eg = document.createElement('p');
+    eg.className = 'cc-what-eg';
+    eg.textContent = `For example: ${info.examples[0]}`;
+    const more = document.createElement('div');
+    more.className = 'cc-what-more';
+    more.innerHTML = 'More examples, the real science, your powers and the story so far: press <kbd>B</kbd> for the Story Book, any time.';
+    this.whatEl.append(head, what, eg, more);
 
     this.youEmblemEl.innerHTML = emblemSvg(creature.emblem, 40);
     this.youKidEl.textContent = creature.kidLine;
@@ -97,7 +126,11 @@ export class CreatureCard {
     // Start the live pictures after the card is laid out (canvases need their size)
     requestAnimationFrame(() => {
       this.senseDiagram.show(meta.index);
-      this.portrait.show(WATCHER_ART[meta.index] ?? 'narada');
+      const art = WATCHER_ART[meta.index] ?? null;
+      this.portraitCanvas.classList.toggle('hidden', !art);
+      this.portraitEmblem.classList.toggle('hidden', !!art);
+      if (art) this.portrait.show(art);
+      else this.portraitEmblem.innerHTML = emblemSvg(watcher.emblem, 150);
     });
   }
 

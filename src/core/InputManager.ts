@@ -22,7 +22,48 @@ export class InputManager {
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('wheel', this.onWheel, { passive: true });
+    // Touch: dragging a finger on the world turns the camera (the on-screen buttons press keys)
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
   }
+
+  /** On-screen buttons (touch): hold a key down / let it go, exactly like the keyboard. */
+  press(code: string): void {
+    if (!this.keys.has(code)) this.justPressed.add(code);
+    this.keys.add(code);
+  }
+
+  release(code: string): void {
+    this.keys.delete(code);
+  }
+
+  private touchId: number | null = null;
+  private touchLast = new THREE.Vector2();
+
+  private onPointerDown = (e: PointerEvent): void => {
+    // Only fingers: a pen also sends mouse events, which already turn the camera
+    if (e.pointerType !== 'touch' || this.touchId !== null) return;
+    this.touchId = e.pointerId;
+    this.touchLast.set(e.clientX, e.clientY);
+    this.mouseDown = true;
+    this.mouseJustClicked = true;
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerId !== this.touchId) return;
+    // Fingers move further than a mouse for the same intent: turn a little faster
+    this.mouseDelta.x += (e.clientX - this.touchLast.x) * 1.4;
+    this.mouseDelta.y += (e.clientY - this.touchLast.y) * 1.4;
+    this.touchLast.set(e.clientX, e.clientY);
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerId !== this.touchId) return;
+    this.touchId = null;
+    this.mouseDown = false;
+  };
 
   private onKeyDown = (e: KeyboardEvent): void => {
     // Typing in a text box (e.g. your co-op name or a room code) is not a game input
@@ -86,7 +127,7 @@ export class InputManager {
 
   getSnapshot(): InputState {
     return {
-      keys: this.keys,
+      keys: new Set(this.keys), // a copy: clearing it (dialogs, the book) must not forget held keys
       justPressed: new Set(this.justPressed),
       mouseNDC: this.mouseNDC.clone(),
       mouseDown: this.mouseDown,
@@ -111,5 +152,9 @@ export class InputManager {
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('mousemove', this.onMouseMove);
     this.canvas.removeEventListener('wheel', this.onWheel);
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
   }
 }

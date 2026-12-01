@@ -15,6 +15,8 @@ export interface TeamInfo {
   size: number;
   /** Each player's colour, by rank. */
   colours: string[];
+  /** Is this player the host (solo counts as host)? Things the whole team counts, the host keeps. */
+  host?: boolean;
 }
 
 export const SOLO: TeamInfo = { rank: 0, size: 1, colours: [PART_COLOURS[0]] };

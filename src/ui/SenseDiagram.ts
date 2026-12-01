@@ -9,8 +9,12 @@ const CAPTIONS = [
   'One eye sees just one line of colour.',
   'Two eyes, two pictures: that makes depth!',
   'It sees every slice, inside and out, at once.',
+  'Time is a road: seed, sapling, tree.',
   'Every choice grows a new branch.',
+  'Fold the map, and far worlds touch.',
+  'Energy becomes matter, and back again.',
   'Here, the rules of the world are dials.',
+  'Up close, a line is a tube you can walk around.',
   'Whole universes float like bubbles.',
 ];
 
@@ -62,9 +66,118 @@ export class SenseDiagram {
     c.scale(w / 200, h / 140); // draw in a 200 × 140 box
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    [this.spark, this.sonar, this.oneEye, this.twoEyes, this.slices, this.branches, this.dials, this.bubbles][
-      Math.max(0, Math.min(7, this.stage))
-    ].call(this, c, t);
+    const pictures = [
+      this.spark, this.sonar, this.oneEye, this.twoEyes, this.slices, this.timeRoad,
+      this.branches, this.foldMap, this.matterEnergy, this.dials, this.curledTube, this.bubbles,
+    ];
+    pictures[Math.max(0, Math.min(pictures.length - 1, this.stage))].call(this, c, t);
+  }
+
+  // 5D: a seed, a sapling and a tree on one road of time; a marker walks back and forth
+  private timeRoad(c: CanvasRenderingContext2D, t: number): void {
+    c.strokeStyle = '#ffb800';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(14, 100);
+    c.lineTo(186, 100);
+    c.stroke();
+    c.fillStyle = '#ffd98a';
+    c.font = '10px sans-serif';
+    c.fillText('PAST', 14, 118);
+    c.fillText('FUTURE', 150, 118);
+    const stages: [number, number][] = [[40, 6], [100, 22], [160, 44]];
+    for (const [x, h] of stages) {
+      c.strokeStyle = '#8b5a2b';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(x, 100);
+      c.lineTo(x, 100 - h);
+      c.stroke();
+      c.fillStyle = '#4ade80';
+      c.beginPath();
+      c.arc(x, 100 - h, Math.max(3, h * 0.45), 0, Math.PI * 2);
+      c.fill();
+    }
+    const m = 40 + (Math.sin(t * 0.9) * 0.5 + 0.5) * 120;
+    this.glowDot(c, m, 100, 5, '#fff3c4');
+    c.fillStyle = '#e2e8f0';
+    c.fillText(Math.cos(t * 0.9) > 0 ? 'E · forward →' : '← Q · rewind', m - 30, 20);
+  }
+
+  // 7D: a map of worlds folds so two far corners touch
+  private foldMap(c: CanvasRenderingContext2D, t: number): void {
+    const k = Math.sin(t * 0.8) * 0.5 + 0.5; // 0 flat .. 1 folded
+    const w = 150;
+    const x0 = 25;
+    const fold = x0 + w / 2;
+    c.fillStyle = 'rgba(56,189,248,0.18)';
+    c.strokeStyle = '#38bdf8';
+    c.lineWidth = 1.5;
+    c.fillRect(x0, 40, w / 2, 60);
+    c.strokeRect(x0, 40, w / 2, 60);
+    const rw = (w / 2) * Math.cos(k * Math.PI * 0.92);
+    c.fillStyle = 'rgba(244,114,182,0.2)';
+    c.strokeStyle = '#f472b6';
+    c.beginPath();
+    c.moveTo(fold, 40);
+    c.lineTo(fold + rw, 40 - k * 18);
+    c.lineTo(fold + rw, 100 - k * 18);
+    c.lineTo(fold, 100);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    this.glowDot(c, x0 + 12, 70, 4, '#fde047');
+    this.glowDot(c, fold + rw - 12 * Math.cos(k * Math.PI * 0.92), 70 - k * 18, 4, '#fde047');
+    c.fillStyle = '#e2e8f0';
+    c.font = '10px sans-serif';
+    c.fillText(k > 0.8 ? 'two worlds touch!' : 'fold the map…', 60, 125);
+  }
+
+  // 8D: light gathers into a stone, the stone melts back into light
+  private matterEnergy(c: CanvasRenderingContext2D, t: number): void {
+    const k = Math.sin(t * 1.1) * 0.5 + 0.5; // 1 = matter
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + t * 0.6;
+      const r = 14 + (1 - k) * 46;
+      this.glowDot(c, 100 + Math.cos(a) * r, 66 + Math.sin(a) * r * 0.7, 1.8, '#fde68a');
+    }
+    c.fillStyle = `rgba(148,163,184,${k})`;
+    c.beginPath();
+    c.arc(100, 66, 12 * k + 0.5, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#e2e8f0';
+    c.font = '10px sans-serif';
+    c.fillText(k > 0.5 ? 'Q · energy → matter' : 'E · matter → energy', 50, 125);
+  }
+
+  // 10D: a rope that looks like a line; zoom in and it's a tube with an ant walking round it
+  private curledTube(c: CanvasRenderingContext2D, t: number): void {
+    c.strokeStyle = '#c084fc';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(10, 30);
+    c.lineTo(190, 30);
+    c.stroke();
+    c.fillStyle = '#e2e8f0';
+    c.font = '10px sans-serif';
+    c.fillText('from far: a line', 12, 20);
+    c.strokeStyle = '#a78bfa';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(60, 90, 10, 26, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(60, 64);
+    c.lineTo(170, 64);
+    c.moveTo(60, 116);
+    c.lineTo(170, 116);
+    c.stroke();
+    c.beginPath();
+    c.ellipse(170, 90, 10, 26, 0, -Math.PI / 2, Math.PI / 2);
+    c.stroke();
+    const a = t * 1.6;
+    this.glowDot(c, 115 + Math.sin(a) * 9, 90 - Math.cos(a) * 26, 4, '#fde047');
+    c.fillText('up close: walk around it!', 70, 136);
   }
 
   private glowDot(c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
