@@ -27,10 +27,12 @@ import { NarrationBar } from './ui/NarrationBar';
 import { StoryBook } from './ui/StoryBook';
 import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { Settings } from './ui/Settings';
-import { YOU_ARE, goalFor } from './core/Goals';
+import { youAre, goalFor } from './core/Goals';
+import { stageMeta } from './core/StageMeta';
+import { StageForm, defaultForm, hasBeingForm, hasHumanForm, preferredForm, rememberForm, setActiveForm, formFor } from './core/Form';
 import { lockIntro } from './core/LockStory';
 
-/** The Watcher statue standing in each stage's sky (null: no suitable model, e.g. Nārada, Gaṅgā). */
+/** The Watcher standing in each stage's sky, in its cosmic form (null: no suitable sculpture, e.g. Nārada). */
 const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
   null,
   { id: 'ananta', glow: 0x8ff5d6 },
@@ -39,7 +41,7 @@ const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
   { id: 'krishna', glow: 0x8fb6ff, selfLight: 1.6 }, // dark bronze: let it glow
   { id: 'brahma', glow: 0xffd27a, selfLight: 0.3 }, // bright gilt: keep it calm
   { id: 'brahma', glow: 0xffd27a, selfLight: 0.3 },
-  null, // Gaṅgā: she is the river itself
+  { id: 'vishnu', glow: 0x9be7ff }, // Gaṅgā flows from Viṣṇu's foot (Viṣṇupadī)
   { id: 'shiva', glow: 0xffb27a },
   { id: 'shiva', glow: 0xbfe3ff },
   { id: 'vishnu', glow: 0x9cc4ff },
@@ -59,6 +61,24 @@ const SKY_WATCHERS: WatcherVariant[] = [
 ];
 const SHOW_PAINTED_SKY_GODS = false;
 /** Where each cosmic form stands, as seen from the stage's opening camera: [ndcX, ndcY, distance, screen height]. */
+/**
+ * From 4D up (and for a human visiting 0D–2D) the Watcher towers behind the world: screen x, y,
+ * distance, share of the view's height. Inside the camera's reach and the human worlds' sky dome
+ * (radius 160); Earth hangs in front of it, at 115.
+ */
+const COLOSSAL_PLACEMENT: [number, number, number, number] = [0.05, 0.42, 150, 1.0];
+/** Daylit human worlds: rising just in front of their ring of mountains. */
+const COLOSSAL_DAY_PLACEMENT: [number, number, number, number] = [0.12, 0.7, 88, 1.0];
+/** A being's world: a dimmer presence off to the right, so the puzzle in front reads clearly. */
+const COLOSSAL_BEING_PLACEMENT: [number, number, number, number] = [0.6, 0.42, 150, 0.72];
+/** From 4D up the sky also shows Earth (home): smaller and faster each stage. */
+const FIRST_EARTH_STAGE = 4;
+/** Human-form worlds dark enough to see Earth in (the others are daylight on Earth itself). */
+const EARTH_IN_HUMAN_WORLDS = new Set([8, 10, 11]);
+/** 4D … 11D: how much of the view Earth fills, and how long a day back home lasts (seconds). */
+const EARTH_SIZE = [0.26, 0.22, 0.18, 0.15, 0.12, 0.1, 0.075, 0.055];
+const EARTH_DAY_SECONDS = [40, 20, 10, 6, 3.5, 2, 1.2, 0.8];
+/** 0D–3D (the creature worlds): where each Watcher stands in the sky. */
 const SKY_PLACEMENT: [number, number, number, number][] = [
   [0.5, 0.08, 60, 1.0],
   [0.52, 0.05, 60, 0.95],
@@ -88,8 +108,59 @@ import { Chamber8D_Matter } from './chambers/Chamber8D_Matter';
 import { Chamber9D_Laws } from './chambers/Chamber9D_Laws';
 import { Chamber10D_Lotus } from './chambers/Chamber10D_Lotus';
 import { Chamber11D_Ocean } from './chambers/Chamber11D_Ocean';
+import { Being5D_Loom } from './chambers/being/Being5D_Loom';
+import { Human0D_Bells } from './chambers/human/forms/Human0D_Bells';
+import { Human1D_Tightrope } from './chambers/human/forms/Human1D_Tightrope';
+import { Human2D_ShadowTheatre } from './chambers/human/forms/Human2D_ShadowTheatre';
+import { Human4D_TempleOfW } from './chambers/human/forms/Human4D_TempleOfW';
+import { EarthFromSpace } from './entities/EarthFromSpace';
+import { KAKUDMI_LINES, metTara, resetTara, taraAt, taraHome } from './core/TaraStory';
+import { TaraMeeting } from './ui/TaraMeeting';
+import { Being6D_Tree } from './chambers/being/Being6D_Tree';
+import { Being7D_Plane } from './chambers/being/Being7D_Plane';
+import { Being8D_Graft } from './chambers/being/Being8D_Graft';
+import { Being9D_LawFold } from './chambers/being/Being9D_LawFold';
+import { Being10D_Lotus } from './chambers/being/Being10D_Lotus';
+import { Being11D_Breath } from './chambers/being/Being11D_Breath';
+import { BeingStage } from './chambers/being/BeingStage';
 
-function createChamber(stageIndex: number): ChamberController {
+/** 5D–11D played as a being of that dimension (the original being chambers, one per dimension). */
+const BEING_MAKERS: Record<number, () => ChamberController> = {
+  5: () => new Being5D_Loom(),
+  6: () => new Being6D_Tree(),
+  7: () => new Being7D_Plane(),
+  8: () => new Being8D_Graft(),
+  9: () => new Being9D_LawFold(),
+  10: () => new Being10D_Lotus(),
+  11: () => new Being11D_Breath(),
+};
+
+/** 0D, 1D, 2D, 4D played as a human visiting that world (the originals are the creatures). */
+const HUMAN_MAKERS: Record<number, () => ChamberController> = {
+  0: () => new Human0D_Bells(),
+  1: () => new Human1D_Tightrope(),
+  2: () => new Human2D_ShadowTheatre(),
+  4: () => new Human4D_TempleOfW(),
+};
+
+/** Can this stage be played in its other form (being from 5D, human below)? */
+function formAvailable(stageIndex: number): boolean {
+  return hasBeingForm(stageIndex) ? !!BEING_MAKERS[stageIndex] : hasHumanForm(stageIndex) && !!HUMAN_MAKERS[stageIndex];
+}
+
+/** Is this a being-form stage? (A plain boolean, so it doesn't narrow the chamber's type.) */
+function isBeingStage(chamber: ChamberController): boolean {
+  return chamber instanceof BeingStage;
+}
+
+/** The shared world's id: the same stage in its other form is a different world. */
+function worldKey(stageIndex: number, form: StageForm): number {
+  return form !== defaultForm(stageIndex) ? 100 + stageIndex : stageIndex;
+}
+
+function createChamber(stageIndex: number, form: StageForm = defaultForm(stageIndex)): ChamberController {
+  if (form === 'being' && BEING_MAKERS[stageIndex]) return BEING_MAKERS[stageIndex]();
+  if (form === 'human' && HUMAN_MAKERS[stageIndex]) return HUMAN_MAKERS[stageIndex]();
   const makers: (() => ChamberController)[] = [
     () => new Chamber0D_Singularity(),
     () => new Chamber1D_Thread(),
@@ -121,6 +192,8 @@ class CurseOfDimensionalityApp {
   private eyePanel = new BeingEyePanel();
   private senseView: SenseView | null = null;
   private creatureCard: CreatureCard;
+  /** Nārada's breakout line shown on the open card (kept when the card is redrawn for a new form). */
+  private cardBreakoutLine: string | undefined;
   private powers = new PowerSet();
   private powerCard: PowerCard;
   /** Set when the creature card closes so that frame's input never reaches the puzzle. */
@@ -128,6 +201,8 @@ class CurseOfDimensionalityApp {
   /** The giant Watcher looming in the corner of the sky. */
   private skyWatcher: CelestialWatcher | null = null;
   private skyStatue: CelestialStatue | null = null;
+  /** HOME, seen from space (4D up). */
+  private earth: EarthFromSpace | null = null;
   // ---- Co-op (up to 3 players, peer to peer) ----
   private coop: CoopSession | null = null;
   private companions: CoopCompanions;
@@ -174,6 +249,7 @@ class CurseOfDimensionalityApp {
   private helpOfferedFor = '';
   /** ⚙ Comfort and reading: bigger text, calm visuals, read aloud. */
   private settings!: Settings;
+  private taraMeeting!: TaraMeeting;
   /** Phones and tablets: a joystick, the stage's buttons, and drag-to-look. */
   private touch: TouchControls | null = null;
   private lastTime = performance.now();
@@ -198,7 +274,10 @@ class CurseOfDimensionalityApp {
     this.input = new InputManager(this.canvas);
     this.director = new StageDirector(240);
     this.progress = new ProgressStore(getBrowserStorage(), STAGE_CATALOG.length);
-    this.creatureCard = new CreatureCard(() => this.beginStageFromCard());
+    this.creatureCard = new CreatureCard(
+      () => this.beginStageFromCard(),
+      (form) => this.chooseForm(form)
+    );
     this.powerCard = new PowerCard(() => this.closePowerCard());
     this.cartesian = new CartesianObserver();
     this.cartesianBtnEl = document.getElementById('btn-cartesian');
@@ -208,14 +287,15 @@ class CurseOfDimensionalityApp {
 
     this.guide = new GuideDialog(
       () => this.openGuideMenu(),
-      () => this.audio.playPulse(1760 + Math.random() * 300, 0.012, 'sine')
+      () => this.audio.playPulse(1760, 0.012, 'sine') // a soft tick as his words appear
     );
-    this.narration = new NarrationBar(document.querySelector('.hud-top-left') as HTMLElement, () =>
-      this.audio.playPulse(1320 + Math.random() * 200, 0.006, 'sine')
-    );
+    // (Nārada's running narration types silently: it is on screen most of the time)
+    this.narration = new NarrationBar(document.querySelector('.hud-top-left') as HTMLElement);
     this.narration.muted = () => this.audio.isMuted();
+    this.taraMeeting = new TaraMeeting(this.audio);
     this.settings = new Settings((prefs) => {
       this.narration.setVoice(prefs.readAloud);
+      this.audio.setMusicOn(prefs.music);
       this.post.calm = prefs.calm;
     });
     this.narration.onVoiceChange = (on) => this.settings.set('readAloud', on);
@@ -262,7 +342,8 @@ class CurseOfDimensionalityApp {
       getStoriesSeen: () => this.progress.getStoriesSeen(),
     });
 
-    this.hud.setContinueTarget(STAGE_CATALOG[this.progress.getFurthestStage()]);
+    const furthest = this.progress.getFurthestStage();
+    this.hud.setContinueTarget(stageMeta(furthest, formAvailable(furthest) ? preferredForm(furthest) : defaultForm(furthest)));
 
     this.companions = new CoopCompanions(this.scene);
     this.lobby = new CoopLobby({
@@ -399,7 +480,7 @@ class CurseOfDimensionalityApp {
     };
     session.onAdvanceRequest = (stage) => {
       if (this.director.getCurrentStageIndex() === stage && this.director.isRunActive()) this.completeStage();
-      session.broadcastStage({ type: 'advance', stage });
+      session.broadcastStage({ type: 'advance', stage, form: this.formToMount(stage + 1) });
     };
     session.onEmote = (peerId, e) => {
       const friend = session.friends.find((f) => f.id === peerId);
@@ -445,12 +526,14 @@ class CurseOfDimensionalityApp {
 
   private applyStageCommand(cmd: StageCommand): void {
     this.lobby.close();
-    if (cmd.type === 'start') this.startNewRun(cmd.stage, true);
-    else if (cmd.type === 'jump') this.jumpToStage(cmd.stage, true);
-    else {
+    if (cmd.type === 'start') this.startNewRun(cmd.stage, true, cmd.form);
+    else if (cmd.type === 'jump') this.jumpToStage(cmd.stage, true, cmd.form);
+    else if (cmd.type === 'form') {
+      if (cmd.form && cmd.stage === this.director.getCurrentStageIndex()) this.chooseForm(cmd.form, true);
+    } else {
       const current = this.director.getCurrentStageIndex();
-      if (current === cmd.stage && this.director.isRunActive()) this.completeStage();
-      else if (current < cmd.stage && cmd.stage + 1 < STAGE_CATALOG.length) this.jumpToStage(cmd.stage + 1, true);
+      if (current === cmd.stage && this.director.isRunActive()) this.completeStage(cmd.form);
+      else if (current < cmd.stage && cmd.stage + 1 < STAGE_CATALOG.length) this.jumpToStage(cmd.stage + 1, true, cmd.form);
     }
   }
 
@@ -485,6 +568,16 @@ class CurseOfDimensionalityApp {
     const host = coop.host;
     const myStage = this.director.getCurrentStageIndex();
     const outOfSync = !!host && host.running && (host.stage !== myStage || !this.director.isRunActive());
+    // Same stage, other form (the host switched, and the message was lost): follow the host
+    const otherForm = !!host && host.running && host.stage === myStage && formAvailable(myStage) && !!host.form && host.form !== formFor(myStage);
+    if (otherForm && !outOfSync) {
+      if (this.outOfSyncSince === 0) this.outOfSyncSince = now;
+      if (now - this.outOfSyncSince > 1200) {
+        this.outOfSyncSince = 0;
+        this.chooseForm(host!.form!, true);
+      }
+      return;
+    }
     if (!outOfSync) {
       this.outOfSyncSince = 0;
       return;
@@ -498,32 +591,36 @@ class CurseOfDimensionalityApp {
     }
   }
 
-  private startNewRun(startIdx = 0, fromNetwork = false): void {
+  private startNewRun(startIdx = 0, fromNetwork = false, form?: StageForm): void {
     if (this.guestMustWait(fromNetwork)) return;
-    if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'start', stage: startIdx });
+    if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'start', stage: startIdx, form: this.formToMount(startIdx) });
     this.attractMode = false;
     this.guide.setChipVisible(true);
     this.audio.unlock();
     this.director.startNewRun(startIdx);
     this.powers.reset();
-    // A journey from 0D is a new story: the book's "story so far" starts empty (everyone in a room)
-    if (startIdx === 0) this.narration.clearLog();
+    // A journey from 0D is a new story: the book's "story so far" starts empty (everyone in a room),
+    // and Tārā hasn't met you yet
+    if (startIdx === 0) {
+      this.narration.clearLog();
+      resetTara();
+    }
     this.hud.showGameplayHUD();
-    this.mountStage(startIdx);
+    this.mountStage(startIdx, form);
     this.showCreatureCard(startIdx);
     this.transitionWarp = 0.85;
   }
 
-  private jumpToStage(stageIndex: number, fromNetwork = false): void {
+  private jumpToStage(stageIndex: number, fromNetwork = false, form?: StageForm): void {
     if (this.guestMustWait(fromNetwork)) return;
-    if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'jump', stage: stageIndex });
+    if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'jump', stage: stageIndex, form: this.formToMount(stageIndex) });
     this.attractMode = false;
     this.guide.setChipVisible(true);
     this.audio.unlock();
     if (!this.director.isRunActive()) this.director.startNewRun(stageIndex);
     else this.director.jumpToStage(stageIndex);
     this.hud.showGameplayHUD();
-    this.mountStage(stageIndex);
+    this.mountStage(stageIndex, form);
     this.showCreatureCard(stageIndex);
     this.transitionWarp = 0.75;
   }
@@ -537,7 +634,7 @@ class CurseOfDimensionalityApp {
     const lock = this.director.getCurrentLockIndex();
     const story = getStageStory(stage);
     const info = dimensionInfo(stage);
-    const meta = STAGE_CATALOG[stage];
+    const meta = stageMeta(stage);
     options.push({
       label: 'What do I do here?',
       run: () => {
@@ -586,7 +683,7 @@ class CurseOfDimensionalityApp {
     });
     options.push({
       label: 'Who am I here?',
-      run: () => this.guide.say([`You are ${YOU_ARE[stage]}.`, story.creature.kidLine]),
+      run: () => this.guide.say([`You are ${youAre(stage)}.`, story.creature.kidLine]),
     });
     options.push({
       label: 'Who is watching me?',
@@ -599,7 +696,14 @@ class CurseOfDimensionalityApp {
 
   /** Who you become and who watches: shown before every stage; the run timer waits for it. */
   private showCreatureCard(stageIndex: number, previousBreakoutLine?: string): void {
-    this.creatureCard.show(STAGE_CATALOG[stageIndex], previousBreakoutLine);
+    this.cardBreakoutLine = previousBreakoutLine;
+    this.creatureCard.setForms(
+      formAvailable(stageIndex) ? stageIndex : -1,
+      formFor(stageIndex),
+      !this.coop || this.coop.isHost,
+      this.coop?.host?.name ?? 'the host'
+    );
+    this.creatureCard.show(stageMeta(stageIndex), previousBreakoutLine);
     this.progress.recordStorySeen(stageIndex);
     this.narration.remember(getStageStory(stageIndex).narada.intro);
   }
@@ -610,6 +714,26 @@ class CurseOfDimensionalityApp {
     this.swallowInputFrame = true;
   }
 
+  /** On the card: play this stage as a human or as a being (the world behind is rebuilt). */
+  private chooseForm(form: StageForm, fromNetwork = false): void {
+    const stage = this.director.getCurrentStageIndex();
+    if (!formAvailable(stage) || formFor(stage) === form) return;
+    if (this.coop && !this.coop.isHost && !fromNetwork) return; // the host chooses for the team
+    if (!fromNetwork) rememberForm(form, stage);
+    if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'form', stage, form });
+    // Nārada's queued lines were for the other form (and leave the story log with them)
+    this.narration.discardQueued();
+    this.mountStage(stage, form);
+    this.director.setLockIndex(0);
+    this.hud.setLockProgress(stageMeta(stage), 0);
+    if (this.creatureCard.isOpen()) {
+      // (Redraw the card for the new form; the story log already has this stage's intro)
+      this.creatureCard.setForms(stage, formFor(stage), !this.coop || this.coop.isHost, this.coop?.host?.name ?? 'the host');
+      this.creatureCard.show(stageMeta(stage), this.cardBreakoutLine);
+    }
+    else this.hud.showToast(form === 'being' ? `${STAGE_CATALOG[stage].dimTag}: PLAYING AS A BEING` : `${STAGE_CATALOG[stage].dimTag}: PLAYING AS A HUMAN`, 2);
+  }
+
   private beginStageFromCard(): void {
     if (!this.creatureCard.isOpen()) return;
     this.creatureCard.close();
@@ -618,14 +742,31 @@ class CurseOfDimensionalityApp {
     const stage = this.director.getCurrentStageIndex();
     const info = dimensionInfo(stage);
     const first = lockIntro(stage, 0);
+    // Tārā, back home (4D up), and at 4D the story of Kakudmi: time runs differently up the ladder
+    const tara = stage >= 4 ? taraAt(stage) : null;
     this.narration.prepend([
       `${STAGE_CATALOG[stage].dimTag} adds ${info.adds}. ${info.examples[1] ?? info.examples[0]}`,
       ...(first ? [first] : []),
-      `“${STAGE_CATALOG[stage].poeticScript}”`,
+      ...(tara ? [`Meanwhile, back home: ${tara.line}`] : []),
+      ...(stage === 4 ? KAKUDMI_LINES : []),
+      // (The poem belongs to the stage's own form: a human visiting 2D isn't the flatworm)
+      ...(formFor(stage) === defaultForm(stage) || hasBeingForm(stage) ? [`“${STAGE_CATALOG[stage].poeticScript}”`] : []),
     ]);
+    // 3D: your little sister finds you (once a journey)
+    if (stage === 3 && !metTara()) this.taraMeeting.open(() => (this.swallowInputFrame = true));
   }
 
-  private mountStage(stageIndex: number): void {
+  /** Which form to build a stage in: the host's (co-op guests), else the one you chose last. */
+  private formToMount(stageIndex: number, wanted?: StageForm): StageForm {
+    if (!formAvailable(stageIndex)) return defaultForm(stageIndex);
+    if (wanted) return wanted;
+    const host = this.coop && !this.coop.isHost ? this.coop.host : null;
+    if (host && host.stage === stageIndex && host.form) return host.form;
+    return preferredForm(stageIndex);
+  }
+
+  private mountStage(stageIndex: number, form?: StageForm): void {
+    setActiveForm(this.formToMount(stageIndex, form));
     this.guide.close();
     this.narration.setStage(stageIndex, STAGE_CATALOG[stageIndex].dimTag);
     this.touch?.setStage(stageIndex);
@@ -634,7 +775,7 @@ class CurseOfDimensionalityApp {
       this.activeChamber = null;
     }
 
-    const chamber = createChamber(stageIndex);
+    const chamber = createChamber(stageIndex, formFor(stageIndex));
     const ctx: ChamberContext = {
       scene: this.scene,
       camera: this.camera,
@@ -681,10 +822,10 @@ class CurseOfDimensionalityApp {
 
     chamber.enter(ctx);
     this.activeChamber = chamber;
-    this.companions.setStage(stageIndex);
+    this.companions.setStage(stageIndex, formFor(stageIndex));
     this.myReadyStage = -1;
     this.remotePatches = [];
-    this.sharedWorld.bind(stageIndex, chamber.sharedFields?.() ?? []);
+    this.sharedWorld.bind(worldKey(stageIndex, formFor(stageIndex)), chamber.sharedFields?.() ?? []);
 
     // The Watcher's vast cosmic form stands far behind this world, so the world stays in front.
     // (Off for now: the painted forms are being replaced by real 3D statues.)
@@ -699,13 +840,49 @@ class CurseOfDimensionalityApp {
       this.skyStatue.dispose();
       this.skyStatue = null;
     }
+    // From 4D up, behind the dark worlds: HOME, seen from space (where Tārā is), smaller and spinning
+    // faster every stage you climb (the colossal cosmic Watcher stands behind it, below)
+    if (this.earth) {
+      this.scene.remove(this.earth.group);
+      this.earth.dispose();
+      this.earth = null;
+    }
+    const isBeing = isBeingStage(chamber);
+    if (stageIndex >= FIRST_EARTH_STAGE && (isBeing || !chamber.realisticOutput || EARTH_IN_HUMAN_WORLDS.has(stageIndex))) {
+      const k = stageIndex - FIRST_EARTH_STAGE;
+      const tara = taraAt(stageIndex);
+      const dayLength = this.settings.prefs.calm ? Math.max(12, EARTH_DAY_SECONDS[k]) : EARTH_DAY_SECONDS[k];
+      this.earth = new EarthFromSpace({ dayLength, label: tara ? `HOME · TĀRĀ IS ${tara.age}` : 'HOME', neon: !chamber.realisticOutput });
+      // (In a being's world it stays up in the right corner, out of the puzzle's way)
+      const [ex, ey] = isBeing ? [0.8, 0.62] : stageIndex === 4 ? [0.62, 0.58] : [0.3, 0.62];
+      this.earth.place(this.camera, ex, ey, 115, EARTH_SIZE[k] * (isBeing ? 0.7 : 1));
+      this.scene.add(this.earth.group);
+    }
+    // The Watcher in its cosmic form (Viśvarūpa): a body of stars and nebulae. From 4D up it is
+    // colossal, towering behind the whole world (with Earth, home, hanging in front of it)
     const statueSpec = SKY_STATUES[stageIndex];
     if (statueSpec) {
-      const [sx, sy, sdist, ssize] = SKY_PLACEMENT[stageIndex] ?? SKY_PLACEMENT[0];
+      // (A human visiting 0D–2D sees the Watcher the way the human worlds do: colossal, in the sky)
+      const colossal = stageIndex >= FIRST_EARTH_STAGE || (hasHumanForm(stageIndex) && formFor(stageIndex) === 'human');
+      const fog = this.scene.fog as THREE.Fog | null;
+      const nightSky = !!fog && fog.color.r * 0.2126 + fog.color.g * 0.7152 + fog.color.b * 0.0722 < 0.22;
+      const darkWorld = !chamber.realisticOutput || EARTH_IN_HUMAN_WORLDS.has(stageIndex) || nightSky;
+      // (Glowing-line worlds, being stages and 4D's tesseract: off to the right and dimmer, so the puzzle reads)
+      const lineWorld = isBeing || !chamber.realisticOutput;
+      const [sx, sy, sdist, ssize] = colossal
+        ? lineWorld
+          ? COLOSSAL_BEING_PLACEMENT
+          : darkWorld
+            ? COLOSSAL_PLACEMENT
+            : COLOSSAL_DAY_PLACEMENT
+        : (SKY_PLACEMENT[stageIndex] ?? SKY_PLACEMENT[0]);
       this.skyStatue = new CelestialStatue(statueSpec.id, {
         ...statueSpec,
         selfLight: statueSpec.selfLight ?? (chamber.realisticOutput ? 0.12 : 0.6),
         neon: !chamber.realisticOutput,
+        cosmic: true,
+        daylight: !darkWorld,
+        dim: colossal && lineWorld ? 0.42 : undefined,
       });
       void this.skyStatue.place(this.camera, sx, sy, sdist, ssize).catch((err) => console.warn('Statue failed to load', err));
       this.scene.add(this.skyStatue.group);
@@ -718,10 +895,12 @@ class CurseOfDimensionalityApp {
     }
     // Two-Eyes stages already show the missing axis as a full Watcher view
     // Human-scale worlds always open with their "view from one dimension up"
-    this.cartesian.setVisible(chamber.getSenseView ? false : chamber.drawHigherView ? this.higherViewPreferred : this.cartesianPreferred);
+    // A being already sees its whole dimension from outside: no side panel for it
+    const being = chamber instanceof BeingStage;
+    this.cartesian.setVisible(chamber.getSenseView || being ? false : chamber.drawHigherView ? this.higherViewPreferred : this.cartesianPreferred);
     this.post.setRealisticOutput(Boolean(chamber.realisticOutput));
-    // The human-scale worlds are clear daylight: no lens fringing
-    this.post.cleanLens = Boolean(chamber.drawHigherView);
+    // The human-scale worlds are clear daylight, and the beings' worlds are fine glowing lines: no lens fringing
+    this.post.cleanLens = Boolean(chamber.drawHigherView) || being;
     this.syncCartesianButton();
     this.hud.applyStageMetadata(chamber.meta);
     this.syncPovButton();
@@ -758,6 +937,10 @@ class CurseOfDimensionalityApp {
   }
 
   private toggleCartesian(): void {
+    if (this.activeChamber instanceof BeingStage) {
+      this.hud.showToast('A BEING ALREADY SEES ITS WHOLE DIMENSION: NO SIDE VIEW HERE', 1.8);
+      return;
+    }
     const shown = this.cartesian.toggle();
     if (this.activeChamber?.drawHigherView) this.higherViewPreferred = shown;
     else if (!this.activeChamber?.getSenseView) this.cartesianPreferred = shown;
@@ -784,7 +967,7 @@ class CurseOfDimensionalityApp {
       this.blockedKeys = new Set();
       return;
     }
-    const team = [coop.me, ...coop.friends.filter((f) => f.running && f.stage === stage)].sort(
+    const team = [coop.me, ...coop.friends.filter((f) => f.running && f.stage === stage && (f.form ?? defaultForm(f.stage)) === formFor(stage))].sort(
       (a, b) => PLAYER_COLORS.indexOf(a.color) - PLAYER_COLORS.indexOf(b.color)
     );
     this.teamSize = team.length;
@@ -795,7 +978,7 @@ class CurseOfDimensionalityApp {
       mine,
       this.teamSize,
       this.director.getCurrentLockIndex(),
-      STAGE_CATALOG[stage].lockTitles.length - 1
+      stageMeta(stage).lockTitles.length - 1
     );
 
     // Puzzles with a part for every player: nobody's keys are blocked, and the chip says your part
@@ -889,25 +1072,28 @@ class CurseOfDimensionalityApp {
     }
     if (coop.isHost) {
       this.completeStage();
-      coop.broadcastStage({ type: 'advance', stage });
+      coop.broadcastStage({ type: 'advance', stage, form: this.formToMount(stage + 1) });
     }
   }
 
   /** Finish the current stage: next stage (with its creature card), or the ending after 11D. */
-  private completeStage(): void {
+  /** `form`: how to play the next stage (a co-op guest is told the host's). */
+  private completeStage(form?: StageForm): void {
     const outcome = this.director.completeCurrentStage();
     if (outcome.finishedOuroboros) {
       // The loop is closed: back to the spark, and the ending
       this.progress.clear();
       this.hud.setContinueTarget(null);
+      // Nārada's last word, from the 11D you just played (human or being), before 0D is built
+      const lastLines = getStageStory(STAGE_CATALOG.length - 1).narada.locks;
       this.mountStage(0);
-      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits());
+      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits(), lastLines[lastLines.length - 1], taraHome());
     } else {
       const prevLines = getStageStory(outcome.nextStage.index - 1).narada.locks;
       const breakoutLine = prevLines[prevLines.length - 1];
       this.progress.recordReached(outcome.nextStage.index);
-      this.hud.setContinueTarget(outcome.nextStage);
-      this.mountStage(outcome.nextStage.index);
+      this.mountStage(outcome.nextStage.index, form);
+      this.hud.setContinueTarget(stageMeta(outcome.nextStage.index)); // (now in the form it is built in)
       this.narration.remember(breakoutLine);
       this.showCreatureCard(outcome.nextStage.index, breakoutLine);
       this.transitionWarp = 1.0;
@@ -959,7 +1145,12 @@ class CurseOfDimensionalityApp {
 
     // Nārada's dialogue box (and the Story Book) take the keys while open
     this.guide.update(dt);
-    this.narration.setHeld(this.hud.isModalOpen() || this.book.isOpen() || this.guide.isOpen() || this.settings.isOpen());
+    this.narration.setHeld(this.hud.isModalOpen() || this.book.isOpen() || this.guide.isOpen() || this.settings.isOpen() || this.taraMeeting.isOpen());
+    if (this.taraMeeting.isOpen()) {
+      this.taraMeeting.handleKeys(snapshot.justPressed);
+      snapshot.justPressed.clear();
+      snapshot.keys.clear();
+    }
     if (this.settings.isOpen()) {
       if (snapshot.justPressed.has('Escape')) this.settings.close();
       snapshot.justPressed.clear();
@@ -992,6 +1183,9 @@ class CurseOfDimensionalityApp {
         this.book.open();
         jp.clear();
       }
+      // 1 / 2: play as a human / as a being (5D–11D)
+      if (jp.has('Digit1')) this.chooseForm('human');
+      if (jp.has('Digit2')) this.chooseForm('being');
       if (jp.has('Space') || jp.has('Enter') || jp.has('NumpadEnter') || jp.has('Escape')) {
         this.beginStageFromCard();
       }
@@ -1043,7 +1237,7 @@ class CurseOfDimensionalityApp {
 
     if (this.activeChamber) {
       // Allow backdrop animation on title screen, but only process gameplay input & timer when playing
-      const playing = !this.hud.isModalOpen() && !this.guide.isOpen() && !this.book.isOpen() && !this.settings.isOpen();
+      const playing = !this.hud.isModalOpen() && !this.guide.isOpen() && !this.book.isOpen() && !this.settings.isOpen() && !this.taraMeeting.isOpen();
       this.touch?.setVisible(playing && !this.attractMode);
       const effectiveInput = playing
         ? this.filterForMyJob(snapshot, now)
@@ -1065,7 +1259,7 @@ class CurseOfDimensionalityApp {
         }
         // Five minutes on one puzzle: Nārada offers to help you past it (once per puzzle)
         const helpKey = `${this.director.getCurrentStageIndex()}:${this.director.getCurrentLockIndex()}`;
-        const lastLock = STAGE_CATALOG[this.director.getCurrentStageIndex()].lockTitles.length - 1;
+        const lastLock = stageMeta(this.director.getCurrentStageIndex()).lockTitles.length - 1;
         if (
           this.helpOfferedFor !== helpKey &&
           this.director.getCurrentLockIndex() < lastLock &&
@@ -1101,6 +1295,7 @@ class CurseOfDimensionalityApp {
         }
       }
       this.skyStatue?.update(this.elapsed);
+      this.earth?.update(dt);
       if (this.skyWatcher) {
         const focusChamber: ChamberController = this.activeChamber;
         const target =
@@ -1158,14 +1353,15 @@ class CurseOfDimensionalityApp {
         this.worldTime(),
         this.myReadyStage,
         focus ? [focus.x, focus.y, focus.z] : null,
-        coopChamber.getW?.() ?? null
+        coopChamber.getW?.() ?? null,
+        formFor(stage)
       );
       this.keepGuestInSync(now);
       this.followHostClock(dt);
       this.updateJobs();
       coopChamber.setTeamSize?.(this.teamSize);
       this.checkTeamBreakout(now);
-      const sameStage = this.coop.smoothedFriends(now).filter((f) => f.stage === stage && f.pos);
+      const sameStage = this.coop.smoothedFriends(now).filter((f) => f.stage === stage && f.pos && (f.form ?? defaultForm(f.stage)) === formFor(stage));
       // Some worlds draw a friend somewhere else from where they really are (e.g. shrunk into a tiny world)
       const shown = coopChamber.placeFriend
         ? sameStage.map((f) => {

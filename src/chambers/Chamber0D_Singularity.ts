@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TARA_RHYTHM } from '../core/TaraStory';
 import {
   ChamberContext,
   ChamberController,
@@ -31,10 +32,11 @@ export class Chamber0D_Singularity implements ChamberController {
   private hintIntensity = 0;
 
   // Lock III: Nārada's rhythm. He plays a pattern; the spark answers it with SPACE.
+  /** The last one is Tārā's clapping rhythm, sent down from 11D by your own light (you'll find out). */
   private static readonly PATTERNS = [
     [0, 0.55, 1.1],
     [0, 0.4, 0.8, 1.6],
-    [0, 0.3, 0.9, 1.2, 1.8],
+    TARA_RHYTHM,
   ];
   private rhythmRound = 0;
   private rhythmPhase: 'listen' | 'answer' = 'listen';

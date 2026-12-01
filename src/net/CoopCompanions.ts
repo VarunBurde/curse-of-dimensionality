@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { defaultForm, type StageForm } from '../core/Form';
 import { BeadBug, PaperPal } from '../entities/FriendlyCreatures';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { CoopPlayer } from './CoopSession';
@@ -51,14 +52,17 @@ function nameTag(name: string, color: string): THREE.Sprite {
 export class CoopCompanions {
   private companions = new Map<string, Companion>();
   private stage = -1;
+  private form: StageForm = 'human';
 
   constructor(private scene: THREE.Scene) {}
 
   /** Called when the local stage changes: everyone is rebuilt as that stage's creature. */
-  setStage(stage: number): void {
-    if (stage === this.stage) return;
+  /** The stage (and, 5D–11D, the form) being played: friends are drawn as that world's figure. */
+  setStage(stage: number, form: StageForm = 'human'): void {
+    if (stage === this.stage && form === this.form) return;
     this.clear();
     this.stage = stage;
+    this.form = form;
   }
 
   /** A friend's quick emote: a bubble above their name tag for a few seconds. */
@@ -138,7 +142,8 @@ export class CoopCompanions {
   update(dt: number, elapsed: number, friends: CoopPlayer[], isGhost?: (f: CoopPlayer) => boolean): void {
     const seen = new Set<string>();
     for (const f of friends) {
-      if (f.stage !== this.stage || !f.pos) continue;
+      // (A friend still switching form is in a different world for a moment: not drawn)
+      if (f.stage !== this.stage || !f.pos || (f.form ?? defaultForm(f.stage)) !== this.form) continue;
       seen.add(f.id);
       let comp = this.companions.get(f.id);
       if (!comp) {
@@ -188,7 +193,7 @@ export class CoopCompanions {
     let update: Companion['update'];
     let setGhost: Companion['setGhost'];
 
-    if (this.stage === 1) {
+    if (this.stage === 1 && this.form !== 'human') {
       // 1D: a bead-bug on the same wire, with a halo in your friend's colour
       const bug = new BeadBug(1);
       const halo = new THREE.Mesh(
@@ -206,7 +211,7 @@ export class CoopCompanions {
         bug.update(dt, elapsed, vx);
         placeTag(p, 1.25, 2.2);
       };
-    } else if (this.stage === 2) {
+    } else if (this.stage === 2 && this.form !== 'human') {
       // 2D: a one-eyed paper friend tinted in their colour
       const pal = new PaperPal(1.55, pos.x, pos.z);
       pal.group.traverse((o) => {
@@ -218,7 +223,7 @@ export class CoopCompanions {
         pal.update(dt, elapsed, p.x, p.z, 0.11, 0);
         placeTag(p, 2.2, 3.6);
       };
-    } else if (this.stage === 3 || this.stage >= 5) {
+    } else if (this.form === 'human') {
       // 3D: a real animated human standing on a ring of their colour
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.55, 0.7, 40),

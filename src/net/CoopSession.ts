@@ -1,4 +1,5 @@
 import { joinRoom } from 'trystero';
+import type { StageForm } from '../core/Form';
 import { SharedPatch, SharedVersions } from './SharedWorld';
 
 /**
@@ -37,6 +38,8 @@ export interface CoopPlayer {
   t: number;
   /** The stage this player has personally broken out of (and is waiting at), or −1. */
   ready: number;
+  /** How they are playing this stage (5D–11D): as a human or as a being. */
+  form?: StageForm;
   lastSeen: number;
   /** Round-trip time to this player in ms (0 until measured). */
   rtt: number;
@@ -81,7 +84,8 @@ export function playbackDelay(track: TrackSample[]): number {
   return Math.max(MIN_DELAY, Math.min(MAX_DELAY, p90 + 30));
 }
 
-export type StageCommand = { type: 'start' | 'jump' | 'advance'; stage: number };
+/** `form`: 5D–11D played as a human or as a being (the host chooses for the team). */
+export type StageCommand = { type: 'start' | 'jump' | 'advance' | 'form'; stage: number; form?: StageForm };
 
 type Hello = { name: string; host: boolean; slot: number; stage: number; running: boolean };
 type Presence = {
@@ -93,6 +97,7 @@ type Presence = {
   w: number | null;
   /** The colour the host gave this player: everyone shows the same colours. */
   color?: string;
+  form?: StageForm;
 };
 type WorldMsg = { stage: number; patch: SharedPatch; ver?: SharedVersions };
 type Full = { reason: string };
@@ -302,6 +307,7 @@ export class CoopSession {
         }
       }
       p.running = data.running;
+      p.form = data.form === 'being' ? 'being' : 'human';
       p.t = data.t;
       p.ready = data.ready;
       const now = performance.now();
@@ -389,7 +395,15 @@ export class CoopSession {
   }
 
   /** Call every frame; sends at ~12 Hz. */
-  publishPresence(stage: number, running: boolean, t: number, ready: number, pos: [number, number, number] | null, w: number | null): void {
+  publishPresence(
+    stage: number,
+    running: boolean,
+    t: number,
+    ready: number,
+    pos: [number, number, number] | null,
+    w: number | null,
+    form: StageForm = 'human'
+  ): void {
     this.myStage = stage;
     this.myRunning = running;
     const me = this.me;
@@ -398,11 +412,12 @@ export class CoopSession {
     me.ready = ready;
     me.pos = pos;
     me.w = w;
+    me.form = form;
     const now = performance.now();
     if (now - this.lastPresence < 80) return;
     this.lastPresence = now;
     const r = (v: number) => Math.round(v * 1000) / 1000;
-    this.lastPresenceData = { stage, running, t: r(t), ready, pos: pos && [r(pos[0]), r(pos[1]), r(pos[2])], w: w === null ? null : r(w) };
+    this.lastPresenceData = { stage, running, t: r(t), ready, pos: pos && [r(pos[0]), r(pos[1]), r(pos[2])], w: w === null ? null : r(w), form };
     this.sendPresence({ ...this.lastPresenceData, color: me.color });
   }
 

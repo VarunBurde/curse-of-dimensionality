@@ -34,6 +34,6 @@ describe('Touch buttons come from each stage’s own controls strip', () => {
 import { loadPrefs } from '../src/ui/Settings';
 describe('Settings', () => {
   it('starts with everything off when nothing is saved (or storage is unavailable)', () => {
-    expect(loadPrefs()).toEqual({ largeText: false, calm: false, readAloud: false });
+    expect(loadPrefs()).toEqual({ largeText: false, calm: false, readAloud: false, music: true });
   });
 });

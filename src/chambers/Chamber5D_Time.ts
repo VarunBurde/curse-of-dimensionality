@@ -4,6 +4,8 @@ import { HumanStage } from './human/HumanStage';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { Plate, Water, clamp01, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, villager, well } from './human/WorldKit';
 import { ASLEEP_AT, GROVE_BOUNDS, GROVE_GATE, GROVE_HEDGES, HOLLOWS, girlAt, timeLabel } from './human/time/Grove';
+import { RHYTHM_WORDS, RhythmTaps, playBellTap, playTaraRhythm, setBellRung, taraOnDay } from '../core/TaraStory';
+import { drawTaraScene } from '../ui/TaraArt';
 
 /**
  * 5D · THE RIVER OF TIME. You stay human; time becomes a direction you can walk along.
@@ -15,6 +17,9 @@ import { ASLEEP_AT, GROVE_BOUNDS, GROVE_GATE, GROVE_HEDGES, HOLLOWS, girlAt, tim
  *       temple terrace. Too far and it grows old and falls: rewind (Q) to go back.
  *  IV   Two plates at once: the Time Echo (T) brings the you of a minute ago back to stand on
  *       one plate while you stand on the other. (In co-op, a friend can stand on one.)
+ *  V    Footprints of yesterday: look back along a lost girl's evening and follow her shadow.
+ *  VI   The bell across time: the still pool by the temple shows home. Move along Tārā's days
+ *       (Q / E) to the night you left, and ring her bell in your rhythm (SPACE taps).
  *  BREAKOUT  At the sundial the one shadow splits into many: time is about to branch (6D).
  *
  * Every "time thing" has a moment t in 0..1 (0 = the past / whole / seed, 1 = the future / broken /
@@ -41,6 +46,19 @@ const BLUE = 0x38bdf8;
 const TRUNK = new THREE.Vector3(5.5, 0, -11.6);
 const TERRACE_Y = 3.2;
 const STREAM: [number, number] = [-6, -2];
+/** VI: the still pool in the temple courtyard (beside the temple, where the grove stairs come up). */
+const POOL = new THREE.Vector3(-7.0, TERRACE_Y, -23.6);
+const POOL_STAND = new THREE.Vector3(-7.0, TERRACE_Y, -21.2);
+const POOL_REACH = 3.6;
+/** Tārā's days in the pool: years since the night you left (0) up to today. */
+const TARA_TODAY = 4;
+const NIGHT_WINDOW = 0.15;
+/** Her picture: the art is drawn at ART_W × ART_H and scaled up; a caption band below. */
+const ART_W = 168;
+const ART_H = 105;
+const TARA_W = 512;
+const TARA_PH = 320;
+const TARA_H = 416;
 
 export class Chamber5D_Time extends HumanStage {
   readonly meta = STAGE_CATALOG[5];
@@ -101,6 +119,29 @@ export class Chamber5D_Time extends HumanStage {
   /** The grove stairs' little gate: locked from the temple side until the temple door opens. */
   private stairGate = new THREE.Group();
   private readonly stairsBottom = new THREE.Vector3(-19.6, 0, -23);
+
+  // ---- VI: the bell across time (the still pool shows Tārā, back home) ----
+  /** Which of Tārā's days the pool shows (years after the night you left; your own, not shared). */
+  private taraYears = TARA_TODAY;
+  private taraLooking = 0; // −1 going back through her days, +1 toward today
+  private bellRang = false;
+  private bellSolveAt = 0;
+  private taps = new RhythmTaps();
+  private lastTapAt = -99;
+  private lastWrongAt = -99;
+  private poolTold = false;
+  private bellSwing = 0;
+  private bell = new THREE.Group();
+  private bellBody = new THREE.Group();
+  private ripples: { mesh: THREE.Mesh; age: number }[] = [];
+  private rippleNext = 0;
+  private poolWater!: THREE.Mesh;
+  private taraFrame = new THREE.Group();
+  private taraCanvas!: HTMLCanvasElement;
+  private taraCtx!: CanvasRenderingContext2D;
+  private taraTex!: THREE.CanvasTexture;
+  private taraKey = '';
+  private taraClock = 0;
 
   // ---- the Time Echo ----
   private echoState: 'idle' | 'recording' | 'playing' = 'idle';
@@ -220,6 +261,7 @@ export class Chamber5D_Time extends HumanStage {
 
     this.buildTemple();
     this.buildGrove();
+    this.buildPool();
     this.goldPlate.group.position.copy(this.goldPlatePos);
     this.bluePlate.group.position.copy(this.bluePlatePos);
     r.add(this.goldPlate.group, this.bluePlate.group);
@@ -489,6 +531,213 @@ export class Chamber5D_Time extends HumanStage {
     r.add(this.realGirl);
   }
 
+  /** VI: a round stone pool of still water beside the temple. From lock VI on it shows Tārā. */
+  private buildPool(): void {
+    const r = this.root;
+    const P = POOL;
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.72, 0.42, 30), mat(0xb8a47c));
+    basin.position.set(P.x, TERRACE_Y + 0.21, P.z);
+    basin.castShadow = true;
+    basin.receiveShadow = true;
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.1, 8, 44), mat(0x9c8660));
+    lip.rotation.x = Math.PI / 2;
+    lip.position.set(P.x, TERRACE_Y + 0.43, P.z);
+    this.poolWater = new THREE.Mesh(
+      new THREE.CircleGeometry(1.45, 40),
+      new THREE.MeshStandardMaterial({ color: 0x1e4f74, emissive: 0x0b2a44, emissiveIntensity: 0.5, roughness: 0.08, metalness: 0.25 })
+    );
+    this.poolWater.rotation.x = -Math.PI / 2;
+    this.poolWater.position.set(P.x, TERRACE_Y + 0.44, P.z);
+    r.add(basin, lip, this.poolWater);
+    for (const [dx, dz, s] of [[0.75, -0.55, 0.24], [-0.85, -0.35, 0.19], [0.25, -1.0, 0.2]] as [number, number, number][]) {
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(s, 12, 0.5, Math.PI * 1.8), mat(0x3f8f4a));
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(P.x + dx, TERRACE_Y + 0.455, P.z + dz);
+      r.add(pad);
+    }
+    // You can't wade in (a low rim: the camera passes over it)
+    this.walls.push({ rect: [P.x - 1.7, P.x + 1.7, P.z - 1.7, P.z + 1.7], top: TERRACE_Y + 0.5 });
+
+    // Ripples when the bell rings
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 44), new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(P.x, TERRACE_Y + 0.46, P.z);
+      m.visible = false;
+      r.add(m);
+      this.ripples.push({ mesh: m, age: 9 });
+    }
+
+    // Tārā's bell, hanging over the water from a little wooden post on the rim
+    const wood = mat(0x7c5a32);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.45, 0.14), wood);
+    post.position.y = 0.725;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.1), wood);
+    arm.position.set(0.36, 1.41, 0);
+    this.bell.add(post, arm);
+    const brass = mat(0xf5c451, { metalness: 0.7, roughness: 0.3, flatShading: false, emissive: 0x7a4f0a, emissiveIntensity: 0.35, side: THREE.DoubleSide });
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.24, 5), mat(0xdc2626));
+    cord.position.y = -0.12;
+    const shell = new THREE.Mesh(
+      new THREE.LatheGeometry([new THREE.Vector2(0.02, 0), new THREE.Vector2(0.1, -0.03), new THREE.Vector2(0.14, -0.15), new THREE.Vector2(0.17, -0.31), new THREE.Vector2(0.25, -0.42), new THREE.Vector2(0.26, -0.45)], 20),
+      brass
+    );
+    shell.position.y = -0.24;
+    const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), brass);
+    clapper.position.y = -0.66;
+    this.bellBody.position.set(0.72, 1.37, 0);
+    this.bellBody.add(cord, shell, clapper);
+    this.bell.add(this.bellBody);
+    const bx = P.x + 1.3;
+    const bz = P.z + 0.95;
+    this.bell.position.set(bx, TERRACE_Y, bz);
+    this.bell.rotation.y = Math.atan2(-(P.z - bz), P.x - bx); // the arm points over the water
+    r.add(this.bell);
+
+    // Her picture, rising out of the still water in a brass frame (it turns to face you)
+    this.taraCanvas = document.createElement('canvas');
+    this.taraCanvas.width = TARA_W;
+    this.taraCanvas.height = TARA_H;
+    this.taraCtx = this.taraCanvas.getContext('2d')!;
+    this.taraTex = new THREE.CanvasTexture(this.taraCanvas);
+    this.taraTex.colorSpace = THREE.SRGBColorSpace;
+    const fw = 3.8;
+    const fh = (fw * TARA_H) / TARA_W;
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), new THREE.MeshBasicMaterial({ map: this.taraTex, toneMapped: false, fog: false }));
+    const frame = new THREE.Mesh(new THREE.PlaneGeometry(fw + 0.24, fh + 0.24), new THREE.MeshBasicMaterial({ color: 0xf5c451, toneMapped: false, fog: false }));
+    frame.position.z = -0.02;
+    const halo = new THREE.Mesh(
+      new THREE.PlaneGeometry(fw + 1.0, fh + 1.0),
+      new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.16, depthWrite: false, toneMapped: false, fog: false })
+    );
+    halo.position.z = -0.05;
+    this.taraFrame.add(halo, frame, pic);
+    this.taraFrame.position.set(P.x, TERRACE_Y + 1.75 + fh / 2, P.z);
+    this.taraFrame.visible = false;
+    r.add(this.taraFrame);
+    // A soft column of light from the water up to the picture
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.35, 1.3, 28, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+    );
+    beam.position.set(0, -fh / 2 - 0.62, 0);
+    beam.name = 'beam';
+    this.taraFrame.add(beam);
+  }
+
+  private atPool(): boolean {
+    return this.near(POOL, POOL_REACH);
+  }
+
+  /** Which of Tārā's days the pool shows, in words. */
+  private taraDay(years = this.taraYears): string {
+    if (years < NIGHT_WINDOW) return 'THE NIGHT YOU LEFT';
+    if (years > TARA_TODAY - 0.06) return 'TODAY';
+    if (years < 1) {
+      const mo = Math.max(1, Math.min(11, Math.round(years * 12)));
+      return `${mo} MONTH${mo === 1 ? '' : 'S'} AFTER YOU LEFT`;
+    }
+    const y = Math.floor(years);
+    return `${y} YEAR${y === 1 ? '' : 'S'} AFTER YOU LEFT`;
+  }
+
+  /** Draw her picture (only when the day or her mood changes, or ~10×/s while you are near). */
+  private drawTara(dt: number, t: number): void {
+    const night = this.taraYears < NIGHT_WINDOW;
+    const m = taraOnDay(night ? 0 : this.taraYears);
+    const day = this.taraDay();
+    const key = `${m.age}|${m.scene}|${day}|${this.bellRang}`;
+    this.taraClock -= dt;
+    const close = Math.hypot(this.pos.x - POOL.x, this.pos.z - POOL.z) < 30;
+    if (key === this.taraKey && (this.taraClock > 0 || !close)) return;
+    this.taraKey = key;
+    this.taraClock = 0.1;
+    const c = this.taraCtx;
+    c.setTransform(TARA_W / ART_W, 0, 0, TARA_PH / ART_H, 0, 0);
+    drawTaraScene(c, ART_W, ART_H, m, { t, mood: night ? (this.bellRang ? 'happy' : 'sad') : undefined, ringing: night && this.bellRang });
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = '#0a0f1e';
+    c.fillRect(0, TARA_PH, TARA_W, TARA_H - TARA_PH);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = night ? '#fde68a' : '#f1f5f9';
+    c.font = 'bold 32px "Space Grotesk", sans-serif';
+    c.fillText(`TĀRĀ, ${m.age} · ${day}`, TARA_W / 2, TARA_PH + 32, TARA_W - 24);
+    const line = night
+      ? this.bellRang
+        ? 'she hears your bell… and she smiles!'
+        : 'she is crying in the dark, by the gate'
+      : m.scene === 'gate'
+        ? 'every evening she waits by the gate'
+        : 'she counts the days on the sundial';
+    c.fillStyle = night ? (this.bellRang ? '#fde047' : '#93c5fd') : '#cbd5e1';
+    c.font = '26px "Space Grotesk", sans-serif';
+    c.fillText(line, TARA_W / 2, TARA_PH + 70, TARA_W - 24);
+    this.taraTex.needsUpdate = true;
+  }
+
+  /** One tap of SPACE at the pool: the bell rings once. */
+  private ringBell(): void {
+    playBellTap(this.ctx.audio);
+    this.bellSwing = 1;
+    const rp = this.ripples[this.rippleNext];
+    this.rippleNext = (this.rippleNext + 1) % this.ripples.length;
+    rp.age = 0;
+    if (this.bellRang) return;
+    const now = performance.now() / 1000;
+    if (this.taraYears >= NIGHT_WINDOW) {
+      this.taps.clear();
+      if (now - this.lastWrongAt > 2.6) {
+        this.lastWrongAt = now;
+        this.ctx.notifyCenterToast('SHE ISN’T SAD NOW · FIND THE NIGHT YOU LEFT (Q)', 2.4);
+      }
+      return;
+    }
+    this.lastTapAt = now;
+    if (this.taps.tap(now)) this.ringAcrossTime();
+  }
+
+  /** The rhythm reached her: she smiles, her bell answers, and the lock opens. */
+  private ringAcrossTime(byFriend = false): void {
+    if (this.bellRang) return;
+    this.bellRang = true;
+    this.taraYears = 0;
+    this.taps.clear();
+    this.taraKey = '';
+    setBellRung();
+    if (this.lockIndex !== 5) return;
+    playTaraRhythm(this.ctx.audio, 0.6, 1318.5);
+    this.bellSolveAt = this.elapsed + (byFriend ? 2.8 : 2.3);
+    if (byFriend) this.ctx.notifyCenterToast('A FRIEND RANG THE BELL ACROSS TIME · TĀRĀ HEARD IT!', 2.4);
+  }
+
+  /** The pool, the bell and her picture, every frame. */
+  private drawPool(dt: number, t: number): void {
+    const show = this.lockIndex >= 5;
+    this.taraFrame.visible = show;
+    if (show) {
+      this.drawTara(dt, t);
+      const cam = this.ctx.camera.position;
+      this.taraFrame.rotation.y = Math.atan2(cam.x - this.taraFrame.position.x, cam.z - this.taraFrame.position.z);
+    }
+    this.bellSwing = Math.max(0, this.bellSwing - dt * 1.4);
+    this.bellBody.rotation.x = Math.sin(t * 20) * 0.5 * this.bellSwing * this.bellSwing;
+    let flash = 0;
+    for (const rp of this.ripples) {
+      rp.age += dt;
+      const k = rp.age / 1.3;
+      rp.mesh.visible = k < 1;
+      if (k >= 1) continue;
+      const s = 0.15 + k * 1.25;
+      rp.mesh.scale.set(s, s, 1);
+      (rp.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k);
+      flash = Math.max(flash, 1 - k);
+    }
+    const w = this.poolWater.material as THREE.MeshStandardMaterial;
+    w.emissive.setHex(this.bellRang ? 0x8a5a10 : show ? 0x173f63 : 0x0b2a44);
+    w.emissiveIntensity = 0.5 + flash * 0.8 + (show ? 0.15 * Math.sin(t * 1.6) : 0);
+  }
+
   private inGrove(): boolean {
     const [x0, x1, z0, z1] = GROVE_BOUNDS;
     const onStairs = this.pos.x < -11 && this.pos.z > -24.5 && this.pos.z < -21.5;
@@ -622,9 +871,19 @@ export class Chamber5D_Time extends HumanStage {
         'Take the stone stairs down the west side of the terrace. At the grove gate, hold Q to look back to yesterday: you will see her golden shadow, where she was at each moment. Follow it (E brings it toward now).',
       ]);
     } else if (lock === 5) {
-      this.setCheckpoint(new THREE.Vector3(HOLLOWS[0][0] + 2.2, 0, HOLLOWS[0][1] + 1), 0);
+      this.taraYears = this.bellRang ? 0 : TARA_TODAY;
+      this.taps.clear();
+      // (A friend already rang it before you got here: it opens for you too)
+      if (this.bellRang && this.bellSolveAt <= 0) this.bellSolveAt = this.elapsed + 2.3;
+      // (R brings you straight to the pool: the walk back from the grove is already done once)
+      this.setCheckpoint(POOL_STAND.clone(), 0);
       this.ctx.narrate([
-        'Now, back up the stairs to the temple. Inside stands a sundial, the oldest clock there is. Walk in, and hold SPACE beside it.',
+        'Back up the stone stairs, beside the temple, there is a still pool. Look into its water: it shows home… and Tārā.',
+      ]);
+    } else if (lock === 6) {
+      this.setCheckpoint(POOL_STAND.clone(), Math.atan2(-(0 - POOL_STAND.x), -(-19 - POOL_STAND.z)));
+      this.ctx.narrate([
+        'Now, into the temple. Inside stands a sundial, the oldest clock there is. Walk in, and hold SPACE beside it.',
       ]);
     }
   }
@@ -668,6 +927,7 @@ export class Chamber5D_Time extends HumanStage {
     this.handleTimeTouch(dt, input);
     this.handleEcho(dt, input);
     this.drawThings(dt, t);
+    this.drawPool(dt, t);
 
     let metric = '';
     let prompt: string | undefined;
@@ -716,7 +976,47 @@ export class Chamber5D_Time extends HumanStage {
       }
       metric = `HER EVENING · ${timeLabel(this.girlT)}\n◀ Q back to yesterday · now ▶ E`;
     } else if (this.lockIndex === 5) {
-      const k = this.holdToFinish(dt, input, this.sundialPos, 2.4, 2.6, 5);
+      const at = this.atPool();
+      const now = performance.now() / 1000;
+      if (at && !this.poolTold) {
+        this.poolTold = true;
+        this.ctx.narrate([
+          'The still water shows home: Tārā, today. You can’t speak across all those years… but her little brass bell can ring across time.',
+          'Hold Q to go back along her days, to the night you left. Then ring the bell (tap SPACE) in your rhythm.',
+        ]);
+      }
+      if (at && this.pressed(input, 'Space')) {
+        input.justPressed.delete('Space');
+        this.ringBell();
+      }
+      // Four taps or more, then quiet, and it wasn't the rhythm: show it again
+      if (!this.bellRang && this.taps.count() >= 4 && now - this.lastTapAt > 1.25) {
+        this.taps.clear();
+        this.ctx.notifyCenterToast(`NOT QUITE… TAP IT LIKE THIS: ${RHYTHM_WORDS}`, 3);
+      }
+      if (this.bellRang && this.bellSolveAt > 0 && this.elapsed >= this.bellSolveAt) {
+        this.bellSolveAt = 0;
+        this.solve(5);
+      }
+      const night = this.taraYears < NIGHT_WINDOW;
+      const n = now - this.lastTapAt < 1.6 ? Math.min(4, this.taps.count()) : 0;
+      if (!at) {
+        prompt = this.pos.y < TERRACE_Y - 0.2 ? 'GO BACK UP THE STONE STAIRS TO THE TEMPLE COURTYARD' : 'GO TO THE STILL POOL BESIDE THE TEMPLE: IT SHOWS HOME';
+      } else {
+        prompt = this.bellRang
+          ? 'SHE HEARD YOU! TĀRĀ IS SMILING ✦'
+          : night
+            ? n > 0
+              ? `RINGING ${'●'.repeat(n)}${'○'.repeat(4 - n)} · ${RHYTHM_WORDS}`
+              : `SHE IS CRYING… TAP SPACE IN YOUR RHYTHM: ${RHYTHM_WORDS}`
+            : this.taraLooking !== 0
+              ? `${this.taraLooking < 0 ? 'BACK' : 'FORWARD'} THROUGH TĀRĀ’S DAYS · ${this.taraDay()}`
+              : 'HOLD Q TO GO BACK THROUGH TĀRĀ’S DAYS, TO THE NIGHT YOU LEFT';
+        const age = taraOnDay(night ? 0 : this.taraYears).age;
+        metric = `TĀRĀ, ${age} · ${this.taraDay()}\nTHE NIGHT YOU LEFT ◀ Q ${timeBar(this.taraYears / TARA_TODAY)} E ▶ TODAY`;
+      }
+    } else if (this.lockIndex === 6) {
+      const k = this.holdToFinish(dt, input, this.sundialPos, 2.4, 2.6, 6);
       warp = k * 0.8;
       strain = k * 0.5;
       this.gnomonShadows.forEach((sh, i) => {
@@ -811,6 +1111,28 @@ export class Chamber5D_Time extends HumanStage {
       return;
     }
     this.girlLooking = 0;
+    // At the still pool (lock VI), Q / E move along Tārā's days back home
+    if (this.lockIndex === 5 && this.atPool()) {
+      this.focus = null;
+      this.focusRing.visible = false;
+      if (this.focusLabel) this.focusLabel.visible = false;
+      const back = this.held(input, 'KeyQ');
+      const fwd = this.held(input, 'KeyE');
+      this.taraLooking = back !== fwd && !this.bellRang ? (back ? -1 : 1) : 0;
+      this.scrubbing = this.taraLooking;
+      const was = this.taraYears;
+      this.taraYears = Math.max(0, Math.min(TARA_TODAY, this.taraYears + this.taraLooking * dt));
+      if (this.taraYears !== was) {
+        this.taps.clear();
+        this.tickClock -= dt;
+        if (this.tickClock <= 0) {
+          this.tickClock = 0.22;
+          this.ctx.audio.playPulse(back ? 660 : 880, 0.04, 'triangle');
+        }
+      }
+      return;
+    }
+    this.taraLooking = 0;
     // The nearest time thing within reach
     let best: TimeThing | null = null;
     let bestD = 4.6;
@@ -1014,6 +1336,17 @@ export class Chamber5D_Time extends HumanStage {
         if (this.seenAsleep) return new THREE.Vector3(HOLLOWS[0][0] + 1.5, 0, HOLLOWS[0][1] + 0.7);
         return this.ghostGirl.visible ? this.ghostGirl.position.clone().setY(0) : GROVE_GATE;
       }
+      case 5: {
+        // From the grove: out of its gate, to the stairs, up to the pool
+        if (this.pos.y < TERRACE_Y - 0.2) {
+          const onStairs = this.pos.x < -11 && this.pos.z > -24.5 && this.pos.z < -21.5;
+          if (onStairs || this.pos.y > 0.5) return this.stairsTop;
+          const [x0, x1, z0, z1] = GROVE_BOUNDS;
+          const inside = this.pos.x > x0 && this.pos.x < x1 && this.pos.z > z0 && this.pos.z < z1;
+          return inside ? GROVE_GATE : this.stairsBottom;
+        }
+        return this.atPool() ? null : POOL_STAND;
+      }
       default:
         return this.sundialPos.clone().setZ(this.sundialPos.z + 1.6);
     }
@@ -1026,7 +1359,8 @@ export class Chamber5D_Time extends HumanStage {
       'Stand by the seed and HOLD E. Let go when the tree is big with steps around its trunk. If it falls over, hold Q. Then walk onto the lowest step and climb round.',
       'Press T, walk onto the GOLD plate, then press T again. Now walk to the BLUE plate while your golden echo stands on the gold one.',
       'Go down the stone stairs on the west side of the terrace to the grove gate. Hold Q until the clock says YESTERDAY 5:00 PM: her golden shadow is right there. Then hold E a little at a time and walk after her shadow. Where she falls asleep, look inside that hollow tree (SPACE).',
-      'Go back up the stone stairs, in through the open temple door, and hold SPACE right next to the sundial.',
+      'Go back up the stone stairs to the still pool beside the temple. Stand by the water and HOLD Q until the picture says THE NIGHT YOU LEFT (Tārā is crying). Then tap SPACE in your rhythm: clap · clap-clap · (pause) · clap.',
+      'Walk in through the open temple door and hold SPACE right next to the sundial.',
     ];
   }
 
@@ -1042,6 +1376,10 @@ export class Chamber5D_Time extends HumanStage {
       this.echoState = 'idle';
       this.echoGroup.visible = false;
       this.recordMarker.visible = false;
+    }
+    if (this.lockIndex === 5 && !this.bellRang) {
+      this.taraYears = TARA_TODAY;
+      this.taps.clear();
     }
   }
 
@@ -1064,10 +1402,23 @@ export class Chamber5D_Time extends HumanStage {
           }
         },
       },
+      // Tārā's bell: anyone can ring it (which of her days the pool shows is your own)
+      {
+        key: 'bellRung',
+        kind: 'max',
+        get: () => (this.bellRang ? 1 : 0),
+        set: (v) => {
+          if (Number(v) > 0 && !this.bellRang) this.ringAcrossTime(true);
+        },
+      },
     ];
   }
 
   teamPart(): string | null {
+    if (this.lockIndex === 5)
+      return this.team.rank === 0
+        ? 'At the still pool, hold Q to find the night you left, then ring the bell in your rhythm (SPACE).'
+        : 'Help at the still pool: go back to the night you left (Q). Anyone can ring the bell in the rhythm (SPACE).';
     if (this.lockIndex === 4)
       return this.team.rank === 0
         ? 'Hold Q / E in the grove to move the moment everyone sees: you are the timekeeper.'
@@ -1109,7 +1460,27 @@ export class Chamber5D_Time extends HumanStage {
       c.fill();
       c.shadowBlur = 0;
     });
-    if (girlRow) {
+    if (girlRow && this.lockIndex >= 5) {
+      // Tārā's days back home, as one ribbon: the night you left at the left, today at the right
+      const y = 34 + 3 * 32;
+      const g = c.createLinearGradient(x0, 0, x1, 0);
+      g.addColorStop(0, 'rgba(244,114,182,0.5)');
+      g.addColorStop(1, 'rgba(253,230,138,0.3)');
+      c.fillStyle = g;
+      c.fillRect(x0, y - 5, x1 - x0, 10);
+      c.fillStyle = this.taraLooking !== 0 ? '#fde68a' : '#cbd5e1';
+      c.fillText('TĀRĀ', 8, y + 4);
+      c.fillStyle = '#f9a8d4';
+      c.fillText(this.bellRang ? 'BELL ♪' : 'YOU LEFT', x0, y - 8);
+      c.fillText('TODAY', x1 - 32, y - 8);
+      c.beginPath();
+      c.arc(x0 + (this.taraYears / TARA_TODAY) * (x1 - x0), y, 5.5, 0, Math.PI * 2);
+      c.fillStyle = this.bellRang ? '#fde047' : '#f472b6';
+      c.shadowColor = c.fillStyle;
+      c.shadowBlur = this.bellRang ? 12 : 4;
+      c.fill();
+      c.shadowBlur = 0;
+    } else if (girlRow) {
       // Her evening, as one ribbon: 5 PM at the left, asleep in the hollow, now at the right
       const y = 34 + 3 * 32;
       const asleepX = x0 + ASLEEP_AT * (x1 - x0);
@@ -1149,7 +1520,7 @@ export class Chamber5D_Time extends HumanStage {
       c.fillStyle = '#fde68a';
       c.fillText('ECHO', ex - 12, yy - 9);
     }
-    if (this.lockIndex >= 5) {
+    if (this.lockIndex >= 6) {
       // The road splits ahead
       c.strokeStyle = 'rgba(253,230,138,0.7)';
       for (let k = -2; k <= 2; k++) {
@@ -1165,9 +1536,10 @@ export class Chamber5D_Time extends HumanStage {
       'Seed, sapling, tree, old fallen log: one ribbon. You choose which moment to stand it in.',
       'Your echo is you from a little further back along your own ribbon, walking again.',
       'Her whole evening is one ribbon: 5 PM at one end, asleep in a hollow at the other. Slide along it to see where she was.',
+      'Tārā’s life is a ribbon too. Words can’t travel along it, but a bell’s ring can: slide back to the night you left.',
       'Ahead, your ribbon doesn’t go one way. It splits. That is the sixth dimension.',
     ];
-    return { title: 'THE VIEW FROM 6D', tag: 'TIME IS A ROAD', caption: captions[Math.min(5, this.lockIndex)] };
+    return { title: 'THE VIEW FROM 6D', tag: 'TIME IS A ROAD', caption: captions[Math.min(captions.length - 1, this.lockIndex)] };
   }
 }
 

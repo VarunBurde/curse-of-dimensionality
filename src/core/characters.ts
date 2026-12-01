@@ -1,3 +1,6 @@
+import { formFor } from './Form';
+import { beingForm } from './BeingForms';
+import { humanForm } from './HumanForms';
 /**
  * "The Spark that Forgot": the story layer.
  *
@@ -152,7 +155,7 @@ export const STAGE_STORIES: StageStory[] = [
       locks: [
         'You felt the beat, three times in a row! Now feel which way the tide leans.',
         'Cold on one side, warm on the other. You, a point, have just discovered “sides”.',
-        'Ta, ta, taaa! You kept my rhythm. A point has no size at all, yet it knows “before” and “after”. Time came before space!',
+        'You kept the rhythm! A point has no size at all, yet it knows “before” and “after”. And that last one, clap · clap-clap · pause · clap… I didn’t make it up. It came from far, far away. I wonder who sent it.',
         'Perfectly in tune! When two notes are nearly the same they wobble; when they are exactly the same, the wobble disappears. Musicians tune their instruments this very way.',
         'Stillness! Two waves, exactly opposite, cancel each other out. Noise-cancelling headphones do just this.',
         'Hold both notes… there! The point is stretched into a line. Welcome to length!',
@@ -439,6 +442,7 @@ export const STAGE_STORIES: StageStory[] = [
         'A seed, a sapling, a tree: the same thing at different times. You only chose which moment to show!',
         'Two of you at once! The one standing on the plate is you from a minute ago, still walking her old minute. Kṛṣṇa was in every palace; you managed two plates. Not bad.',
         'There she is! You didn’t guess where she went: you looked back along time and followed her footsteps, one moment after another.',
+        'You couldn’t speak to her across all those years, but a bell can ring across time. Tārā heard it, on the night you left, and smiled.',
         'Look how the road splits ahead… Time is not one road after all. It branches, every time someone chooses.',
       ],
     },
@@ -663,6 +667,7 @@ export const STAGE_STORIES: StageStory[] = [
         'Gaṅgā arrives gently, spiralling down through Śiva’s coils, and the dry land drinks. You chose the laws that let a world live.',
         'You turned up the magnet law and the iron obeyed. Gravity, magnets, light: every pull in nature is a law, and here every law is a dial.',
         'You bent space, and the starlight curved around the planet! Astronomers see exactly this when light passes a heavy galaxy.',
+        'The comet is yours. Near a heavy star, time really does run slow: clocks on satellites have to be corrected for it every day. Every choice up here has a price somewhere else.',
         'Every law at once… What decides the laws? Something very, very small, curled up inside every point. Let’s go and look.',
       ],
     },
@@ -772,7 +777,7 @@ export const STAGE_STORIES: StageStory[] = [
       locks: [
         'You rode the breath from bubble to bubble. Each one you stood on was a whole universe, with its own Brahmā, its own worms, its own sparks.',
         'Two worlds touched, and a new universe flashed into being! Some scientists think our own Big Bang began just like that.',
-        'Your light went down to every spark still climbing. What you were given, you have given.',
+        'Wait… that rhythm. The song that woke the little spark at the very beginning… was YOU, all along, sending your light back down. And who taught it to you? Tārā.',
         'A spark, a worm, a flatworm, a person… you remembered every one of them. The coil you walked on was the same endless Ananta you once swam along as a worm.',
         'A ripe mango, from a universe where time runs fast! Mmm. In Brahmā’s world a song lasts an age; in that bubble, a summer lasts a minute.',
         'Smaller than the smallest, greater than the greatest. Go back to the beginning, little spark. This time you know who is inside.',
@@ -782,5 +787,10 @@ export const STAGE_STORIES: StageStory[] = [
 ];
 
 export function getStageStory(stageIndex: number): StageStory {
-  return STAGE_STORIES[Math.max(0, Math.min(STAGE_STORIES.length - 1, stageIndex))];
+  const story = STAGE_STORIES[Math.max(0, Math.min(STAGE_STORIES.length - 1, stageIndex))];
+  // Played as a being of that dimension: you become the being, and Nārada speaks of its puzzles
+  const f = formFor(story.stageIndex);
+  const b = f === 'being' ? beingForm(story.stageIndex) : humanForm(story.stageIndex);
+  if (!b) return story;
+  return { ...story, creature: b.creature, narada: { intro: b.intro, locks: b.naradaLocks } };
 }

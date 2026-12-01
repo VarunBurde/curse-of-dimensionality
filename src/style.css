@@ -1999,3 +1999,54 @@ body.calm .narration.narration-new, body.calm .goal-card.goal-new, body.calm .gu
 .cc-portrait.hidden, .cc-portrait-emblem.hidden { display: none; }
 .cc-portrait-emblem { display: grid; place-items: center; width: 100%; height: 100%; min-height: 160px; color: #7dd3fc;
   background: radial-gradient(circle at 50% 45%, rgba(125, 211, 252, 0.18), transparent 70%); }
+
+/* ───────────── Human or being (5D–11D), on the opening card ───────────── */
+.cc-forms { margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(245, 196, 81, 0.35); }
+.cc-forms.hidden { display: none; }
+.cc-forms-label { font: 700 11px 'JetBrains Mono', monospace; letter-spacing: 0.12em; color: #fcd34d; margin-bottom: 8px; }
+.cc-forms-label span { color: #94a3b8; font-weight: 500; }
+.cc-forms-row { display: flex; gap: 8px; }
+.cc-form {
+  flex: 1; padding: 9px 10px; border-radius: 11px; cursor: pointer; font: 700 12px 'JetBrains Mono', monospace; letter-spacing: 0.06em;
+  color: #cbd5e1; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.cc-form.on { color: #0b0f1a; background: linear-gradient(135deg, #fde68a, #f5c451); border-color: #f5c451; }
+.cc-form:disabled { cursor: default; opacity: 0.75; }
+.cc-form:not(.on):not(:disabled):hover { border-color: #f5c451; color: #fde68a; }
+.cc-forms-pitch { margin-top: 8px; font-size: 13px; color: #cbd5e1; }
+.cc-forms-pitch em { color: #94a3b8; font-style: normal; }
+body.large-text .cc-forms-pitch { font-size: 15.5px; }
+
+/* ───────────── Tārā's Window ───────────── */
+.cc-tara { display: flex; gap: 14px; align-items: center; margin: 10px 0 12px; padding: 10px 12px; border-radius: 14px;
+  background: rgba(244, 114, 182, 0.07); border: 1px solid rgba(244, 114, 182, 0.35); }
+.cc-tara.hidden { display: none; }
+.cc-tara canvas { width: 192px; height: 108px; border-radius: 10px; flex: 0 0 auto; }
+.cc-tara-label { font: 700 11px 'JetBrains Mono', monospace; letter-spacing: 0.12em; color: #f9a8d4; margin-bottom: 4px; }
+.cc-tara-text p { margin: 0; font-size: 14.5px; color: #fce7f3; line-height: 1.4; }
+body.large-text .cc-tara-text p { font-size: 17px; }
+@media (max-height: 560px) { .cc-tara canvas { width: 144px; height: 81px; } }
+.book-tara-figure canvas { width: 100%; max-width: 480px; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; display: block; margin: 0 auto; }
+
+/* ───────────── Meeting Tārā (3D) ───────────── */
+#tara-meeting { z-index: 61; }
+.tara-card { width: min(680px, calc(100% - 32px)); padding: 18px 22px 16px; border-radius: 22px; background: rgba(12, 8, 22, 0.97);
+  border: 1px solid rgba(244, 114, 182, 0.45); color: #fce7f3; font-family: 'Space Grotesk', sans-serif; cursor: pointer; }
+.tara-canvas { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 14px; display: block; }
+.tara-who { margin-top: 12px; font: 700 12px 'JetBrains Mono', monospace; letter-spacing: 0.14em; color: #f9a8d4; }
+.tara-line { margin: 6px 0 0; font-size: 18px; line-height: 1.45; min-height: 52px; }
+.tara-dots { display: flex; gap: 14px; margin-top: 10px; }
+.tara-dots.hidden { display: none; }
+.tara-dots span { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(253, 224, 71, 0.6); transition: background 0.1s, transform 0.1s; }
+.tara-dots span:nth-child(3) { margin-left: -8px; } /* clap-clap: close together */
+.tara-dots span:nth-child(4) { margin-left: 26px; } /* (pause) */
+.tara-dots span.on { background: #fde047; transform: scale(1.15); }
+.tara-dots span.you { background: #f472b6; transform: scale(1.15); }
+.tara-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+.tara-key { font: 700 13px 'JetBrains Mono', monospace; letter-spacing: 0.1em; color: #fde68a; }
+body.large-text .tara-line { font-size: 21px; }
+.complete-home { display: flex; gap: 16px; align-items: center; margin: 14px auto 6px; max-width: 760px; text-align: left; }
+.complete-home.hidden { display: none; }
+.complete-home canvas { width: 300px; height: auto; aspect-ratio: 16 / 9; border-radius: 14px; flex: 0 0 auto; border: 1px solid rgba(244, 114, 182, 0.4); }
+.complete-home-lines p { margin: 0 0 6px; font-size: 15px; line-height: 1.45; color: #fce7f3; }
+@media (max-width: 700px) { .complete-home { flex-direction: column; } .complete-home canvas { width: 100%; } }

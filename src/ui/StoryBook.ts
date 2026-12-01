@@ -5,16 +5,20 @@ import { POWERS } from '../core/Powers';
 import { PowerId } from '../core/types';
 import { emblemSvg } from './emblems';
 import { NarrationEntry } from './NarrationBar';
-import { goalFor, YOU_ARE } from '../core/Goals';
+import { goalFor, youAre } from '../core/Goals';
+import { stageMeta } from '../core/StageMeta';
 import { SenseDiagram, senseCaption } from './SenseDiagram';
+import { KAKUDMI_LINES, RHYTHM_WORDS, TARA_SOURCES, TIME_SCIENCE, loopRevealed, taraAt, taraChoice, taraExtraYears } from '../core/TaraStory';
+import { drawTaraScene } from './TaraArt';
 
-type Tab = 'world' | 'ladder' | 'you' | 'watcher' | 'story';
+type Tab = 'world' | 'ladder' | 'you' | 'watcher' | 'tara' | 'story';
 
 const TABS: [Tab, string][] = [
   ['world', 'THIS DIMENSION'],
   ['ladder', 'ALL 12 DIMENSIONS'],
   ['you', 'YOU & YOUR POWERS'],
   ['watcher', 'THE WATCHER'],
+  ['tara', 'TĀRĀ'],
   ['story', 'THE STORY SO FAR'],
 ];
 
@@ -92,7 +96,7 @@ export class StoryBook {
     else this.open();
   }
 
-  /** Number keys 1–5 switch tabs while open. */
+  /** Number keys 1–6 switch tabs while open. */
   handleKeys(justPressed: Set<string>): void {
     TABS.forEach(([id], i) => {
       if (justPressed.has(`Digit${i + 1}`)) {
@@ -110,7 +114,7 @@ export class StoryBook {
 
   private render(): void {
     const stage = this.src.stage();
-    const meta = STAGE_CATALOG[stage];
+    const meta = stageMeta(stage);
     this.root.style.setProperty('--card-accent', meta.accentHex);
     (this.root.querySelector('.book-title') as HTMLElement).textContent = `${meta.dimTag} · ${meta.title}`;
     this.tabsEl.querySelectorAll('.book-tab').forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.tab === this.tab));
@@ -123,6 +127,10 @@ export class StoryBook {
       this.diagram = new SenseDiagram(cv);
       requestAnimationFrame(() => this.diagram?.show(stage));
     }
+    // Tārā's picture
+    const tc = this.body.querySelector('canvas.book-tara') as HTMLCanvasElement | null;
+    const tm = stage >= 3 ? (taraAt(stage) ?? taraAt(11)) : null;
+    if (tc && tm) drawTaraScene(tc.getContext('2d')!, tc.width, tc.height, tm, { withAjita: stage === 3, t: 1 });
     if (this.tab === 'story') this.body.scrollTop = this.body.scrollHeight;
     else this.body.scrollTop = 0;
   }
@@ -131,7 +139,7 @@ export class StoryBook {
     const el = document.createElement('div');
     el.className = `book-page book-${this.tab}`;
     const info = dimensionInfo(stage);
-    const meta = STAGE_CATALOG[stage];
+    const meta = stageMeta(stage);
     const story = getStageStory(stage);
     const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
@@ -166,7 +174,7 @@ export class StoryBook {
       el.innerHTML = `
         <div class="book-hero">
           <div class="book-emblem">${emblemSvg(story.creature.emblem, 54)}</div>
-          <div><div class="book-name">${esc(story.creature.name)}</div><div class="book-adds">${esc(YOU_ARE[stage] ?? '')}</div></div>
+          <div><div class="book-name">${esc(story.creature.name)}</div><div class="book-adds">${esc(youAre(stage))}</div></div>
         </div>
         <p class="book-what">${esc(story.creature.kidLine)}</p>
         <div class="book-cols">
@@ -201,6 +209,46 @@ export class StoryBook {
           <div class="cc-q-iast">${esc(w.quote.transliteration)}</div><div class="cc-q-tr">“${esc(w.quote.translation)}”</div>
           <cite class="cc-q-src">— ${esc(w.quote.source)}</cite></blockquote>
         <div class="codex-sources">Sources: ${esc(w.sources.join('; '))}</div>`;
+    } else if (this.tab === 'tara') {
+      if (stage < 3) {
+        el.innerHTML = `<p class="book-what">Someone is waiting for you in 3D, the world of people. Keep climbing…</p>`;
+      } else {
+        const now = taraAt(stage);
+        const life: string[] = [];
+        for (let s = 3; s <= Math.min(11, stage); s++) {
+          const m = taraAt(s);
+          if (m) life.push(`<li><b>${esc(STAGE_CATALOG[s].dimTag)}</b> · ${esc(m.line)}</li>`);
+        }
+        const choice = taraChoice();
+        el.innerHTML = `
+          <div class="book-hero">
+            <div class="book-dim" style="font-size:22px">🔔</div>
+            <div><div class="book-name">TĀRĀ, YOUR LITTLE SISTER</div><div class="book-adds">${esc(now ? now.line : '')}</div></div>
+          </div>
+          <figure class="book-figure book-tara-figure"><canvas class="book-tara" width="480" height="270"></canvas></figure>
+          <p class="book-what">In 3D, Tārā taught you a clapping game, <b>${esc(RHYTHM_WORDS.toLowerCase())}</b>, and tied a little brass bell on your wrist. You promised to be back before the mango tree had fruit. But time runs differently up the ladder…</p>
+          <div class="book-sub">HER LIFE, WHILE YOU CLIMB</div>
+          <ul class="book-examples">${life.join('')}</ul>
+          ${
+            choice !== 'none'
+              ? `<div class="book-sub">THE SLOW STAR</div><p>${
+                  choice === 'slow'
+                    ? `You waited by the heavy star: a few seconds for you, ${taraExtraYears()} years outside. Tārā lived those ${taraExtraYears()} years without you.`
+                    : `You took the long way round to meet the comet, and only ${taraExtraYears()} years went by for Tārā.`
+                }</p>`
+              : ''
+          }
+          ${
+            loopRevealed()
+              ? `<div class="book-sub">WHO SENT THE RHYTHM?</div><p>At 0D, the last rhythm the little spark answered was clap · clap-clap · pause · clap. In 11D you found out who sent it: you did, with your own light, and you learned it from Tārā.</p>`
+              : ''
+          }
+          <div class="book-sub">THE STORY OF KAKUDMI</div>
+          ${KAKUDMI_LINES.map((l) => `<p>${esc(l)}</p>`).join('')}
+          <div class="book-sub">WHAT SCIENTISTS SAY</div>
+          ${TIME_SCIENCE.map((l) => `<p class="book-science">${esc(l)}</p>`).join('')}
+          <div class="codex-sources">Sources: ${esc(TARA_SOURCES)}</div>`;
+      }
     } else {
       const log = this.src.log();
       if (log.length === 0) {

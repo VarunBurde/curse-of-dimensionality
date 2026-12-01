@@ -1,3 +1,5 @@
+import { defaultForm, formFor } from './Form';
+
 /**
  * What is happening in each puzzle of the first five worlds (0D–4D), told by Nārada as the
  * puzzle begins: the idea behind it, with an everyday example. (The human-scale worlds, 5D and
@@ -59,5 +61,7 @@ export const LOCK_INTROS: (string | null)[][] = [
 ];
 
 export function lockIntro(stage: number, lock: number): string | null {
+  // (Played in its other form, a stage tells its own story: these lines are the creature's)
+  if (formFor(stage) !== defaultForm(stage)) return null;
   return LOCK_INTROS[stage]?.[lock] ?? null;
 }

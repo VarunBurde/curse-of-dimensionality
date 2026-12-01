@@ -1,6 +1,11 @@
 import { getStageStory } from '../core/characters';
 import { dimensionInfo } from '../core/DimensionGuide';
-import { StageMetadata } from '../core/types';
+import { STAGE_CATALOG, StageMetadata } from '../core/types';
+import { StageForm } from '../core/Form';
+import { beingForm } from '../core/BeingForms';
+import { BEING_PITCH, humanForm } from '../core/HumanForms';
+import { taraAt } from '../core/TaraStory';
+import { drawTaraScene } from './TaraArt';
 import { emblemSvg } from './emblems';
 import { CardPortrait } from './CardPortrait';
 import { SenseDiagram, senseCaption } from './SenseDiagram';
@@ -57,9 +62,66 @@ export class CreatureCard {
   })();
   private senseDiagram = new SenseDiagram(document.getElementById('cc-sense') as HTMLCanvasElement);
 
-  constructor(onBegin: () => void) {
+  /** 5D–11D: play as a human, or as a being of that dimension. */
+  private formsEl: HTMLElement = (() => {
+    const el = document.createElement('div');
+    el.className = 'cc-forms hidden';
+    const you = document.querySelector('.cc-you');
+    you?.insertBefore(el, you.firstChild);
+    return el;
+  })();
+
+  constructor(
+    onBegin: () => void,
+    private onForm: (form: StageForm) => void = () => {}
+  ) {
     document.getElementById('btn-cc-begin')?.addEventListener('click', onBegin);
     this.naradaEmblemEl.innerHTML = emblemSvg('veena', 30);
+  }
+
+  /** Tārā's Window: home, and how she is, while you are in this world (from 3D up). */
+  private showTara(stage: number): void {
+    const box = document.getElementById('cc-tara');
+    const m = taraAt(stage);
+    box?.classList.toggle('hidden', !m);
+    if (!box || !m) return;
+    document.getElementById('cc-tara-label')!.textContent = stage === 3 ? 'SOMEONE IS WAITING FOR YOU' : 'MEANWHILE, BACK HOME';
+    document.getElementById('cc-tara-line')!.textContent = m.line;
+    const cv = document.getElementById('cc-tara-canvas') as HTMLCanvasElement;
+    drawTaraScene(cv.getContext('2d')!, cv.width, cv.height, m, { withAjita: stage === 3, t: 1 });
+  }
+
+  /**
+   * The form switch at the top of "YOU BECOME". `stage` −1 hides it (no being form there).
+   * `canChoose` false: a co-op guest (the host chooses for the team).
+   */
+  setForms(stage: number, current: StageForm, canChoose: boolean, hostName: string): void {
+    const show = stage >= 0 && (!!beingForm(stage) || !!humanForm(stage));
+    this.formsEl.classList.toggle('hidden', !show);
+    if (!show) return;
+    const dim = STAGE_CATALOG[stage].dimTag;
+    const pitch =
+      current === 'being'
+        ? beingForm(stage)?.pitch ?? BEING_PITCH[stage] ?? ''
+        : humanForm(stage)?.pitch ?? `Walk the world at human size, with ${dim}’s power in your hands.`;
+    this.formsEl.innerHTML = `
+      <div class="cc-forms-label">HOW DO YOU WANT TO PLAY ${dim}? <span>(1 / 2)</span></div>
+      <div class="cc-forms-row">
+        <button class="cc-form${current === 'human' ? ' on' : ''}" data-form="human" ${canChoose ? '' : 'disabled'}>🧍 AS A HUMAN</button>
+        <button class="cc-form${current === 'being' ? ' on' : ''}" data-form="being" ${canChoose ? '' : 'disabled'}>✦ AS A ${dim} BEING</button>
+      </div>
+      <div class="cc-forms-pitch"></div>`;
+    // (Plain text: the host's name comes from another player)
+    const pitchEl = this.formsEl.querySelector('.cc-forms-pitch')!;
+    pitchEl.textContent = `${pitch} `;
+    if (!canChoose) {
+      const em = document.createElement('em');
+      em.textContent = `${hostName} chooses for the team.`;
+      pitchEl.appendChild(em);
+    }
+    this.formsEl.querySelectorAll<HTMLButtonElement>('.cc-form').forEach((btn) =>
+      btn.addEventListener('click', () => this.onForm(btn.dataset.form as StageForm))
+    );
   }
 
   /**
@@ -88,6 +150,7 @@ export class CreatureCard {
     more.className = 'cc-what-more';
     more.innerHTML = 'More examples, the real science, your powers and the story so far: press <kbd>B</kbd> for the Story Book, any time.';
     this.whatEl.append(head, what, eg, more);
+    this.showTara(meta.index);
 
     this.youEmblemEl.innerHTML = emblemSvg(creature.emblem, 40);
     this.youKidEl.textContent = creature.kidLine;

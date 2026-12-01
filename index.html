@@ -36,7 +36,7 @@
           <div id="title-ladder" class="title-ladder" aria-label="The twelve dimensions"></div>
           <button id="btn-settings-title" class="btn-link">⚙ Settings: bigger text · calm visuals · read aloud</button>
           <div class="title-meta">
-            <span>12 Dimensions · 79 Puzzles · 11 Powers</span>
+            <span>12 Dimensions · 81 Puzzles · 11 Powers · 2 ways to climb from 5D</span>
             <span>·</span>
             <span>About two hours of discovery · Play alone or with up to 3 friends</span>
           </div>
@@ -47,6 +47,7 @@
               <li>“Hanuman”: Francesco Coldesina (CC BY 4.0)</li>
               <li>“Krishna, MUEC”: Giravolt (CC BY 4.0)</li>
               <li>“brahma statue”: KimtueKP (CC BY 4.0)</li>
+              <li>Their cosmic forms, and Earth from space: drawn in code for this game</li>
               <li>Characters: Mixamo / three.js examples · Textures, HDRI, desk lamp, duck: Poly Haven (CC0)</li>
               <li>All via Sketchfab; full links in assets/CREDITS.md</li>
             </ul>
@@ -250,6 +251,13 @@
             <h2 id="cc-title" class="cc-title">BINDU</h2>
           </div>
           <div id="cc-what" class="cc-what"></div>
+          <div id="cc-tara" class="cc-tara hidden">
+            <canvas id="cc-tara-canvas" width="384" height="216"></canvas>
+            <div class="cc-tara-text">
+              <div id="cc-tara-label" class="cc-tara-label">MEANWHILE, BACK HOME</div>
+              <p id="cc-tara-line"></p>
+            </div>
+          </div>
           <div class="cc-columns">
             <section class="cc-col cc-you">
               <div class="cc-label">YOU BECOME</div>
@@ -347,6 +355,10 @@
         <div class="title-card complete-card">
           <div id="complete-badge" class="dimension-badge"></div>
           <h1 id="complete-title" class="game-title"></h1>
+          <div id="complete-home" class="complete-home hidden">
+            <canvas id="complete-home-canvas" width="480" height="270"></canvas>
+            <div id="complete-home-lines" class="complete-home-lines"></div>
+          </div>
           <div id="complete-tagline" class="game-tagline"></div>
           <div class="complete-learned-head">WHAT YOU LEARNED, ONE DIMENSION AT A TIME</div>
           <ol id="complete-learned" class="complete-learned"></ol>

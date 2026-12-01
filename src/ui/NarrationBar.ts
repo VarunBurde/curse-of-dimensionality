@@ -167,6 +167,23 @@ export class NarrationBar {
     this.root.classList.add('hidden');
   }
 
+  /**
+   * Drop the lines still waiting AND take them out of the story log: they were for a world that is
+   * no longer there (e.g. the stage was rebuilt in the other form while its card was open).
+   */
+  discardQueued(): void {
+    for (const text of this.queue) {
+      for (let i = this.log.length - 1; i >= 0; i--) {
+        if (this.log[i].text === text) {
+          this.log.splice(i, 1);
+          break;
+        }
+      }
+    }
+    this.save();
+    this.clear();
+  }
+
   update(dt: number): void {
     if (!this.current || this.held) return;
     if (this.shown < this.current.length) {

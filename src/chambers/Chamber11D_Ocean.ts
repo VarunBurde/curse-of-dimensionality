@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
+import { AudioHooks, ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
 import { HumanStage } from './human/HumanStage';
 import { clamp01, glowMat, mat, smooth, starField, textSprite } from './human/WorldKit';
 import { bubbleMaterial, coilArcs, cosmicWater, CosmicWater, miniGalaxy, radiance } from './human/ocean/Cosmic';
-import { Bacterium1D, Flatworm2D, Human3DAvatar } from '../entities/DimensionalBeings';
+import { Bacterium1D, Flatworm2D } from '../entities/DimensionalBeings';
 import { isMyPart, partColour, PART_NAMES } from '../core/TeamParts';
 import { AnantaCoil, MEMORY_LINES, MEMORY_NAMES } from './human/ocean/AnantaCoil';
+import { playTaraRhythm, setLoopRevealed, TARA_RHYTHM, taraAt, TaraMoment } from '../core/TaraStory';
+import { drawTaraScene } from '../ui/TaraArt';
 
 /**
  * 11D · THE OCEAN OF UNIVERSES. You stand outside every universe, on the Causal Ocean.
@@ -15,7 +17,10 @@ import { AnantaCoil, MEMORY_LINES, MEMORY_NAMES } from './human/ocean/AnantaCoil
  *  II   Two sheets touch: two sheet-shaped universes ("branes") float apart along the 11th
  *       dimension. Push them together at the control stone (E) and a new universe is born.
  *  III  Send your light down: four windows look into 0D, 1D, 2D and 3D, where little sparks are
- *       still climbing. Send each one your light (SPACE), as the Watchers once helped you.
+ *       still climbing. Send each one your light (SPACE), as the Watchers once helped you. The 3D
+ *       window shows Tārā, old now, on her porch at dusk: your light rings her bell in your rhythm.
+ *       The 0D window shows a spark hearing a song for the first time: the SAME rhythm, and the
+ *       spark claps it back. The song that woke you at the very start was your own light.
  *  IV   Ananta's coil: the endless serpent's coil rises from the ocean and winds round the island.
  *       Walk along its back and light a memory lamp for every world you climbed, 0D to 10D.
  *  V    Clocks of other universes: the same mango tree was planted in three bubble universes at the
@@ -72,6 +77,15 @@ interface Ride {
   ring: THREE.Mesh;
 }
 
+// Lock III: Tārā's window (3D) is a painted picture, raised above your head and turned to face you
+const TARA_W = 3.6;
+const TARA_H = 2.4;
+/** Seconds after your rhythm reaches 0D when the little spark claps it back. */
+const SONG_ANSWER = 2.1;
+/** The 0D rings keep softly pulsing the rhythm this often (while the windows are open). */
+const SONG_PERIOD = 6.5;
+const TARA_FALLBACK: TaraMoment = { age: 52, scene: 'porch', night: true, line: 'Tārā is sitting on the porch at dusk, listening.' };
+
 interface Window {
   label: string;
   line: string;
@@ -79,8 +93,184 @@ interface Window {
   group: THREE.Group;
   ring: THREE.Mesh;
   glow: THREE.Sprite;
+  baseY: number;
   sent: boolean;
+  /** Its light has landed (and the window has answered). */
+  arrived: boolean;
   orbT: number; // −1 none; 0..1 the orb flying in
+}
+
+/** A flat window frame (w × h inside, t thick). */
+function rectFrame(w: number, h: number, t: number): THREE.ShapeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2 - t, -h / 2 - t);
+  s.lineTo(w / 2 + t, -h / 2 - t);
+  s.lineTo(w / 2 + t, h / 2 + t);
+  s.lineTo(-w / 2 - t, h / 2 + t);
+  s.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(-w / 2, -h / 2);
+  hole.lineTo(-w / 2, h / 2);
+  hole.lineTo(w / 2, h / 2);
+  hole.lineTo(w / 2, -h / 2);
+  hole.closePath();
+  s.holes.push(hole);
+  return new THREE.ShapeGeometry(s);
+}
+
+/** Tārā on her porch, painted on a canvas: redrawn ~10×/s while something in it moves. */
+class TaraPicture {
+  static readonly W = 240;
+  static readonly H = 160;
+  readonly tex: THREE.CanvasTexture;
+  /** When your light reached her (seconds), or −1. */
+  private heardAt = -1;
+  private c: CanvasRenderingContext2D;
+  private drawnAt = -99;
+  private dirty = true;
+
+  constructor() {
+    const cv = document.createElement('canvas');
+    cv.width = TaraPicture.W * 2;
+    cv.height = TaraPicture.H * 2;
+    this.c = cv.getContext('2d')!;
+    this.tex = new THREE.CanvasTexture(cv);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.anisotropy = 4;
+    this.draw(0);
+  }
+
+  /** Her age depends on the 9D choice, so ask every time. */
+  moment(): TaraMoment {
+    return taraAt(11) ?? TARA_FALLBACK;
+  }
+
+  hear(t: number): void {
+    this.heardAt = t;
+    this.dirty = true;
+  }
+
+  /** Paint it again next frame (her age may have changed). */
+  refresh(): void {
+    this.dirty = true;
+  }
+
+  /** `live`: keep it moving (stars, her sparkle); otherwise the last picture stays. */
+  update(t: number, live: boolean): void {
+    const since = this.heardAt >= 0 ? t - this.heardAt : -1;
+    const ringing = since >= 0 && since < 2.4;
+    if (!this.dirty && !live && !ringing) return;
+    if (!this.dirty && t - this.drawnAt < (ringing ? 1 / 30 : 0.1)) return;
+    this.draw(t);
+  }
+
+  private draw(t: number): void {
+    const { W, H } = TaraPicture;
+    const c = this.c;
+    c.setTransform(2, 0, 0, 2, 0, 0);
+    const since = this.heardAt >= 0 ? t - this.heardAt : -1;
+    // The bell rings on each beat of the rhythm
+    const ringing = since >= 0 && TARA_RHYTHM.some((b) => since >= b && since < b + 0.2);
+    const m = this.moment();
+    drawTaraScene(c, W, H, m, { t, mood: since >= 0 ? 'happy' : undefined, ringing });
+    if (since >= 0) {
+      // Your light, reaching down to her porch
+      const k = since < 2.4 ? 1 : 0.5;
+      const g = c.createRadialGradient(W * 0.44, -10, 4, W * 0.44, -10, H * 1.05);
+      g.addColorStop(0, `rgba(255, 236, 170, ${0.6 * k})`);
+      g.addColorStop(1, 'rgba(255, 236, 170, 0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+    }
+    // Her name tag, top left (like the other windows' signs)
+    const tag = `3D · TĀRĀ, ${m.age}`;
+    c.font = 'bold 11px "Space Grotesk", sans-serif';
+    const tw = c.measureText(tag).width;
+    c.fillStyle = 'rgba(6, 10, 20, 0.8)';
+    c.beginPath();
+    c.roundRect(5, 5, tw + 14, 19, 6);
+    c.fill();
+    c.strokeStyle = '#fde68a';
+    c.lineWidth = 1;
+    c.stroke();
+    c.fillStyle = '#fde68a';
+    c.textBaseline = 'middle';
+    c.fillText(tag, 12, 15);
+    this.drawnAt = t;
+    this.dirty = false;
+    this.tex.needsUpdate = true;
+  }
+}
+
+/**
+ * The 0D window: a tiny spark in the dark. When your light arrives, gold rings fall in on the beats
+ * of Tārā's rhythm… and the spark claps it back (white rings, the very notes you tapped at 0D).
+ */
+class SparkSong {
+  readonly group = new THREE.Group();
+  private heardAt = -1;
+  private gold: THREE.Mesh[] = [];
+  private white: THREE.Mesh[] = [];
+  private answered = 4;
+
+  constructor(private core: THREE.Object3D, private radius: number) {
+    this.group.add(core);
+    const geo = new THREE.RingGeometry(0.86, 1, 48);
+    for (let k = 0; k < 8; k++) {
+      const m = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({ color: k < 4 ? 0xfde68a : 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+      );
+      m.position.z = 0.02 + k * 0.002;
+      m.visible = false;
+      (k < 4 ? this.gold : this.white).push(m);
+      this.group.add(m);
+    }
+  }
+
+  /** Your light arrives. `answer`: the spark claps back out loud (quiet when it happened before you joined). */
+  hear(t: number, answer: boolean): void {
+    this.heardAt = t;
+    this.answered = answer ? 0 : 4;
+  }
+
+  update(t: number, live: boolean, audio: AudioHooks): void {
+    const since = this.heardAt >= 0 ? t - this.heardAt : -1;
+    let flash = 0;
+    for (const m of this.gold) m.visible = false;
+    for (const m of this.white) m.visible = false;
+    if (since >= 0) {
+      const cycle = Math.floor(since / SONG_PERIOD);
+      const local = since - cycle * SONG_PERIOD;
+      const strength = cycle === 0 ? 1 : live ? 0.4 : 0;
+      TARA_RHYTHM.forEach((b, k) => {
+        // Your beat falls in from the edge…
+        const ag = (local - b) / 0.7;
+        if (strength > 0 && ag >= 0 && ag < 1) {
+          const m = this.gold[k];
+          m.visible = true;
+          m.scale.setScalar(this.radius * (1 - 0.82 * smooth(ag)));
+          (m.material as THREE.MeshBasicMaterial).opacity = strength * 0.95 * (1 - ag * 0.6);
+        }
+        // …and the spark claps it back
+        const aw = (local - SONG_ANSWER - b) / 0.9;
+        if (strength > 0 && aw >= 0 && aw < 1) {
+          const m = this.white[k];
+          m.visible = true;
+          m.scale.setScalar(this.radius * (0.12 + 0.88 * aw));
+          (m.material as THREE.MeshBasicMaterial).opacity = strength * (1 - aw);
+          if (aw < 0.3) flash = Math.max(flash, strength * (1 - aw / 0.3));
+        }
+      });
+      // The spark's answer: the same notes you tapped at 0D, long ago
+      while (this.answered < 4 && since >= SONG_ANSWER + TARA_RHYTHM[this.answered]) {
+        if (since - (SONG_ANSWER + TARA_RHYTHM[this.answered]) < 0.4) audio.playPulse(392 + this.answered * 66, 0.22, 'triangle');
+        this.answered++;
+      }
+    }
+    const lit = since >= 0 ? 1.35 : 1;
+    this.core.scale.setScalar(lit + Math.sin(t * 6) * 0.2 + flash * 0.8);
+  }
 }
 
 export class Chamber11D_Ocean extends HumanStage {
@@ -117,7 +307,14 @@ export class Chamber11D_Ocean extends HumanStage {
   private orbFor = -1;
   private bacterium!: Bacterium1D;
   private flatworm!: Flatworm2D;
-  private tinyHuman!: Human3DAvatar;
+  private tara!: TaraPicture;
+  /** Tārā's picture and frame (they fade out when the camera comes too close). */
+  private taraParts: THREE.Mesh[] = [];
+  private song!: SparkSong;
+  /** After the last light lands, wait until its song has been heard before the lock is solved. */
+  private listenUntil = 0;
+  /** When a window's story line was last said (two landing together: the second waits its turn). */
+  private storyAt = -1;
 
   // ---- Ananta's coil: the memory lamps ----
   private coil!: AnantaCoil;
@@ -465,26 +662,47 @@ export class Chamber11D_Ocean extends HumanStage {
     this.world.add(stoneSign);
   }
 
+  private taraLabel(): string {
+    return `3D · TĀRĀ, ${this.tara.moment().age}`;
+  }
+
   private buildWindows(): void {
+    this.tara = new TaraPicture();
     const specs: [string, string, number, number][] = [
-      ['0D · THE SPARK', 'Far below, a spark with no size feels a warm beat it can’t explain. Nārada’s string is humming… and now so is your light.', -4.0, -21.0],
+      [
+        '0D · THE SPARK',
+        'Far below, a tiny spark hears a song for the very first time… clap · clap-clap · pause · clap. And it claps back! Where have you heard that before?',
+        -4.0,
+        -21.0,
+      ],
       ['1D · THE WORM ON A LINE', 'A little worm on a line pings, and this time the echo comes back warm. It swims on, braver.', -2.4, -25.6],
       ['2D · THE FLATWORM', 'A flatworm sees a golden circle grow out of nowhere on its page. It isn’t afraid. Someone is helping.', 2.4, -25.6],
-      ['3D · THE HUMAN', 'A person in a sealed room feels, just for a moment, that someone is watching over them. Someone is.', 4.0, -21.0],
+      [this.taraLabel(), '', 4.0, -21.0], // (her line is made when your light arrives: her age can change)
     ];
     specs.forEach(([label, line, x, z], i) => {
+      const tara = i === 3;
+      // Tārā's picture sits above your head (so you can see it over your shoulder); the spark a bit higher too
+      const baseY = DECK_Y + (tara ? 3.05 : i === 0 ? 2.15 : 1.7);
       const g = new THREE.Group();
-      g.position.set(x, DECK_Y + 1.7, z);
-      g.lookAt(ISLAND.x, DECK_Y + 1.7, ISLAND.z);
-      const frame = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.09, 12, 48), glowMat(0xc4b5fd, 0.95));
-      g.add(frame);
-      const pane = new THREE.Mesh(new THREE.CircleGeometry(1.08, 40), new THREE.MeshBasicMaterial({ color: 0x0b1028, transparent: true, opacity: 0.78, side: THREE.DoubleSide }));
-      pane.position.z = -0.02;
-      g.add(pane);
+      g.position.set(x, baseY, z);
+      g.lookAt(ISLAND.x, baseY, ISLAND.z);
+      let frame: THREE.Mesh;
+      if (tara) {
+        frame = new THREE.Mesh(rectFrame(TARA_W, TARA_H, 0.1), glowMat(0xc4b5fd, 0.95));
+        const pic = new THREE.Mesh(new THREE.PlaneGeometry(TARA_W, TARA_H), new THREE.MeshBasicMaterial({ map: this.tara.tex, fog: false, toneMapped: false, transparent: true }));
+        pic.position.z = -0.01;
+        g.add(frame, pic);
+        this.taraParts = [pic, frame];
+      } else {
+        frame = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.09, 12, 48), glowMat(0xc4b5fd, 0.95));
+        const pane = new THREE.Mesh(new THREE.CircleGeometry(1.08, 40), new THREE.MeshBasicMaterial({ color: 0x0b1028, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false }));
+        pane.position.z = -0.02; // (no depth: your light's glow must not be cut in half by it)
+        g.add(frame, pane);
+      }
       if (i === 0) {
         const spark = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-        spark.name = 'spark';
-        g.add(spark);
+        this.song = new SparkSong(spark, 1.0);
+        g.add(this.song.group);
       } else if (i === 1) {
         const lineMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.02, 0.02), new THREE.MeshBasicMaterial({ color: 0x67f5d8 }));
         this.bacterium = new Bacterium1D(0.45);
@@ -495,27 +713,26 @@ export class Chamber11D_Ocean extends HumanStage {
         this.flatworm = new Flatworm2D(0.34, 0, 0);
         tilt.add(this.flatworm.group);
         g.add(tilt);
-      } else {
-        this.tinyHuman = new Human3DAvatar(0.42, 0x6ee7b7);
-        this.tinyHuman.group.position.y = -0.75;
-        this.tinyHuman.group.rotation.y = Math.PI;
-        g.add(this.tinyHuman.group);
       }
-      const glow = radiance(0xffd27a, 2.6, 0);
-      glow.position.z = 0.05;
+      // Your light's glow (behind Tārā's picture, so it never hides her)
+      const glow = radiance(0xffd27a, tara ? 4.8 : 2.6, 0);
+      glow.position.z = tara ? -0.15 : 0.05;
       g.add(glow);
-      const sign = textSprite(label, '#e9d5ff', 2.4);
-      sign.position.set(0, 1.65, 0);
-      g.add(sign);
+      // (Tārā's name and age are painted on her picture: a sign above it would sit under the top bar)
+      if (!tara) {
+        const sign = textSprite(label, '#e9d5ff', 2.4);
+        sign.position.set(0, 1.65, 0);
+        g.add(sign);
+      }
       g.visible = false;
       this.world.add(g);
-      const w: Window = { label, line, pos: new THREE.Vector3(x, DECK_Y, z), group: g, ring: frame, glow, sent: false, orbT: -1 };
+      const w: Window = { label, line, pos: new THREE.Vector3(x, DECK_Y, z), group: g, ring: frame, glow, baseY, sent: false, arrived: false, orbT: -1 };
       this.windows.push(w);
       this.walls.push({ rect: [x - 0.5, x + 0.5, z - 0.5, z + 0.5], on: () => g.visible });
       this.spots.push({
         pos: w.pos,
         radius: 2.3,
-        prompt: () => (this.lockIndex === 2 && !w.sent && this.orbFor < 0 ? `Send your light down to ${label}` : null),
+        prompt: () => (this.lockIndex === 2 && !w.sent && this.orbFor < 0 ? `Send your light down to ${w.label}` : null),
         use: () => this.sendLight(i),
       });
     });
@@ -560,8 +777,9 @@ export class Chamber11D_Ocean extends HumanStage {
       ]);
     } else if (lock === 2) {
       this.windows.forEach((w) => (w.group.visible = true));
+      this.refreshTara();
       this.ctx.narrate([
-        'Four windows have opened on the island. Through them you can see the lowest worlds: a spark, a worm on a line, a flatworm, a person. Each is still climbing, the way you did.',
+        'Four windows have opened on the island. Through them you can see the lowest worlds: a spark, a worm on a line, a flatworm… and in the 3D window, a porch you know. That is Tārā, old now, listening at dusk.',
         'Walk to each window and press SPACE to send your light down, the way the Watchers once helped you.',
       ]);
     } else if (lock === 3) {
@@ -629,6 +847,61 @@ export class Chamber11D_Ocean extends HumanStage {
     this.ctx.audio.playPulse(660 + i * 110, 0.16, 'sine');
   }
 
+  /** Tārā's age (and so her window's name) is read again when the windows open. */
+  private refreshTara(): void {
+    const w = this.windows[3];
+    if (!w) return;
+    w.label = this.taraLabel();
+    this.tara.refresh();
+  }
+
+  private taraLine(): string {
+    const age = this.tara.moment().age;
+    return `Far below, Tārā, ${age}, sits on her porch at dusk. Your light rings her little bell: clap · clap-clap · pause · clap… and she smiles.`;
+  }
+
+  /** Lights that landed (yours, or a friend's) that haven't been answered yet. */
+  private checkArrivals(): void {
+    this.windows.forEach((w, i) => {
+      if (w.sent && !w.arrived && this.orbFor !== i) this.lightArrived(i, false);
+    });
+  }
+
+  /** A window's story line, said right away (it answers what you just did). */
+  private sayStory(line: string): void {
+    if (this.storyAt === this.elapsed) this.ctx.narrate([line]);
+    else this.ctx.narrateNow([line]);
+    this.storyAt = this.elapsed;
+  }
+
+  /** Your light lands in window i. Tārā's bell rings in your rhythm; the spark at 0D hears the same song. */
+  private lightArrived(i: number, mine: boolean): void {
+    const w = this.windows[i];
+    w.arrived = true;
+    const t = this.elapsed;
+    // (A friend's light from before you joined: show it, but no sound and no story)
+    const now = this.lockIndex === 2;
+    if (i === 3) {
+      this.tara.hear(now ? t : t - 60);
+      if (!now) return;
+      playTaraRhythm(this.ctx.audio);
+      // (Long enough to hear the bell and read her line, if this was the last window)
+      this.listenUntil = Math.max(this.listenUntil, t + 4.6);
+      this.sayStory(this.taraLine());
+    } else if (i === 0) {
+      this.song.hear(now ? t : t - 60, now);
+      if (!now) return;
+      playTaraRhythm(this.ctx.audio);
+      // (…and to hear the spark answer, and wonder, before Nārada understands)
+      this.listenUntil = Math.max(this.listenUntil, t + SONG_ANSWER + 3.6);
+      setLoopRevealed();
+      this.sayStory(w.line);
+    } else if (mine && now) {
+      this.ctx.audio.playLockChime(1);
+      this.ctx.narrate([w.line]);
+    }
+  }
+
   // ───────────── per frame ─────────────
 
   protected tick(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
@@ -670,9 +943,16 @@ export class Chamber11D_Ocean extends HumanStage {
       if (this.gap <= 0.25 && !this.banged) this.bigBang();
     } else if (this.lockIndex === 2) {
       controls = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>SPACE</strong> Send your light';
+      this.checkArrivals();
       const n = this.windows.filter((w) => w.sent).length;
       metric = `LIGHT SENT DOWN · ${n} / 4 WORLDS\n${this.windows.map((w) => `${w.sent ? '✓' : '·'} ${w.label.split(' · ')[0]}`).join('   ')}`;
-      if (n === 4 && this.orbFor < 0) this.solve(2);
+      if (n === 4 && this.orbFor < 0) {
+        // Let the last song be heard first: then Nārada understands what it was
+        if (t >= this.listenUntil) {
+          setLoopRevealed();
+          this.solve(2);
+        } else prompt = 'LISTEN…';
+      }
     } else if (this.lockIndex === 3) {
       if (this.coilRise < 1) {
         this.coilRise = Math.min(1, this.coilRise + dt / 3.5);
@@ -818,21 +1098,35 @@ export class Chamber11D_Ocean extends HumanStage {
 
   private animateWindows(dt: number, t: number): void {
     if (this.windows[0].group.visible) {
+      this.checkArrivals();
+      const live = this.lockIndex === 2;
       this.bacterium.group.position.x = Math.sin(t * 1.4) * 0.6;
       this.bacterium.update(dt, t, Math.cos(t * 1.4) * 1.4, 0);
       this.flatworm.update(dt, t, Math.cos(t * 1.6) * 0.5, Math.sin(t * 1.6) * 0.5, 0.04, 0);
-      this.tinyHuman.update(dt, t, 0.15, false, 0.45);
+      this.song.update(t, live, this.ctx.audio);
+      this.tara.update(t, live);
     }
+    const cam = this.ctx.camera.position;
     this.windows.forEach((w, i) => {
-      const spark = w.group.getObjectByName('spark');
-      if (spark) spark.scale.setScalar(1 + Math.sin(t * 9) * 0.25 + (w.sent ? 0.6 : 0));
       (w.ring.material as THREE.MeshBasicMaterial).color.setHex(w.sent ? 0xfacc15 : 0xc4b5fd);
       const gm = w.glow.material as THREE.SpriteMaterial;
-      gm.opacity = w.sent ? 0.55 + Math.sin(t * 2 + i) * 0.15 : 0;
+      gm.opacity = w.sent ? (i === 0 ? 0.3 : 0.55) + Math.sin(t * 2 + i) * 0.15 : 0;
       // In the finale the windows shrink away and drift up, out of your way
       const k = smooth(this.collapse);
       w.group.scale.setScalar(Math.max(0.01, Math.pow(1 - k, 1.5)) * (w.sent ? 1 + Math.sin(t * 3 + i) * 0.02 : 1));
-      w.group.position.y = DECK_Y + 1.7 + k * 5;
+      w.group.position.y = w.baseY + k * 5;
+      if (i === 3) {
+        // Tārā's picture turns to face you, wherever you look at it from…
+        const gp = w.group.position;
+        w.group.rotation.set(0, Math.atan2(cam.x - gp.x, cam.z - gp.z), 0);
+        // …and fades away when the camera comes right up to it (from the far side of the island)
+        const fade = clamp01((cam.distanceTo(gp) - 4.2) / 2.2);
+        this.taraParts.forEach((m, j) => {
+          m.visible = fade > 0.01;
+          (m.material as THREE.MeshBasicMaterial).opacity = fade * (j === 0 ? 1 : 0.95);
+        });
+        gm.opacity *= fade;
+      }
     });
     // The orb of light flying from you into a window
     if (this.orbFor >= 0) {
@@ -843,11 +1137,11 @@ export class Chamber11D_Ocean extends HumanStage {
       this.orb.position.lerpVectors(this.orbFrom, target, k);
       this.orb.position.y += Math.sin(k * Math.PI) * 1.2;
       if (w.orbT >= 1) {
+        const i = this.orbFor;
         w.sent = true;
         this.orb.visible = false;
         this.orbFor = -1;
-        this.ctx.audio.playLockChime(1);
-        this.ctx.narrate([w.line]);
+        if (!w.arrived) this.lightArrived(i, true);
       }
     }
     this.pool.scale.setScalar(1 + smooth(this.collapse) * 0.6);
@@ -862,6 +1156,8 @@ export class Chamber11D_Ocean extends HumanStage {
       case 2: {
         const w = this.windows.find((x) => !x.sent);
         if (!w) return null;
+        // Once you're at it, the beacon goes (its column would stand between you and the window)
+        if (this.near(w.pos, 2.3)) return null;
         return new THREE.Vector3(w.pos.x + (ISLAND.x - w.pos.x) * 0.4, DECK_Y, w.pos.z + (ISLAND.z - w.pos.z) * 0.4);
       }
       case 3: {
@@ -885,7 +1181,7 @@ export class Chamber11D_Ocean extends HumanStage {
     return [
       'Watch the ring on the next bubble. When it turns green the bubble is level with you (or lower): walk onto it. Then wait for the next one. They rise and sink with the breath.',
       'Walk up to the purple control stone at the far edge of the island and HOLD E until the two glowing sheets touch.',
-      'Walk up to each of the four round windows and press SPACE. Your light flies in.',
+      'Walk up to each of the four windows (the big one is Tārā’s, in 3D) and press SPACE. Your light flies in. Watch and listen at the 3D and the 0D windows.',
       'Step from the west edge of the island onto the glowing coil and walk along its back. Stop beside each lamp and press SPACE. Light all eleven, 0D to 10D.',
       'Walk up to each of the three bubbles near the shore side of the island and press SPACE to look inside. In one, time runs fast and the mango tree is already full of ripe fruit: press SPACE again there to take one, then press SPACE at Nārada’s stone with the floating veena.',
       'Stand in the white pool of light in the middle of the island and hold SPACE.',

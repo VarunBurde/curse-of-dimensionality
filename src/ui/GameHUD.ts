@@ -1,8 +1,11 @@
 import { STAGE_CATALOG, StageMetadata } from '../core/types';
+import type { TaraMoment } from '../core/TaraStory';
+import { drawTaraScene } from './TaraArt';
+import { formFor } from '../core/Form';
 import { SplitRecord, StageDirector } from '../core/StageDirector';
 import { EPILOGUE, PROLOGUE, STAGE_STORIES, getStageStory } from '../core/characters';
 import { emblemSvg } from './emblems';
-import { YOU_ARE, goalFor } from '../core/Goals';
+import { youAre, goalFor } from '../core/Goals';
 import { DIMENSIONS } from '../core/DimensionGuide';
 import { POWERS } from '../core/Powers';
 
@@ -295,7 +298,7 @@ export class GameHUD {
 
   /** "You are … · Your goal: … · How: …" for the lock you're on (pulses when it changes). */
   private renderGoal(stage: number, lock: number): void {
-    const key = `${stage}:${lock}`;
+    const key = `${stage}:${formFor(stage)}:${lock}`; // (5D–11D: the being's goals differ)
     if (key === this.goalKey) return;
     this.goalKey = key;
     const goal = goalFor(stage, lock);
@@ -303,7 +306,7 @@ export class GameHUD {
     card.classList.toggle('hidden', !goal);
     if (!goal) return;
     document.getElementById('hud-goal-icon')!.innerHTML = emblemSvg(getStageStory(stage).creature.emblem, 34);
-    document.getElementById('hud-goal-who')!.textContent = `YOU ARE ${YOU_ARE[stage] ?? ''}`;
+    document.getElementById('hud-goal-who')!.textContent = `YOU ARE ${youAre(stage)}`;
     document.getElementById('hud-goal-text')!.textContent = goal.goal;
     document.getElementById('hud-goal-how')!.textContent = `HOW: ${goal.how}`;
     card.classList.remove('goal-new');
@@ -434,8 +437,33 @@ export class GameHUD {
     );
   }
 
-  showCompletionScreen(totalSeconds: number, splits: ReadonlyArray<SplitRecord>): void {
+  /** `finalWord`: Nārada's last line from the 11D just played (human or being form). */
+  showCompletionScreen(
+    totalSeconds: number,
+    splits: ReadonlyArray<SplitRecord>,
+    finalWord?: string,
+    home?: { moment: TaraMoment; lines: string[] }
+  ): void {
     this.renderLearned();
+    // Coming home: Tārā, old now, under the great mango tree
+    const homeEl = document.getElementById('complete-home');
+    homeEl?.classList.toggle('hidden', !home);
+    if (home && homeEl) {
+      const cv = document.getElementById('complete-home-canvas') as HTMLCanvasElement;
+      drawTaraScene(cv.getContext('2d')!, cv.width, cv.height, home.moment, { withAjita: true, t: 2, mood: 'happy', ringing: true });
+      const lines = document.getElementById('complete-home-lines')!;
+      lines.replaceChildren(
+        ...home.lines.map((l) => {
+          const p = document.createElement('p');
+          p.textContent = l;
+          return p;
+        })
+      );
+    }
+    if (finalWord) {
+      const last = document.querySelector('#complete-tagline p:last-child');
+      if (last) last.textContent = `Nārada: “${finalWord}”`;
+    }
     const totalPar = splits.reduce((acc, s) => acc + s.parSeconds, 0);
     const beatPar = totalSeconds <= totalPar;
 

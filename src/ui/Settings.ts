@@ -3,6 +3,7 @@
  *  - Bigger text: every panel's words get larger (young readers, small screens).
  *  - Calm visuals: much less flashing, warping and colour fringing (for anyone sensitive to flicker).
  *  - Read aloud: Nārada's narration spoken by the device's voice.
+ *  - Music: the tanpura and veena music (sound effects stay on).
  */
 
 const KEY = 'curse-of-dimensionality.settings.v1';
@@ -11,9 +12,10 @@ export interface Prefs {
   largeText: boolean;
   calm: boolean;
   readAloud: boolean;
+  music: boolean;
 }
 
-const DEFAULTS: Prefs = { largeText: false, calm: false, readAloud: false };
+const DEFAULTS: Prefs = { largeText: false, calm: false, readAloud: false, music: true };
 
 export function loadPrefs(): Prefs {
   try {
@@ -23,6 +25,7 @@ export function loadPrefs(): Prefs {
       largeText: typeof v.largeText === 'boolean' ? v.largeText : DEFAULTS.largeText,
       calm: typeof v.calm === 'boolean' ? v.calm : DEFAULTS.calm,
       readAloud: typeof v.readAloud === 'boolean' ? v.readAloud : DEFAULTS.readAloud,
+      music: typeof v.music === 'boolean' ? v.music : DEFAULTS.music,
     };
   } catch {
     return { ...DEFAULTS };
@@ -33,6 +36,7 @@ const ROWS: { key: keyof Prefs; title: string; what: string }[] = [
   { key: 'largeText', title: 'BIGGER TEXT', what: 'Make every panel’s words larger and easier to read.' },
   { key: 'calm', title: 'CALM VISUALS', what: 'Much less flashing, warping and colour fringing on screen.' },
   { key: 'readAloud', title: 'READ ALOUD', what: 'Nārada’s words are spoken by your device’s voice.' },
+  { key: 'music', title: 'MUSIC', what: 'The tanpura and veena music. Turn it off to keep only the sounds.' },
 ];
 
 export class Settings {

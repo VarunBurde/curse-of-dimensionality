@@ -1,3 +1,7 @@
+import { formFor } from './Form';
+import { beingForm } from './BeingForms';
+import { humanForm } from './HumanForms';
+
 /**
  * "YOUR GOAL": who you are in this world and what you're trying to do right now, in words a
  * child can follow. One entry per lock of every stage (the HUD shows it under the lock row).
@@ -87,6 +91,7 @@ export const GOALS: Goal[][] = [
     { goal: 'Climb up to the temple terrace.', how: 'Stand by the mango seed and hold E to fast-forward it. Stop when the tree is big and its branches make steps (the green zone). Gone too far and it fell? Hold Q to go back. Then climb the branch steps.' },
     { goal: 'Open the temple door: both plates must be pressed at the same time.', how: 'Press T to start a Time Echo, walk onto the GOLD plate, and press T again. You jump back in time, and your echo walks to the gold plate again while you stand on the BLUE one. Playing together? A friend can stand on a plate instead!' },
     { goal: 'Find the little girl who got lost yesterday.', how: 'Stand on the glowing sand and hold Q to look back in time: a golden glow shows where she was at each moment. Follow her path through the grove (E brings the glow back toward now) until you find her, then press SPACE.' },
+    { goal: 'Ring Tārā’s bell on the night you left.', how: 'Go to the still pool in the temple courtyard: it shows home. Hold Q / E to move along Tārā’s days until you find THE NIGHT YOU LEFT. Then tap SPACE in your rhythm: clap · clap-clap · (pause) · clap.' },
     { goal: 'Step onto the road where time splits.', how: 'Walk to the sundial inside the temple and hold SPACE.' },
   ],
   // 6D: branches
@@ -123,6 +128,7 @@ export const GOALS: Goal[][] = [
     { goal: 'Make Gaṅgā fall gently onto the dry land.', how: 'Stand on the stone platform. Set gravity (Q / E) and the bend of space (Z / C) until both needles are in the green, then press SPACE. Playing together: one of you on each dial.' },
     { goal: 'Make the iron stones line up into a path.', how: 'Stand at the lodestone: here Q / E turn the MAGNET law down and up. Turn it up until the iron stones lift out of the river and snap into a line, then walk across.' },
     { goal: 'Light the lamp hidden behind the dark planet.', how: 'Starlight travels in a straight line, but bent space bends it too. Stand at the lens stone and turn Z / C until the beam curves around the planet into the lamp.' },
+    { goal: 'Catch the comet that comes once in 40 years.', how: 'Two ways. QUICK: stand in the ring by the heavy star and hold SPACE: near it your time runs slow, so 40 years outside pass in moments… but Tārā grows old. LONG: walk the long glowing path out to meet the comet. Your choice.' },
     { goal: 'Walk into Gaṅgā’s gentle spray.', how: 'Stand on the green land where she lands and hold SPACE.' },
   ],
   // 10D: the hidden lotus
@@ -138,15 +144,22 @@ export const GOALS: Goal[][] = [
   [
     { goal: 'Cross the ocean on the universe bubbles.', how: 'The bubbles rise and sink with a great slow breath. Step onto one when it is level with you, ride it, and step off on the far side.' },
     { goal: 'Make two sheet-worlds touch.', how: 'Stand at the control stone and hold E to push the two glowing sheets together along the 11th dimension until they touch.' },
-    { goal: 'Send your light down to all four worlds below.', how: 'Walk to each window (0D, 1D, 2D, 3D) and press SPACE.' },
+    { goal: 'Send your light down to all four worlds below.', how: 'Walk to each window (0D, 1D, 2D, 3D) and press SPACE. Look closely at the 3D window, and at the 0D one…' },
     { goal: 'Walk Ananta’s coil and light a lamp for every world you climbed.', how: 'Walk along the glowing coil. At each lamp press SPACE to remember that dimension. Light all of them.' },
     { goal: 'Bring hungry Nārada a ripe mango.', how: 'In each bubble, time runs at a different speed. Look into the three bubbles (SPACE). Find the one where time ran fastest and the mango is already ripe, take it (SPACE), and bring it to Nārada’s stone.' },
     { goal: 'Go home to where you began.', how: 'Walk into the centre of the ocean of light and hold SPACE.' },
   ],
 ];
 
+/** "YOU ARE …" for the stage in the form it is being played. */
+export function youAre(stage: number): string {
+  const b = formFor(stage) === 'being' ? beingForm(stage) : humanForm(stage);
+  return b?.youAre ?? YOU_ARE[stage] ?? '';
+}
+
 export function goalFor(stage: number, lock: number): Goal | null {
-  const g = GOALS[stage];
+  const b = formFor(stage) === 'being' ? beingForm(stage) : humanForm(stage);
+  const g = b ? b.goals : GOALS[stage];
   if (!g) return null;
   return g[Math.min(g.length - 1, Math.max(0, lock))] ?? null;
 }
