@@ -1,8 +1,16 @@
 import * as THREE from 'three';
 import type { InputState } from '../core/types';
 import { AbilityId, hopSeconds } from '../overworld/OverworldRules';
-import { BoonId } from '../overworld/Villagers';
-import type { AudioHooks, PowerKeys, SiddhiBody, SiddhiWorld } from './SiddhiWorld';
+import { BoonId, cooldown } from '../overworld/Villagers';
+import type { AudioHooks, FoldStop, PowerKeys, SiddhiBody, SiddhiWorld } from './SiddhiWorld';
+
+/** What the kit asks the world to show when a power acts (visuals live outside the kit for now). */
+export interface SiddhiFx {
+  /** A flash of light at `at` (a teleport leaving, a ray landing). Read it now: `at` is a scratch vector. */
+  flash(at: THREE.Vector2): void;
+  /** The second self now stands at `at`, or is gone (null). Read it now. */
+  twin(at: THREE.Vector2 | null): void;
+}
 
 /**
  * The hero's body and the siddhis, usable in any world that implements SiddhiWorld.
@@ -35,16 +43,28 @@ export class SiddhiKit {
   };
   abilities = new Set<AbilityId>();
   boons = new Set<BoonId>();
+  /** Page Fold: the tag of the last stop folded to (-1 = the first stop). Phowa leaves through it. */
+  lastFoldTag = -1;
   /** This frame's walking speed (hop and dive launch at least this fast). */
-  speed = 0;
+  private speed = 0;
+  private foldSpot = 0;
+  private trailT = 0;
+  private dashCooldown = 0;
+  private diveCooldown = 0;
+  private swapCooldown = 0;
+  private flyCooldown = 0;
+  private tayyCooldown = 0;
   private move = new THREE.Vector2();
   private next = new THREE.Vector2();
+  private aim = new THREE.Vector2();
+  private tmp = new THREE.Vector2();
 
   constructor(
     private root: THREE.Object3D,
     private audio: AudioHooks,
     private toast: (msg: string, s?: number) => void,
-    private world: SiddhiWorld
+    private world: SiddhiWorld,
+    private fx: SiddhiFx
   ) {}
 
   update(dt: number, input: InputState, keys: PowerKeys): void {
@@ -85,6 +105,183 @@ export class SiddhiKit {
     b.knock.multiplyScalar(Math.max(0, 1 - dt * 6));
     this.resolveMove(this.next.copy(b.pos).addScaledVector(b.vel, dt).addScaledVector(b.knock, dt));
     b.walkPhase += b.vel.length() * dt * 2.2;
+  }
+
+  /** The movement powers and the boon keys that move you. Call once a frame, after `update`. */
+  usePowers(dt: number, keys: PowerKeys): void {
+    const b = this.body;
+    if (keys.pressed('hop') && b.hopT < 0) {
+      b.hopT = 0;
+      b.vel.copy(b.facing).multiplyScalar(Math.max(this.speed, 6.5));
+      this.audio.playPulse(520, 0.08, 'sine');
+    }
+    if (keys.hit('KeyZ') && keys.pressed('size')) this.setSize(b.size === 'tiny' ? 'normal' : 'tiny');
+    if (keys.hit('KeyX') && keys.pressed('size')) this.setSize(b.size === 'giant' ? 'normal' : 'giant');
+    if (keys.pressed('blink')) this.blink();
+    if (keys.pressed('twin')) this.toggleTwin();
+    this.dashCooldown -= dt;
+    if (keys.pressed('dash') && this.dashCooldown <= 0 && b.hopT < 0) {
+      b.dashT = 0;
+      this.dashCooldown = cooldown(0.9, this.boons);
+      this.audio.playPulse(990, 0.07, 'triangle');
+    }
+    if (keys.pressed('fold')) this.pageFold();
+    this.trailT += dt;
+    if (this.trailT > 0.25) {
+      this.trailT = 0;
+      const p = b.trail.length >= 16 ? b.trail.shift()! : new THREE.Vector2();
+      b.trail.push(p.copy(b.pos));
+    }
+    if (keys.pressed('rewind')) this.rewind();
+    this.diveCooldown -= dt;
+    if (keys.pressed('bilocate')) this.bilocate();
+    if (keys.pressed('dive') && this.diveCooldown <= 0 && b.hopT < 0) {
+      b.diveT = 0;
+      this.diveCooldown = cooldown(1.6, this.boons);
+      b.vel.copy(b.facing).multiplyScalar(Math.max(this.speed, 6));
+      this.audio.playPulse(98, 0.12, 'triangle');
+    }
+    if (b.diveT >= 0) {
+      b.diveT += dt;
+      if (b.diveT > 1.0) b.diveT = -1;
+    }
+    this.swapCooldown -= dt;
+    this.flyCooldown -= dt;
+    this.tayyCooldown -= dt;
+    if (b.flyT > 0) {
+      b.flyT -= dt;
+      // never come down onto water you can't stand on
+      if (b.flyT <= 0 && this.world.isWater(b.pos.x, b.pos.y) && !this.abilities.has('lightness')) b.flyT = 0.2;
+    }
+    if (keys.boonPressed('parakaya') && this.swapCooldown <= 0) {
+      const here = this.tmp.copy(b.pos);
+      const was = this.world.swapNearest(here, 15);
+      if (was) {
+        b.pos.copy(was);
+        b.trail.length = 0;
+        this.swapCooldown = cooldown(5, this.boons);
+        this.fx.flash(here);
+        this.world.grace(1);
+        this.world.snapCamera();
+        this.audio.playPulse(392, 0.1, 'triangle');
+      } else this.toast('No doubt near enough to slip into.', 1.6);
+    }
+    if (keys.boonPressed('phowa')) this.world.travel(this.lastFoldTag);
+    if (keys.boonPressed('flight') && this.flyCooldown <= 0) {
+      b.flyT = 3;
+      this.flyCooldown = cooldown(6, this.boons);
+      this.audio.playPulse(784, 0.1, 'sine');
+    }
+    if (keys.boonPressed('tayy') && this.tayyCooldown <= 0) {
+      this.tayyCooldown = cooldown(10, this.boons);
+      this.fx.flash(b.pos);
+      b.pos.copy(this.world.tayyTarget());
+      b.vel.set(0, 0);
+      b.trail.length = 0;
+      this.world.snapCamera();
+      this.audio.playPulse(440, 0.1, 'triangle');
+      this.toast('The earth folded under your feet.', 1.8);
+    }
+  }
+
+  private setSize(s: 'normal' | 'tiny' | 'giant'): void {
+    this.body.size = s;
+    this.audio.playPulse(s === 'tiny' ? 880 : s === 'giant' ? 110 : 330, 0.1, 'sine');
+    // Growing next to a wall? Make room (giant pushes you out of walls via the normal move).
+    this.resolveMove(this.tmp.copy(this.body.pos));
+  }
+
+  /** Step ahead 3.6, then 3, then 2.4: the first spot you can stand on, through walls. */
+  private blink(): void {
+    const b = this.body;
+    for (const dist of [3.6, 3, 2.4]) {
+      const t = this.aim.copy(b.pos).addScaledVector(b.facing, dist);
+      if (!this.world.walkable(t.x, t.y, b)) continue;
+      this.fx.flash(b.pos);
+      b.pos.copy(t);
+      this.resolveMove(this.tmp.copy(b.pos), true);
+      b.trail.length = 0;
+      this.audio.playPulse(740, 0.12, 'sawtooth');
+      return;
+    }
+    this.audio.playErrorThud();
+  }
+
+  /** Back to the oldest place on your trail you can still stand. */
+  private rewind(): void {
+    const b = this.body;
+    const back = b.trail.find((p) => this.world.walkable(p.x, p.y, b));
+    if (!back) return;
+    this.fx.flash(b.pos);
+    b.pos.copy(back);
+    b.vel.set(0, 0);
+    b.trail.length = 0;
+    this.audio.playPulse(330, 0.1, 'sawtooth');
+  }
+
+  /** Page Fold: on to the next stop (with Bhuvana-jñāna, around every stop). */
+  private pageFold(): void {
+    const b = this.body;
+    const everywhere = this.boons.has('bhuvana');
+    const stops = this.world.foldStops(everywhere);
+    let to: FoldStop;
+    if (everywhere) {
+      if (stops.length === 0) return;
+      this.foldSpot = (this.foldSpot + 1) % stops.length;
+      to = stops[this.foldSpot];
+    } else {
+      if (stops.length < 2) return;
+      const at = stops.findIndex((s) => s.tag === this.lastFoldTag);
+      to = stops[(at + 1) % stops.length];
+      this.lastFoldTag = to.tag ?? this.lastFoldTag;
+    }
+    this.fx.flash(b.pos);
+    if (!everywhere && to.facing) {
+      if (to.fresh) this.reset(to.pos, to.facing);
+      else {
+        b.pos.copy(to.pos);
+        b.facing.copy(to.facing);
+      }
+    } else b.pos.copy(to.pos);
+    b.vel.set(0, 0);
+    b.trail.length = 0;
+    this.world.snapCamera();
+    this.audio.playPulse(587, 0.1, 'triangle');
+    this.toast(everywhere ? `Folded to ${to.label} (${this.foldSpot + 1}/${stops.length})` : `Folded to ${to.label}`, 1.8);
+  }
+
+  private toggleTwin(): void {
+    const b = this.body;
+    if (b.twinPos) {
+      b.twinPos = null;
+      this.fx.twin(null);
+      this.audio.playPulse(300, 0.08, 'sine');
+      return;
+    }
+    b.twinPos = b.pos.clone();
+    if (this.boons.has('illusory')) {
+      const ahead = this.aim.copy(b.pos).addScaledVector(b.facing, 6);
+      if (this.world.walkable(ahead.x, ahead.y, b)) b.twinPos.copy(ahead);
+    }
+    this.fx.twin(b.twinPos);
+    this.audio.playPulse(600, 0.1, 'sine');
+  }
+
+  /** Bilocation: trade places with your second self. */
+  private bilocate(): void {
+    const b = this.body;
+    if (!b.twinPos) {
+      this.toast('Leave your second self somewhere first (C).', 2);
+      return;
+    }
+    const here = this.tmp.copy(b.pos);
+    b.pos.copy(b.twinPos);
+    b.twinPos.copy(here);
+    this.fx.twin(b.twinPos);
+    this.fx.flash(here);
+    b.trail.length = 0;
+    this.world.snapCamera();
+    this.audio.playPulse(784, 0.1, 'sine');
   }
 
   /** Move from pos towards next, respecting the world's walls, water and solid things. */

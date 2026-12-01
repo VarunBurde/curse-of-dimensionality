@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { InputState, STAGE_CATALOG } from '../core/types';
-import { SiddhiKit } from '../siddhi/SiddhiKit';
+import { SiddhiKit, SiddhiFx } from '../siddhi/SiddhiKit';
 import type { AudioHooks, FoldStop, PowerKeys, SiddhiBody, SiddhiWorld } from '../siddhi/SiddhiWorld';
 
-export type { AudioHooks };
 import { GATE_NAMES, GATE_STAGES } from './OverworldRules';
+
+export type { AudioHooks };
 
 /** Each gate's look: its name, and the colour of the first world behind it. */
 const GATES = GATE_NAMES.map((n, i) => ({ ...n, accentHex: STAGE_CATALOG[GATE_STAGES[i][0]].accentHex }));
@@ -21,7 +22,6 @@ import {
   newArcadeState,
   TWELFTH,
   dimLabel,
-  nextFold,
   ringBlock,
   takeHit,
   treeBlooms,
@@ -466,11 +466,7 @@ export class Overworld {
   private duskMix = 0;
   private wardCooldown = 0;
   private wardGlow: THREE.Sprite;
-  private dashCooldown = 0;
-  /** Page Fold: where the last fold landed (-1 = the tree). */
-  private foldAt = -1;
   private zoomNow = 1;
-  private trailT = 0;
   private memories: { id: string; pos: THREE.Vector2; glow: THREE.Sprite; color: string; lines: string[]; ready: () => boolean }[] = [];
   private maunaCooldown = 0;
   // ---- villagers, shrines and the boons they give ----
@@ -486,23 +482,18 @@ export class Overworld {
   private selected = 0;
   private wishCooldown = 0;
   private allyCooldown = 0;
-  private swapCooldown = 0;
   private videhaCooldown = 0;
   private dreamCooldown = 0;
-  private flyCooldown = 0;
   private stopNext = false;
-  private foldSpot = 0;
   private glow: THREE.Sprite;
   private healT = 0;
   private rizqT = 0;
   private barakaT = 0;
   private fireCooldown = 0;
-  private tayyCooldown = 0;
   private refilled = new Map<object, number>();
   private temples: { id: string; pos: THREE.Vector2; lines: string[] }[] = [];
   private listeners: [EventTarget, string, EventListener][] = [];
   private bush: THREE.Group;
-  private diveCooldown = 0;
   private stillT = 0;
   private rainbowGlow: THREE.Sprite;
   private twelfthGate: THREE.Group | null = null;
@@ -642,7 +633,7 @@ export class Overworld {
     this.attract = attract;
     this.cleared = Math.max(0, Math.min(GATE_COUNT, cleared));
     Overworld.loadMemory();
-    this.kit = new SiddhiKit(this.root, this.cb.audio, (msg, s) => this.toast(msg, s), this.world);
+    this.kit = new SiddhiKit(this.root, this.cb.audio, (msg, s) => this.toast(msg, s), this.world, this.fx);
     this.abilities = abilitiesFor(this.cleared, Overworld.twelfthWalked);
     this.boons = boonsFrom(Overworld.helped, Overworld.shrinesFound);
     // Barriers you have already passed stay open
@@ -681,7 +672,7 @@ export class Overworld {
       // Step out of the shrine you just left, facing the tree
       this.kit.body.pos.copy(this.gateExit(fromGate));
       this.kit.body.facing.set(-GATE_POS[fromGate][0], -GATE_POS[fromGate][1]).normalize();
-      this.foldAt = fromGate;
+      this.kit.lastFoldTag = fromGate;
     }
     this.guidePos.set(this.kit.body.pos.x + 1, 2, this.kit.body.pos.y);
     this.cb.audio.setDimensionAmbience(3);
@@ -1687,17 +1678,10 @@ export class Overworld {
   private updateBoonKeys(dt: number, input: InputState): void {
     this.wishCooldown -= dt;
     this.allyCooldown -= dt;
-    this.swapCooldown -= dt;
     this.videhaCooldown -= dt;
     this.dreamCooldown -= dt;
-    this.flyCooldown -= dt;
     this.kit.body.videhaT = Math.max(0, this.kit.body.videhaT - dt);
     this.kit.body.dreamT = Math.max(0, this.kit.body.dreamT - dt);
-    if (this.kit.body.flyT > 0) {
-      this.kit.body.flyT -= dt;
-      // never come down onto water you can't stand on
-      if (this.kit.body.flyT <= 0 && this.isWater(this.kit.body.pos.x, this.kit.body.pos.y) && !this.has('lightness')) this.kit.body.flyT = 0.2;
-    }
     if (this.boonPressed(input, 'prakamya') && this.wishCooldown <= 0) {
       this.wishCooldown = cooldown(30, this.boons);
       for (let i = 0; i < 3; i++) this.dropPetal(this.kit.body.pos.x + Math.cos(i * 2.1) * 1.2, this.kit.body.pos.y + Math.sin(i * 2.1) * 1.2);
@@ -1711,45 +1695,13 @@ export class Overworld {
         this.toast('The doubt turns gold. It’s on your side now!', 2);
       } else this.toast('No doubt close enough to ask.', 1.6);
     }
-    if (this.boonPressed(input, 'parakaya') && this.swapCooldown <= 0) {
-      const here = this.kit.body.pos.clone();
-      const was = this.world.swapNearest(here, 15);
-      if (was) {
-        this.kit.body.pos.copy(was);
-        this.swapCooldown = cooldown(5, this.boons);
-        this.blinkFlash.position.set(here.x, 1, here.y);
-        this.blinkT = 0;
-        this.world.grace(1);
-        this.snapCamera();
-        this.cb.audio.playPulse(392, 0.1, 'triangle');
-      } else this.toast('No doubt near enough to slip into.', 1.6);
-    }
-    if (this.boonPressed(input, 'phowa')) this.world.travel(this.foldAt);
     if (this.boonPressed(input, 'videha') && this.videhaCooldown <= 0) {
       this.kit.body.videhaT = 8;
       this.videhaCooldown = cooldown(16, this.boons);
       this.toast('You let go of your body. The doubts can’t find you.', 2);
     }
-    if (this.boonPressed(input, 'flight') && this.flyCooldown <= 0) {
-      this.kit.body.flyT = 3;
-      this.flyCooldown = cooldown(6, this.boons);
-      this.cb.audio.playPulse(784, 0.1, 'sine');
-    }
     this.fireCooldown -= dt;
-    this.tayyCooldown -= dt;
     if (this.boonPressed(input, 'tejolesya') && this.fireCooldown <= 0) this.fireRay();
-    if (this.boonPressed(input, 'tayy') && this.tayyCooldown <= 0) {
-      this.tayyCooldown = cooldown(10, this.boons);
-      const o = this.world.tayyTarget();
-      this.blinkFlash.position.set(this.kit.body.pos.x, 1, this.kit.body.pos.y);
-      this.blinkT = 0;
-      this.kit.body.pos.copy(o);
-      this.kit.body.vel.set(0, 0);
-      this.kit.body.trail.length = 0;
-      this.snapCamera();
-      this.cb.audio.playPulse(440, 0.1, 'triangle');
-      this.toast('The earth folded under your feet.', 1.8);
-    }
     // slow healing gifts
     const hurt = this.world.hurt();
     this.healT = hurt && this.boons.has('ausadhi') ? this.healT + dt : 0;
@@ -1850,21 +1802,6 @@ export class Overworld {
 
   private pulseReach(): number {
     return this.boons.has('hastibala') ? 5.8 : 3.4;
-  }
-
-  /** Page Fold with Bhuvana-jñāna: every gate walked, every stone read and every shrine found is a stop. */
-  private foldEverywhere(): void {
-    const ok = this.world.foldStops(true);
-    this.foldSpot = (this.foldSpot + 1) % ok.length;
-    const to = ok[this.foldSpot];
-    this.blinkFlash.position.set(this.kit.body.pos.x, 1, this.kit.body.pos.y);
-    this.blinkT = 0;
-    this.kit.body.pos.copy(to.pos);
-    this.kit.body.vel.set(0, 0);
-    this.kit.body.trail.length = 0;
-    this.snapCamera();
-    this.cb.audio.playPulse(587, 0.1, 'triangle');
-    this.toast(`Folded to ${to.label} (${this.foldSpot + 1}/${ok.length})`, 1.8);
   }
 
   private clearOfLandmarks(x: number, z: number, margin: number): boolean {
@@ -2089,6 +2026,35 @@ export class Overworld {
     hit: (code) => this.hit(this.input, code),
   };
 
+  /** The kit's flashes and its second self, drawn here until the visuals move into the kit. */
+  private fx: SiddhiFx = {
+    flash: (at) => {
+      this.blinkFlash.position.set(at.x, 1, at.y);
+      this.blinkT = 0;
+    },
+    twin: (at) => {
+      if (!at) {
+        if (!this.twin) return;
+        this.root.remove(this.twin.root);
+        this.twin.root.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) {
+            m.geometry.dispose();
+            (m.material as THREE.Material).dispose();
+          }
+        });
+        this.twin = null;
+        return;
+      }
+      if (!this.twin) {
+        this.twin = buildHero(true);
+        this.twin.root.rotation.y = Math.atan2(this.kit.body.facing.x, this.kit.body.facing.y);
+        this.root.add(this.twin.root);
+      }
+      this.twin.root.position.set(at.x, 0, at.y);
+    },
+  };
+
   private world: SiddhiWorld = {
     walkable: (x, z, body) => this.walkable(x, z, body),
     isWater: (x, z) => this.isWater(x, z),
@@ -2198,7 +2164,7 @@ export class Overworld {
     },
     dropPetal: (x, z) => this.dropPetal(x, z),
     foldStops: (everywhere) => {
-      const stops: FoldStop[] = [{ label: 'the Nāga tree', pos: START.clone(), facing: START_FACING.clone(), tag: -1 }];
+      const stops: FoldStop[] = [{ label: 'the Nāga tree', pos: START.clone(), facing: START_FACING.clone(), tag: -1, fresh: true }];
       for (let i = 0; i < Math.min(this.cleared, GATE_COUNT); i++) {
         stops.push({ label: `${GATES[i].dimTag} · ${GATES[i].title}`, pos: this.gateExit(i), facing: new THREE.Vector2(-GATE_POS[i][0], -GATE_POS[i][1]).normalize(), tag: i });
       }
@@ -2541,7 +2507,6 @@ export class Overworld {
     this.input = input;
     this.kit.update(dt, input, this.keys);
     if (!this.kit.body.idle) this.idleT = 0;
-    const speed = this.kit.speed;
 
     // ---- the gate / tree in front of you takes SPACE first ----
     const near = this.nearInteractable();
@@ -2559,17 +2524,8 @@ export class Overworld {
     if (!spaceUsed && this.pressed(input, 'pulse') && this.pulseCooldown <= 0) this.firePulse();
     this.pulseCooldown -= dt;
     if (this.pressed(input, 'echo') && this.echoT < 0) this.fireEcho();
-    if (this.pressed(input, 'hop') && this.kit.body.hopT < 0) {
-      this.kit.body.hopT = 0;
-      this.kit.body.vel.copy(this.kit.body.facing).multiplyScalar(Math.max(speed, 6.5));
-      this.cb.audio.playPulse(520, 0.08, 'sine');
-    }
-    if (this.hit(input, 'KeyZ') && this.pressed(input, 'size')) this.setSize(this.kit.body.size === 'tiny' ? 'normal' : 'tiny');
-    if (this.hit(input, 'KeyX') && this.pressed(input, 'size')) this.setSize(this.kit.body.size === 'giant' ? 'normal' : 'giant');
-    if (this.pressed(input, 'blink')) this.fireBlink();
-    if (this.pressed(input, 'twin')) this.toggleTwin();
+    this.kit.usePowers(dt, this.keys);
     this.wardCooldown -= dt;
-    this.dashCooldown -= dt;
     this.kit.body.wardT = Math.max(0, this.kit.body.wardT - dt);
     if (this.pressed(input, 'ward') && this.wardCooldown <= 0) {
       this.kit.body.wardT = 4;
@@ -2577,26 +2533,11 @@ export class Overworld {
       this.cb.audio.playPulse(136.1, 0.2, 'sine'); // Om, the "earth year" tone
       this.toast('OMMMM… the doubts can’t touch you for a moment.', 2);
     }
-    if (this.pressed(input, 'dash') && this.dashCooldown <= 0 && this.kit.body.hopT < 0) {
-      this.kit.body.dashT = 0;
-      this.dashCooldown = cooldown(0.9, this.boons);
-      this.cb.audio.playPulse(990, 0.07, 'triangle');
-    }
-    if (this.pressed(input, 'fold')) this.pageFold();
     if (this.pressed(input, 'farsight')) {
       this.kit.body.farsight = !this.kit.body.farsight;
       this.cb.audio.playPulse(this.kit.body.farsight ? 660 : 440, 0.08, 'sine');
     }
-    this.trailT += dt;
-    if (this.trailT > 0.25) {
-      this.trailT = 0;
-      this.kit.body.trail.push(this.kit.body.pos.clone());
-      if (this.kit.body.trail.length > 16) this.kit.body.trail.shift();
-    }
-    if (this.pressed(input, 'rewind')) this.rewind();
-
     this.maunaCooldown -= dt;
-    this.diveCooldown -= dt;
     if (this.pressed(input, 'mauna') && this.maunaCooldown <= 0) {
       this.maunaCooldown = cooldown(10, this.boons);
       const n = this.world.mauna(this.kit.body.pos, 12);
@@ -2613,30 +2554,7 @@ export class Overworld {
       this.cb.audio.playPulse(this.kit.body.bushForm ? 280 : 420, 0.08, 'triangle');
       if (this.kit.body.bushForm) this.toast('You are a bush. (L to be Ajita again)', 2);
     }
-    if (this.pressed(input, 'bilocate')) {
-      if (this.twin && this.kit.body.twinPos) {
-        const here = this.kit.body.pos.clone();
-        this.kit.body.pos.copy(this.kit.body.twinPos);
-        this.kit.body.twinPos.copy(here);
-        this.twin.root.position.set(here.x, 0, here.y);
-        this.blinkFlash.position.set(here.x, 1, here.y);
-        this.blinkT = 0;
-        this.kit.body.trail.length = 0;
-        this.snapCamera();
-        this.cb.audio.playPulse(784, 0.1, 'sine');
-      } else this.toast('Leave your second self somewhere first (C).', 2);
-    }
     if (this.pressed(input, 'recall')) this.recall();
-    if (this.pressed(input, 'dive') && this.diveCooldown <= 0 && this.kit.body.hopT < 0) {
-      this.kit.body.diveT = 0;
-      this.diveCooldown = cooldown(1.6, this.boons);
-      this.kit.body.vel.copy(this.kit.body.facing).multiplyScalar(Math.max(speed, 6));
-      this.cb.audio.playPulse(98, 0.12, 'triangle');
-    }
-    if (this.kit.body.diveT >= 0) {
-      this.kit.body.diveT += dt;
-      if (this.kit.body.diveT > 1.0) this.kit.body.diveT = -1;
-    }
     // Samādhi: sit (0) and breathe, and the hearts come back one breath at a time
     if (this.pressed(input, 'samadhi')) {
       this.kit.body.sitting = !this.kit.body.sitting;
@@ -2705,35 +2623,6 @@ export class Overworld {
     this.world.echo(this.kit.body.pos, 10);
   }
 
-  private setSize(s: 'normal' | 'tiny' | 'giant'): void {
-    this.kit.body.size = s;
-    this.cb.audio.playPulse(s === 'tiny' ? 880 : s === 'giant' ? 110 : 330, 0.1, 'sine');
-    // Growing next to a wall? Make room (giant pushes you out of walls via the normal move).
-    this.kit.resolveMove(this.kit.body.pos.clone());
-  }
-
-  private pageFold(): void {
-    if (this.boons.has('bhuvana')) {
-      this.foldEverywhere();
-      return;
-    }
-    const to = nextFold(this.foldAt, this.cleared);
-    if (to === null) return;
-    this.foldAt = to;
-    this.blinkFlash.position.set(this.kit.body.pos.x, 1, this.kit.body.pos.y);
-    this.blinkT = 0;
-    if (to < 0) this.respawnAtStart();
-    else {
-      this.kit.body.pos.copy(this.gateExit(to));
-      this.kit.body.facing.set(-GATE_POS[to][0], -GATE_POS[to][1]).normalize();
-    }
-    this.kit.body.vel.set(0, 0);
-    this.kit.body.trail.length = 0;
-    this.snapCamera();
-    this.cb.audio.playPulse(587, 0.1, 'triangle');
-    this.toast(to < 0 ? 'Folded to the Nāga tree' : `Folded to ${GATES[to].dimTag} · ${GATES[to].title}`, 1.8);
-  }
-
   /** Past-life recall: Patra flies to the nearest stone or casket you haven't found yet. */
   private recall(): void {
     const found = this.world.recallTarget(this.kit.body.pos);
@@ -2763,58 +2652,6 @@ export class Overworld {
     for (const sh of this.shrines) if (!Overworld.shrinesFound.has(sh.boon) && (sh.guard !== 'all' || kaivalyaReady(this.boons))) consider(sh.pos.x, sh.pos.y);
     const b = best as THREE.Vector2 | null;
     return b ? { pos: b, dist: bestD } : null;
-  }
-
-  private rewind(): void {
-    const back = this.kit.body.trail.find((p) => this.walkable(p.x, p.y));
-    if (!back) return;
-    this.blinkFlash.position.set(this.kit.body.pos.x, 1, this.kit.body.pos.y);
-    this.blinkT = 0;
-    this.kit.body.pos.copy(back);
-    this.kit.body.vel.set(0, 0);
-    this.kit.body.trail.length = 0;
-    this.cb.audio.playPulse(330, 0.1, 'sawtooth');
-  }
-
-  private fireBlink(): void {
-    for (const dist of [3.6, 3, 2.4]) {
-      const t = this.kit.body.pos.clone().addScaledVector(this.kit.body.facing, dist);
-      if (!this.walkable(t.x, t.y)) continue;
-      this.blinkFlash.position.set(this.kit.body.pos.x, 1, this.kit.body.pos.y);
-      this.blinkT = 0;
-      this.kit.body.pos.copy(t);
-      this.kit.resolveMove(this.kit.body.pos.clone(), true);
-      this.cb.audio.playPulse(740, 0.12, 'sawtooth');
-      return;
-    }
-    this.cb.audio.playErrorThud();
-  }
-
-  private toggleTwin(): void {
-    if (this.twin) {
-      this.root.remove(this.twin.root);
-      this.twin.root.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) {
-          m.geometry.dispose();
-          (m.material as THREE.Material).dispose();
-        }
-      });
-      this.twin = null;
-      this.kit.body.twinPos = null;
-      this.cb.audio.playPulse(300, 0.08, 'sine');
-      return;
-    }
-    this.twin = buildHero(true);
-    this.kit.body.twinPos = this.kit.body.pos.clone();
-    if (this.boons.has('illusory')) {
-      const ahead = this.kit.body.pos.clone().addScaledVector(this.kit.body.facing, 6);
-      if (this.walkable(ahead.x, ahead.y)) this.kit.body.twinPos.copy(ahead);
-    }
-    this.twin.root.position.set(this.kit.body.twinPos.x, 0, this.kit.body.twinPos.y);
-    this.twin.root.rotation.y = Math.atan2(this.kit.body.facing.x, this.kit.body.facing.y);
-    this.root.add(this.twin.root);
-    this.cb.audio.playPulse(600, 0.1, 'sine');
   }
 
   private updatePlates(): void {

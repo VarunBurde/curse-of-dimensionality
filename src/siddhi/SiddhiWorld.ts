@@ -40,6 +40,8 @@ export interface FoldStop {
   facing?: THREE.Vector2;
   label: string;
   tag?: number;
+  /** Landing here is a fresh start (size, flight, dive and the rest are cleared). */
+  fresh?: boolean;
 }
 
 export interface PowerKeys {
@@ -57,7 +59,7 @@ export interface SiddhiWorld {
    * `ignoreWalls` (W-Blink) lets the hero through walls, but not trunks or boulders.
    */
   collide(prev: THREE.Vector2, next: THREE.Vector2, body: SiddhiBody, radius: number, ignoreWalls?: boolean): void;
-  /** Walked into water you can't stand on (hint). */
+  /** Walked into water you can't stand on (hint). `at` is a scratch vector: don't keep it. */
   waterBlocked(at: THREE.Vector2): void;
   /** Extra speed multiplier from the place you stand (e.g. a path). */
   groundSpeed(at: THREE.Vector2): number;
