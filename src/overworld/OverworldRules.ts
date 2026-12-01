@@ -119,6 +119,36 @@ export const GATE_BARRIERS: { kind: BarrierKind; needs: AbilityId | null }[] = [
 
 export const GATE_COUNT = GATE_BARRIERS.length;
 
+/**
+ * The twelve stages behind the eight gates: the higher worlds share a gate, as they once shared a
+ * shrine. Walking a gate plays its stages in order, then brings you back to the island.
+ */
+export const GATE_STAGES: number[][] = [[0], [1], [2], [3], [4], [5, 6], [7, 8, 9], [10, 11]];
+
+/** Label and title shown on each gate. */
+export const GATE_NAMES: { dimTag: string; title: string }[] = [
+  { dimTag: '0D', title: 'BINDU · THE SPARK' },
+  { dimTag: '1D', title: 'THE THREAD OF ANANTA' },
+  { dimTag: '2D', title: 'FLATLAND · THREE STRIDES' },
+  { dimTag: '3D', title: 'THE MONOLITH' },
+  { dimTag: '4D', title: 'THE TESSERACT' },
+  { dimTag: '5D–6D', title: 'BRAHMĀ’S LOOM' },
+  { dimTag: '7D–9D', title: 'TRIPATHAGĀ · THE LAW-FOLD' },
+  { dimTag: '10D–11D', title: 'THE BREATH' },
+];
+
+/** The gate whose world holds this stage. */
+export function gateOfStage(stage: number): number {
+  const g = GATE_STAGES.findIndex((stages) => stages.includes(stage));
+  return g < 0 ? GATE_COUNT - 1 : g;
+}
+
+/** Is this the last stage behind its gate (finishing it walks you back to the island)? */
+export function endsGate(stage: number): boolean {
+  const stages = GATE_STAGES[gateOfStage(stage)];
+  return stages[stages.length - 1] === stage;
+}
+
 /** Abilities Ajita has after clearing `cleared` shrines (12D's only after the secret gate) (shrines are cleared in order). */
 export function abilitiesFor(cleared: number, walkedTwelfth = false): Set<AbilityId> {
   // 12D's powers need the twelfth gate walked AND this run's tree in flower (a new run starts small again)

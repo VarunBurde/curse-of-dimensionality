@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TARA_RHYTHM } from '../core/TaraStory';
 import {
   ChamberContext,
   ChamberController,
@@ -30,6 +31,32 @@ export class Chamber0D_Singularity implements ChamberController {
   private breakoutTimer = 0;
   private hintIntensity = 0;
 
+  // Lock III: Nārada's rhythm. He plays a pattern; the spark answers it with SPACE.
+  /** The last one is Tārā's clapping rhythm, sent down from 11D by your own light (you'll find out). */
+  private static readonly PATTERNS = [
+    [0, 0.55, 1.1],
+    [0, 0.4, 0.8, 1.6],
+    TARA_RHYTHM,
+  ];
+  private rhythmRound = 0;
+  private rhythmPhase: 'listen' | 'answer' = 'listen';
+  private rhythmStart = 0;
+  private rhythmPlayed = 0;
+  private rhythmTaps: number[] = [];
+
+  // Lock IV: tune your note to Nārada's (two nearly-equal notes wobble: "beats")
+  private static readonly TUNE_STARTS = [0.72, 1.33];
+  private tuneRound = 0;
+  private myNote = 0.72;
+  private tuneHold = 0;
+  private toneClock = 0;
+
+  // Lock V: two waves cancel when exactly opposite (shift your wave's timing with A / D)
+  private static readonly CANCEL_STARTS = [0.6, 4.6];
+  private cancelRound = 0;
+  private myPhase = 0.6;
+  private calmHold = 0;
+
   enter(ctx: ChamberContext): void {
     this.ctx = ctx;
     this.root = new THREE.Group();
@@ -41,6 +68,18 @@ export class Chamber0D_Singularity implements ChamberController {
     this.breakoutTimer = 0;
     this.pulseFlash = 0;
     this.hintIntensity = 0;
+    this.rhythmRound = 0;
+    this.rhythmPhase = 'listen';
+    this.rhythmStart = -1;
+    this.rhythmPlayed = 0;
+    this.rhythmTaps = [];
+    this.tuneRound = 0;
+    this.myNote = Chamber0D_Singularity.TUNE_STARTS[0];
+    this.tuneHold = 0;
+    this.toneClock = 0;
+    this.cancelRound = 0;
+    this.myPhase = Chamber0D_Singularity.CANCEL_STARTS[0];
+    this.calmHold = 0;
 
     ctx.camera.position.set(0, 0, 8);
     ctx.camera.lookAt(0, 0, 0);
@@ -119,6 +158,19 @@ export class Chamber0D_Singularity implements ChamberController {
       this.warmCharge = 0;
     }
     if (this.lockIndex === 2) {
+      this.rhythmPhase = 'listen';
+      this.rhythmStart = -1;
+      this.rhythmTaps = [];
+    }
+    if (this.lockIndex === 3) {
+      this.myNote = Chamber0D_Singularity.TUNE_STARTS[Math.min(1, this.tuneRound)];
+      this.tuneHold = 0;
+    }
+    if (this.lockIndex === 4) {
+      this.myPhase = Chamber0D_Singularity.CANCEL_STARTS[Math.min(1, this.cancelRound)];
+      this.calmHold = 0;
+    }
+    if (this.lockIndex === 5) {
       this.ruptureProgress = 0;
       this.breakoutTimer = 0;
     }
@@ -132,6 +184,15 @@ export class Chamber0D_Singularity implements ChamberController {
     }
     if (this.lockIndex === 1) {
       return 'INTUITION: Hold A during Cold Cyan troughs (−X) and D during Warm Gold crests (+X).';
+    }
+    if (this.lockIndex === 4) {
+      return 'HINT: Watch how hard the ring shakes. Hold A or D to slide your wave. If the shaking gets bigger, go the other way. When the ring is almost still, let go and wait.';
+    }
+    if (this.lockIndex === 3) {
+      return 'HINT: Listen to the wobble (wah-wah-wah). Hold A to slide your note down or D to slide it up. If the wobble gets FASTER, go the other way. When it stops, hold still.';
+    }
+    if (this.lockIndex === 2) {
+      return 'HINT: First just listen: Nārada plays a few beats and the ring flashes with each one. When the ring turns green (“YOUR TURN”), tap SPACE with the same rhythm: the same gaps between beats.';
     }
     return 'INTUITION: Hold A and D simultaneously until opposing forces rip your 0D point into a 1D line.';
   }
@@ -238,10 +299,168 @@ export class Chamber0D_Singularity implements ChamberController {
 
       if (this.coldCharge >= 1 && this.warmCharge >= 1) {
         this.lockIndex = 2;
+        this.rhythmStart = -1;
         this.ctx.audio.playLockChime(2);
         this.ctx.notifyLockSolved(1);
-        this.ctx.notifyCenterToast('BOTH POLES TRAPPED · HOLD [A] + [D] TO RUPTURE 0D', 2.4);
+        this.ctx.notifyCenterToast('BOTH TIDES FELT · NOW LISTEN TO NĀRADA’S RHYTHM', 2.4);
       }
+    } else if (this.lockIndex === 2) {
+      // Lock III: listen to a rhythm, then answer it (a point has no size, but it has "before" and "after")
+      const pattern = Chamber0D_Singularity.PATTERNS[Math.min(2, this.rhythmRound)];
+      const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
+      if (this.rhythmStart < 0) {
+        this.rhythmStart = elapsed + 1.2;
+        this.rhythmPlayed = 0;
+        this.rhythmPhase = 'listen';
+        this.rhythmTaps = [];
+      }
+      let flash = 0;
+      if (this.rhythmPhase === 'listen') {
+        const t = elapsed - this.rhythmStart;
+        while (this.rhythmPlayed < pattern.length && t >= pattern[this.rhythmPlayed]) {
+          this.ctx.audio.playPulse(392 + this.rhythmPlayed * 66, 0.22, 'triangle');
+          this.pulseFlash = 0.55;
+          this.rhythmPlayed += 1;
+        }
+        if (this.rhythmPlayed > 0) flash = Math.max(0, 1 - (t - pattern[this.rhythmPlayed - 1]) * 4);
+        if (t > pattern[pattern.length - 1] + 0.9) {
+          this.rhythmPhase = 'answer';
+          this.rhythmStart = elapsed;
+          this.rhythmTaps = [];
+          this.ctx.audio.playPulse(660, 0.08, 'sine');
+        }
+        ringMat.color.setHex(0xffe082);
+        centerPrompt = this.rhythmPlayed === 0 ? 'LISTEN…' : `LISTEN… ${this.rhythmPlayed} / ${pattern.length}`;
+      } else {
+        if (input.justPressed.has('Space')) {
+          this.rhythmTaps.push(elapsed);
+          this.pulseFlash = 0.45;
+          this.ctx.audio.playPulse(392 + (this.rhythmTaps.length - 1) * 66, 0.22, 'triangle');
+          if (this.rhythmTaps.length >= pattern.length) {
+            const t0 = this.rhythmTaps[0];
+            let ok = true;
+            for (let i = 1; i < pattern.length; i++) {
+              const want = pattern[i] - pattern[i - 1];
+              const got = this.rhythmTaps[i] - this.rhythmTaps[i - 1];
+              if (Math.abs(got - want) > Math.max(0.2, want * 0.38)) ok = false;
+            }
+            void t0;
+            if (ok) {
+              this.rhythmRound += 1;
+              this.ctx.audio.playPulse(784, 0.2, 'sine');
+              this.ctx.notifyCenterToast(`RHYTHM ${this.rhythmRound} / 3 · NĀRADA NODS`, 1.4);
+              if (this.rhythmRound >= 3) {
+                this.lockIndex = 3;
+                this.myNote = Chamber0D_Singularity.TUNE_STARTS[0];
+                this.tuneHold = 0;
+                this.ctx.audio.playLockChime(2);
+                this.ctx.notifyLockSolved(2);
+                this.ctx.notifyCenterToast('YOU KEPT HIS RHYTHM · NOW, MATCH HIS NOTE', 2.4);
+              }
+            } else {
+              this.ctx.audio.playErrorThud();
+              this.ctx.notifyCenterToast('NOT QUITE THE SAME GAPS · LISTEN AGAIN', 1.6);
+            }
+            this.rhythmStart = elapsed + 1.0;
+            this.rhythmPhase = 'listen';
+            this.rhythmPlayed = 0;
+            this.rhythmTaps = [];
+            // Count the gap before the next listening round from "now"
+            this.rhythmStart = elapsed + 1.0;
+          }
+        }
+        // Too long without finishing: listen again
+        const last = this.rhythmTaps.length ? this.rhythmTaps[this.rhythmTaps.length - 1] : this.rhythmStart;
+        if (this.rhythmPhase === 'answer' && elapsed - last > 4) {
+          this.rhythmStart = elapsed + 0.6;
+          this.rhythmPhase = 'listen';
+          this.rhythmPlayed = 0;
+          this.rhythmTaps = [];
+        }
+        ringMat.color.setHex(0x4ade80);
+        flash = Math.max(0.5, this.pulseFlash);
+        centerPrompt = `YOUR TURN · TAP [SPACE] ${this.rhythmTaps.length} / ${pattern.length}`;
+      }
+      ringMat.opacity = 0.35 + flash * 0.6;
+      this.ringMesh.scale.setScalar(0.9 + flash * 0.5);
+      metricText = `NĀRADA’S RHYTHM · ROUND ${Math.min(3, this.rhythmRound + 1)} / 3 · ${pattern.length} BEATS\nA point has no size, but it can feel “before” and “after”.`;
+      strain = 0.1 + flash * 0.2;
+    } else if (this.lockIndex === 3) {
+      // Lock IV: two notes that are nearly the same wobble ("beats"); in tune, the wobble stops
+      const down = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
+      const up = input.keys.has('KeyD') || input.keys.has('ArrowRight');
+      if (down !== up) this.myNote = Math.max(0.5, Math.min(1.6, this.myNote + (up ? 1 : -1) * 0.22 * dt));
+      const diff = this.myNote - 1;
+      const beat = Math.abs(diff) * 7; // wobbles per second
+      const inTune = Math.abs(diff) < 0.018;
+      this.tuneHold = inTune ? this.tuneHold + dt : Math.max(0, this.tuneHold - dt * 2);
+      // Play both notes together, again and again, so the wobble can be heard
+      this.toneClock -= dt;
+      if (this.toneClock <= 0) {
+        this.toneClock = 1.15;
+        this.ctx.audio.playTwoTones(264, 264 * this.myNote, 1.2, 0.1);
+      }
+      const wob = inTune ? 0 : Math.sin(elapsed * Math.PI * 2 * Math.min(beat, 9));
+      const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
+      ringMat.color.setHex(inTune ? 0x4ade80 : Math.abs(diff) < 0.08 ? 0xfacc15 : 0xf472b6);
+      ringMat.opacity = 0.55 + 0.35 * Math.abs(wob);
+      this.ringMesh.scale.setScalar(1 + wob * Math.min(0.35, Math.abs(diff) * 1.2));
+      this.backdropMat.uniforms.uWaveSignal.value = wob * 0.6;
+      if (this.tuneHold >= 1.4) {
+        this.tuneRound += 1;
+        this.tuneHold = 0;
+        this.ctx.audio.playPulse(528, 0.24, 'sine');
+        if (this.tuneRound >= 2) {
+          this.lockIndex = 4;
+          this.myPhase = Chamber0D_Singularity.CANCEL_STARTS[0];
+          this.calmHold = 0;
+          this.ctx.audio.playLockChime(2);
+          this.ctx.notifyLockSolved(3);
+          this.ctx.notifyCenterToast('ONE NOTE, PERFECTLY TOGETHER · NOW, MAKE THE SHAKING STOP', 2.6);
+        } else {
+          this.myNote = Chamber0D_Singularity.TUNE_STARTS[1];
+          this.ctx.notifyCenterToast('IN TUNE! NOW HIS NOTE IS BELOW YOURS · 1 / 2', 2.0);
+        }
+      }
+      const bar = Math.round(Math.min(1, beat / 3) * 10);
+      metricText = `MATCH NĀRADA’S NOTE · ${Math.min(2, this.tuneRound + 1)} / 2\nWOBBLE ${'▮'.repeat(bar)}${'▯'.repeat(10 - bar)} ${inTune ? 'STILL · IN TUNE!' : beat > 1.2 ? 'FAST' : 'SLOW'}`;
+      centerPrompt = inTune
+        ? `IN TUNE · HOLD STILL… ${Math.round((this.tuneHold / 1.4) * 100)}%`
+        : 'HOLD [A] (LOWER) OR [D] (HIGHER) UNTIL THE WOBBLE STOPS';
+      strain = 0.1 + Math.min(0.3, Math.abs(diff));
+    } else if (this.lockIndex === 4) {
+      // Lock V: the incoming wave plus yours. Exactly opposite (half a wave apart): they cancel.
+      const earlier = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
+      const later = input.keys.has('KeyD') || input.keys.has('ArrowRight');
+      if (earlier !== later) this.myPhase = (this.myPhase + (later ? 1 : -1) * 0.9 * dt + Math.PI * 2) % (Math.PI * 2);
+      const amp = Math.abs(Math.cos(this.myPhase / 2)); // 1 = waves add up, 0 = they cancel
+      const calm = amp < 0.07;
+      this.calmHold = calm ? this.calmHold + dt : Math.max(0, this.calmHold - dt * 2);
+      const shake = Math.sin(elapsed * 9) * amp;
+      const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
+      ringMat.color.setHex(calm ? 0x4ade80 : amp < 0.35 ? 0xfacc15 : 0xf472b6);
+      ringMat.opacity = 0.5 + 0.4 * amp;
+      this.ringMesh.scale.setScalar(1 + shake * 0.45);
+      this.backdropMat.uniforms.uWaveSignal.value = shake;
+      this.pulseFlash = Math.max(this.pulseFlash, amp * 0.25);
+      if (this.calmHold >= 1.4) {
+        this.cancelRound += 1;
+        this.calmHold = 0;
+        this.ctx.audio.playPulse(660, 0.18, 'sine');
+        if (this.cancelRound >= 2) {
+          this.lockIndex = 5;
+          this.ctx.audio.playLockChime(2);
+          this.ctx.notifyLockSolved(4);
+          this.ctx.notifyCenterToast('PERFECT STILLNESS · HOLD [A] + [D] TO TEAR INTO 1D', 2.6);
+        } else {
+          this.myPhase = Chamber0D_Singularity.CANCEL_STARTS[1];
+          this.ctx.notifyCenterToast('STILL! THE WAVE CHANGED · DO IT ONCE MORE · 1 / 2', 2.0);
+        }
+      }
+      const bar = Math.round(amp * 10);
+      metricText = `MAKE THE SHAKING STOP · ${Math.min(2, this.cancelRound + 1)} / 2\nSHAKING ${'▮'.repeat(bar)}${'▯'.repeat(10 - bar)} ${calm ? 'STILL!' : amp > 0.7 ? 'THE WAVES ADD UP' : 'GETTING CALMER'}`;
+      centerPrompt = calm ? `STILL · HOLD IT… ${Math.round((this.calmHold / 1.4) * 100)}%` : 'HOLD [A] (EARLIER) OR [D] (LATER) UNTIL THE RING STOPS SHAKING';
+      strain = 0.1 + amp * 0.3;
     } else {
       // Lock 3: Hold A + D simultaneously to rip 0D point into 1D line
       const holdingA = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
@@ -255,7 +474,7 @@ export class Chamber0D_Singularity implements ChamberController {
         this.backdropMat.uniforms.uStretch.value = 1;
         if (this.breakoutTimer >= 1.25) {
           return {
-            lockIndex: 2,
+            lockIndex: 5,
             completed: true,
             strainLevel: 1,
             warpPulse: 1,
@@ -281,7 +500,7 @@ export class Chamber0D_Singularity implements ChamberController {
         if (this.ruptureProgress >= 1) {
           this.breakoutTimer = 0.001;
           this.ctx.audio.playBreakoutRiser(0);
-          this.ctx.notifyLockSolved(2);
+          this.ctx.notifyLockSolved(5);
           this.ctx.notifyCenterToast('SYMMETRY BROKEN · AXIS +X BORN', 1.4);
         }
       }
@@ -303,7 +522,7 @@ export class Chamber0D_Singularity implements ChamberController {
 
   /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
   private applyTeamLock(target: number): void {
-    while (this.lockIndex < Math.min(2, target)) {
+    while (this.lockIndex < Math.min(5, target)) {
       this.lockIndex += 1;
       this.onTeamLock(this.lockIndex);
     }
@@ -320,6 +539,11 @@ export class Chamber0D_Singularity implements ChamberController {
       { key: 'harmonicHits', kind: 'max', get: () => this.harmonicHits, set: (v) => (this.harmonicHits = v as number) },
       { key: 'coldCharge', kind: 'max', get: () => this.coldCharge, set: (v) => (this.coldCharge = v as number) },
       { key: 'warmCharge', kind: 'max', get: () => this.warmCharge, set: (v) => (this.warmCharge = v as number) },
+      { key: 'cancelRound', kind: 'max', get: () => this.cancelRound, set: (v) => (this.cancelRound = Math.max(this.cancelRound, v as number)) },
+      { key: 'myPhase', kind: 'any', get: () => Math.round(this.myPhase * 1000) / 1000, set: (v) => (this.myPhase = v as number) },
+      { key: 'tuneRound', kind: 'max', get: () => this.tuneRound, set: (v) => (this.tuneRound = Math.max(this.tuneRound, v as number)) },
+      { key: 'myNote', kind: 'any', get: () => Math.round(this.myNote * 1000) / 1000, set: (v) => (this.myNote = v as number) },
+      { key: 'rhythmRound', kind: 'max', get: () => this.rhythmRound, set: (v) => (this.rhythmRound = Math.max(this.rhythmRound, v as number)) },
     ];
   }
 

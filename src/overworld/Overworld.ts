@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { AudioHooks, InputState, STAGE_CATALOG } from '../core/types';
+import { GATE_NAMES, GATE_STAGES } from './OverworldRules';
+
+/** Each gate's look: its name, and the colour of the first world behind it. */
+const GATES = GATE_NAMES.map((n, i) => ({ ...n, accentHex: STAGE_CATALOG[GATE_STAGES[i][0]].accentHex }));
 import { getBrowserStorage } from '../core/ProgressStore';
 import {
   ABILITIES,
@@ -1069,7 +1073,7 @@ export class Overworld {
 
   private buildGates(): void {
     GATE_POS.forEach(([x, z], i) => {
-      const meta = STAGE_CATALOG[i];
+      const meta = GATES[i];
       const accent = new THREE.Color(meta.accentHex);
       const state = gateState(i, this.cleared);
       const sealed = state === 'sealed';
@@ -1349,7 +1353,7 @@ export class Overworld {
       this.trunks.push({ x, z, r: 0.6 });
       this.memories.push({ id, pos: new THREE.Vector2(x, z), glow, color, lines, ready });
     };
-    MEMORY_POS.forEach(([x, z], i) => add(`world${i}`, x, z, STAGE_CATALOG[i].accentHex, stoneMat, MEMORY_STONES[i], () => this.cleared > i));
+    MEMORY_POS.forEach(([x, z], i) => add(`world${i}`, x, z, GATES[i].accentHex, stoneMat, MEMORY_STONES[i], () => this.cleared > i));
     SAINT_STONES.forEach((st, i) => {
       const [x, z] = SAINT_POS[i];
       add(`saint${i}`, x, z, '#ffd27a', saintMat, st.lines, () => this.abilities.has(st.power as AbilityId));
@@ -1491,7 +1495,7 @@ export class Overworld {
           const need = abilityInfo(v.needs);
           const hint = this.has(v.needs)
             ? `Patra: “You can do this one! Your ${need.name}${need.key ? ` (${need.key})` : ''} would help.”`
-            : `Patra: “That needs ${need.name}. You’ll find it in the ${dimLabel(need.fromStage, STAGE_CATALOG.map((m) => m.dimTag))} world.”`;
+            : `Patra: “That needs ${need.name}. You’ll find it in the ${dimLabel(need.fromStage, GATES.map((m) => m.dimTag))} world.”`;
           this.cb.say([...v.problem, hint]);
         }
       } else if (this.nearVillager === v.id && d > 6) this.nearVillager = null;
@@ -1878,7 +1882,7 @@ export class Overworld {
   /** Page Fold with Bhuvana-jñāna: every gate walked, every stone read and every shrine found is a stop. */
   private foldEverywhere(): void {
     const spots: { name: string; p: THREE.Vector2 }[] = [{ name: 'the Nāga tree', p: START.clone() }];
-    for (let i = 0; i < Math.min(this.cleared, GATE_COUNT); i++) spots.push({ name: `${STAGE_CATALOG[i].dimTag} · ${STAGE_CATALOG[i].title}`, p: this.gateExit(i) });
+    for (let i = 0; i < Math.min(this.cleared, GATE_COUNT); i++) spots.push({ name: `${GATES[i].dimTag} · ${GATES[i].title}`, p: this.gateExit(i) });
     const stepToward = (p: THREE.Vector2) => p.clone().add(new THREE.Vector2(-p.x, -p.y).normalize().multiplyScalar(2.4));
     for (const m of this.memories) if (Overworld.memorySaid.has(m.id)) spots.push({ name: 'a memory stone', p: stepToward(m.pos) });
     for (const sh of this.shrines) if (Overworld.shrinesFound.has(sh.boon)) spots.push({ name: `the shrine of ${boonInfo(sh.boon).name}`, p: stepToward(sh.pos) });
@@ -2303,7 +2307,7 @@ export class Overworld {
     // gates
     GATE_POS.forEach(([x, z], i) => {
       const st = gateState(i, this.cleared);
-      const col = st === 'sealed' ? '#6b6b78' : st === 'cleared' ? '#ff9ac8' : STAGE_CATALOG[i].accentHex;
+      const col = st === 'sealed' ? '#6b6b78' : st === 'cleared' ? '#ff9ac8' : GATES[i].accentHex;
       g.fillStyle = col;
       g.strokeStyle = '#10142a';
       g.lineWidth = 2;
@@ -2711,7 +2715,7 @@ export class Overworld {
     this.trail.length = 0;
     this.snapCamera();
     this.cb.audio.playPulse(587, 0.1, 'triangle');
-    this.toast(to < 0 ? 'Folded to the Nāga tree' : `Folded to ${STAGE_CATALOG[to].dimTag} · ${STAGE_CATALOG[to].title}`, 1.8);
+    this.toast(to < 0 ? 'Folded to the Nāga tree' : `Folded to ${GATES[to].dimTag} · ${GATES[to].title}`, 1.8);
   }
 
   /** Past-life recall: Patra flies to the nearest stone or casket you haven't found yet. */
@@ -3165,7 +3169,7 @@ export class Overworld {
     if (near === 'tree') prompt = '<kbd>SPACE</kbd> SIT BENEATH THE NĀGA TREE';
     else if (near === 'twelfth') prompt = '<kbd>SPACE</kbd> STEP INTO THE TWELFTH DIRECTION';
     else if (near !== null) {
-      const meta = STAGE_CATALOG[near];
+      const meta = GATES[near];
       const again = gateState(near, this.cleared) === 'cleared' ? ' AGAIN' : '';
       prompt = `<kbd>SPACE</kbd> ENTER ${meta.dimTag}${again} · ${meta.title}`;
     }
@@ -3184,7 +3188,7 @@ export class Overworld {
     this.promptEl.classList.toggle('hidden', !prompt);
     const picks = this.pickList();
     const sel = picks[this.selected] ?? '';
-    const tags = STAGE_CATALOG.map((m) => m.dimTag);
+    const tags = GATES.map((m) => m.dimTag);
     this.abilitiesEl.innerHTML = ABILITIES.map((a) => {
       const got = this.has(a.id);
       const on = (a.id === 'size' && this.size !== 'normal') || (a.id === 'timefold' && this.dusk) || (a.id === 'twin' && !!this.twin) || (a.id === 'farsight' && this.farsight) || (a.id === 'ward' && this.wardT > 0) || (a.id === 'kamarupa' && this.bushForm) || (a.id === 'samadhi' && this.sitting);

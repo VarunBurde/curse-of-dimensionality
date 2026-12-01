@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { blockedKeys, jobsFor } from '../src/core/Roles';
+import { blockedKeys, jobInfo, jobsFor } from '../src/core/Roles';
+import { STAGE_CATALOG } from '../src/core/types';
 
 describe('Co-op jobs: everyone has a different power', () => {
   it('3 players each get a different job, rotating every stage', () => {
-    for (let stage = 0; stage < 8; stage++) {
+    for (let stage = 0; stage < STAGE_CATALOG.length; stage++) {
       const all = [0, 1, 2].map((slot) => jobsFor(stage, slot, 3)[0]);
       expect(new Set(all).size).toBe(3);
     }
@@ -11,7 +12,7 @@ describe('Co-op jobs: everyone has a different power', () => {
   });
 
   it('2 players split all three powers between them', () => {
-    for (let stage = 0; stage < 8; stage++) {
+    for (let stage = 0; stage < STAGE_CATALOG.length; stage++) {
       const a = jobsFor(stage, 0, 2);
       const b = jobsFor(stage, 1, 2);
       expect([...a, ...b].sort()).toEqual([0, 1, 2]);
@@ -48,5 +49,14 @@ describe('Co-op parts: everyone gets their own share of a team puzzle', () => {
     expect(myPartsLabel(3, team(0, 2), 'mirror')).toBe('the 2 GOLD mirrors');
     expect(myPartsLabel(3, team(1, 2), 'mirror')).toBe('the CYAN mirror');
     expect(myPartsLabel(3, team(0, 1), 'mirror')).toBe('all the mirrors');
+  });
+
+  it('in the human-scale worlds (5D+) nobody\'s keys are blocked: every human has every power', () => {
+    for (let stage = 5; stage < STAGE_CATALOG.length; stage++) {
+      for (let slot = 0; slot < 3; slot++) {
+        expect(blockedKeys(stage, jobsFor(stage, slot, 3), 3, 0).size).toBe(0);
+      }
+      for (let j = 0; j < 3; j++) expect(jobInfo(stage, j).title.length).toBeGreaterThan(2);
+    }
   });
 });

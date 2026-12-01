@@ -3,13 +3,15 @@ import { STAGE_CATALOG } from '../src/core/types';
 import { StageDirector } from '../src/core/StageDirector';
 
 describe('StageDirector, Speedrun Par Splits & Ghost-Echo HintSystem', () => {
-  it('covers the full 0D -> 11D -> 0D journey: a speedrun under 25:00, a first play of 45+ minutes', () => {
-    expect(STAGE_CATALOG).toHaveLength(8);
-    expect(STAGE_CATALOG[0].dimTag).toBe('0D');
-    expect(STAGE_CATALOG[7].dimTag).toBe('10D–11D');
+  it('covers the full 0D -> 11D -> 0D journey, one stage per dimension: a speedrun under 40:00, a first play of 45+ minutes', () => {
+    expect(STAGE_CATALOG).toHaveLength(12);
+    STAGE_CATALOG.forEach((s, i) => {
+      expect(s.index).toBe(i);
+      expect(s.dimTag).toBe(`${i}D`); // every dimension is its own stage (no "7D–9D")
+    });
 
     const totalPar = STAGE_CATALOG.reduce((sum, s) => sum + s.parSeconds, 0);
-    expect(totalPar).toBeLessThanOrEqual(1500); // <= 25:00 optimal speedrun target
+    expect(totalPar).toBeLessThanOrEqual(2400); // <= 40:00 optimal speedrun target
     const casual = STAGE_CATALOG.reduce((sum, s) => sum + s.casualMinutes, 0);
     expect(casual).toBeGreaterThanOrEqual(45); // a first, unhurried play lasts at least 45 minutes
 
@@ -30,7 +32,7 @@ describe('StageDirector, Speedrun Par Splits & Ghost-Echo HintSystem', () => {
     }
 
     expect(director.getOuroborosCompletedCount()).toBe(1);
-    expect(director.getTotalRunSeconds()).toBeCloseTo(240, 5);
+    expect(director.getTotalRunSeconds()).toBeCloseTo(30 * STAGE_CATALOG.length, 5);
     expect(director.getSplits().every((s) => s.completedSeconds === 30)).toBe(true);
   });
 

@@ -155,6 +155,34 @@ const EMBLEMS: Record<EmblemId, () => string> = {
      <path d="M36 22 C28 28 46 32 38 38 S28 46 36 52" opacity="0.55"/>
      <path d="M24 24 C16 30 34 34 26 40 S16 48 24 54" opacity="0.35"/>`,
 
+  hourglass: () =>
+    `<path d="M18 8 H46 M18 56 H46"/>
+     <path d="M21 8 C21 24 31 26 32 32 C33 26 43 24 43 8"/>
+     <path d="M21 56 C21 40 31 38 32 32 C33 38 43 40 43 56"/>
+     <path d="M26 52 Q32 44 38 52 Z" fill="currentColor" opacity="0.5"/>
+     <path d="M32 33 V44" stroke-dasharray="1.5 2.5"/>`,
+
+  atom: () =>
+    `<circle cx="32" cy="32" r="4" fill="currentColor"/>
+     <ellipse cx="32" cy="32" rx="25" ry="9"/>
+     <ellipse cx="32" cy="32" rx="25" ry="9" transform="rotate(60 32 32)"/>
+     <ellipse cx="32" cy="32" rx="25" ry="9" transform="rotate(-60 32 32)"/>`,
+
+  damaru: () =>
+    `<path d="M16 12 H48 L34 32 L48 52 H16 L30 32 Z"/>
+     <path d="M30 32 H34"/>
+     <path d="M34 32 C42 30 48 36 52 34" opacity="0.8"/><circle cx="53" cy="34" r="2.2" fill="currentColor"/>
+     <path d="M30 32 C22 34 16 28 12 30" opacity="0.8"/><circle cx="11" cy="30" r="2.2" fill="currentColor"/>
+     ${rays(32, 32, 26, 30, 12, 15)}`,
+
+  bubbles: () =>
+    `<circle cx="24" cy="34" r="14"/>
+     <circle cx="44" cy="20" r="9"/>
+     <circle cx="46" cy="46" r="6"/>
+     <circle cx="14" cy="12" r="4"/>
+     <path d="M16 28 A9 9 0 0 1 22 23" opacity="0.6"/>
+     <path d="M40 15 A5 5 0 0 1 44 13" opacity="0.6"/>`,
+
   conch: () =>
     `<circle cx="43" cy="21" r="12"/>
      <circle cx="43" cy="21" r="4"/>

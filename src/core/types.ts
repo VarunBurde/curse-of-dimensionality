@@ -52,6 +52,29 @@ export interface ChamberContext {
   /** Superpowers the Watchers give (they stay with you for the rest of the journey). */
   hasPower: (id: PowerId) => boolean;
   grantPower: (id: PowerId) => void;
+  /** Nārada narrates while you keep playing (a caption at the side; kept in the Story Book). */
+  narrate: (lines: string[]) => void;
+  /** …the same, but right now: a reply to something you just did (drops lines still waiting). */
+  narrateNow: (lines: string[]) => void;
+  /** Nārada asks you to choose (the world waits until you pick). */
+  ask: (prompt: string, options: ChoiceOption[]) => void;
+  /** A short story moment in Nārada's dialogue box (the world waits until it's read). */
+  tell: (lines: string[], onDone?: () => void) => void;
+}
+
+export interface ChoiceOption {
+  label: string;
+  run: () => void;
+}
+
+/** What a human-scale stage draws in the side panel: its world seen from one dimension up. */
+export interface HigherView {
+  /** Panel title, e.g. "THE VIEW FROM 6D". */
+  title: string;
+  /** Short tag, e.g. "TIME IS A ROAD". */
+  tag: string;
+  /** One sentence under the picture. */
+  caption: string;
 }
 
 /**
@@ -59,11 +82,21 @@ export interface ChamberContext {
  *  - hop   : Trivikrama's Hop: lift out of the paper for a moment and land past any line (2D)
  *  - size  : Hanumān's aṇimā / mahimā: become tiny or giant (3D)
  *  - blink : the W-Blink: step along W and back, appearing anywhere, even inside a sealed box (3D, 4D)
+ *  - time  : Kāla's touch: rewind or fast-forward one thing (5D)
+ *  - echo  : the Time Echo: your self from a few moments ago walks beside you (5D)
+ *  - branch: step sideways into the world where a choice went the other way (6D)
+ *  - fold  : fold every possible world so any two touch (7D)
+ *  - matter: create matter from energy, and destroy it back (8D)
+ *  - law   : turn the dials of nature: gravity, the bend of space (9D)
+ *  - curl  : shrink to see the tiny curled-up dimensions (10D)
+ *  - brane : move whole universes along the 11th dimension (11D)
  */
-export type PowerId = 'hop' | 'size' | 'blink';
+export type PowerId = 'hop' | 'size' | 'blink' | 'time' | 'echo' | 'branch' | 'fold' | 'matter' | 'law' | 'curl' | 'brane';
 
 export interface AudioHooks {
   playPulse: (freq?: number, gain?: number, type?: OscillatorType) => void;
+  /** Two exact notes together (for hearing "beats" when they are nearly the same). */
+  playTwoTones: (f1: number, f2: number, seconds?: number, gain?: number) => void;
   playLockChime: (lockNum: number) => void;
   playBreakoutRiser: (dimIndex: number) => void;
   playErrorThud: () => void;
@@ -167,8 +200,14 @@ export interface ChamberController {
   teamPart?(): string | null;
   /** Co-op: friends standing in this world, for puzzles that need several players. */
   setCoopFriends?(friends: { x: number; y: number; z: number; w: number; color?: string }[]): void;
+  /** Co-op: should a friend (reporting this W) be drawn as a faint ghost? (6D: another branch) */
+  friendIsGhost?(w: number): boolean;
+  /** Co-op: where to draw a friend who is somewhere you can't see the same way (10D: tiny worlds). */
+  placeFriend?(pos: THREE.Vector3, w: number): THREE.Vector3;
   /** Powers that do something in this stage (shown as key chips in the HUD). */
   usablePowers?(): PowerId[];
+  /** Human-scale stages: draw this world as seen from one dimension up (the side panel). */
+  drawHigherView?(c: CanvasRenderingContext2D, w: number, h: number, t: number): HigherView;
   /** Realistic chambers (PBR humans, HDR light) get filmic tone mapping + sRGB output. */
   readonly realisticOutput?: boolean;
   dispose(): void;
@@ -184,12 +223,15 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#FFFFFF',
     parSeconds: 45,
     casualMinutes: 4,
-    shortDesc: 'Feel Nārada’s veena string through a point with no size, find the cold and warm tides, and be stretched into a line.',
+    shortDesc: 'Feel Nārada’s veena string through a point with no size, find the cold and warm tides, answer his rhythm, tune your note to his until the wobble stops, and be stretched into a line.',
     poeticScript:
       'Before distance, there is only sound. A string you cannot see is singing through you—hold both of its notes, and become its length.',
     lockTitles: [
       'LOCK I · THE VEENA’S STANDING WAVE',
       'LOCK II · COLD AND WARM TIDES',
+      'LOCK III · NĀRADA’S RHYTHM (LISTEN, THEN ANSWER)',
+      'LOCK IV · TUNE TO NĀRADA’S NOTE (THE WOBBLE)',
+      'LOCK V · MAKE THE SHAKING STOP (OPPOSITE WAVES)',
       'BREAKOUT · TWO NOTES MAKE A LINE (0D → 1D)',
     ],
     controlsHint: '<strong>SPACE</strong> Harmonic Pulse · <strong>A</strong> Cold Phase (−X) · <strong>D</strong> Warm Phase (+X) · <strong>A+D</strong> Tear 0D → 1D',
@@ -203,12 +245,15 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#67F5D8',
     parSeconds: 90,
     casualMinutes: 7,
-    shortDesc: 'Swim a single line that is secretly part of Ananta’s endless body, and read His passing coils as walls that grow, split and vanish.',
+    shortDesc: 'Swim a single line that is secretly part of Ananta’s endless body, read His passing coils as walls that grow, split and vanish, name flat shapes from their slices alone, and swim through the dark by echoes.',
     poeticScript:
       'On a living thread, every barrier seems eternal. Yet walls bloom from nothing, split hollow, and vanish—the line you swim on is Someone breathing.',
     lockTitles: [
       'LOCK I · 2D DISK CROSS-SECTION',
       'LOCK II · INSIDE THE 2D HOLLOW RING',
+      'LOCK III · WHICH SHAPE PASSED THROUGH?',
+      'LOCK IV · SWIM IN THE DARK (ECHOES ONLY)',
+      'LOCK V · THE LINE THAT CURLS BACK',
       'BREAKOUT · EULER BUCKLING (1D → 2D)',
     ],
     controlsHint: '<strong>A / D</strong> Swim on X-Thread · <strong>SPACE</strong> Buckle Impulse · <strong>H</strong> Reveal Unseen 2D Ghost',
@@ -273,71 +318,173 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#00F0FF',
     parSeconds: 165,
     casualMinutes: 10,
-    shortDesc: 'Carry a core through shifting W-slices, seal it in all eight cells, and learn from Kṛṣṇa how to be in three places at once.',
+    shortDesc: 'Carry a core through shifting W-slices, seal it in all eight cells, take a key from a sealed chest, untie a knot without cutting it, and learn from Kṛṣṇa, who is Time itself, how to be in three places at once.',
     poeticScript:
-      'Even across four directions, you are still one self in one moment. He was found in every palace at once. Step across the fifth axis, and be more than one.',
+      'Even across four directions, you are still one self in one moment. He is Time itself, and was found in every palace at once. Step into time, and be more than one.',
     lockTitles: [
       'LOCK I · CONTINUOUS W-SLICE TRAVERSAL',
       'LOCK II · 8-CELL HYPERSPACE CONTAINMENT',
-      'BREAKOUT · MANY PLACES AT ONCE (4D → 5D)',
+      'LOCK III · REACH INTO THE CLOSED CHEST',
+      'LOCK IV · UNTIE THE KNOT WITHOUT CUTTING',
+      'LOCK V · THE SHADOW OF A TESSERACT',
+      'BREAKOUT · MANY MOMENTS AT ONCE (4D → 5D)',
     ],
     controlsHint: '<strong>WASD</strong> Move · <strong>Q / E</strong> Slide W-Axis (−2..+2) · <strong>SPACE</strong> Carry / Seal / Fork 5D Self',
   },
   {
     index: 5,
-    id: '5d6d-worldline',
-    dimTag: '5D–6D',
-    title: 'BRAHMĀ’S LOOM',
-    axesLabel: 'X..W · V (BRANCHES) · U (PHASE SPACE)',
+    id: '5d-time',
+    dimTag: '5D',
+    title: 'THE RIVER OF TIME',
+    axesLabel: 'X · Y · Z · W · T (TIME AS A ROAD YOU CAN WALK)',
     accentHex: '#FFB800',
-    parSeconds: 120,
-    casualMinutes: 8,
-    shortDesc: 'Braid your timelines, fold time the way Brahmā’s world does, and weave in a thread from another universe’s dawn.',
+    parSeconds: 150,
+    casualMinutes: 9,
+    shortDesc: 'Stay human, but hold time in your hand: rewind a broken pot and a fallen bridge, grow a mango seed into a tree, and meet yourself from a minute ago.',
     poeticScript:
-      'Every branch of a single tree inherits the flaw of its seed. In Brahmā’s world a song lasts an age—fold bough to bough, then catch a thread from another dawn.',
+      'Yesterday is not gone; it is only behind you, like the road you walked. In Brahmā’s world a song lasts an age. Turn around, and walk back.',
     lockTitles: [
-      'LOCK I · 5D TIMELINE BRAIDING',
-      'LOCK II · 6D PHASE-SPACE SHORTCUT',
-      'BREAKOUT · A THREAD FROM ANOTHER DAWN (6D → 7D)',
+      'LOCK I · THE BROKEN POT (REWIND)',
+      'LOCK II · THE FALLEN BRIDGE',
+      'LOCK III · THE MANGO SEED (FAST-FORWARD)',
+      'LOCK IV · TWO OF YOU AT ONCE (TIME ECHO)',
+      'LOCK V · FOOTPRINTS OF YESTERDAY',
+      'LOCK VI · THE BELL ACROSS TIME',
+      'BREAKOUT · THE ROAD SPLITS (5D → 6D)',
     ],
-    controlsHint: '<strong>A / D</strong> Advance Time · <strong>W / S</strong> Switch / Aim Branch · <strong>Q / E</strong> 6D Phase Fold · <strong>SPACE</strong> Fork / Leap',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>Q</strong> Rewind · <strong>E</strong> Fast-forward · <strong>T</strong> Time Echo · <strong>SPACE</strong> Use',
   },
   {
     index: 6,
-    id: '7d9d-lawfold',
-    dimTag: '7D–9D',
-    title: 'TRIPATHAGĀ · THE LAW-FOLD',
-    axesLabel: 'G (GRAVITY) · κ (CURVATURE) · 9D FOLD',
-    accentHex: '#3B82F6',
-    parSeconds: 120,
-    casualMinutes: 7,
-    shortDesc: 'Soften Gaṅgā’s fall by tuning gravity, bend her path through Śiva’s coils, and fold three worlds so one river touches all.',
+    id: '6d-branches',
+    dimTag: '6D',
+    title: 'THE TREE OF CHOICES',
+    axesLabel: 'T · B (BRANCHES: EVERY WAY YOUR CHOICES COULD GO)',
+    accentHex: '#F59E0B',
+    parSeconds: 150,
+    casualMinutes: 9,
+    shortDesc: 'Every choice splits the world in two. Make a choice, step sideways into the world where you chose the other way, gather keys from three worlds, and cross a bridge built across three branches.',
     poeticScript:
-      'A river falls from beyond the universe. Lighten her fall, let His coils bend her path—then fold the worlds until one river flows through all three.',
+      'You chose, and the world chose with you. But the other choice did not vanish. It grew its own branch. Brahmā’s four faces see them all.',
     lockTitles: [
-      'LOCK I · LIGHTEN THE FALL (7D GRAVITY)',
-      'LOCK II · ŚIVA’S COILS (8D CURVATURE)',
-      'BREAKOUT · ONE RIVER, THREE WORLDS (9D → 10D)',
+      'LOCK I · THE CALF AND THE GATE (YOUR CHOICE)',
+      'LOCK II · THREE KEYS IN THREE WORLDS',
+      'LOCK III · THE RAIN FESTIVAL',
+      'LOCK IV · THE BRIDGE OF THREE BRANCHES',
+      'LOCK V · THE BUTTERFLY’S WING',
+      'BREAKOUT · FOLD THE WHOLE TREE (6D → 7D)',
     ],
-    controlsHint: '<strong>WASD</strong> Navigate · <strong>Q / E</strong> Gravity Constant G · <strong>Z / C</strong> Space Curvature κ · <strong>HOLD SPACE</strong> 9D Crease',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Step into the next branch · <strong>SPACE</strong> Use / Choose',
   },
   {
     index: 7,
-    id: '10d11d-ouroboros',
-    dimTag: '10D–11D',
-    title: 'THE BREATH',
-    axesLabel: '10D LOTUS (CALABI-YAU) · 11D CAUSAL OCEAN → 0D',
-    accentHex: '#FF7AF5',
-    parSeconds: 75,
-    casualMinutes: 5,
-    shortDesc: 'Open the lotus of hidden dimensions, send your light down to every spark still climbing, and find the Greatest inside the smallest.',
+    id: '7d-fold',
+    dimTag: '7D',
+    title: 'GAṄGĀ’S FOLD',
+    axesLabel: 'EVERY POSSIBLE WORLD FROM ONE BEGINNING · FOLDED',
+    accentHex: '#38BDF8',
+    parSeconds: 150,
+    casualMinutes: 9,
+    shortDesc: 'Fold the plane of possible worlds so any two touch: jump to the world where the river dried or the lake froze, gather seeds from three worlds, and climb a dune from one world onto ice from another.',
     poeticScript:
-      'Look down through eleven veils: every world is a bubble on His breath, resting on the endless coil you once swam. Now return—the Greatest is waiting inside the smallest point.',
+      'Walking from branch to branch is slow. Fold the map, and far places touch. Gaṅgā flows through three worlds at once; follow her.',
     lockTitles: [
-      'LOCK I · THE LOTUS OF HIDDEN DIMENSIONS (10D)',
-      'LOCK II · SEND YOUR LIGHT DOWN (11D)',
+      'LOCK I · THE DRY RIVERBED',
+      'LOCK II · THE FROZEN LAKE',
+      'LOCK III · THREE SEEDS, THREE WORLDS',
+      'LOCK IV · A DUNE FROM ONE WORLD, ICE FROM ANOTHER',
+      'LOCK V · THE RAINBOW BRIDGE',
+      'BREAKOUT · NEW BEGINNINGS (7D → 8D)',
+    ],
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Less / more rain · <strong>Z / C</strong> Warmer / colder · <strong>SPACE</strong> Fold to that world',
+  },
+  {
+    index: 8,
+    id: '8d-matter',
+    dimTag: '8D',
+    title: 'THE DANCE OF MAKING',
+    axesLabel: 'DIFFERENT BEGINNINGS · MATTER ⇄ ENERGY',
+    accentHex: '#FB7185',
+    parSeconds: 150,
+    casualMinutes: 9,
+    shortDesc: 'Create matter out of energy and destroy it back again: build a path over the void, seed a universe with just the right amount, light a star, and make a planet where oceans can be.',
+    poeticScript:
+      'Every universe begins with a measure of matter. Too little, and it stays dark; too much, and it crushes itself. Śiva dances, and worlds are made and unmade.',
+    lockTitles: [
+      'LOCK I · STONES FROM LIGHT',
+      'LOCK II · THE GOLDEN SEED (JUST RIGHT)',
+      'LOCK III · LIGHT A STAR',
+      'LOCK IV · NOT TOO HOT, NOT TOO COLD (MAKE A PLANET)',
+      'LOCK V · MATTER MEETS ANTIMATTER',
+      'BREAKOUT · INTO THE LAWS (8D → 9D)',
+    ],
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q</strong> Create matter · <strong>E</strong> Destroy matter · <strong>SPACE</strong> Use',
+  },
+  {
+    index: 9,
+    id: '9d-laws',
+    dimTag: '9D',
+    title: 'THE LAWS OF GAṄGĀ’S FALL',
+    axesLabel: 'GRAVITY · THE BEND OF SPACE · EVERY LAW OF NATURE',
+    accentHex: '#3B82F6',
+    parSeconds: 150,
+    casualMinutes: 9,
+    shortDesc: 'Change the laws of nature themselves: turn gravity down and leap like Hanumān, bend space to close a chasm, soften Gaṅgā’s fall, and turn up the magnet law to raise an iron path.',
+    poeticScript:
+      'Every world has rules: how hard things fall, how space bends. Here the rules are dials. A river is falling from beyond the universe. Make her fall gently.',
+    lockTitles: [
+      'LOCK I · LIGHT AS A FEATHER (LOW GRAVITY)',
+      'LOCK II · BEND THE SPACE',
+      'LOCK III · SOFTEN GAṄGĀ’S FALL',
+      'LOCK IV · THE MAGNET LAW',
+      'LOCK V · BEND THE LIGHT',
+      'LOCK VI · THE SLOW STAR',
+      'BREAKOUT · EVERY LAW AT ONCE (9D → 10D)',
+    ],
+    controlsHint: '<strong>WASD</strong> Walk · <strong>SPACE</strong> Jump / Use · <strong>Q / E</strong> Gravity down / up · <strong>Z / C</strong> Bend space less / more',
+  },
+  {
+    index: 10,
+    id: '10d-lotus',
+    dimTag: '10D',
+    title: 'THE HIDDEN LOTUS',
+    axesLabel: '4 BIG DIMENSIONS + 6 TINY CURLED-UP ONES',
+    accentHex: '#C084FC',
+    parSeconds: 150,
+    casualMinutes: 9,
+    shortDesc: 'Shrink until a rope becomes a tube you can walk around, tune the curled-up dimensions hidden in every point, choose the universe Brahmā will shape, and explore a donut world where every edge wraps.',
+    poeticScript:
+      'A rope looks like a line until you are as small as an ant. Inside every point hide tiny curled dimensions, folded like a lotus bud. Their shape decides what a universe can be.',
+    lockTitles: [
+      'LOCK I · THE ROPE IS A TUBE (CURLED DIMENSION)',
+      'LOCK II · TUNE THE HIDDEN LOTUS',
+      'LOCK III · CHOOSE A UNIVERSE',
+      'LOCK IV · THE DONUT WORLD (TWO CURLED DIMENSIONS)',
+      'LOCK V · THE COSMIC VEENA',
+      'BREAKOUT · UP THE LOTUS STEM (10D → 11D)',
+    ],
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Z</strong> Shrink / grow · <strong>Q / E</strong> Tune a petal · <strong>SPACE</strong> Use / Choose',
+  },
+  {
+    index: 11,
+    id: '11d-ocean',
+    dimTag: '11D',
+    title: 'THE OCEAN OF UNIVERSES',
+    axesLabel: 'THE 11TH DIMENSION · UNIVERSES AS BUBBLES → 0D',
+    accentHex: '#FF7AF5',
+    parSeconds: 120,
+    casualMinutes: 8,
+    shortDesc: 'Walk the causal ocean where universes rise like bubbles on Mahā-Viṣṇu’s breath, bring two worlds together to start a big bang, send your light down, remember every world on Ananta’s coil, and go home.',
+    poeticScript:
+      'Look: every world you crawled through is a bubble on His breath. Two sheets touch, and a universe begins. Now return. The Greatest is waiting inside the smallest point.',
+    lockTitles: [
+      'LOCK I · RIDE THE BREATH',
+      'LOCK II · TWO SHEETS TOUCH (A NEW BIG BANG)',
+      'LOCK III · SEND YOUR LIGHT DOWN',
+      'LOCK IV · ANANTA’S COIL (REMEMBER THE CLIMB)',
+      'LOCK V · CLOCKS OF OTHER UNIVERSES',
       'FINALE · SMALLER THAN THE SMALLEST (11D → 0D)',
     ],
-    controlsHint: '<strong>A / D</strong> Select Mode / Portal · <strong>Q / E</strong> Tune Harmonic · <strong>SPACE</strong> Send Your Light / Return',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Push the sheets apart / together · <strong>SPACE</strong> Use',
   },
 ];

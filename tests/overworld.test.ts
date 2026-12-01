@@ -3,6 +3,10 @@ import {
   ABILITIES,
   GATE_BARRIERS,
   GATE_COUNT,
+  GATE_NAMES,
+  GATE_STAGES,
+  endsGate,
+  gateOfStage,
   MAX_HEARTS,
   PETALS_PER_HEART,
   abilitiesFor,
@@ -20,9 +24,15 @@ import { GATE_LINES, RETURN_LINES, WAY_LINES, BODY_FRAMING, MEMORY_STONES, SAINT
 import { STAGE_CATALOG } from '../src/core/types';
 
 describe('the island: one gate per stage, each opened by the power before it', () => {
-  it('has a gate, barrier and script lines for every stage', () => {
-    expect(GATE_COUNT).toBe(STAGE_CATALOG.length);
-    for (const list of [GATE_LINES, RETURN_LINES, WAY_LINES, BODY_FRAMING, MEMORY_STONES]) expect(list).toHaveLength(GATE_COUNT);
+  it('has a gate, barrier and script lines for every gate', () => {
+    for (const list of [GATE_LINES, RETURN_LINES, WAY_LINES, BODY_FRAMING, MEMORY_STONES, GATE_NAMES, GATE_STAGES]) expect(list).toHaveLength(GATE_COUNT);
+  });
+
+  it('the eight gates hold all twelve stages, in order, each once', () => {
+    expect(GATE_STAGES.flat()).toEqual(STAGE_CATALOG.map((m) => m.index));
+    expect(gateOfStage(6)).toBe(5);
+    expect(gateOfStage(11)).toBe(7);
+    expect(STAGE_CATALOG.filter((m) => endsGate(m.index)).map((m) => m.index)).toEqual([0, 1, 2, 3, 4, 6, 9, 11]);
   });
 
   it('every dimension gives at least two powers, each drawn from a named siddhi, with no key clashes', () => {

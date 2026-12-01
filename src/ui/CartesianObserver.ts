@@ -12,6 +12,7 @@ export class CartesianObserver {
   private ctx: CanvasRenderingContext2D;
   private headerAxesEl: HTMLElement;
   private captionEl: HTMLElement;
+  private titleEl: HTMLElement;
   private visible = true;
 
   private readonly logicalW = 264;
@@ -22,6 +23,7 @@ export class CartesianObserver {
     this.canvas = document.getElementById('cartesian-canvas') as HTMLCanvasElement;
     this.headerAxesEl = document.getElementById('cartesian-missing-tag')!;
     this.captionEl = document.getElementById('cartesian-caption')!;
+    this.titleEl = this.container.querySelector('.cartesian-title') as HTMLElement;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = this.logicalW * dpr;
@@ -80,6 +82,16 @@ export class CartesianObserver {
       c.stroke();
     }
 
+    // Human-scale worlds draw their own "view from one dimension up"
+    if (typeof ch.drawHigherView === 'function') {
+      const view = ch.drawHigherView(c, W, H, elapsed) as { title: string; tag: string; caption: string };
+      if (this.titleEl.textContent !== view.title) this.titleEl.textContent = view.title;
+      if (this.headerAxesEl.textContent !== view.tag) this.headerAxesEl.textContent = view.tag;
+      if (this.captionEl.textContent !== view.caption) this.captionEl.textContent = view.caption;
+      return;
+    }
+    if (this.titleEl.textContent !== 'CARTESIAN VIEW') this.titleEl.textContent = 'CARTESIAN VIEW';
+
     switch (stageIndex) {
       case 0:
         this.draw0D(c, W, H, lockIndex, elapsed, ch);
@@ -96,15 +108,7 @@ export class CartesianObserver {
       case 4:
         this.draw4D(c, W, H, lockIndex, elapsed, ch);
         break;
-      case 5:
-        this.draw5D6D(c, W, H, lockIndex, elapsed, ch);
-        break;
-      case 6:
-        this.draw7D9D(c, W, H, lockIndex, elapsed, ch);
-        break;
-      case 7:
       default:
-        this.draw10D11D(c, W, H, lockIndex, elapsed, ch);
         break;
     }
   }
@@ -294,6 +298,71 @@ export class CartesianObserver {
       this.label(c, 'WARM [D]', warmX, cy + 20, '#ffc857', 'center');
       this.dot(c, cx, cy, 5, '#ffffff');
       this.captionEl.textContent = 'Two opposite tides arrive from unseen −X and +X through one point.';
+    } else if (lock === 2) {
+      // The rhythm drawn as beats along TIME: the one direction even a point has
+      const pattern: number[] = [[0, 0.55, 1.1], [0, 0.4, 0.8, 1.6], [0, 0.3, 0.9, 1.2, 1.8]][Math.min(2, ch.rhythmRound ?? 0)];
+      const x0 = 24;
+      const span = W - 48;
+      this.drawAxisLine(c, x0, cy + 30, x0 + span, cy + 30, '#94a3b8', false, 1.5);
+      this.label(c, 'TIME →', x0 + span - 40, cy + 46, '#94a3b8');
+      pattern.forEach((p) => this.dot(c, x0 + (p / 2) * span, cy - 10, 6, '#ffe082'));
+      const taps: number[] = ch.rhythmTaps ?? [];
+      if (taps.length > 0) taps.forEach((t) => this.dot(c, x0 + ((t - taps[0]) / 2) * span, cy + 14, 5, '#4ade80'));
+      this.label(c, 'NĀRADA', 6, cy - 26, '#ffe082');
+      this.label(c, 'YOU', 6, cy + 4, '#4ade80');
+      this.captionEl.textContent = 'A point has no length, but it has time: beats come before and after each other.';
+    } else if (lock === 3) {
+      // Two waves and their sum: nearly equal notes make "beats" (the sum swells and fades)
+      const f2 = ch.myNote ?? 1;
+      const x0 = 14;
+      const span = W - 28;
+      const wave = (y0: number, color: string, fn: (u: number) => number, amp: number) => {
+        c.strokeStyle = color;
+        c.lineWidth = 1.5;
+        c.beginPath();
+        for (let i = 0; i <= 160; i++) {
+          const u = i / 160;
+          const y = y0 - fn(u) * amp;
+          if (i === 0) c.moveTo(x0 + u * span, y);
+          else c.lineTo(x0 + u * span, y);
+        }
+        c.stroke();
+      };
+      const k = 28 * Math.PI;
+      wave(34, '#ffe082', (u) => Math.sin(u * k), 10);
+      wave(70, '#f472b6', (u) => Math.sin(u * k * f2), 10);
+      wave(124, Math.abs(f2 - 1) < 0.018 ? '#4ade80' : '#e2e8f0', (u) => (Math.sin(u * k) + Math.sin(u * k * f2)) / 2, 18);
+      this.label(c, 'NĀRADA', 6, 22, '#ffe082');
+      this.label(c, 'YOU', 6, 58, '#f472b6');
+      this.label(c, 'TOGETHER', 6, 98, '#e2e8f0');
+      this.captionEl.textContent = 'Nearly the same notes add up to a sound that swells and fades: beats. Exactly the same: no wobble at all.';
+    } else if (lock === 4) {
+      // The incoming wave, yours (shifted), and their sum
+      const ph = ch.myPhase ?? 0;
+      const x0 = 14;
+      const span = W - 28;
+      const wave = (y0: number, color: string, fn: (u: number) => number, amp: number) => {
+        c.strokeStyle = color;
+        c.lineWidth = 1.6;
+        c.beginPath();
+        for (let i = 0; i <= 120; i++) {
+          const u = i / 120;
+          const y = y0 - fn(u) * amp;
+          if (i === 0) c.moveTo(x0 + u * span, y);
+          else c.lineTo(x0 + u * span, y);
+        }
+        c.stroke();
+      };
+      const k = 6 * Math.PI;
+      const t0 = elapsed * 3;
+      wave(34, '#ffe082', (u) => Math.sin(u * k - t0), 10);
+      wave(70, '#f472b6', (u) => Math.sin(u * k - t0 + ph), 10);
+      const calm = Math.abs(Math.cos(ph / 2)) < 0.07;
+      wave(124, calm ? '#4ade80' : '#e2e8f0', (u) => (Math.sin(u * k - t0) + Math.sin(u * k - t0 + ph)) / 2, 18);
+      this.label(c, 'THE WAVE', 6, 22, '#ffe082');
+      this.label(c, 'YOURS', 6, 58, '#f472b6');
+      this.label(c, 'TOGETHER', 6, 98, '#e2e8f0');
+      this.captionEl.textContent = 'When your wave pushes exactly as the other pulls, the two add up to nothing at all: stillness.';
     } else {
       const stretch = (ch.ruptureProgress ?? 0) * 86;
       this.drawAxisLine(c, cx - stretch, cy, cx + stretch, cy, '#ffffff', false, 4);
@@ -362,6 +431,70 @@ export class CartesianObserver {
       this.dot(c, gx, cy, 4.5, '#10b981');
       this.drawBacteriumIcon(c, px, cy, elapsed);
       this.captionEl.textContent = 'A rotating 2D C-Ring opens left, shields your bacterium, then opens right!';
+    } else if (lock === 2) {
+      // Slice width over time for each kind of shape: what the worm has to read
+      const kinds: [string, string, (y: number) => number][] = [
+        ['SQUARE', '#60a5fa', (y) => (Math.abs(y) < 1.8 ? 3.6 : 0)],
+        ['CIRCLE', '#f472b6', (y) => (Math.abs(y) < 2.2 ? 2 * Math.sqrt(4.84 - y * y) : 0)],
+        ['TRIANGLE', '#facc15', (y) => (-y >= -1.8 && -y <= 1.8 ? (4 * (1.8 + y)) / 3.6 : 0)],
+      ];
+      kinds.forEach(([name, col, f], row) => {
+        const y0 = 34 + row * 44;
+        this.label(c, name, 8, y0 - 12, col);
+        c.strokeStyle = col;
+        c.lineWidth = 2;
+        c.beginPath();
+        for (let i = 0; i <= 60; i++) {
+          const y = 2.6 - (i / 60) * 5.2;
+          const px = 70 + i * 3;
+          const py = y0 - f(y) * 5;
+          if (i === 0) c.moveTo(px, py);
+          else c.lineTo(px, py);
+        }
+        c.stroke();
+      });
+      this.captionEl.textContent = 'How wide is the slice, moment by moment? Each flat shape draws its own curve.';
+    } else if (lock === 3) {
+      // The doors seen from 2D: they are rings of Ananta's coil lifting on and off the wire
+      const xs = [-2.2, 1.6, 5.2];
+      const sp = [0.9, 1.25, 0.7];
+      const ph = [0, 2, 4];
+      const sx = (W - 30) / 19;
+      const px = (x: number) => 15 + (x + 9.5) * sx;
+      this.drawAxisLine(c, 10, H * 0.6, W - 10, H * 0.6, '#67f5d8', false, 2);
+      xs.forEach((x, i) => {
+        const shut = Math.sin(elapsed * sp[i] + ph[i]) > -0.25;
+        const lift = shut ? 0 : 30;
+        c.strokeStyle = shut ? '#cbd5e1' : 'rgba(203,213,225,0.35)';
+        c.lineWidth = 3;
+        c.beginPath();
+        c.arc(px(x), H * 0.6 - lift, 14, 0, Math.PI * 2);
+        c.stroke();
+      });
+      this.dot(c, px(ch.playerX ?? -4.3), H * 0.6, 5, '#34d399');
+      this.dot(c, px(8.2), H * 0.6, 5, '#10b981');
+      this.captionEl.textContent = 'From 2D you can see the doors: coils lifting off the wire and dropping back. The worm only hears them.';
+    } else if (lock === 4) {
+      // From 2D the wire is a ring: the wall, the beacon, and you, all on one circle
+      const cx = W / 2;
+      const cy = H / 2;
+      const R = Math.min(W, H) * 0.36;
+      const ang = (x: number) => Math.PI / 2 + (x / 20.4) * Math.PI * 2;
+      c.strokeStyle = '#67f5d8';
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.arc(cx, cy, R, 0, Math.PI * 2);
+      c.stroke();
+      const at = (x: number): [number, number] => [cx + Math.cos(ang(x)) * R, cy + Math.sin(ang(x)) * R];
+      const [wx, wy] = at(1.25);
+      this.dot(c, wx, wy, 6, '#f43f5e');
+      const [gx, gy] = at(3.6);
+      this.dot(c, gx, gy, 6, '#10b981');
+      const [px, py] = at(ch.playerX ?? -1);
+      this.dot(c, px, py, 5, '#34d399');
+      this.label(c, 'WALL', wx + 8, wy, '#f43f5e');
+      this.label(c, 'BEACON', gx + 8, gy, '#10b981');
+      this.captionEl.textContent = 'From 2D your “straight” line is a circle. Go far enough one way and you arrive from the other side.';
     } else {
       const b = ch.buckleProgress ?? 0;
       // Buckling 1D filament bending upward into +Y!
@@ -530,7 +663,7 @@ export class CartesianObserver {
     const wCoord = ch.wCoord ?? 0;
     const sliceY = cy - wCoord * sw;
 
-    this.headerAxesEl.textContent = lock === 2 ? 'MISSING: V (5D PROBABILITY)' : 'LIVE X–W HYPER-SLICE MAP';
+    this.headerAxesEl.textContent = lock === 5 ? 'MISSING: T (5D TIME)' : lock === 4 ? 'TURNING IN THE X–W PLANE' : lock === 3 ? 'THE KNOT, SEEN ALONG W' : lock === 2 ? 'A BOX, SEEN FROM W' : 'LIVE X–W HYPER-SLICE MAP';
     this.label(c, '+W MAGENTA', 10, 14, '#ff00aa');
     this.label(c, '−W CYAN', 10, H - 8, '#00f0ff');
 
@@ -559,6 +692,46 @@ export class CartesianObserver {
       this.drawAxisLine(c, cx - 36, cy - 42, cx + 36, cy - 42, ch.posWSealed ? '#ff00aa' : 'rgba(255,255,255,0.2)', !ch.posWSealed, 3);
       this.dot(c, cx, cy - (ch.sparkW ?? 0) * sw, 5, '#f5c451');
       this.captionEl.textContent = 'A 6-wall cube leaks along ±W—cap both W-ends to complete an 8-Cell cage!';
+    } else if (lock === 2) {
+      // A square drawn on paper is open to you from above; a box is open to a 4D eye from W
+      const see = Math.max(0, Math.min(1, (Math.abs(ch.wCoord ?? 0) - 0.35) / 0.75));
+      c.strokeStyle = '#8b5a2b';
+      c.lineWidth = 3;
+      c.strokeRect(cx - 40, cy - 28 + see * 0, 80, 56);
+      c.fillStyle = `rgba(139,90,43,${0.85 - see * 0.75})`;
+      c.fillRect(cx - 40, cy - 28, 80, 56);
+      this.dot(c, cx, cy, 6, '#ffd166');
+      this.label(c, see > 0.6 ? 'FROM W: THE INSIDE IS OPEN' : 'AT W = 0: SOLID WALLS', cx - 70, cy + 52, see > 0.6 ? '#4ade80' : '#fca5a5');
+      this.captionEl.textContent = 'You see inside a square drawn on paper. A 4D eye sees inside a closed box the same way.';
+    } else if (lock === 4) {
+      // A square turning in the X–W plane: its shadow on X grows and shrinks, just like the tesseract's
+      const a = ch.shadowAngle ?? 0;
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, w]) => [x * Math.cos(a) - w * Math.sin(a), x * Math.sin(a) + w * Math.cos(a)]);
+      c.strokeStyle = '#67e8f9';
+      c.lineWidth = 2;
+      c.beginPath();
+      corners.forEach(([x, w], i) => {
+        const px = cx + x * 34;
+        const py = cy - w * 34;
+        if (i === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      });
+      c.closePath();
+      c.stroke();
+      const xs = corners.map(([x]) => x);
+      this.drawAxisLine(c, cx + Math.min(...xs) * 34, cy + 62, cx + Math.max(...xs) * 34, cy + 62, '#4ade80', false, 4);
+      this.label(c, 'SHADOW ON X', cx - 34, cy + 76, '#4ade80');
+      this.captionEl.textContent = 'Turning through W swaps a little of X for W, so the shadow in our 3D world changes shape.';
+    } else if (lock === 3) {
+      // Two strands of the knot: in 3D they cross at one place; along W one is lifted over the other
+      const lift = Math.max(0, Math.min(1, ((ch.wCoord ?? 0) + 0.2) / 1.5));
+      const un = ch.knotUntie ?? 0;
+      this.drawAxisLine(c, cx - 70, cy, cx + 70, cy, '#f5c451', false, 3);
+      const upperY = cy - (lift * 40 + un * 20);
+      this.drawAxisLine(c, cx, cy - 60, cx, upperY - 4, '#ff00aa', false, 3);
+      this.drawAxisLine(c, cx, upperY + 4, cx, cy + 50, lift > 0.95 ? '#ff00aa' : 'rgba(255,0,170,0.35)', lift <= 0.95, 3);
+      this.label(c, lift > 0.95 ? 'LIFTED ALONG W: NO COLLISION' : 'SAME W: THE STRANDS BLOCK', cx - 70, cy + 70, lift > 0.95 ? '#4ade80' : '#fca5a5');
+      this.captionEl.textContent = 'In 3D two strands must collide. Lift one along W, and it passes the other freely: every knot falls open in 4D.';
     } else {
       const ws = [-1.5, 0, 1.5];
       const xs = [-2.8, 0, 2.8];
@@ -577,165 +750,4 @@ export class CartesianObserver {
     this.dot(c, playerX, sliceY, 4.5, '#ffffff');
   }
 
-  // ==================== 5D-6D: Time (T) x Branches (V) x 6D Fold (U) ====================
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private draw5D6D(c: CanvasRenderingContext2D, W: number, H: number, lock: number, _elapsed: number, ch: any): void {
-    const ox = 30;
-    const cy = H * 0.56;
-    const st = 15.5;
-    const fold = ch.fold6D ?? 0;
-
-    this.headerAxesEl.textContent = lock === 2 ? 'MISSING: 7D FOREIGN ORIGIN' : 'T (TIME) × V (5D) × U (6D FOLD)';
-    this.label(c, 'ORIGIN', 10, cy + 16, '#ffd166');
-    this.label(c, '+TIME →', W - 10, H - 8, '#cbd5e1', 'right');
-
-    const mapT = (t: number) => ox + (t + 7) * st;
-    const mapY = (b: number, t: number) => {
-      const p = Math.max(0, Math.min(1, (t + 7) / 14));
-      let y = b * Math.sin(p * Math.PI * 0.72) * 38;
-      if (lock === 1) {
-        const pinch = Math.exp(-Math.pow((t - 1.5) * 0.55, 2));
-        y *= 1 - fold * 0.94 * pinch;
-      } else if (lock === 2 && b === 1) {
-        const lift = Math.exp(-Math.pow((t - 4.2) * 0.5, 2));
-        y += fold * 22 * lift;
-      }
-      return cy - y;
-    };
-
-    // Draw 3 worldlines
-    for (const [b, col] of [
-      [-1, '#9d4edd'],
-      [0, '#f5c451'],
-      [1, '#ff9f1c'],
-    ] as [number, string][]) {
-      c.strokeStyle = col;
-      c.lineWidth = 1.8;
-      c.beginPath();
-      for (let t = -7; t <= 7; t += 0.5) {
-        const x = mapT(t);
-        const y = mapY(b, t);
-        if (t === -7) c.moveTo(x, y);
-        else c.lineTo(x, y);
-      }
-      c.stroke();
-    }
-
-    // Foreign 7D filament above
-    c.strokeStyle = '#38bdf8';
-    c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(mapT(-1.5), 18);
-    c.quadraticCurveTo(mapT(4.2), 40, W - 10, 16);
-    c.stroke();
-
-    if (lock === 1) {
-      const ex = mapT(ch.entropyT ?? -5);
-      this.drawAxisLine(c, ex, 12, ex, H - 12, '#ff2a6d', false, 2.5);
-      this.captionEl.textContent = 'Entropy severs the past—fold 6D [E] so distant branches kiss directly!';
-    } else if (lock === 2) {
-      this.captionEl.textContent = 'All local timelines fail—fold up [E] to graft onto a 7D Foreign Big Bang!';
-    } else {
-      this.captionEl.textContent = '5D forks parallel timelines from one Origin so Echo & Self cooperate.';
-    }
-
-    const px = mapT(ch.timeT ?? -6);
-    const py = mapY(ch.currentBranch ?? -1, ch.timeT ?? -6);
-    this.dot(c, px, py, 4.5, '#ffffff');
-  }
-
-  // ==================== 7D-9D: (G, kappa) Law Plane & 9D Crease ====================
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private draw7D9D(c: CanvasRenderingContext2D, W: number, H: number, lock: number, _elapsed: number, ch: any): void {
-    const cx = W * 0.5;
-    const cy = H * 0.54;
-
-    if (lock < 2) {
-      this.headerAxesEl.textContent = '8D LAW PLANE: G × κ';
-      this.drawAxisLine(c, 16, cy, W - 16, cy, '#3b82f6', false, 1.5);
-      this.drawAxisLine(c, cx, 14, cx, H - 14, '#38bdf8', false, 1.5);
-      this.label(c, '−G [Q]', 12, cy - 6, '#93c5fd');
-      this.label(c, '+G [E]', W - 12, cy - 6, '#93c5fd', 'right');
-      this.label(c, '+κ [C]', cx + 6, 16, '#38bdf8');
-
-      // Target sweet-spot zone in Law Space!
-      c.fillStyle = 'rgba(16, 185, 129, 0.25)';
-      c.strokeStyle = '#10b981';
-      c.lineWidth = 1.4;
-      if (lock === 0) {
-        c.fillRect(18, 22, 58, H - 44);
-        c.strokeRect(18, 22, 58, H - 44);
-        this.captionEl.textContent = 'Instead of moving in space, move along 7D Gravity (G < -0.5) [Q]!';
-      } else {
-        c.fillRect(cx - 24, 18, 48, 32);
-        c.strokeRect(cx - 24, 18, 48, 32);
-        this.captionEl.textContent = 'Move to (G≈0, κ>1.1) in 8D Law-Space to bend geodesics around the horizon!';
-      }
-
-      const gx = cx + (ch.gravityG ?? 1) * 90;
-      const ky = cy - (ch.curvatureK ?? 0) * 44;
-      this.dot(c, gx, ky, 5.5, '#ffffff');
-    } else {
-      this.headerAxesEl.textContent = 'MISSING: 9D MANIFOLD CREASE';
-      const fold = ch.foldAngle9D ?? 0;
-      const len = 84;
-      // Left half stays flat (-X)
-      this.drawAxisLine(c, cx - len, cy + 16, cx, cy + 16, '#3b82f6', false, 3.5);
-      // Right half folds through 9D upward & over onto left half!
-      const rx = cx + Math.cos(fold) * len;
-      const ry = cy + 16 - Math.sin(fold) * len;
-      this.drawAxisLine(c, cx, cy + 16, rx, ry, '#7dd3fc', false, 3.5);
-      this.dot(c, cx - len, cy + 16, 5, '#ffffff');
-      this.dot(c, rx, ry, 5.5, '#ff7af5');
-      this.label(c, 'YOU', cx - len, cy + 30, '#ffffff', 'center');
-      this.label(c, '10D SHRINE', rx, ry - 8, '#ff7af5', 'center');
-      this.captionEl.textContent = 'Why cross ∞? Hold [SPACE] to crease the 8D sheet 180° through 9D!';
-    }
-  }
-
-  // ==================== 10D-11D: Calabi-Yau Modes & 11D Ouroboros ====================
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private draw10D11D(c: CanvasRenderingContext2D, W: number, H: number, lock: number, _elapsed: number, ch: any): void {
-    if (lock === 0) {
-      this.headerAxesEl.textContent = '10D CALABI-YAU 6D COMPACT MODES';
-      const vals: number[] = ch.modeValues ?? [0.2, 0.8, 0.2];
-      const targetY = H - 28 - 0.55 * 110;
-      this.drawAxisLine(c, 22, targetY, W - 22, targetY, '#ffe082', true, 1.5);
-      this.label(c, 'UNISON (55%)', W - 14, targetY - 5, '#ffe082', 'right');
-
-      vals.forEach((v, i) => {
-        const bx = 46 + i * 74;
-        const bh = v * 110;
-        const aligned = Math.abs(v - 0.55) < 0.065;
-        c.fillStyle = aligned ? '#ffe082' : i === ch.selectedMode ? '#00f0ff' : '#64748b';
-        c.fillRect(bx, H - 28 - bh, 34, bh);
-        this.label(c, `M${i + 1}`, bx + 17, H - 12, '#e2e8f0', 'center');
-      });
-      this.captionEl.textContent = 'Tune all 6 compact string axes (M1–M3) to 55% unison [A/D + Q/E].';
-    } else {
-      this.headerAxesEl.textContent = '11D M-THEORY BULK → 0D LOOP';
-      const cx = W * 0.5;
-      const cy = H * 0.5;
-      const rings = [
-        { r: 12, col: '#ffffff', tag: '0D' },
-        { r: 26, col: '#e8f0ff', tag: '1D' },
-        { r: 40, col: '#f5c451', tag: '2D' },
-        { r: 54, col: '#10b981', tag: '3D' },
-        { r: 70, col: '#ff7af5', tag: '11D' },
-      ];
-      rings.forEach((rg, i) => {
-        const done = i < 4 ? Boolean(ch.portals?.[i]?.dispatched) : lock === 2;
-        c.strokeStyle = done ? '#10b981' : rg.col;
-        c.lineWidth = i === 4 ? 2.2 : 1.5;
-        c.beginPath();
-        c.arc(cx, cy, rg.r, 0, Math.PI * 2);
-        c.stroke();
-        this.label(c, rg.tag, cx + rg.r + 3, cy + 3, done ? '#10b981' : rg.col);
-      });
-      this.captionEl.textContent =
-        lock === 1
-          ? '11D holds every lower world: send your light down to each spark in 0D–3D.'
-          : 'All 11 axes unified—containing everything collapses cleanly back to 0D.';
-    }
-  }
 }

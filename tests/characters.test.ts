@@ -5,7 +5,7 @@ import { STAGE_CATALOG } from '../src/core/types';
 const nonEmpty = (s: string) => s.trim().length > 0;
 
 describe('Story layer: every stage has a creature, a Watcher and Nārada', () => {
-  it('covers all 8 stages in order', () => {
+  it('covers all 12 stages in order', () => {
     expect(STAGE_STORIES).toHaveLength(STAGE_CATALOG.length);
     STAGE_STORIES.forEach((story, i) => expect(story.stageIndex).toBe(i));
   });

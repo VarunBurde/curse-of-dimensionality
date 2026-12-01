@@ -1,8 +1,13 @@
 import { STAGE_CATALOG, StageMetadata } from '../core/types';
+import type { TaraMoment } from '../core/TaraStory';
+import { drawTaraScene } from './TaraArt';
+import { formFor } from '../core/Form';
 import { SplitRecord, StageDirector } from '../core/StageDirector';
 import { EPILOGUE, PROLOGUE, STAGE_STORIES, getStageStory } from '../core/characters';
 import { emblemSvg } from './emblems';
-import { YOU_ARE, goalFor } from '../core/Goals';
+import { youAre, goalFor } from '../core/Goals';
+import { DIMENSIONS } from '../core/DimensionGuide';
+import { POWERS } from '../core/Powers';
 
 export interface HUDCallbacks {
   onBeginRun: () => void;
@@ -66,7 +71,7 @@ export class GameHUD {
   private hintTimer = 0;
   /** Seconds of play left before the narration folds away. */
   private scriptTimer = 0;
-  private static readonly SCRIPT_READ_SECONDS = 11;
+  private static readonly SCRIPT_READ_SECONDS = 8;
 
   constructor(private callbacks: HUDCallbacks) {
     document.getElementById('btn-begin')?.addEventListener('click', () => {
@@ -112,6 +117,21 @@ export class GameHUD {
 
   private fillStoryText(): void {
     document.getElementById('title-tagline')!.textContent = PROLOGUE;
+    // The ladder of twelve dimensions, so the whole journey is clear before it starts
+    const ladder = document.getElementById('title-ladder');
+    if (ladder) {
+      ladder.replaceChildren(
+        ...STAGE_CATALOG.map((m, i) => {
+          const chip = document.createElement('button');
+          chip.className = 'ladder-chip';
+          chip.style.setProperty('--rung', m.accentHex);
+          chip.title = `${m.dimTag} · ${DIMENSIONS[i].name}: adds ${DIMENSIONS[i].adds}`;
+          chip.innerHTML = `<span class="ladder-dim">${m.dimTag}</span><span class="ladder-name">${DIMENSIONS[i].name.toLowerCase()}</span>`;
+          chip.addEventListener('click', () => this.callbacks.onSelectStage(i));
+          return chip;
+        })
+      );
+    }
     document.getElementById('complete-badge')!.textContent = EPILOGUE.badge;
     document.getElementById('complete-title')!.textContent = EPILOGUE.title;
     const tagline = document.getElementById('complete-tagline')!;
@@ -278,7 +298,7 @@ export class GameHUD {
 
   /** "You are … · Your goal: … · How: …" for the lock you're on (pulses when it changes). */
   private renderGoal(stage: number, lock: number): void {
-    const key = `${stage}:${lock}`;
+    const key = `${stage}:${formFor(stage)}:${lock}`; // (5D–11D: the being's goals differ)
     if (key === this.goalKey) return;
     this.goalKey = key;
     const goal = goalFor(stage, lock);
@@ -286,7 +306,7 @@ export class GameHUD {
     card.classList.toggle('hidden', !goal);
     if (!goal) return;
     document.getElementById('hud-goal-icon')!.innerHTML = emblemSvg(getStageStory(stage).creature.emblem, 34);
-    document.getElementById('hud-goal-who')!.textContent = `YOU ARE ${YOU_ARE[stage] ?? ''}`;
+    document.getElementById('hud-goal-who')!.textContent = `YOU ARE ${youAre(stage)}`;
     document.getElementById('hud-goal-text')!.textContent = goal.goal;
     document.getElementById('hud-goal-how')!.textContent = `HOW: ${goal.how}`;
     card.classList.remove('goal-new');
@@ -390,7 +410,60 @@ export class GameHUD {
     this.splitsTotalEl.textContent = StageDirector.formatTime(totalSeconds);
   }
 
-  showCompletionScreen(totalSeconds: number, splits: ReadonlyArray<SplitRecord>): void {
+  /** The whole ladder, one line per dimension, with the power you gained there. */
+  private renderLearned(): void {
+    const el = document.getElementById('complete-learned');
+    if (!el) return;
+    el.replaceChildren(
+      ...STAGE_CATALOG.map((m, i) => {
+        const li = document.createElement('li');
+        li.style.setProperty('--rung', m.accentHex);
+        const powers = Object.values(POWERS)
+          .filter((p) => p.stage === i)
+          .map((p) => p.chip)
+          .join(' · ');
+        const dim = document.createElement('b');
+        dim.textContent = m.dimTag;
+        const text = document.createElement('span');
+        text.textContent = `${DIMENSIONS[i].name.toLowerCase()}: adds ${DIMENSIONS[i].adds}`;
+        li.append(dim, text);
+        if (powers) {
+          const pw = document.createElement('em');
+          pw.textContent = powers;
+          li.append(pw);
+        }
+        return li;
+      })
+    );
+  }
+
+  /** `finalWord`: Nārada's last line from the 11D just played (human or being form). */
+  showCompletionScreen(
+    totalSeconds: number,
+    splits: ReadonlyArray<SplitRecord>,
+    finalWord?: string,
+    home?: { moment: TaraMoment; lines: string[] }
+  ): void {
+    this.renderLearned();
+    // Coming home: Tārā, old now, under the great mango tree
+    const homeEl = document.getElementById('complete-home');
+    homeEl?.classList.toggle('hidden', !home);
+    if (home && homeEl) {
+      const cv = document.getElementById('complete-home-canvas') as HTMLCanvasElement;
+      drawTaraScene(cv.getContext('2d')!, cv.width, cv.height, home.moment, { withAjita: true, t: 2, mood: 'happy', ringing: true });
+      const lines = document.getElementById('complete-home-lines')!;
+      lines.replaceChildren(
+        ...home.lines.map((l) => {
+          const p = document.createElement('p');
+          p.textContent = l;
+          return p;
+        })
+      );
+    }
+    if (finalWord) {
+      const last = document.querySelector('#complete-tagline p:last-child');
+      if (last) last.textContent = `Nārada: “${finalWord}”`;
+    }
     const totalPar = splits.reduce((acc, s) => acc + s.parSeconds, 0);
     const beatPar = totalSeconds <= totalPar;
 

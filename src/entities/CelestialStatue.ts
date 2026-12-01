@@ -54,6 +54,68 @@ function rimMaterial(color: number): THREE.ShaderMaterial {
   });
 }
 
+/**
+ * The cosmic form (Viśvarūpa: "in Your body I see all the worlds", Bhagavad Gītā 11): the
+ * sculpture's body is deep space full of slowly drifting nebulae and twinkling stars, still shaded
+ * so its form reads, with a glowing rim.
+ */
+function cosmicMaterial(glow: number, size: number, opts: { alpha: number; bright: number }): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: opts.alpha < 1,
+    depthWrite: true,
+    fog: false,
+    uniforms: {
+      uGlow: { value: new THREE.Color(glow) },
+      uTime: { value: 0 },
+      uInv: { value: 1 / Math.max(1e-6, size) },
+      uAlpha: { value: opts.alpha },
+      uBright: { value: opts.bright },
+      uLight: { value: new THREE.Vector3(-0.4, 0.7, 0.6).normalize() },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        vP = position;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      uniform vec3 uGlow; uniform float uTime; uniform float uInv; uniform float uAlpha; uniform float uBright; uniform vec3 uLight;
+      float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float noise(vec3 x) {
+        vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * noise(p); p *= 2.07; a *= 0.5; } return s; }
+      void main() {
+        vec3 p = vP * uInv;                       // the body's own space (the galaxies move with it)
+        float n1 = fbm(p * 3.0 + vec3(0.0, uTime * 0.025, 0.0));
+        float n2 = fbm(p * 5.5 - vec3(uTime * 0.018, 0.0, uTime * 0.01));
+        vec3 col = vec3(0.015, 0.012, 0.05);       // deep space
+        col += vec3(0.42, 0.14, 0.7) * smoothstep(0.42, 0.78, n1);   // violet nebula
+        col += vec3(0.06, 0.42, 0.8) * smoothstep(0.5, 0.85, n2) * 0.8; // blue nebula
+        col += vec3(1.0, 0.62, 0.22) * smoothstep(0.7, 0.95, n1 * n2 * 1.6) * 0.6; // golden clouds
+        // Stars
+        vec3 sp = p * 70.0; vec3 cell = floor(sp); vec3 f = fract(sp) - 0.5;
+        float h = hash(cell);
+        float star = step(0.972, h) * smoothstep(0.32, 0.0, length(f)) * (0.55 + 0.45 * sin(uTime * 2.4 + h * 60.0));
+        col += vec3(1.0, 0.96, 0.88) * star * 1.6;
+        // Keep the sculpted form readable
+        vec3 nn = normalize(vN);
+        float lit = 0.4 + 0.6 * max(dot(nn, uLight), 0.0);
+        col *= lit;
+        float rim = pow(1.0 - abs(dot(nn, normalize(vV))), 2.4);
+        col += uGlow * rim * 0.9;
+        gl_FragColor = vec4(col * uBright, uAlpha);
+      }`,
+  });
+}
+
 function radianceTexture(): THREE.CanvasTexture {
   const S = 512;
   const canvas = document.createElement('canvas');
@@ -118,12 +180,20 @@ export interface StatueOptions {
   companion?: StatueId;
   /** Dark neon worlds bloom strongly: soften the halo and clouds there. */
   neon?: boolean;
+  /** The cosmic form: a body of stars and nebulae, colossal, with a turning halo of stars. */
+  cosmic?: boolean;
+  /** Cosmic form in a daylit sky: shown faint, like a vision in the clouds. */
+  daylight?: boolean;
+  /** Cosmic form brightness (e.g. dimmer behind a being's puzzle so the puzzle reads). */
+  dim?: number;
 }
 
 export class CelestialStatue {
   readonly group = new THREE.Group();
   private body = new THREE.Group();
   private rimMats: THREE.ShaderMaterial[] = [];
+  private cosmicMats: THREE.ShaderMaterial[] = [];
+  private starRing: THREE.Points | null = null;
   private radiance: THREE.Sprite;
   private baseScale = 1;
   private ready = false;
@@ -170,7 +240,7 @@ export class CelestialStatue {
     const s = height / Math.max(1e-6, size.y);
     model.scale.setScalar(s);
     model.position.set(0, -height / 2, 0); // base at y=0 in the file: centre it vertically
-    this.dress(model);
+    this.dress(model, size.y);
     this.body.add(model);
 
     if (companion) {
@@ -178,7 +248,7 @@ export class CelestialStatue {
       const cs = (height * 1.15) / Math.max(1e-6, cbox.getSize(new THREE.Vector3()).y);
       companion.scale.setScalar(cs);
       companion.position.set(0, -height * 0.62, -size.z * s * 1.2);
-      this.dress(companion);
+      this.dress(companion, cbox.getSize(new THREE.Vector3()).y);
       this.body.add(companion);
     }
 
@@ -199,6 +269,37 @@ export class CelestialStatue {
     clouds.position.set(0, -height * 0.48, size.z * s * 0.6);
     clouds.renderOrder = -4;
     this.group.add(clouds);
+    if (this.options.cosmic) {
+      // The cosmic form: a cool radiance, and a slowly turning ring of stars behind the head
+      (this.radiance.material as THREE.SpriteMaterial).color.set(this.options.daylight ? 0xfff2d6 : 0xb9c8ff);
+      clouds.visible = false;
+      const n = 260;
+      const pts = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const r = height * (0.36 + (i % 3) * 0.018 + Math.random() * 0.01);
+        pts[i * 3] = Math.cos(a) * r;
+        pts[i * 3 + 1] = Math.sin(a) * r;
+        pts[i * 3 + 2] = 0;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+      this.starRing = new THREE.Points(
+        g,
+        new THREE.PointsMaterial({
+          color: this.options.glow ?? 0xffd27a,
+          size: height * 0.012,
+          transparent: true,
+          opacity: this.options.daylight ? 0.5 : 0.85,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          fog: false,
+        })
+      );
+      this.starRing.position.set(0, height * 0.24, -size.z * s * 0.7);
+      this.starRing.renderOrder = -6;
+      this.group.add(this.starRing);
+    }
 
     this.group.position.copy(centre);
     this.group.rotation.y = Math.atan2(camera.position.x - centre.x, camera.position.z - centre.z);
@@ -207,7 +308,7 @@ export class CelestialStatue {
   }
 
   /** Statue materials glow faintly by their own colours, and get a golden rim shell. */
-  private dress(model: THREE.Object3D): void {
+  private dress(model: THREE.Object3D, modelHeight = 1): void {
     const glow = this.options.glow ?? 0xffc66e;
     const selfLight = this.options.selfLight ?? 0.25;
     // Collect first: adding shells while traversing would visit (and shell) the shells forever
@@ -217,6 +318,15 @@ export class CelestialStatue {
     });
     for (const mesh of meshes) {
       mesh.renderOrder = -5;
+      if (this.options.cosmic) {
+        const cm = cosmicMaterial(glow, modelHeight, {
+          alpha: this.options.daylight ? 0.6 : 1,
+          bright: this.options.dim ?? (this.options.daylight ? 1.3 : this.options.neon ? 0.85 : 1),
+        });
+        this.cosmicMats.push(cm);
+        mesh.material = cm;
+        continue;
+      }
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats as THREE.MeshStandardMaterial[]) {
         m.fog = false;
@@ -244,6 +354,8 @@ export class CelestialStatue {
     m.opacity = Math.min(this.options.neon ? 0.42 : 0.85, m.opacity + 0.01);
     this.radiance.material.rotation = elapsed * 0.03;
     for (const r of this.rimMats) r.uniforms.uTime.value = elapsed;
+    for (const c of this.cosmicMats) c.uniforms.uTime.value = elapsed;
+    if (this.starRing) this.starRing.rotation.z = elapsed * 0.04;
     // Ancient and calm: a slow drift, a slight turn
     this.body.position.y = Math.sin(elapsed * 0.35) * 0.4;
     this.body.rotation.y = Math.sin(elapsed * 0.12) * 0.08;
@@ -256,5 +368,10 @@ export class CelestialStatue {
   dispose(): void {
     this.disposed = true;
     this.rimMats.forEach((m) => m.dispose());
+    this.cosmicMats.forEach((m) => m.dispose());
+    if (this.starRing) {
+      this.starRing.geometry.dispose();
+      (this.starRing.material as THREE.Material).dispose();
+    }
   }
 }

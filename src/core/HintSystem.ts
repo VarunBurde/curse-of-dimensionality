@@ -56,4 +56,9 @@ export class HintSystem {
   getLockElapsed(): number {
     return this.lockElapsed;
   }
+
+  /** Testing: pretend this much time has passed on the current lock. */
+  debugSetLockElapsed(seconds: number): void {
+    this.lockElapsed = seconds;
+  }
 }

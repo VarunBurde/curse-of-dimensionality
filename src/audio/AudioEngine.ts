@@ -28,17 +28,30 @@ export function tuneTo528(freq: number): number {
  * Pure Web Audio API procedural cosmic synthesizer & interactive dimensional soundscape.
  * Zero external audio assets required. Unlocks cleanly on first user interaction.
  */
+/**
+ * The game's original sound (as it was when the game began), kept as it was. The game later grew
+ * from 8 stages to 12; each of the 12 plays the drone of the original stage it grew out of, so
+ * no dimension sounds thicker or brighter than the original did.
+ */
+const ORIGINAL_STAGE = [0, 1, 2, 3, 4, 5, 5, 6, 6, 6, 7, 7];
+
 export class AudioEngine implements AudioHooks {
-  private ctx: AudioContext | null = null;
+  private ctx: BaseAudioContext | null = null;
+  /** Settings → music on / off: the drone (sounds stay). */
+  private musicGain: GainNode | null = null;
+  private musicOn = true;
+  /** Not the same note again within 40 ms (held keys can't machine-gun it). */
+  private lastNoteAt = new Map<number, number>();
+  /** Tests: shift "now" to place sounds on an offline timeline. */
+  private offset = 0;
   private masterGain: GainNode | null = null;
   private droneFilter: BiquadFilterNode | null = null;
   private droneOscs: OscillatorNode[] = [];
   private droneGains: GainNode[] = [];
   private muted = false;
-  /** The drone chord (the music) has its own fader, so sound effects can stay on. */
-  private musicGain: GainNode | null = null;
-  private musicMuted = false;
   private currentDim = 0;
+  /** The stage (0–11) whose drone is playing (currentDim is its original-stage voice count). */
+  private currentStage = 0;
 
   // A chord built on 528 Hz, one more voice for each dimension you climb (0D → 11D)
   private readonly harmonicFreqs = [
@@ -54,27 +67,40 @@ export class AudioEngine implements AudioHooks {
 
   unlock(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+      const live = this.ctx as AudioContext;
+      if (live.state === 'suspended' && typeof live.resume === 'function') {
+        void live.resume();
       }
       return;
     }
 
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
+    this.attach(new AudioCtx());
+  }
 
-    this.ctx = new AudioCtx();
+  /** Build the sound on a context (the live one, or an OfflineAudioContext in tests). */
+  attach(ctx: BaseAudioContext): void {
+    this.ctx = ctx;
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : 0.26;
-    this.masterGain.connect(this.ctx.destination);
+    // A safety limiter only: it does nothing unless many sounds at once would clip
+    const limiter = this.ctx.createDynamicsCompressor();
+    limiter.threshold.value = -3;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.1;
+    this.masterGain.connect(limiter);
+    limiter.connect(this.ctx.destination);
 
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = this.musicOn ? 1 : 0;
+    this.musicGain.connect(this.masterGain);
     this.droneFilter = this.ctx.createBiquadFilter();
     this.droneFilter.type = 'lowpass';
     this.droneFilter.frequency.value = 360;
     this.droneFilter.Q.value = 2.4;
-    this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.musicMuted ? 0 : 1;
-    this.musicGain.connect(this.masterGain);
     this.droneFilter.connect(this.musicGain);
 
     for (let i = 0; i < this.harmonicFreqs.length; i++) {
@@ -93,7 +119,7 @@ export class AudioEngine implements AudioHooks {
       this.droneGains.push(g);
     }
 
-    this.setDimensionAmbience(this.currentDim);
+    this.setDimensionAmbience(this.currentStage);
   }
 
   toggleMute(): boolean {
@@ -104,23 +130,26 @@ export class AudioEngine implements AudioHooks {
     return this.muted;
   }
 
-  setMusicMuted(muted: boolean): void {
-    this.musicMuted = muted;
-    if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.15);
-  }
-
-  isMusicMuted(): boolean {
-    return this.musicMuted;
-  }
-
   isMuted(): boolean {
     return this.muted;
   }
 
-  setDimensionAmbience(dimIndex: number): void {
+  /** Settings → music on / off (the drone; sound effects stay). */
+  setMusicOn(on: boolean): void {
+    this.musicOn = on;
+    if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.3);
+  }
+
+  isMusicOn(): boolean {
+    return this.musicOn;
+  }
+
+  setDimensionAmbience(stageIndex: number): void {
+    const dimIndex = ORIGINAL_STAGE[Math.max(0, Math.min(ORIGINAL_STAGE.length - 1, stageIndex))];
+    this.currentStage = stageIndex;
     this.currentDim = dimIndex;
     if (!this.ctx || !this.droneFilter) return;
-    const now = this.ctx.currentTime;
+    const now = this.now();
 
     for (let i = 0; i < this.droneGains.length; i++) {
       const active = i <= dimIndex;
@@ -134,7 +163,7 @@ export class AudioEngine implements AudioHooks {
 
   setTensionModulation(amount: number, wOffset = 0): void {
     if (!this.ctx || !this.droneFilter) return;
-    const now = this.ctx.currentTime;
+    const now = this.now();
     const baseCutoff = 260 + this.currentDim * 165;
     const targetCutoff = Math.min(4800, Math.max(180, baseCutoff + amount * 1400 + (wOffset + 2) * 140));
     this.droneFilter.frequency.setTargetAtTime(targetCutoff, now, 0.08);
@@ -142,11 +171,15 @@ export class AudioEngine implements AudioHooks {
 
   playPulse(freq = 220, gain = 0.22, type: OscillatorType = 'sine'): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const now = this.ctx.currentTime;
+    const now = this.now();
+    const tuned = tuneTo528(freq);
+    const last = this.lastNoteAt.get(tuned) ?? -1;
+    if (now - last < 0.04) return;
+    this.lastNoteAt.set(tuned, now);
+    if (this.lastNoteAt.size > 64) this.lastNoteAt.clear();
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
     osc.type = type;
-    const tuned = tuneTo528(freq);
     osc.frequency.setValueAtTime(tuned, now);
     osc.frequency.exponentialRampToValueAtTime(tuned * 0.985, now + 0.28);
 
@@ -160,9 +193,32 @@ export class AudioEngine implements AudioHooks {
     osc.stop(now + 0.36);
   }
 
+  /**
+   * Two notes at once, exactly as given (not snapped to the scale), so you can hear "beats":
+   * when two notes are nearly the same, their sum wobbles, faster the further apart they are.
+   */
+  playTwoTones(f1: number, f2: number, seconds = 1.2, gain = 0.12): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.now();
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(gain, now + 0.08);
+    env.gain.setValueAtTime(gain, now + seconds - 0.25);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+    env.connect(this.masterGain);
+    for (const f of [f1, f2]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      osc.connect(env);
+      osc.start(now);
+      osc.stop(now + seconds + 0.05);
+    }
+  }
+
   playLockChime(lockNum: number): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const now = this.ctx.currentTime;
+    const now = this.now();
     // A rising arpeggio on 528 Hz: root, third, fifth, octave (a step higher for each lock)
     const base = ROOT_HZ * [1, 9 / 8, 5 / 4][Math.max(0, Math.min(2, lockNum - 1))];
     const notes = [base, base * 1.25, base * 1.5, base * 2.0].map(tuneTo528);
@@ -186,7 +242,7 @@ export class AudioEngine implements AudioHooks {
 
   playBreakoutRiser(dimIndex: number): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const now = this.ctx.currentTime;
+    const now = this.now();
     // Shepard-inspired dual-octave ascending riser for dimensional breakout
     for (let layer = 0; layer < 3; layer++) {
       const osc = this.ctx.createOscillator();
@@ -217,7 +273,7 @@ export class AudioEngine implements AudioHooks {
 
   playErrorThud(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
-    const now = this.ctx.currentTime;
+    const now = this.now();
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
     osc.type = 'sawtooth';
@@ -235,9 +291,23 @@ export class AudioEngine implements AudioHooks {
   }
 
   dispose(): void {
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
-    }
+    const live = this.ctx as AudioContext | null;
+    if (live && typeof live.close === 'function') void live.close();
+    this.ctx = null;
+  }
+
+  /** Tests: the drone plays by itself (nothing to schedule). */
+  scheduleUntil(_t: number): void {}
+
+  /** Tests: run `fn` as if it happened `t` seconds into an offline timeline. */
+  at(t: number, fn: () => void): void {
+    if (!this.ctx) return;
+    this.offset = t - this.ctx.currentTime;
+    fn();
+    this.offset = 0;
+  }
+
+  private now(): number {
+    return (this.ctx?.currentTime ?? 0) + this.offset;
   }
 }
