@@ -431,16 +431,49 @@ describe('Earth controller', () => {
       for (const g of meshes(earth)) expect(g.position.z).toBeCloseTo(HERO_START.z, 5);
     });
 
-    it('8D: inside a solid the hero never exceeds half walk speed', () => {
+    it('8D: a fast hero inside a solid is clamped to half walk speed', () => {
       const { earth } = make();
       earth.enter();
       earth.setDim(8);
       const { kit } = inner(earth);
+      const body = kit.body as unknown as { vel: THREE.Vector2 };
       kit.body.pos.set(SOLIDS[0].x, SOLIDS[0].z);
-      for (let i = 0; i < 20; i++) {
+      body.vel.set(5.6, 0);
+      earth.update(1 / 60, 1, held([]));
+      expect(body.vel.length()).toBeLessThanOrEqual(2.8 + 1e-6);
+      expect(body.vel.length()).toBeGreaterThan(1); // clamped, not zeroed
+    });
+
+    it('a revert zeroes the hero velocity', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(1);
+      const { kit, things } = inner(earth);
+      const t = things[0];
+      t.pos.x = kit.body.pos.x + 3;
+      t.pos.z = HERO_START.z;
+      for (const o of things) if (o !== t) o.pos.x = 500;
+      let hit = false;
+      for (let i = 0; i < 180 && !hit; i++) {
         earth.update(1 / 60, 1 + i / 60, held(['KeyD']));
-        expect((kit.body as unknown as { vel: THREE.Vector2 }).vel.length()).toBeLessThanOrEqual(2.8 + 1e-6);
+        if (kit.body.pos.x > t.pos.x - t.radius - 0.5) hit = true;
       }
+      earth.update(1 / 60, 5, held(['KeyD']));
+      expect((kit.body as unknown as { vel: THREE.Vector2 }).vel.length()).toBe(0);
+    });
+
+    it('a speech line follows its thing under the 1D look', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(1);
+      const t = inner(earth).things.find((x) => x.kind === 'cow')!;
+      t.line = 'Moo';
+      const art = inner(earth).art as unknown as { showLine(t: EarthThing): void; lines: { sprite: THREE.Sprite }[]; recs: Map<EarthThing, { g: THREE.Group }> };
+      art.showLine(t);
+      pose(earth, 0.7);
+      const g = art.recs.get(t)!.g;
+      expect(art.lines[0].sprite.position.x).toBeCloseTo(g.position.x, 5);
+      expect(art.lines[0].sprite.position.z).toBeCloseTo(g.position.z, 5);
     });
   });
 });

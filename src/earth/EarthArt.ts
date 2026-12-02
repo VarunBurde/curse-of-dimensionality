@@ -34,6 +34,8 @@ interface Rec {
   idx: number;
   /** Per-rec copies of the body's materials, so one thing's opacity never touches another's. */
   mats: THREE.Material[];
+  /** Each clone's own opacity and transparency, which a look's opacity multiplies. */
+  base: { op: number; tr: boolean }[];
   op: number;
   pa: ThingPose;
   pb: ThingPose;
@@ -41,6 +43,7 @@ interface Rec {
 interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
 
 const newPose = (): ThingPose => ({ x: 0, y: 0, z: 0, scale: 1, opacity: 1, visible: true });
+const lerp = (x: number, y: number, k: number): number => x + (y - x) * k;
 const smooth = (u: number): number => u * u * (3 - 2 * u);
 
 export class EarthArt {
@@ -442,12 +445,14 @@ export class EarthArt {
     g.position.set(thing.pos.x, y0, thing.pos.z);
     this.group.add(g);
     const mats: THREE.Material[] = [];
+    const base: { op: number; tr: boolean }[] = [];
     body.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || m.userData.isOutline || Array.isArray(m.material)) return;
       mats.push((m.material = m.material.clone()));
+      base.push({ op: m.material.opacity, tr: m.material.transparent });
     });
-    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, op: 1, pa: newPose(), pb: newPose() });
+    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, pa: newPose(), pb: newPose() });
   }
 
   // ───────────── per frame ─────────────
@@ -473,8 +478,10 @@ export class EarthArt {
         this.removeLine(i);
         continue;
       }
-      const lg = this.recs.get(l.thing)?.g.position ?? l.thing.pos;
-      l.sprite.position.set(lg.x, l.h + Math.min(1, l.t * 4) * 0.3 + l.t * 0.15, l.thing.pos.z);
+      const lr = this.recs.get(l.thing);
+      const rise = Math.min(1, l.t * 4) * 0.3 + l.t * 0.15;
+      if (lr) l.sprite.position.set(lr.g.position.x, lr.g.position.y + (l.h + rise) * lr.g.scale.x, lr.g.position.z);
+      else l.sprite.position.set(l.thing.pos.x, l.h + rise, l.thing.pos.z);
       (l.sprite.material as THREE.SpriteMaterial).opacity = Math.min(1, (LINE_SECONDS - l.t) * 2.5);
     }
   }
@@ -485,9 +492,8 @@ export class EarthArt {
     if (!this.from || !this.to) return;
     this.from.poseStatic(hero, rule, now, a);
     this.to.poseStatic(hero, rule, now, b);
-    const l = (x: number, y: number): number => x + (y - x) * k;
-    s.scale.set(l(a.sx, b.sx), l(a.sy, b.sy), l(a.sz, b.sz));
-    s.position.set(l(a.ox * (1 - a.sx), b.ox * (1 - b.sx)), 0, l(a.oz * (1 - a.sz), b.oz * (1 - b.sz)));
+    s.scale.set(lerp(a.sx, b.sx, k), lerp(a.sy, b.sy, k), lerp(a.sz, b.sz, k));
+    s.position.set(lerp(a.ox * (1 - a.sx), b.ox * (1 - b.sx), k), 0, lerp(a.oz * (1 - a.sz), b.oz * (1 - b.sz), k));
     const gk = (this.from.dim === 0 ? 1 - k : 0) + (this.to.dim === 0 ? k : 0);
     this.heroGlow.visible = gk > 0.01;
     this.heroGlow.position.set(hero.x, 0.8, hero.z);
@@ -499,8 +505,10 @@ export class EarthArt {
     r.op = o;
     for (let i = 0; i < r.mats.length; i++) {
       const m = r.mats[i];
-      m.opacity = o;
-      if (m.transparent !== o < 1) { m.transparent = o < 1; m.needsUpdate = true; }
+      const b = r.base[i];
+      m.opacity = b.op * o;
+      const tr = b.tr || o < 1;
+      if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
     }
   }
 
