@@ -242,6 +242,7 @@ export class GameHUD {
   /** Back to the title screen (the quiet first world is mounted behind it by the caller). */
   showTitleScreen(): void {
     this.titleScreen.classList.remove('hidden');
+    this.splitsPanel.classList.add('hidden');
     this.hudRoot.classList.add('hidden');
   }
 

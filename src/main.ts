@@ -803,13 +803,19 @@ class CurseOfDimensionalityApp {
     this.transitionWarp = 0.8;
   }
 
-  /** Esc or GO HOME: back to the title, with the quiet first world behind it as at start-up. */
-  private closeEarth(): void {
+  private disposeEarth(): void {
     if (!this.earthWorld) return;
     this.earthWorld.dispose();
     this.earthWorld = null;
     document.getElementById('btn-earth-home')?.classList.add('hidden');
     this.post.cleanLens = false;
+  }
+
+  /** Esc or GO HOME: back to the title, with the quiet first world behind it as at start-up. */
+  private closeEarth(): void {
+    if (!this.earthWorld) return;
+    this.disposeEarth();
+    this.director.endRun(); // the finale never completes a stage, so the run would stay "active" behind the title
     this.attractMode = true;
     this.mountStage(0);
     this.hud.showTitleScreen();
@@ -863,6 +869,7 @@ class CurseOfDimensionalityApp {
     if (this.overworld?.getAbilities().has('rainbow')) lines.push(RAINBOW_FINALE);
     this.guide.say(lines, () => {
       unlockEarth(getBrowserStorage());
+      this.refreshEarthButtons();
       this.progress.clear();
       this.hud.setContinueTarget(null);
       this.cleared = 0;
@@ -1069,6 +1076,7 @@ class CurseOfDimensionalityApp {
 
   private mountStage(stageIndex: number, form?: StageForm): void {
     this.closeOverworld();
+    this.disposeEarth(); // every way into a stage (M atlas, etc.) leaves Earth
     setActiveForm(this.formToMount(stageIndex, form));
     this.guide.close();
     this.narration.setStage(stageIndex, STAGE_CATALOG[stageIndex].dimTag);
@@ -1400,6 +1408,7 @@ class CurseOfDimensionalityApp {
     if (outcome.finishedOuroboros) {
       // The loop is closed: back to the spark, and the ending
       unlockEarth(getBrowserStorage());
+      this.refreshEarthButtons();
       this.progress.clear();
       this.hud.setContinueTarget(null);
       // Nārada's last word, from the 11D you just played (human or being), before 0D is built

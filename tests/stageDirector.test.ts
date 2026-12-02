@@ -59,4 +59,12 @@ describe('StageDirector, Speedrun Par Splits & Ghost-Echo HintSystem', () => {
     expect(StageDirector.formatTime(0)).toBe('00:00.0');
     expect(StageDirector.formatTime(885.4)).toBe('14:45.4');
   });
+
+  it('endRun stops an active run without finishing a stage', () => {
+    const d = new StageDirector(240);
+    d.startNewRun(0);
+    expect(d.isRunActive()).toBe(true);
+    d.endRun();
+    expect(d.isRunActive()).toBe(false);
+  });
 });

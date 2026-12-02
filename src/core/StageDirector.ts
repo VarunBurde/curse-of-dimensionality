@@ -82,6 +82,11 @@ export class StageDirector {
    * Marks the current stage complete, records its speedrun split, and advances to the next stage.
    * Returns `{ finishedOuroboros, nextStage }`.
    */
+  /** Ends the run without finishing a stage (leaving Earth after the journey's finale). */
+  endRun(): void {
+    this.runActive = false;
+  }
+
   completeCurrentStage(): { finishedOuroboros: boolean; nextStage: StageMetadata } {
     const split = this.splits[this.currentStageIndex];
     if (split && split.completedSeconds === null) {
