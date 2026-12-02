@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { AudioHooks, InputState } from '../src/core/types';
-import { Earth } from '../src/earth/Earth';
+import { Earth, EARTH_TOASTS } from '../src/earth/Earth';
+// the kit's own source text (vite ?raw import; the project has no node types for fs)
+import kitSource from '../src/siddhi/SiddhiKit.ts?raw';
 import { HOUSES, RIVER, SOLIDS, SPAWNS, STALLS } from '../src/earth/EarthMap';
 import type { EarthThing } from '../src/earth/EarthThing';
 import { ABILITIES } from '../src/overworld/OverworldRules';
@@ -143,6 +145,14 @@ describe('Earth controller', () => {
     for (const msg of ['The doubt turns gold. It’s on your side now!', 'No doubt close enough to ask.', 'No doubt near enough to slip into.', 'OMMMM… the doubts can’t touch you for a moment.', 'You let go of your body. The doubts can’t find you.', '…………  (the doubts hang still)']) {
       e.toast(msg);
       expect(e.toastEl.textContent).not.toMatch(/doubt/i);
+    }
+    e.toast('You sit, and breathe. Your heart is already full.');
+    expect(e.toastEl.textContent).toBe('You sit, and breathe.');
+    // every key is a real kit toast, so a typo can't silently stop a mapping
+    for (const [island, earthText] of EARTH_TOASTS) {
+      expect(kitSource, island).toContain(island);
+      e.toast(island);
+      expect(e.toastEl.textContent).toBe(earthText);
     }
     e.toast('Dreaming awake… everything slows.');
     expect(e.toastEl.textContent).toBe('Dreaming awake… everything slows.');

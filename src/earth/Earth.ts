@@ -36,7 +36,8 @@ const RAINBOW_SECONDS = 6;
 const PHOWA_SECONDS = 4;
 const MARK_SECONDS = 4;
 /** The kit speaks of the island (doubts, petals, the bridge); Earth has none of those. */
-const EARTH_TOASTS = new Map<string, string>([
+export const EARTH_TOASTS = new Map<string, string>([
+  ['You sit, and breathe. Your heart is already full.', 'You sit, and breathe.'],
   ['The doubt turns gold. It’s on your side now!', 'It trusts you now. It’ll follow a while.'],
   ['No doubt close enough to ask.', 'No creature near enough to ask.'],
   ['No doubt near enough to slip into.', 'No one near enough to slip into.'],
