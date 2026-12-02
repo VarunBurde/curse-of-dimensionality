@@ -35,6 +35,7 @@ export class SiddhiKit {
     farsight: false,
     dusk: false,
     echoT: -1,
+    pulseT: -1,
     rainbowT: -1,
     twinPos: null,
     trail: [],
@@ -59,6 +60,10 @@ export class SiddhiKit {
   private maunaCooldown = 0;
   private videhaCooldown = 0;
   private dreamCooldown = 0;
+  private pulseCooldown = 0;
+  private fireCooldown = 0;
+  private wishCooldown = 0;
+  private allyCooldown = 0;
   private stillT = 0;
   private healT = 0;
   private rizqT = 0;
@@ -119,6 +124,17 @@ export class SiddhiKit {
   /** The siddhis and the boon keys. Call once a frame, after `update`. */
   usePowers(dt: number, keys: PowerKeys): void {
     const b = this.body;
+    if (b.pulseT >= 0) {
+      b.pulseT += dt;
+      if (b.pulseT >= 0.4) b.pulseT = -1;
+    }
+    if (keys.pressed('pulse') && this.pulseCooldown <= 0) {
+      b.pulseT = 0;
+      this.pulseCooldown = 0.7;
+      this.audio.playPulse(432, 0.16, 'sine');
+      this.world.pulse(b.pos, this.pulseReach());
+    }
+    this.pulseCooldown -= dt;
     if (b.echoT >= 0) {
       b.echoT += dt;
       if (b.echoT >= 1.1) b.echoT = -1;
@@ -130,6 +146,46 @@ export class SiddhiKit {
     }
     this.useMovementPowers(dt, keys);
     this.useStatePowers(dt, keys);
+    this.useFoePowers(dt, keys);
+  }
+
+  /** How far the pulse (and the warm ring of tummo) reaches. */
+  pulseReach(): number {
+    return this.boons.has('hastibala') ? 5.8 : 3.4;
+  }
+
+  /** Fire, wishes and doubts-turned-friends. */
+  private useFoePowers(dt: number, keys: PowerKeys): void {
+    const b = this.body;
+    if (keys.pressed('tummo')) {
+      b.pulseT = 0; // the fire shows as a warm ring
+      this.audio.playPulse(150, 0.14, 'sawtooth');
+      this.world.tummo(b.pos);
+    }
+    this.wishCooldown -= dt;
+    this.allyCooldown -= dt;
+    this.fireCooldown -= dt;
+    if (keys.boonPressed('prakamya') && this.wishCooldown <= 0) {
+      this.wishCooldown = cooldown(30, this.boons);
+      for (let i = 0; i < 3; i++) this.world.dropPetal(b.pos.x + Math.cos(i * 2.1) * 1.2, b.pos.y + Math.sin(i * 2.1) * 1.2);
+      this.audio.playLockChime(2);
+      this.toast('You wish… and three petals drift down.', 2);
+    }
+    if (keys.boonPressed('vasita') && this.allyCooldown <= 0) {
+      if (this.world.befriendNearest(b.pos, 8)) {
+        this.allyCooldown = cooldown(20, this.boons);
+        this.audio.playPulse(660, 0.1, 'sine');
+        this.toast('The doubt turns gold. It’s on your side now!', 2);
+      } else this.toast('No doubt close enough to ask.', 1.6);
+    }
+    // Tejoleśyā: a ray of fire melts the first doubt ahead, up to 14 steps away
+    if (keys.boonPressed('tejolesya') && this.fireCooldown <= 0) {
+      this.fireCooldown = cooldown(3, this.boons);
+      const hit = this.world.fireRay(b.pos, b.facing, 14);
+      this.audio.playPulse(220, 0.12, 'sawtooth');
+      if (hit) this.fx.flash(hit);
+      else this.toast('The ray of fire finds nothing ahead.', 1.4);
+    }
   }
 
   private useMovementPowers(dt: number, keys: PowerKeys): void {

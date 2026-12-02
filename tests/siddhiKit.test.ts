@@ -338,3 +338,83 @@ describe('SiddhiKit: sight, time and states', () => {
     expect(calls.heal.length).toBe(8); // baraka every 4 s, and ausadhi once
   });
 });
+
+describe('SiddhiKit: sound, fire and foes', () => {
+  const frame = (kit: SiddhiKit, ...ids: string[]) => kit.usePowers(0.1, press(...ids));
+
+  it('pulse reach is 3.4, 5.8 with hastibala; cooldown 0.7 s', () => {
+    const { kit, calls } = makeKit();
+    frame(kit, 'pulse');
+    expect(calls.pulse[0][1]).toBe(3.4);
+    expect(kit.body.pulseT).toBe(0);
+    for (let i = 0; i < 5; i++) frame(kit, 'pulse');
+    expect(calls.pulse.length).toBe(1); // 0.5 s in: still cooling
+    for (let i = 0; i < 3; i++) frame(kit, 'pulse');
+    expect(calls.pulse.length).toBe(2);
+    const wide = makeKit();
+    wide.kit.boons = new Set(['hastibala']);
+    frame(wide.kit, 'pulse');
+    expect(wide.calls.pulse[0][1]).toBe(5.8);
+  });
+
+  it('the pulse ring fades out after 0.4 s', () => {
+    const { kit } = makeKit();
+    frame(kit, 'pulse');
+    for (let i = 0; i < 4; i++) frame(kit);
+    expect(kit.body.pulseT).toBe(-1);
+  });
+
+  it('tummo melts through the world and shows the warm ring', () => {
+    const { kit, calls } = makeKit();
+    frame(kit, 'tummo');
+    expect(calls.tummo.length).toBe(1);
+    expect(kit.body.pulseT).toBe(0);
+  });
+
+  it('fire ray cooldown 3 s; a miss toasts', () => {
+    const { kit, calls, toasts } = makeKit();
+    frame(kit, 'tejolesya');
+    expect(toasts).toEqual(['The ray of fire finds nothing ahead.']);
+    expect(calls.fireRay[0][2]).toBe(14);
+    for (let i = 0; i < 20; i++) frame(kit, 'tejolesya');
+    expect(calls.fireRay.length).toBe(1);
+    for (let i = 0; i < 10; i++) frame(kit, 'tejolesya');
+    expect(calls.fireRay.length).toBe(2);
+  });
+
+  it('a fire ray that hits flashes where it landed', () => {
+    const flashes: number[] = [];
+    const { world } = fakeWorld({ fireRay: () => new THREE.Vector2(4, 5) });
+    const kit = new SiddhiKit(new THREE.Group(), new Proxy({}, { get: () => () => undefined }) as AudioHooks, () => undefined, world, {
+      flash: (at) => flashes.push(at.x, at.y),
+      twin: () => undefined,
+    });
+    kit.usePowers(0.1, press('tejolesya'));
+    expect(flashes).toEqual([4, 5]);
+  });
+
+  it('prakamya drops three petals, cooldown 30 s', () => {
+    const { kit, calls } = makeKit();
+    frame(kit, 'prakamya');
+    expect(calls.dropPetal.length).toBe(3);
+    for (let i = 0; i < 100; i++) frame(kit, 'prakamya');
+    expect(calls.dropPetal.length).toBe(3);
+    for (let i = 0; i < 200; i++) frame(kit, 'prakamya');
+    expect(calls.dropPetal.length).toBe(6);
+  });
+
+  it('vasita with no foe near toasts, and costs no cooldown', () => {
+    const { kit, toasts } = makeKit();
+    frame(kit, 'vasita');
+    frame(kit, 'vasita');
+    expect(toasts).toEqual(['No doubt close enough to ask.', 'No doubt close enough to ask.']);
+  });
+
+  it('vasita befriends within 8 and then cools down 20 s', () => {
+    const { kit, calls } = makeKit({ befriendNearest: () => true });
+    frame(kit, 'vasita');
+    frame(kit, 'vasita');
+    expect(calls.befriendNearest.length).toBe(1);
+    expect(calls.befriendNearest[0][1]).toBe(8);
+  });
+});

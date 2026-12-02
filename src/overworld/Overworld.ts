@@ -456,8 +456,6 @@ export class Overworld {
 
   // ---- powers ----
   private pulseRing: THREE.Mesh;
-  private pulseT = -1;
-  private pulseCooldown = 0;
   private echoRing: THREE.Mesh;
   private blinkFlash: THREE.Sprite;
   private blinkT = -1;
@@ -479,11 +477,8 @@ export class Overworld {
   private injected = new Set<string>();
   private injectedNext = new Set<string>();
   private selected = 0;
-  private wishCooldown = 0;
-  private allyCooldown = 0;
   private stopNext = false;
   private glow: THREE.Sprite;
-  private fireCooldown = 0;
   private refilled = new Map<object, number>();
   private temples: { id: string; pos: THREE.Vector2; lines: string[] }[] = [];
   private listeners: [EventTarget, string, EventListener][] = [];
@@ -1666,28 +1661,6 @@ export class Overworld {
     }
   }
 
-  // ───────────── Boon powers with keys ─────────────
-
-  private updateBoonKeys(dt: number, input: InputState): void {
-    this.wishCooldown -= dt;
-    this.allyCooldown -= dt;
-    if (this.boonPressed(input, 'prakamya') && this.wishCooldown <= 0) {
-      this.wishCooldown = cooldown(30, this.boons);
-      for (let i = 0; i < 3; i++) this.dropPetal(this.kit.body.pos.x + Math.cos(i * 2.1) * 1.2, this.kit.body.pos.y + Math.sin(i * 2.1) * 1.2);
-      this.cb.audio.playLockChime(2);
-      this.toast('You wish… and three petals drift down.', 2);
-    }
-    if (this.boonPressed(input, 'vasita') && this.allyCooldown <= 0) {
-      if (this.world.befriendNearest(this.kit.body.pos, 8)) {
-        this.allyCooldown = cooldown(20, this.boons);
-        this.cb.audio.playPulse(660, 0.1, 'sine');
-        this.toast('The doubt turns gold. It’s on your side now!', 2);
-      } else this.toast('No doubt close enough to ask.', 1.6);
-    }
-    this.fireCooldown -= dt;
-    if (this.boonPressed(input, 'tejolesya') && this.fireCooldown <= 0) this.fireRay();
-  }
-
   private nearestWisp(at: THREE.Vector2, within: number): Wisp | null {
     let best: Wisp | null = null;
     let bestD = within;
@@ -1743,23 +1716,6 @@ export class Overworld {
       if (Math.hypot(at.x - (x0 + dx * t), at.y - (z0 + dz * t)) < 1.3) return true;
     }
     return false;
-  }
-
-  /** Tejoleśyā: a ray of fire melts the first doubt ahead, up to 14 steps away. */
-  private fireRay(): void {
-    this.fireCooldown = cooldown(3, this.boons);
-    const hit = this.world.fireRay(this.kit.body.pos, this.kit.body.facing, 14);
-    this.cb.audio.playPulse(220, 0.12, 'sawtooth');
-    if (!hit) {
-      this.toast('The ray of fire finds nothing ahead.', 1.4);
-      return;
-    }
-    this.blinkFlash.position.set(hit.x, 1, hit.y);
-    this.blinkT = 0;
-  }
-
-  private pulseReach(): number {
-    return this.boons.has('hastibala') ? 5.8 : 3.4;
   }
 
   private clearOfLandmarks(x: number, z: number, margin: number): boolean {
@@ -2481,18 +2437,10 @@ export class Overworld {
     }
 
     // ---- powers ----
-    if (!spaceUsed && this.pressed(input, 'pulse') && this.pulseCooldown <= 0) this.firePulse();
-    this.pulseCooldown -= dt;
     this.kit.usePowers(dt, this.keys);
-    if (this.pressed(input, 'tummo')) {
-      this.pulseT = 0; // the fire shows as a warm ring
-      this.cb.audio.playPulse(150, 0.14, 'sawtooth');
-      this.world.tummo(this.kit.body.pos);
-    }
     for (const ring of this.rings) {
       if (ring.kind === 'ice' && !ring.open && Math.hypot(this.kit.body.pos.x - ring.cx, this.kit.body.pos.y - ring.cz) < ring.R + 2.2) this.hintOnce('ice', ICE_HINT);
     }
-    this.updateBoonKeys(dt, input);
     if (this.kit.body.dusk !== this.wasDusk) {
       this.wasDusk = this.kit.body.dusk;
       if (this.boons.has('sunmoon')) for (const w of this.wisps) if (w.alive && w.ally <= 0) w.still = Math.max(w.still, 3);
@@ -2522,13 +2470,6 @@ export class Overworld {
       if (Math.hypot(this.kit.body.pos.x - GATE_POS[i][0], this.kit.body.pos.y - GATE_POS[i][1]) < 2.0) return i;
     }
     return null;
-  }
-
-  private firePulse(): void {
-    this.pulseT = 0;
-    this.pulseCooldown = 0.7;
-    this.cb.audio.playPulse(432, 0.16, 'sine');
-    this.world.pulse(this.kit.body.pos, this.pulseReach());
   }
 
   /** The nearest stone, casket, villager or shrine you haven't found yet. */
@@ -2747,13 +2688,12 @@ export class Overworld {
     if (this.twin) this.twin.body.position.y = Math.sin(elapsed * 2.4) * 0.03;
 
     // power effects
-    if (this.pulseT >= 0) {
-      this.pulseT += dt;
-      const t = this.pulseT / 0.4;
+    this.pulseRing.visible = this.kit.body.pulseT >= 0;
+    if (this.kit.body.pulseT >= 0) {
+      const t = this.kit.body.pulseT / 0.4;
       this.pulseRing.position.set(this.kit.body.pos.x, 0.2, this.kit.body.pos.y);
-      this.pulseRing.scale.setScalar(0.3 + t * this.pulseReach());
+      this.pulseRing.scale.setScalar(0.3 + t * this.kit.pulseReach());
       (this.pulseRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
-      if (t >= 1) this.pulseT = -1;
     }
     if (this.kit.body.echoT >= 0) {
       const t = this.kit.body.echoT / 1.1;

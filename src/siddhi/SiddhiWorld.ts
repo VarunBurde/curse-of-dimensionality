@@ -27,6 +27,8 @@ export interface SiddhiBody {
   dusk: boolean;
   /** The echo's ring: seconds since it was sent, or -1 when it is not ringing. */
   echoT: number;
+  /** The pulse's (and tummo's) ring: seconds since it was sent, or -1 when it is not showing. */
+  pulseT: number;
   rainbowT: number;
   twinPos: THREE.Vector2 | null;
   /** Where the hero stood over the last few seconds, oldest first. */
