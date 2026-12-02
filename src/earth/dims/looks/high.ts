@@ -53,7 +53,7 @@ export const look9: Look = { dim: 9, camera: 'follow', poseThing: pose3, poseSta
 
 export const look10: Look = {
   dim: 10, camera: 'follow',
-  poseThing(t, i, h, r, n, o) { pose3(t, i, h, r, n, o); o.scale = 1 + 0.06 * rule10D.breath(n); },
+  poseThing(t, i, h, r, n, o) { const s = 1 + 0.06 * rule10D.breath(n); pose3(t, i, h, r, n, o); o.x *= s; o.z *= s; o.scale = s; }, // about the origin, like the village
   poseStatic(_h, _r, n, o) { const s = 1 + 0.06 * rule10D.breath(n); o.sx = s; o.sy = s; o.sz = s; o.ox = 0; o.oz = 0; o.opacity = 1; },
   tint(n, out) { out.setHSL((n * 0.04) % 1, 0.4, 0.72); return true; },
 };

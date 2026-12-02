@@ -515,12 +515,52 @@ describe('Earth controller', () => {
       expect(rec.op).toBeCloseTo(1, 5);
     });
 
+    it('a mid-blend switch (9 to 11 to 3) still restores everything', () => {
+      const { earth } = make();
+      earth.enter();
+      pose(earth, 1);
+      const a = art(earth);
+      const statics = (earth as unknown as { art: { statics: THREE.Object3D } }).art.statics;
+      const snap = () => {
+        const o: unknown[] = [(a.waters[1].uniforms.uDeep.value as THREE.Color).getHex()];
+        statics.traverse((x) => { const m = x as THREE.Mesh; o.push([x.visible, m.material && !Array.isArray(m.material) ? [m.material.opacity, m.material.transparent] : 0]); });
+        for (const r of a.recs.values()) o.push([r.g.visible, r.body.visible, r.op, r.mats.map((m) => [m.opacity, m.transparent, (m as THREE.MeshToonMaterial).emissive?.getHex()])]);
+        return o;
+      };
+      const before = snap();
+      earth.setDim(9);
+      pose(earth, 0.3);
+      earth.setDim(11);
+      pose(earth, 0.3);
+      earth.setDim(3);
+      pose(earth, 2);
+      expect(snap()).toEqual(before);
+    });
+
+    it('10D: a thing keeps its offset from the village at the breath peak', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(10);
+      pose(earth, 1); // finish the blend
+      const e = inner(earth);
+      const t = e.things.find((x) => Math.hypot(x.pos.x, x.pos.z) > 15)!;
+      const g = art(earth).recs.get(t)!.g;
+      const statics = (earth as unknown as { art: { statics: THREE.Object3D } }).art.statics;
+      for (let i = 0; i < 360; i++) earth.update(1 / 60, 3 + i / 60, held([])); // breath peaks at 3 s (period 6)
+      expect(statics.scale.x).toBeGreaterThan(1.05);
+      expect(g.position.x).toBeCloseTo(t.pos.x * statics.scale.x, 3);
+      expect(g.position.z).toBeCloseTo(t.pos.z * statics.scale.z, 3);
+    });
+
     it.each([9, 11] as const)('3D to %iD and back restores the river, lamps and every thing', (dim) => {
       const { earth } = make();
       earth.enter();
       pose(earth, 1);
       const a = art(earth);
+      const statics = (earth as unknown as { art: { statics: THREE.Object3D } }).art.statics;
       const snap = () => ({
+        statics: (() => { const o: unknown[] = []; statics.traverse((x) => { const m = x as THREE.Mesh; o.push([x.visible, m.material && !Array.isArray(m.material) ? [m.material.opacity, m.material.transparent] : 0]); }); return o; })(),
+        extras: [...a.recs.values()].map((r) => [0, r.ghosts?.map((g) => g.g.visible), r.trail?.map((x) => x.visible)]),
         river: [(a.waters[1].uniforms.uDeep.value as THREE.Color).getHex(), (a.waters[1].uniforms.uShallow.value as THREE.Color).getHex()],
         things: [...a.recs.values()].map((r) => [r.g.visible, r.body.visible, r.op, r.mats.map((m) => [m.opacity, m.transparent, (m as THREE.MeshToonMaterial).color?.getHex(), (m as THREE.MeshToonMaterial).emissive?.getHex()])]),
       });
@@ -531,6 +571,7 @@ describe('Earth controller', () => {
       earth.setDim(3);
       pose(earth, 1.5);
       expect(snap()).toEqual(before);
+      for (const [th, r] of a.recs) if (!th.anim) expect((r as unknown as { glow: THREE.Sprite }).glow.visible).toBe(false);
     });
 
     it.each([3, 1] as const)('a speech line follows its thing, at the 3D height, in %iD', (dim) => {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, type Windy } from '../overworld/IslandArt';
 import { EARTH_R, HOUSES, LANDMARKS, RIVER, SOLIDS, STALLS, WALLS, isWater } from './EarthMap';
 import type { EarthThing, ThingKind } from './EarthThing';
-import { rule5D, rule6D, type Rule } from './dims';
+import { rule5D, rule6D, TRAIL_N, type Rule } from './dims';
 import type { Look, StaticPose, ThingPose } from './dims/looks/Look';
 import type { P } from './SiddhiEvent';
 import { Ice, Pot } from './things/objects';
@@ -46,7 +46,6 @@ interface Rec {
   trail: THREE.Sprite[] | null;
 }
 interface Ghost { g: THREE.Group; mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number }
-const TRAIL_N = 8;
 interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
 
 const newPose = (): ThingPose => ({ x: 0, y: 0, z: 0, scale: 1, opacity: 1, visible: true });
@@ -71,7 +70,7 @@ export class EarthArt {
   private points = false;
   private glassed: { deep: THREE.Color; shallow: THREE.Color; deep0: THREE.Color; shallow0: THREE.Color } | null = null;
   private lamps: { m: THREE.MeshToonMaterial; c: THREE.Color; e: THREE.Color }[] | null = null;
-  private fade: { mats: THREE.Material[]; base: { op: number; tr: boolean }[]; hide: THREE.Object3D[]; op: number } | null = null;
+  private fade: { mats: THREE.Material[]; base: { op: number; tr: boolean }[]; hide: THREE.Object3D[]; hidden: THREE.Object3D[]; hiding: boolean; op: number } | null = null;
   private trailsOn = false;
   private ghostsOn = false;
   private trailsMade = false;
@@ -526,7 +525,7 @@ export class EarthArt {
     if (!f) {
       if (o > 0.999) return;
       const seen = new Set<THREE.Material>();
-      f = this.fade = { mats: [], base: [], hide: [], op: 1 };
+      f = this.fade = { mats: [], base: [], hide: [], hidden: [], hiding: false, op: 1 };
       this.statics.traverse((obj) => {
         const m = obj as THREE.Mesh;
         if (!m.isMesh) return;
@@ -546,8 +545,13 @@ export class EarthArt {
       const tr = f.base[i].tr || o < 1;
       if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
     }
-    const vis = o > 0.5; // inked edges, water and grass cannot fade, so they go
-    for (let i = 0; i < f.hide.length; i++) f.hide[i].visible = vis;
+    // inked edges, water and grass cannot fade, so they go; only what was visible comes back
+    const hiding = o <= 0.5;
+    if (hiding !== f.hiding) {
+      f.hiding = hiding;
+      if (hiding) for (let i = 0; i < f.hide.length; i++) { if (f.hide[i].visible) { f.hidden.push(f.hide[i]); f.hide[i].visible = false; } }
+      else { for (let i = 0; i < f.hidden.length; i++) f.hidden[i].visible = true; f.hidden.length = 0; }
+    }
   }
 
   /** How much of dimension d the current blend shows. */
@@ -618,7 +622,7 @@ export class EarthArt {
         s.visible = i < tr.length && r.g.visible;
         if (!s.visible) continue;
         const f = (i + 1) / tr.length;
-        s.position.set(tr[i].x, 0.5, tr[i].z);
+        s.position.set(tr[i].x, r.g.position.y + 0.5, tr[i].z);
         s.scale.setScalar(0.4 + 0.5 * f);
         (s.material as THREE.SpriteMaterial).opacity = 0.6 * f * w;
       }

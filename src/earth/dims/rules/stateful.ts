@@ -21,7 +21,8 @@ export const rule4D: Rule4D = {
 
 // ---- 5D: time trails; rewind and time-fold reach everything ----
 export interface Rule5D extends Rule { trail(t: EarthThing): readonly P[] }
-const TRAIL_N = 8, TRAIL_DT = 0.25;
+export const TRAIL_N = 8;
+const TRAIL_DT = 0.25;
 interface Trail { pool: P[]; view: P[] }
 const trails = new Map<EarthThing, Trail>();
 let trailAcc = 0;

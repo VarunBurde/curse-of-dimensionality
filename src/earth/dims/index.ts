@@ -6,6 +6,7 @@ export type { Dim, Rule, MoveBody, RuleCtx, Relax } from './Rule';
 export { BASE_RULE } from './Rule';
 
 export { rule4D, rule5D, rule6D, rule10D };
+export { TRAIL_N } from './rules/stateful';
 export type { Rule4D, Rule5D, Rule6D, Rule10D } from './rules/stateful';
 
 export const RULES: Rule[] = [
