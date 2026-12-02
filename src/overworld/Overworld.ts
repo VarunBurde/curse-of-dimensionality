@@ -459,16 +459,15 @@ export class Overworld {
   private pulseT = -1;
   private pulseCooldown = 0;
   private echoRing: THREE.Mesh;
-  private echoT = -1;
   private blinkFlash: THREE.Sprite;
   private blinkT = -1;
   private twin: ReturnType<typeof buildHero> | null = null;
   private duskMix = 0;
-  private wardCooldown = 0;
+  /** Dusk as of last frame: the sunmoon boon stills the doubts when it flips. */
+  private wasDusk = false;
   private wardGlow: THREE.Sprite;
   private zoomNow = 1;
   private memories: { id: string; pos: THREE.Vector2; glow: THREE.Sprite; color: string; lines: string[]; ready: () => boolean }[] = [];
-  private maunaCooldown = 0;
   // ---- villagers, shrines and the boons they give ----
   private villagers: { v: Villager; group: THREE.Group; label: THREE.Sprite; pos: THREE.Vector2; prop: THREE.Object3D | null; revealed: boolean }[] = [];
   private nearVillager: string | null = null;
@@ -482,19 +481,13 @@ export class Overworld {
   private selected = 0;
   private wishCooldown = 0;
   private allyCooldown = 0;
-  private videhaCooldown = 0;
-  private dreamCooldown = 0;
   private stopNext = false;
   private glow: THREE.Sprite;
-  private healT = 0;
-  private rizqT = 0;
-  private barakaT = 0;
   private fireCooldown = 0;
   private refilled = new Map<object, number>();
   private temples: { id: string; pos: THREE.Vector2; lines: string[] }[] = [];
   private listeners: [EventTarget, string, EventListener][] = [];
   private bush: THREE.Group;
-  private stillT = 0;
   private rainbowGlow: THREE.Sprite;
   private twelfthGate: THREE.Group | null = null;
   /** Saved in the browser: the twelfth gate walked, and which stones have spoken. */
@@ -1678,10 +1671,6 @@ export class Overworld {
   private updateBoonKeys(dt: number, input: InputState): void {
     this.wishCooldown -= dt;
     this.allyCooldown -= dt;
-    this.videhaCooldown -= dt;
-    this.dreamCooldown -= dt;
-    this.kit.body.videhaT = Math.max(0, this.kit.body.videhaT - dt);
-    this.kit.body.dreamT = Math.max(0, this.kit.body.dreamT - dt);
     if (this.boonPressed(input, 'prakamya') && this.wishCooldown <= 0) {
       this.wishCooldown = cooldown(30, this.boons);
       for (let i = 0; i < 3; i++) this.dropPetal(this.kit.body.pos.x + Math.cos(i * 2.1) * 1.2, this.kit.body.pos.y + Math.sin(i * 2.1) * 1.2);
@@ -1695,39 +1684,8 @@ export class Overworld {
         this.toast('The doubt turns gold. It’s on your side now!', 2);
       } else this.toast('No doubt close enough to ask.', 1.6);
     }
-    if (this.boonPressed(input, 'videha') && this.videhaCooldown <= 0) {
-      this.kit.body.videhaT = 8;
-      this.videhaCooldown = cooldown(16, this.boons);
-      this.toast('You let go of your body. The doubts can’t find you.', 2);
-    }
     this.fireCooldown -= dt;
     if (this.boonPressed(input, 'tejolesya') && this.fireCooldown <= 0) this.fireRay();
-    // slow healing gifts
-    const hurt = this.world.hurt();
-    this.healT = hurt && this.boons.has('ausadhi') ? this.healT + dt : 0;
-    if (this.healT > 30) {
-      this.healT = 0;
-      this.world.heal();
-      this.toast('+1 ♥ (sarvauṣadhi)', 1.4);
-    }
-    this.rizqT = hurt && this.boons.has('rizq') ? this.rizqT + dt : 0;
-    if (this.rizqT > 12) {
-      this.rizqT = 0;
-      this.dropPetal(this.kit.body.pos.x + 1.2, this.kit.body.pos.y + 0.6);
-      this.dropPetal(this.kit.body.pos.x - 1.1, this.kit.body.pos.y + 0.9);
-    }
-    const blessed = hurt && this.boons.has('baraka') && this.world.blessedAt(this.kit.body.pos);
-    this.barakaT = blessed ? this.barakaT + dt : 0;
-    if (this.barakaT > 4) {
-      this.barakaT = 0;
-      this.world.heal();
-      this.toast('+1 ♥ (baraka)', 1.4);
-    }
-    if (this.boonPressed(input, 'dream') && this.dreamCooldown <= 0) {
-      this.kit.body.dreamT = 8;
-      this.dreamCooldown = cooldown(16, this.boons);
-      this.toast('Dreaming awake… everything slows.', 2);
-    }
   }
 
   private nearestWisp(at: THREE.Vector2, within: number): Wisp | null {
@@ -2192,6 +2150,8 @@ export class Overworld {
     },
     blessedAt: (at) => this.villagers.some((v) => Overworld.helped.has(v.v.id) && Math.hypot(v.pos.x - at.x, v.pos.y - at.y) < 4),
     pointTo: (pos) => {
+      const dist = Math.hypot(pos.x - this.kit.body.pos.x, pos.y - this.kit.body.pos.y);
+      this.toast(`You remember… something ${Math.round(dist)} steps away. Follow Patra!`, 2.6);
       this.guideTarget = new THREE.Vector3(pos.x, 3.2, pos.y);
       this.guideTargetT = 4;
     },
@@ -2523,64 +2483,18 @@ export class Overworld {
     // ---- powers ----
     if (!spaceUsed && this.pressed(input, 'pulse') && this.pulseCooldown <= 0) this.firePulse();
     this.pulseCooldown -= dt;
-    if (this.pressed(input, 'echo') && this.echoT < 0) this.fireEcho();
     this.kit.usePowers(dt, this.keys);
-    this.wardCooldown -= dt;
-    this.kit.body.wardT = Math.max(0, this.kit.body.wardT - dt);
-    if (this.pressed(input, 'ward') && this.wardCooldown <= 0) {
-      this.kit.body.wardT = 4;
-      this.wardCooldown = cooldown(9, this.boons);
-      this.cb.audio.playPulse(136.1, 0.2, 'sine'); // Om, the "earth year" tone
-      this.toast('OMMMM… the doubts can’t touch you for a moment.', 2);
-    }
-    if (this.pressed(input, 'farsight')) {
-      this.kit.body.farsight = !this.kit.body.farsight;
-      this.cb.audio.playPulse(this.kit.body.farsight ? 660 : 440, 0.08, 'sine');
-    }
-    this.maunaCooldown -= dt;
-    if (this.pressed(input, 'mauna') && this.maunaCooldown <= 0) {
-      this.maunaCooldown = cooldown(10, this.boons);
-      const n = this.world.mauna(this.kit.body.pos, 12);
-      this.cb.audio.playPulse(66, 0.05, 'sine');
-      this.toast(n ? '…………  (the doubts hang still)' : '…………', 2);
-    }
     if (this.pressed(input, 'tummo')) {
       this.pulseT = 0; // the fire shows as a warm ring
       this.cb.audio.playPulse(150, 0.14, 'sawtooth');
       this.world.tummo(this.kit.body.pos);
     }
-    if (this.pressed(input, 'kamarupa')) {
-      this.kit.body.bushForm = !this.kit.body.bushForm;
-      this.cb.audio.playPulse(this.kit.body.bushForm ? 280 : 420, 0.08, 'triangle');
-      if (this.kit.body.bushForm) this.toast('You are a bush. (L to be Ajita again)', 2);
-    }
-    if (this.pressed(input, 'recall')) this.recall();
-    // Samādhi: sit (0) and breathe, and the hearts come back one breath at a time
-    if (this.pressed(input, 'samadhi')) {
-      this.kit.body.sitting = !this.kit.body.sitting;
-      this.stillT = 0;
-      this.cb.audio.playPulse(this.kit.body.sitting ? 132 : 264, 0.1, 'sine');
-      if (this.kit.body.sitting) this.toast(this.arcade.hearts < MAX_HEARTS ? 'You sit, and breathe…' : 'You sit, and breathe. Your heart is already full.', 2);
-    }
-    if (this.kit.body.sitting) {
-      this.stillT += dt;
-      if (this.stillT > 1.5) {
-        this.stillT = 0;
-        if (this.arcade.hearts < MAX_HEARTS) {
-          this.arcade.hearts += 1;
-          this.cb.audio.playPulse(528, 0.08, 'sine');
-          this.toast('+1 ♥  (breathe…)', 1.4);
-        }
-      }
-    } else this.stillT = 0;
     for (const ring of this.rings) {
       if (ring.kind === 'ice' && !ring.open && Math.hypot(this.kit.body.pos.x - ring.cx, this.kit.body.pos.y - ring.cz) < ring.R + 2.2) this.hintOnce('ice', ICE_HINT);
     }
     this.updateBoonKeys(dt, input);
-    if (this.pressed(input, 'timefold')) {
-      this.kit.body.dusk = !this.kit.body.dusk;
-      this.cb.audio.playPulse(this.kit.body.dusk ? 196 : 392, 0.12, 'sine');
-      this.toast(this.kit.body.dusk ? 'DUSK · the bridge of light appears' : 'DAWN', 2);
+    if (this.kit.body.dusk !== this.wasDusk) {
+      this.wasDusk = this.kit.body.dusk;
       if (this.boons.has('sunmoon')) for (const w of this.wisps) if (w.alive && w.ally <= 0) w.still = Math.max(w.still, 3);
     }
 
@@ -2615,24 +2529,6 @@ export class Overworld {
     this.pulseCooldown = 0.7;
     this.cb.audio.playPulse(432, 0.16, 'sine');
     this.world.pulse(this.kit.body.pos, this.pulseReach());
-  }
-
-  private fireEcho(): void {
-    this.echoT = 0;
-    this.cb.audio.playPulse(1240, 0.1, 'sine');
-    this.world.echo(this.kit.body.pos, 10);
-  }
-
-  /** Past-life recall: Patra flies to the nearest stone or casket you haven't found yet. */
-  private recall(): void {
-    const found = this.world.recallTarget(this.kit.body.pos);
-    if (!found) {
-      this.toast('You remember everything there is to find here.', 2.2);
-      return;
-    }
-    this.world.pointTo(found.pos);
-    this.cb.audio.playPulse(523, 0.08, 'sine');
-    this.toast(`You remember… something ${Math.round(found.dist)} steps away. Follow Patra!`, 2.6);
   }
 
   /** The nearest stone, casket, villager or shrine you haven't found yet. */
@@ -2859,13 +2755,11 @@ export class Overworld {
       (this.pulseRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
       if (t >= 1) this.pulseT = -1;
     }
-    if (this.echoT >= 0) {
-      this.echoT += dt;
-      const t = this.echoT / 1.1;
+    if (this.kit.body.echoT >= 0) {
+      const t = this.kit.body.echoT / 1.1;
       this.echoRing.position.set(this.kit.body.pos.x, 0.15, this.kit.body.pos.y);
       this.echoRing.scale.setScalar(0.5 + t * 10);
       (this.echoRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - t));
-      if (t >= 1) this.echoT = -1;
     }
     if (this.blinkT >= 0) {
       this.blinkT += dt;

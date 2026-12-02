@@ -191,7 +191,6 @@ describe('SiddhiKit: movement powers', () => {
     const { kit } = makeKit({ foldStops: () => [{ pos: at(1, 1), label: 'a', tag: -1 }, { pos: at(2, 2), label: 'b', tag: 0 }], swapNearest: () => at(4, 4) });
     const trails: number[] = [];
     kit.body.facing.set(1, 0);
-    kit.boons = new Set(['tayy', 'parakaya']);
     for (const id of ['rewind', 'fold', 'bilocate', 'tayy']) {
       kit.body.twinPos = at(7, 7);
       kit.body.trail.push(at(0.5, 0.5));
@@ -204,7 +203,6 @@ describe('SiddhiKit: movement powers', () => {
 
   it('blink and parakaya leave the trail alone', () => {
     const { kit } = makeKit({ swapNearest: () => at(4, 4) });
-    kit.boons = new Set(['parakaya']);
     kit.body.facing.set(1, 0);
     kit.body.trail.push(at(0.5, 0.5));
     kit.usePowers(0.016, press('blink'));
@@ -214,7 +212,6 @@ describe('SiddhiKit: movement powers', () => {
 
   it('flight never lands on water', () => {
     const { kit } = makeKit({ isWater: () => true });
-    kit.boons = new Set(['flight']);
     kit.usePowers(0.016, press('flight'));
     expect(kit.body.flyT).toBe(3);
     kit.usePowers(3.1, noKeys);
@@ -249,5 +246,95 @@ describe('SiddhiKit: movement powers', () => {
     kit.body.flyT = 0;
     walk(kit, keysDown('KeyD'), 0.1, 2);
     expect(calls.collide?.length).toBe(2);
+  });
+});
+
+describe('SiddhiKit: sight, time and states', () => {
+  const at = (x: number, y: number) => new THREE.Vector2(x, y);
+  it('samadhi heals one heart per 1.5 s of sitting; walking stands you up', () => {
+    const { kit, calls } = makeKit({ hurt: () => true });
+    kit.usePowers(0.016, press('samadhi'));
+    expect(kit.body.sitting).toBe(true);
+    for (let i = 0; i < 31; i++) kit.usePowers(0.1, noKeys);
+    expect(calls.heal?.length).toBe(2);
+    kit.update(0.016, keysDown('KeyD'), noKeys);
+    expect(kit.body.sitting).toBe(false);
+  });
+
+  it('echo reaches 10, then rings for 1.1 s before it can fire again', () => {
+    const { kit, calls } = makeKit();
+    kit.usePowers(0.016, press('echo'));
+    expect(calls.echo).toEqual([[kit.body.pos, 10]]);
+    expect(kit.body.echoT).toBe(0);
+    kit.usePowers(0.5, press('echo'));
+    expect(calls.echo.length).toBe(1);
+    kit.usePowers(0.7, noKeys);
+    expect(kit.body.echoT).toBe(-1);
+    kit.usePowers(0.016, press('echo'));
+    expect(calls.echo.length).toBe(2);
+  });
+
+  it('mauna toasts the stilled count, with a 10 s cooldown', () => {
+    let n = 2;
+    const { kit, toasts, calls } = makeKit({ mauna: () => n });
+    kit.usePowers(0.016, press('mauna'));
+    n = 0;
+    kit.usePowers(9, press('mauna'));
+    expect(calls.mauna.length).toBe(1);
+    kit.usePowers(1.1, press('mauna'));
+    expect(toasts).toEqual(['…………  (the doubts hang still)', '…………']);
+  });
+
+  it('recall points the way, or toasts when nothing is left', () => {
+    const spot = at(3, 4);
+    let found: { pos: THREE.Vector2; dist: number } | null = { pos: spot, dist: 5 };
+    const { kit, calls, toasts } = makeKit({ recallTarget: () => found });
+    kit.usePowers(0.016, press('recall'));
+    expect(calls.pointTo).toEqual([[spot]]);
+    found = null;
+    kit.usePowers(0.016, press('recall'));
+    expect(toasts).toEqual(['You remember everything there is to find here.']);
+  });
+
+  it('ward lasts 4 s, cooldown 9 s', () => {
+    const { kit } = makeKit();
+    kit.usePowers(0.016, press('ward'));
+    expect(kit.body.wardT).toBe(4);
+    kit.usePowers(4.1, noKeys);
+    expect(kit.body.wardT).toBe(0);
+    kit.usePowers(4, press('ward'));
+    expect(kit.body.wardT).toBe(0);
+    kit.usePowers(1, press('ward'));
+    expect(kit.body.wardT).toBe(4);
+  });
+
+  it('farsight, timefold and kamarupa toggle', () => {
+    const { kit, toasts } = makeKit();
+    kit.usePowers(0.016, press('farsight', 'timefold', 'kamarupa'));
+    expect([kit.body.farsight, kit.body.dusk, kit.body.bushForm]).toEqual([true, true, true]);
+    expect(toasts).toEqual(['You are a bush. (L to be Ajita again)', 'DUSK · the bridge of light appears']);
+    kit.usePowers(0.016, press('farsight', 'timefold', 'kamarupa'));
+    expect([kit.body.farsight, kit.body.dusk, kit.body.bushForm]).toEqual([false, false, false]);
+    expect(toasts[2]).toBe('DAWN');
+  });
+
+  it('videha and dream last 8 s each', () => {
+    const { kit } = makeKit();
+    kit.usePowers(0.016, press('videha', 'dream'));
+    expect([kit.body.videhaT, kit.body.dreamT]).toEqual([8, 8]);
+    kit.usePowers(8.1, noKeys);
+    expect([kit.body.videhaT, kit.body.dreamT]).toEqual([0, 0]);
+  });
+
+  it('ausadhi heals after 30 s hurt, baraka after 4 s blessed, rizq drops petals after 12 s', () => {
+    const { kit, calls } = makeKit({ hurt: () => true, blessedAt: () => true });
+    kit.boons = new Set(['ausadhi', 'baraka', 'rizq']);
+    for (let i = 0; i < 41; i++) kit.usePowers(0.1, noKeys); // 4.1 s: baraka
+    expect(calls.heal?.length).toBe(1);
+    expect(calls.dropPetal).toBeUndefined();
+    for (let i = 0; i < 80; i++) kit.usePowers(0.1, noKeys); // 12.1 s: rizq
+    expect(calls.dropPetal.length).toBe(2);
+    for (let i = 0; i < 180; i++) kit.usePowers(0.1, noKeys); // 30.1 s: ausadhi joins
+    expect(calls.heal.length).toBe(8); // baraka every 4 s, and ausadhi once
   });
 });

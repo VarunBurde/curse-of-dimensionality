@@ -25,6 +25,8 @@ export interface SiddhiBody {
   dreamT: number;
   farsight: boolean;
   dusk: boolean;
+  /** The echo's ring: seconds since it was sent, or -1 when it is not ringing. */
+  echoT: number;
   rainbowT: number;
   twinPos: THREE.Vector2 | null;
   /** Where the hero stood over the last few seconds, oldest first. */
@@ -39,6 +41,7 @@ export interface FoldStop {
   pos: THREE.Vector2;
   facing?: THREE.Vector2;
   label: string;
+  /** Plain-fold stops need distinct tags: fold finds the current stop by its tag. */
   tag?: number;
   /** Landing here is a fresh start (size, flight, dive and the rest are cleared). */
   fresh?: boolean;

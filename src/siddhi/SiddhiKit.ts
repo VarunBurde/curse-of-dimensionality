@@ -34,6 +34,7 @@ export class SiddhiKit {
     dreamT: 0,
     farsight: false,
     dusk: false,
+    echoT: -1,
     rainbowT: -1,
     twinPos: null,
     trail: [],
@@ -54,6 +55,14 @@ export class SiddhiKit {
   private swapCooldown = 0;
   private flyCooldown = 0;
   private tayyCooldown = 0;
+  private wardCooldown = 0;
+  private maunaCooldown = 0;
+  private videhaCooldown = 0;
+  private dreamCooldown = 0;
+  private stillT = 0;
+  private healT = 0;
+  private rizqT = 0;
+  private barakaT = 0;
   private move = new THREE.Vector2();
   private next = new THREE.Vector2();
   private aim = new THREE.Vector2();
@@ -107,8 +116,23 @@ export class SiddhiKit {
     b.walkPhase += b.vel.length() * dt * 2.2;
   }
 
-  /** The movement powers and the boon keys that move you. Call once a frame, after `update`. */
+  /** The siddhis and the boon keys. Call once a frame, after `update`. */
   usePowers(dt: number, keys: PowerKeys): void {
+    const b = this.body;
+    if (b.echoT >= 0) {
+      b.echoT += dt;
+      if (b.echoT >= 1.1) b.echoT = -1;
+    }
+    if (keys.pressed('echo') && b.echoT < 0) {
+      b.echoT = 0;
+      this.audio.playPulse(1240, 0.1, 'sine');
+      this.world.echo(b.pos, 10);
+    }
+    this.useMovementPowers(dt, keys);
+    this.useStatePowers(dt, keys);
+  }
+
+  private useMovementPowers(dt: number, keys: PowerKeys): void {
     const b = this.body;
     if (keys.pressed('hop') && b.hopT < 0) {
       b.hopT = 0;
@@ -180,6 +204,101 @@ export class SiddhiKit {
       this.world.snapCamera();
       this.audio.playPulse(440, 0.1, 'triangle');
       this.toast('The earth folded under your feet.', 1.8);
+    }
+  }
+
+  /** Sight, time, stillness and the slow gifts. */
+  private useStatePowers(dt: number, keys: PowerKeys): void {
+    const b = this.body;
+    const w = this.world;
+    this.wardCooldown -= dt;
+    b.wardT = Math.max(0, b.wardT - dt);
+    if (keys.pressed('ward') && this.wardCooldown <= 0) {
+      b.wardT = 4;
+      this.wardCooldown = cooldown(9, this.boons);
+      this.audio.playPulse(136.1, 0.2, 'sine'); // Om, the "earth year" tone
+      this.toast('OMMMM… the doubts can’t touch you for a moment.', 2);
+    }
+    if (keys.pressed('farsight')) {
+      b.farsight = !b.farsight;
+      this.audio.playPulse(b.farsight ? 660 : 440, 0.08, 'sine');
+    }
+    this.maunaCooldown -= dt;
+    if (keys.pressed('mauna') && this.maunaCooldown <= 0) {
+      this.maunaCooldown = cooldown(10, this.boons);
+      const n = w.mauna(b.pos, 12);
+      this.audio.playPulse(66, 0.05, 'sine');
+      this.toast(n ? '…………  (the doubts hang still)' : '…………', 2);
+    }
+    if (keys.pressed('kamarupa')) {
+      b.bushForm = !b.bushForm;
+      this.audio.playPulse(b.bushForm ? 280 : 420, 0.08, 'triangle');
+      if (b.bushForm) this.toast('You are a bush. (L to be Ajita again)', 2);
+    }
+    if (keys.pressed('recall')) {
+      const found = w.recallTarget(b.pos);
+      if (!found) this.toast('You remember everything there is to find here.', 2.2);
+      else {
+        w.pointTo(found.pos);
+        this.audio.playPulse(523, 0.08, 'sine');
+      }
+    }
+    // Samādhi: sit and breathe, and the hearts come back one breath at a time
+    if (keys.pressed('samadhi')) {
+      b.sitting = !b.sitting;
+      this.stillT = 0;
+      this.audio.playPulse(b.sitting ? 132 : 264, 0.1, 'sine');
+      if (b.sitting) this.toast(w.hurt() ? 'You sit, and breathe…' : 'You sit, and breathe. Your heart is already full.', 2);
+    }
+    if (b.sitting) {
+      this.stillT += dt;
+      if (this.stillT > 1.5) {
+        this.stillT = 0;
+        if (w.hurt()) {
+          w.heal();
+          this.audio.playPulse(528, 0.08, 'sine');
+          this.toast('+1 ♥  (breathe…)', 1.4);
+        }
+      }
+    } else this.stillT = 0;
+    this.videhaCooldown -= dt;
+    this.dreamCooldown -= dt;
+    b.videhaT = Math.max(0, b.videhaT - dt);
+    b.dreamT = Math.max(0, b.dreamT - dt);
+    if (keys.boonPressed('videha') && this.videhaCooldown <= 0) {
+      b.videhaT = 8;
+      this.videhaCooldown = cooldown(16, this.boons);
+      this.toast('You let go of your body. The doubts can’t find you.', 2);
+    }
+    // slow healing gifts
+    const hurt = w.hurt();
+    this.healT = hurt && this.boons.has('ausadhi') ? this.healT + dt : 0;
+    if (this.healT > 30) {
+      this.healT = 0;
+      w.heal();
+      this.toast('+1 ♥ (sarvauṣadhi)', 1.4);
+    }
+    this.rizqT = hurt && this.boons.has('rizq') ? this.rizqT + dt : 0;
+    if (this.rizqT > 12) {
+      this.rizqT = 0;
+      w.dropPetal(b.pos.x + 1.2, b.pos.y + 0.6);
+      w.dropPetal(b.pos.x - 1.1, b.pos.y + 0.9);
+    }
+    this.barakaT = hurt && this.boons.has('baraka') && w.blessedAt(b.pos) ? this.barakaT + dt : 0;
+    if (this.barakaT > 4) {
+      this.barakaT = 0;
+      w.heal();
+      this.toast('+1 ♥ (baraka)', 1.4);
+    }
+    if (keys.boonPressed('dream') && this.dreamCooldown <= 0) {
+      b.dreamT = 8;
+      this.dreamCooldown = cooldown(16, this.boons);
+      this.toast('Dreaming awake… everything slows.', 2);
+    }
+    if (keys.pressed('timefold')) {
+      b.dusk = !b.dusk;
+      this.audio.playPulse(b.dusk ? 196 : 392, 0.12, 'sine');
+      this.toast(b.dusk ? 'DUSK · the bridge of light appears' : 'DAWN', 2);
     }
   }
 
