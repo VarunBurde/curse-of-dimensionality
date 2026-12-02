@@ -33,11 +33,29 @@ describe('EarthRouter', () => {
     expect(out.map((o) => o.thing)).toEqual([b, c, a]);
   });
   it('cools down passive events per thing and id', () => {
-    const r = new EarthRouter([new T(1)]);
+    const t = new T(1);
+    const r = new EarthRouter([t]);
     const e: SiddhiEvent = { siddhi: 'anurmi', at: { x: 0, z: 0 }, passive: true };
     expect(r.fire(e, 7, 0).length).toBe(1);
     expect(r.fire(e, 7, 10).length).toBe(0);
+    t.update(5);
     expect(r.fire(e, 7, 21).length).toBe(1);
+  });
+  it('lets a thing answer at most one passive id per gap', () => {
+    const t = new T(1);
+    const r = new EarthRouter([t]);
+    const n = ['anurmi', 'odor', 'dhruva', 'ward'].map((siddhi) => r.fire({ siddhi, at: { x: 0, z: 0 }, passive: true } as SiddhiEvent, 7, 0).length);
+    expect(n.reduce((a, b) => a + b, 0)).toBe(1);
+    t.update(5);
+    expect(r.fire({ siddhi: 'odor', at: { x: 0, z: 0 }, passive: true }, 7, 7).length).toBe(1);
+  });
+  it('a passive event never replaces a playing keyed anim', () => {
+    const t = new T(1);
+    const r = new EarthRouter([t]);
+    r.fire({ siddhi: 'pulse', at: { x: 0, z: 0 } }, 7, 0);
+    t.line = 'keyed';
+    expect(r.fire({ siddhi: 'anurmi', at: { x: 0, z: 0 }, passive: true }, 7, 100).length).toBe(0);
+    expect(t.line).toBe('keyed');
   });
   it('only cools down after a real reaction', () => {
     class Stateful extends EarthThing {

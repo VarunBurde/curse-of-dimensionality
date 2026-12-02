@@ -95,6 +95,9 @@ export class Earth {
   private toastT = 0;
   private hudState = -1;
   private promptShown = false;
+  private areaEl = document.getElementById('ow-area');
+  private keysEl = document.querySelector('.ow-keys');
+  private saved = { area: '', areaShow: false, keys: '' };
 
   constructor(
     private scene: THREE.Scene,
@@ -124,6 +127,15 @@ export class Earth {
     this.scene.add(this.root);
 
     this.hud.classList.remove('hidden');
+    // the island's banner and key hint are not Earth's
+    if (this.areaEl && this.keysEl) {
+      this.saved = { area: this.areaEl.innerHTML, areaShow: this.areaEl.classList.contains('show'), keys: this.keysEl.innerHTML };
+      this.areaEl.innerHTML = '<div class="ow-area-small">TĀRĀ\u2019S VILLAGE</div><div class="ow-area-big">EARTH</div><div class="ow-area-line"></div>';
+      this.areaEl.classList.remove('show');
+      void (this.areaEl as HTMLElement).offsetWidth; // restart the banner animation
+      this.areaEl.classList.add('show');
+      this.keysEl.innerHTML = '<kbd>WASD</kbd> Walk &nbsp;·&nbsp; <kbd>M</kbd> Atlas &nbsp;·&nbsp; <kbd>Esc</kbd> Go home';
+    }
     for (const e of this.islandOnly) if (e) e.style.display = 'none';
     this.cb.audio.setDimensionAmbience(3);
     this.renderHud(true);
@@ -467,6 +479,11 @@ export class Earth {
 
   dispose(): void {
     this.hud.classList.add('hidden');
+    if (this.areaEl && this.keysEl) {
+      this.areaEl.innerHTML = this.saved.area;
+      this.areaEl.classList.toggle('show', this.saved.areaShow);
+      this.keysEl.innerHTML = this.saved.keys;
+    }
     this.toastEl.classList.add('hidden');
     this.promptEl.classList.add('hidden');
     for (const e of this.islandOnly) if (e) e.style.display = '';

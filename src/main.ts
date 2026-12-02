@@ -1569,7 +1569,7 @@ class CurseOfDimensionalityApp {
       this.overworld.update(dt, this.elapsed, snapshot);
     } else if (this.earthWorld) {
       strain = 0;
-      this.earthWorld.update(dt, this.elapsed, snapshot);
+      if (!this.hud.isModalOpen()) this.earthWorld.update(dt, this.elapsed, snapshot);
     } else if (this.activeChamber) {
       // Allow backdrop animation on title screen, but only process gameplay input & timer when playing
       const playing = !this.hud.isModalOpen() && !this.guide.isOpen() && !this.book.isOpen() && !this.settings.isOpen() && !this.taraMeeting.isOpen();

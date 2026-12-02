@@ -2,9 +2,12 @@ import type { EarthThing } from './EarthThing';
 import type { Reaction, SiddhiEvent } from './SiddhiEvent';
 
 const PASSIVE_COOLDOWN = 20;
+/** One passive reaction per thing every few seconds, so a crowd never answers all 48 at once. */
+const PASSIVE_GAP = 6;
 
 export class EarthRouter {
   private last = new Map<EarthThing, Map<string, number>>();
+  private gap = new Map<EarthThing, number>();
 
   constructor(private things: EarthThing[]) {}
 
@@ -18,6 +21,7 @@ export class EarthRouter {
     const out: { thing: EarthThing; reaction: Reaction }[] = [];
     for (const { thing } of hits) {
       if (e.passive) {
+        if (thing.anim || now - (this.gap.get(thing) ?? -1e9) < PASSIVE_GAP) continue; // never clobber a keyed reaction
         let m = this.last.get(thing);
         if (!m) this.last.set(thing, (m = new Map()));
         const prev = m.get(e.siddhi);
@@ -25,7 +29,10 @@ export class EarthRouter {
       }
       const reaction = thing.react(e);
       if (!reaction) continue;
-      if (e.passive) this.last.get(thing)!.set(e.siddhi, now); // only a real reaction starts the cooldown
+      if (e.passive) {
+        this.last.get(thing)!.set(e.siddhi, now);
+        this.gap.set(thing, now);
+      } // only a real reaction starts the cooldown
       thing.play(reaction);
       out.push({ thing, reaction });
     }

@@ -11,7 +11,7 @@ import { BOONS } from '../src/overworld/Villagers';
 
 // node has no DOM: every element is a do-nothing stand-in, every canvas call a no-op
 const el = (): unknown => ({
-  classList: { add: () => undefined, remove: () => undefined, toggle: () => undefined },
+  classList: { add: () => undefined, remove: () => undefined, toggle: () => undefined, contains: () => false },
   style: {},
   textContent: '',
   innerHTML: '',

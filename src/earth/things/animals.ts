@@ -39,6 +39,8 @@ export class Goat extends Beast {
     switch (e.siddhi) {
       case 'pulse': return { anim: 'hop', line: 'Meh! That rang right through my horns!' };
       case 'flight': return { anim: 'hop', line: 'I climb, you fly. Fair enough.' };
+      case 'tayy': return { anim: 'run', line: 'Meh! You beat me up the hill!' };
+      case 'fold': return { anim: 'look', line: 'Meh? The hill came to you?' };
       case 'yufeng': return { anim: 'spin', line: 'Riding the wind? Bet I could too.' };
       case 'vasita': return this.charm('Meh. Where we going? Somewhere steep?');
       default: return null;

@@ -58,7 +58,7 @@ export const SPAWNS: Spawn[] = [
   s('priest', 0, -26), s('priest', 5, -24),
   s('fisherman', 10, 37),
   s('cow', -10, 12), s('cow', -16, 14), s('cow', 16, 16),
-  s('goat', -34, -28), s('goat', -30, -34), s('goat', -26, -24),
+  s('goat', -34, -28), s('goat', -34, -33), s('goat', -26, -24),
   s('dog', 8, 8), s('dog', 20, 2),
   s('bird', -2, -6), s('bird', 4, -8), s('bird', -6, -2), s('bird', 34, -14), s('bird', -36, -38),
   s('pot', 24, 4), s('pot', 26, -6),
