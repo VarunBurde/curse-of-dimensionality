@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, type Windy } from '../overworld/IslandArt';
-import { EARTH_R, LANDMARKS, RIVER, SOLIDS, WALLS, isWater } from './EarthMap';
+import { EARTH_R, HOUSES, LANDMARKS, RIVER, SOLIDS, STALLS, WALLS, isWater } from './EarthMap';
 import type { EarthThing, ThingKind } from './EarthThing';
 import { Ice, Pot } from './things/objects';
 
@@ -18,7 +18,6 @@ const PEOPLE: Partial<Record<ThingKind, { robe: number; hair: number; s: number 
 };
 const ROBES = [0x4aa3a0, 0xc9573f, 0x8a6fc2, 0x5f9e45];
 const LINE_Y: Partial<Record<ThingKind, number>> = { tree: 16, kite: 6, bird: 1.6, cow: 2, goat: 1.6, dog: 1.3, child: 1.8, boat: 2.4 };
-const HOUSES: [number, number][] = [[-52, 12], [-54, -8], [52, -14], [54, 6], [-14, -54], [22, -52], [-48, 28], [46, 26]];
 const PATHS: [number, number, number, number][] = [[0, 0, 26, 0], [0, 0, 0, -28], [0, 0, 4, 37], [0, 0, -24, 2], [0, 0, -34, -32]];
 
 interface Rec {
@@ -129,7 +128,7 @@ export class EarthArt {
     // pillars on every wall corner
     for (const s of SOLIDS) {
       if (Math.abs(s.x) <= 10 && s.z < -26 && s.z > -38) this.box(0.9, 3.4, 0.9, 0xf0e2bd, s.x, 1.7, s.z);
-      else if (s.x >= 30 && s.x <= 40) this.box(0.7, 3, 0.7, 0x8a5a2a, s.x, 1.5, s.z);
+      else if (s.x >= 30 && s.x <= 40 && Math.abs(s.z) === 6) this.box(0.7, 3, 0.7, 0x8a5a2a, s.x, 1.5, s.z);
     }
     // market: striped awning over the lane, stalls with cloth canopies
     this.box(10.8, 0.2, 12.8, 0xd94f3a, 35, 3.2, 0);
@@ -140,10 +139,8 @@ export class EarthArt {
       this.box(0.6, 0.3, 0.4, 0xf0a030, x - 0.6, 1.05, z);
       this.box(0.6, 0.3, 0.4, 0xd94f3a, x + 0.5, 1.05, z);
     };
-    stall(26, -3, 0xf2c14e);
-    stall(33, -3, 0x4aa3a0);
-    stall(37, 3, 0xe0457a);
-    stall(33, 3, 0x8a6fc2);
+    const cloths = [0xf2c14e, 0x4aa3a0, 0xe0457a, 0x8a6fc2];
+    STALLS.forEach(([x, z], i) => stall(x, z, cloths[i]));
     // temple: plinth, sanctum, stacked shikhara spire and steps
     const T = LANDMARKS[2].at;
     this.box(13.4, 0.5, 9.4, 0xcfc6ad, T.x, 0.25, T.z);
@@ -459,6 +456,7 @@ export class EarthArt {
     body.rotation.set(0, 0, 0);
     body.scale.set(1, 1, 1);
     glow.visible = false;
+    glow.position.y = 1.2;
     ring.visible = false;
     // idle life
     if (k === 'bird') body.position.y = Math.sin(elapsed * 6 + r.phase) * 0.05;
@@ -582,7 +580,7 @@ export class EarthArt {
     const glowTex = getGlowTexture();
     this.group.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.geometry && !(obj as THREE.Sprite).isSprite) mesh.geometry.dispose(); // sprites share one geometry
       if (mesh.userData.isOutline) return; // outline materials are cached and shared with the island
       const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
       for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {

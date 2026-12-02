@@ -24,12 +24,19 @@ export function isWater(x: number, z: number): boolean {
   return inBounds(x, z) && z >= RIVER.zFrom && z <= RIVER.zTo;
 }
 
+/** Round mud-and-thatch houses on the outskirts. */
+export const HOUSES: [number, number][] = [[-52, 12], [-54, -8], [52, -14], [54, 6], [-14, -54], [22, -52], [-48, 28], [46, 26]];
+/** Market stalls along the lane. */
+export const STALLS: [number, number][] = [[26, -3], [33, -3], [37, 3], [33, 3]];
+
 export const SOLIDS: { x: number; z: number; r: number }[] = [
   { x: 0, z: 0, r: 1.4 }, // mango trunk
   { x: -24, z: 2, r: 1.5 }, // well
   { x: 30, z: -6, r: 1.6 }, { x: 40, z: -6, r: 1.6 }, { x: 30, z: 6, r: 1.6 }, { x: 40, z: 6, r: 1.6 }, // market house corners
   { x: -6, z: -36, r: 1.6 }, { x: 6, z: -36, r: 1.6 }, { x: -6, z: -28, r: 1.6 }, { x: 6, z: -28, r: 1.6 }, // temple corners
   { x: -38, z: -36, r: 2 }, { x: -34, z: -40, r: 1.6 }, { x: -42, z: -32, r: 1.6 }, // hill boulders
+  ...HOUSES.map(([x, z]) => ({ x, z, r: 2.6 })),
+  ...STALLS.map(([x, z]) => ({ x, z, r: 1.3 })),
 ];
 
 export const WALLS: { x0: number; z0: number; x1: number; z1: number }[] = [
