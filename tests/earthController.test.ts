@@ -4,9 +4,10 @@ import type { AudioHooks, InputState } from '../src/core/types';
 import { Earth, EARTH_TOASTS } from '../src/earth/Earth';
 // the kit's own source text (vite ?raw import; the project has no node types for fs)
 import kitSource from '../src/siddhi/SiddhiKit.ts?raw';
-import { HOUSES, RIVER, SOLIDS, SPAWNS, STALLS } from '../src/earth/EarthMap';
+import { HERO_START, HOUSES, RIVER, SOLIDS, SPAWNS, STALLS } from '../src/earth/EarthMap';
 import type { EarthThing } from '../src/earth/EarthThing';
 import { ABILITIES } from '../src/overworld/OverworldRules';
+import { rule4D, rule6D } from '../src/earth/dims';
 import { BOONS } from '../src/overworld/Villagers';
 
 // node has no DOM: every element is a do-nothing stand-in, every canvas call a no-op
@@ -26,8 +27,11 @@ const ctx = new Proxy({}, { get: (_t, n) => (n === 'measureText' ? () => ({ widt
 const audio = new Proxy({}, { get: () => () => undefined }) as AudioHooks;
 
 function input(...pressed: string[]): InputState {
+  return held([], ...pressed);
+}
+function held(keys: string[], ...pressed: string[]): InputState {
   return {
-    keys: new Set(),
+    keys: new Set(keys),
     justPressed: new Set(pressed),
     mouseNDC: new THREE.Vector2(),
     mouseDown: false,
@@ -47,7 +51,8 @@ function make() {
 
 // test-only peeks at the controller's private state
 type Inner = {
-  kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2; flyT: number } };
+  kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2; flyT: number; size: string } };
+  dialEl: { innerHTML: string };
   things: EarthThing[];
   world: { walkable: (x: number, z: number, b: unknown) => boolean; befriendNearest: (at: THREE.Vector2, within: number) => boolean; recallTarget: (at: THREE.Vector2) => THREE.Vector2 | null };
   router: { fire: (e: { siddhi: string; passive?: boolean }, reach?: number, now?: number) => unknown[] };
@@ -188,5 +193,163 @@ describe('Earth controller', () => {
       expect(solid).toBeDefined();
       for (const sp of SPAWNS) expect(Math.hypot(sp.at.x - x, sp.at.z - z)).toBeGreaterThan(solid!.r);
     }
+  });
+
+  describe('the dimension dial', () => {
+    const walk = (earth: Earth, keys: string[], seconds: number, t0 = 1) => {
+      for (let i = 0; i < seconds * 60; i++) earth.update(1 / 60, t0 + i / 60, held(keys));
+    };
+
+    it('starts in 3D', () => {
+      const { earth } = make();
+      earth.enter();
+      expect(earth.dim).toBe(3);
+      expect(earth.lookBlend).toBe(1);
+    });
+
+    it('one step per press', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.update(0.016, 1, held(['BracketRight'], 'BracketRight'));
+      for (let i = 0; i < 10; i++) earth.update(0.016, 1 + i * 0.016, held(['BracketRight']));
+      expect(earth.dim).toBe(4);
+      expect(earth.lookBlend).toBeLessThan(1);
+      earth.update(0.016, 2, input('BracketLeft'));
+      expect(earth.dim).toBe(3);
+    });
+
+    it('clamps at 0 and 11', () => {
+      const { earth } = make();
+      earth.enter();
+      for (let i = 0; i < 6; i++) earth.update(0.016, 1, input('BracketLeft'));
+      expect(earth.dim).toBe(0);
+      for (let i = 0; i < 15; i++) earth.update(0.016, 1, input('BracketRight'));
+      expect(earth.dim).toBe(11);
+    });
+
+    it('0D hero does not move', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(0);
+      const { kit } = inner(earth);
+      const x = kit.body.pos.x, z = kit.body.pos.y;
+      walk(earth, ['KeyW'], 1);
+      expect(kit.body.pos.x).toBe(x);
+      expect(kit.body.pos.y).toBe(z);
+    });
+
+    it('1D hero keeps thread z', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit } = inner(earth);
+      kit.body.pos.set(3, 9);
+      earth.setDim(1);
+      expect(kit.body.pos.y).toBe(HERO_START.z);
+      walk(earth, ['KeyW', 'KeyD'], 1);
+      expect(kit.body.pos.y).toBe(HERO_START.z);
+    });
+
+    it('never stuck: leaving 11D inside a solid lands somewhere walkable', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, world } = inner(earth);
+      earth.setDim(11);
+      const s = SOLIDS[0];
+      kit.body.pos.set(s.x, s.z);
+      earth.setDim(3);
+      const p = kit.body.pos;
+      expect(world.walkable(p.x, p.y, kit.body)).toBe(true);
+      for (const o of SOLIDS) expect(Math.hypot(p.x - o.x, p.y - o.z)).toBeGreaterThan(o.r);
+    });
+
+    it('9D walks on the river without lightness', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, world } = inner(earth);
+      kit.abilities.delete('lightness');
+      kit.body.flyT = 0;
+      const z = (RIVER.zFrom + RIVER.zTo) / 2;
+      expect(world.walkable(0, z, kit.body)).toBe(false);
+      earth.setDim(9);
+      expect(world.walkable(0, z, kit.body)).toBe(true);
+    });
+
+    it('4D Tiny press reaches only w -1 things', () => {
+      const { earth } = make();
+      earth.enter();
+      const e = inner(earth);
+      earth.setDim(4);
+      const outs: EarthThing[][] = [];
+      const real = e.router.fire.bind(e.router);
+      e.router.fire = (...a: Parameters<Inner['router']['fire']>) => {
+        const out = real(...a) as { thing: EarthThing }[];
+        outs.push(out.map((o) => o.thing));
+        return out;
+      };
+      const tara = e.things.find((t) => t.kind === 'tara')!;
+      e.kit.body.pos.set(tara.pos.x + 1, tara.pos.z);
+      earth.update(0.016, 1, input('KeyZ'));
+      expect(e.kit.body.size).toBe('tiny');
+      const hit = outs.flat();
+      expect(hit.length).toBeGreaterThan(0);
+      for (const t of hit) expect(rule4D.wOf(t)).toBe(-1);
+    });
+
+    it('6D: Echo collapses the nearest thing and it reacts', () => {
+      const { earth } = make();
+      earth.enter();
+      const e = inner(earth);
+      earth.setDim(6);
+      const tara = e.things.find((t) => t.kind === 'tara')!;
+      e.kit.body.pos.set(tara.pos.x + 1, tara.pos.z);
+      earth.update(0.016, 1, input('KeyQ'));
+      const got = e.things.filter((t) => rule6D.collapsed(t));
+      expect(got.length).toBe(1);
+      expect(got[0].anim).not.toBeNull();
+    });
+
+    it('a second visit starts fresh: 3D, nothing pre-collapsed in 6D', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(6);
+      const e = inner(earth);
+      const tara = e.things.find((t) => t.kind === 'tara')!;
+      e.kit.body.pos.set(tara.pos.x + 1, tara.pos.z);
+      earth.update(0.016, 1, input('KeyQ'));
+      expect(e.things.some((t) => rule6D.collapsed(t))).toBe(true);
+      earth.dispose();
+      earth.enter();
+      expect(earth.dim).toBe(3);
+      earth.setDim(6);
+      expect(inner(earth).things.some((t) => rule6D.collapsed(t))).toBe(false);
+    });
+
+    it('10D: walking fast freezes things, but a siddhi still makes them react', () => {
+      const { earth } = make();
+      earth.enter();
+      const e = inner(earth);
+      earth.setDim(10);
+      const tara = e.things.find((t) => t.kind === 'tara')!;
+      e.kit.body.pos.set(tara.pos.x - 2, tara.pos.z);
+      walk(earth, ['KeyD'], 0.4);
+      tara.anim = null;
+      earth.update(1 / 60, 2, held(['KeyD'], 'KeyB'));
+      expect(tara.anim).not.toBeNull();
+      walk(earth, ['KeyD'], 2, 3); // longer than any reaction lasts
+      expect(tara.anim).not.toBeNull(); // frozen mid-reaction
+      walk(earth, [], 3, 6); // stand still: the world breathes again
+      expect(tara.anim).toBeNull();
+    });
+
+    it('the dial DOM shows the current dim', () => {
+      const { earth } = make();
+      earth.enter();
+      const e = inner(earth);
+      expect(e.dialEl.innerHTML).toMatch(/class="earth-dial-tick on"[^>]*>3D</);
+      earth.setDim(6);
+      expect(e.dialEl.innerHTML).toMatch(/class="earth-dial-tick on"[^>]*>6D</);
+      expect(e.dialEl.innerHTML).toContain(rule6D.name);
+      expect(e.dialEl.innerHTML).toContain(rule6D.blurb);
+    });
   });
 });

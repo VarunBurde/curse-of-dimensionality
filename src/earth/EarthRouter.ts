@@ -11,9 +11,11 @@ export class EarthRouter {
 
   constructor(private things: EarthThing[]) {}
 
-  fire(e: SiddhiEvent, reach = 7, now = 0): { thing: EarthThing; reaction: Reaction }[] {
+  /** `ok` drops things the current dimension hides from you (another W slice, an uncollapsed 6D thing). */
+  fire(e: SiddhiEvent, reach = 7, now = 0, ok?: (t: EarthThing) => boolean): { thing: EarthThing; reaction: Reaction }[] {
     const hits: { thing: EarthThing; d: number }[] = [];
     for (const t of this.things) {
+      if (ok && !ok(t)) continue;
       const d = Math.hypot(t.pos.x - e.at.x, t.pos.z - e.at.z);
       if (d <= reach + t.radius) hits.push({ thing: t, d });
     }

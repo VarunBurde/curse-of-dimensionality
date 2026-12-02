@@ -2056,6 +2056,15 @@ body.large-text .tara-line { font-size: 21px; }
 .ow-hud.hidden { display: none; }
 .earth-home { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); pointer-events: auto; cursor: pointer; font: 700 12px 'Space Grotesk', sans-serif; letter-spacing: 0.12em; padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.7); background: rgba(20,24,50,0.55); color: #fff; }
 .earth-home.hidden { display: none; }
+.earth-dial { position: absolute; top: 18px; left: 22px; max-width: min(340px, calc(100vw - 44px)); padding: 10px 14px; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(20, 30, 66, 0.88), rgba(10, 14, 36, 0.88)); border: 2px solid #e7c768; color: #fff;
+  font: 600 12px 'Space Grotesk', sans-serif; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3); }
+.earth-dial.hidden { display: none; }
+.earth-dial-ticks { display: flex; flex-wrap: wrap; gap: 3px; }
+.earth-dial-tick { font: 700 10px 'JetBrains Mono', monospace; padding: 2px 4px; border-radius: 5px; color: rgba(255, 255, 255, 0.45); }
+.earth-dial-tick.on { background: #e7c768; color: #1a1f3a; }
+.earth-dial-name { margin-top: 6px; font-size: 15px; font-weight: 700; letter-spacing: 0.05em; color: #ffe9a8; }
+.earth-dial-blurb { margin-top: 2px; color: rgba(255, 255, 255, 0.85); }
 .ow-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(10, 20, 40, 0.42) 100%); }
 .ow-tilt { position: absolute; left: 0; right: 0; height: 16vh; backdrop-filter: blur(2.5px); -webkit-backdrop-filter: blur(2.5px); }
 .ow-tilt-top { top: 0; mask-image: linear-gradient(to bottom, #000, transparent); -webkit-mask-image: linear-gradient(to bottom, #000, transparent); }

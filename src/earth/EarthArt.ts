@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, type Windy } from '../overworld/IslandArt';
 import { EARTH_R, HOUSES, LANDMARKS, RIVER, SOLIDS, STALLS, WALLS, isWater } from './EarthMap';
 import type { EarthThing, ThingKind } from './EarthThing';
+import type { Dim } from './dims';
 import { Ice, Pot } from './things/objects';
 
 /** The village of Earth in the island's toon style: ground, river, buildings, one small figure per thing, and the procedural playback of each reaction. */
@@ -567,6 +568,9 @@ export class EarthArt {
     l.sprite.material.dispose();
     this.lines.splice(i, 1);
   }
+
+  /** shortcut: no-op until Task 4 draws each dimension's look. */
+  setLook(_dim: Dim): void {}
 
   setRainbow(on: boolean): void {
     this.rainbow = on;

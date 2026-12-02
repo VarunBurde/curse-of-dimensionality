@@ -10,7 +10,8 @@ import { EarthArt } from './EarthArt';
 import { HERO_START, LANDMARKS, MANGO, SOLIDS, SPAWNS, WALLS, inBounds, isWater } from './EarthMap';
 import { EarthRouter } from './EarthRouter';
 import type { EarthThing, ThingKind } from './EarthThing';
-import { ALL_SIDDHIS, isPassive, type Reaction, type SiddhiEvent, type SiddhiId } from './SiddhiEvent';
+import { ALL_SIDDHIS, isPassive, type P, type Reaction, type SiddhiEvent, type SiddhiId } from './SiddhiEvent';
+import { ruleFor, type Dim, type MoveBody, type Rule, type RuleCtx } from './dims';
 import { makeThing } from './things';
 
 /**
@@ -35,6 +36,8 @@ const TICK = 0.5;
 const RAINBOW_SECONDS = 6;
 const PHOWA_SECONDS = 4;
 const MARK_SECONDS = 4;
+/** How long a new dimension's look takes to blend in. */
+const LOOK_SECONDS = 0.6;
 /** The kit speaks of the island (doubts, petals, the bridge); Earth has none of those. */
 export const EARTH_TOASTS = new Map<string, string>([
   ['You sit, and breathe. Your heart is already full.', 'You sit, and breathe.'],
@@ -62,6 +65,37 @@ export class Earth {
   private blob: THREE.Object3D | null = null;
   private mark = glowSprite(0xfff1b0, 3, 0);
   private input!: InputState;
+
+  // ── the dimension dial ──
+  private rule: Rule = ruleFor(3);
+  /** 0→1 over LOOK_SECONDS after a switch. */
+  lookBlend = 1;
+  /** What the kit sees of the keys after the rule filters the walk; rebuilt in place each frame. */
+  private moveIn: InputState = { keys: new Set(), justPressed: new Set(), mouseNDC: new THREE.Vector2(), mouseDown: false, mouseJustClicked: false, mouseDelta: new THREE.Vector2(), wheelDelta: 0 };
+  private mv = { x: 0, z: 0 };
+  private mb: MoveBody = { size: 'normal', hopT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 0 };
+  private heroP: P = { x: 0, z: 0 };
+  private probe: P = { x: 0, z: 0 };
+  private prevPos = new THREE.Vector2();
+  private step = new THREE.Vector2();
+  private ruleCtx: RuleCtx = {
+    things: [],
+    hero: this.heroP,
+    now: 0,
+    toast: (msg) => this.toast(msg),
+    fire: (id, at, reach) => {
+      const e = this.evtAt(this.evt, id, true);
+      e.at.x = at.x;
+      e.at.z = at.z;
+      this.fire(e, this.ruleCtx.now, reach);
+    },
+  };
+  private reachOk = (t: EarthThing): boolean => this.rule.reachable(t, this.mb);
+  private dialEl = document.getElementById('earth-dial');
+
+  get dim(): Dim {
+    return this.rule.dim;
+  }
 
   /** Siddhis pressed this frame; cleared and reused. */
   private pressedIds = new Set<SiddhiId>();
@@ -115,6 +149,9 @@ export class Earth {
     this.kit.boons = new Set(BOONS.map((b) => b.id));
     this.kit.reset(new THREE.Vector2(HERO_START.x, HERO_START.z), START_FACING);
     this.blob = this.hero.root.getObjectByName('blob') ?? null;
+    this.ruleCtx.things = this.things;
+    this.applyDim(3); // every visit starts in 3D, with no lens state left from the last one
+    this.lookBlend = 1;
     this.root.add(this.hero.root, this.mark);
 
     this.prevBackground = this.scene.background as THREE.Color | THREE.Texture | null;
@@ -134,9 +171,10 @@ export class Earth {
       this.areaEl.classList.remove('show');
       void (this.areaEl as HTMLElement).offsetWidth; // restart the banner animation
       this.areaEl.classList.add('show');
-      this.keysEl.innerHTML = '<kbd>WASD</kbd> Walk &nbsp;·&nbsp; <kbd>M</kbd> Atlas &nbsp;·&nbsp; <kbd>Esc</kbd> Go home';
+      this.keysEl.innerHTML = '<kbd>WASD</kbd> Walk &nbsp;·&nbsp; <kbd>[</kbd> <kbd>]</kbd> Dimension &nbsp;·&nbsp; <kbd>M</kbd> Atlas &nbsp;·&nbsp; <kbd>Esc</kbd> Go home';
     }
     for (const e of this.islandOnly) if (e) e.style.display = 'none';
+    this.dialEl?.classList.remove('hidden');
     this.cb.audio.setDimensionAmbience(3);
     this.renderHud(true);
     this.snapCamera();
@@ -244,10 +282,12 @@ export class Earth {
   };
 
   private walkable(x: number, z: number, body: SiddhiBody): boolean {
-    return inBounds(x, z) && (!isWater(x, z) || this.kit.abilities.has('lightness') || body.flyT > 0);
+    const relax = this.rule.relax;
+    return inBounds(x, z) && (relax === 'all' || relax === 'water' || !isWater(x, z) || this.kit.abilities.has('lightness') || body.flyT > 0);
   }
 
   private collide(next: THREE.Vector2, radius: number, ignoreWalls = false): void {
+    if (this.rule.relax === 'all' || this.rule.relax === 'solids-slow') return;
     for (let i = 0; i < SOLIDS.length; i++) {
       const s = SOLIDS[i];
       const dx = next.x - s.x;
@@ -297,19 +337,38 @@ export class Earth {
     this.input = input;
     this.pressedIds.clear();
     const b = this.kit.body;
-    this.kit.update(dt, input);
+    if (input.justPressed.has('BracketLeft')) this.setDim(Math.max(0, this.rule.dim - 1) as Dim);
+    if (input.justPressed.has('BracketRight')) this.setDim(Math.min(11, this.rule.dim + 1) as Dim);
+    this.lookBlend = Math.min(1, this.lookBlend + dt / LOOK_SECONDS);
+    const rule = this.rule;
+    this.ruleCtx.now = elapsed;
 
-    // SPACE under the mango tree is the rainbow body (not the pulse)
-    const nearMango = Math.hypot(b.pos.x - MANGO.x, b.pos.y - MANGO.z) < 2.5;
+    // walk through the dimension's rules; a hero already somewhere disallowed may always walk out
+    this.syncBody();
+    this.prevPos.copy(b.pos);
+    const wasAllowed = rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx);
+    this.kit.update(dt, this.filterInput(input));
+    if (rule.hopScale !== 1 && b.hopT >= 0) this.kit.resolveMove(this.step.copy(b.pos).addScaledVector(b.vel, dt * (rule.hopScale - 1)));
+    if (rule.relax === 'solids-slow' && this.inSolid(b.pos.x, b.pos.y, 0)) b.vel.multiplyScalar(0.5);
+    this.syncBody();
+    if (rule.snapHero) this.snapHero();
+    if (wasAllowed && !rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx)) b.pos.copy(this.prevPos);
+    this.syncBody();
+
+    // SPACE under the mango tree is the rainbow body (not the pulse); in 11D, anywhere
+    const nearMango = rule.rainbowAnywhere || Math.hypot(b.pos.x - MANGO.x, b.pos.y - MANGO.z) < 2.5;
     if (nearMango && input.justPressed.has('Space')) {
       this.rainbowT = RAINBOW_SECONDS;
       this.art.setRainbow(true);
       this.fire(this.evtAt(this.evt, 'rainbow', true), elapsed);
     } else {
       this.kit.usePowers(dt, this.keys);
+      if (rule.flyScale !== 1 && b.flyT > 0) b.flyT += dt * (1 - 1 / rule.flyScale); // flight lasts flyScale times as long
+      this.syncBody();
       this.now = elapsed;
       this.pressedIds.forEach(this.fireKeyed);
     }
+    rule.update(dt, this.ruleCtx, this.mb);
 
     this.tickT += dt;
     if (this.tickT >= TICK) {
@@ -321,8 +380,9 @@ export class Earth {
     this.phowaT = Math.max(0, this.phowaT - dt);
     this.markT = Math.max(0, this.markT - dt);
 
-    // befriended animals trail the hero
-    for (let i = 0; i < this.things.length; i++) {
+    // befriended animals trail the hero; in 10D a hurrying hero freezes everything
+    const live = rule.thingsLive(this.mb);
+    for (let i = 0; live && i < this.things.length; i++) {
       const t = this.things[i];
       t.update(dt);
       if (!t.following) continue;
@@ -344,7 +404,11 @@ export class Earth {
 
   private now = 0;
   /** Bound once, so firing this frame's keyed siddhis allocates nothing. */
-  private fireKeyed = (id: SiddhiId): void => this.fire(this.evtAt(this.evt, id, true), this.now);
+  private fireKeyed = (id: SiddhiId): void => {
+    // the lens first, so a 6D echo collapses a thing that can then answer it
+    this.rule.onSiddhi(id, this.ruleCtx, this.mb);
+    this.fire(this.evtAt(this.evt, id, true), this.now);
+  };
 
   private evtAt(e: SiddhiEvent, id: SiddhiId, withDir: boolean): SiddhiEvent {
     const b = this.kit.body;
@@ -358,8 +422,8 @@ export class Earth {
     return e;
   }
 
-  private fire(e: SiddhiEvent, elapsed: number): void {
-    const out = this.router.fire(e, 7, elapsed);
+  private fire(e: SiddhiEvent, elapsed: number, reach = this.rule.reach(e.siddhi, 7)): void {
+    const out = this.router.fire(e, reach, elapsed, this.reachOk);
     for (let i = 0; i < out.length; i++) this.played(out[i].thing, out[i].reaction, i === 0, !e.passive);
   }
 
@@ -382,6 +446,116 @@ export class Earth {
       case 'splash': return a.playPulse(300, 0.08, 'triangle');
       case 'hiss': return a.playPulse(2400, 0.04, 'sawtooth');
     }
+  }
+
+  // ───────────── The dimension dial ─────────────
+
+  setDim(d: Dim): void {
+    if (d === this.rule.dim) return;
+    this.applyDim(d);
+    this.lookBlend = 0;
+    this.toast(this.rule.arriveToast);
+  }
+
+  private applyDim(d: Dim): void {
+    this.rule = ruleFor(d);
+    this.syncBody();
+    this.rule.enter(this.things, this.heroP);
+    if (this.rule.snapHero) this.snapHero();
+    this.unstick();
+    this.renderDial();
+    this.art.setLook(d);
+  }
+
+  /** The kit's body as the rules see it; copies fields, allocates nothing. */
+  private syncBody(): void {
+    const b = this.kit.body;
+    const m = this.mb;
+    m.size = b.size;
+    m.hopT = b.hopT;
+    m.flyT = b.flyT;
+    m.diveT = b.diveT;
+    m.sitting = b.sitting;
+    m.farsight = b.farsight;
+    m.speed = b.vel.length();
+    this.heroP.x = b.pos.x;
+    this.heroP.z = b.pos.y;
+  }
+
+  private snapHero(): void {
+    this.rule.snapHero!(this.heroP);
+    this.kit.body.pos.set(this.heroP.x, this.heroP.z);
+  }
+
+  /** The held walk keys, filtered by the rule, as a reused InputState for the kit. */
+  private filterInput(input: InputState): InputState {
+    const k = input.keys;
+    const m = this.mv;
+    m.x = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    m.z = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
+    this.rule.filterMove(m);
+    const f = this.moveIn;
+    f.keys.clear();
+    if (m.x > 0) f.keys.add('KeyD');
+    else if (m.x < 0) f.keys.add('KeyA');
+    if (m.z > 0) f.keys.add('KeyS');
+    else if (m.z < 0) f.keys.add('KeyW');
+    f.justPressed = input.justPressed;
+    f.mouseNDC = input.mouseNDC;
+    f.mouseDown = input.mouseDown;
+    f.mouseJustClicked = input.mouseJustClicked;
+    f.mouseDelta = input.mouseDelta;
+    f.wheelDelta = input.wheelDelta;
+    return f;
+  }
+
+  /** Within `radius` of a solid or a wall. */
+  private inSolid(x: number, z: number, radius: number): boolean {
+    for (const s of SOLIDS) if (Math.hypot(x - s.x, z - s.z) < s.r + radius) return true;
+    for (const w of WALLS) {
+      const wx = w.x1 - w.x0;
+      const wz = w.z1 - w.z0;
+      const u = Math.max(0, Math.min(1, ((x - w.x0) * wx + (z - w.z0) * wz) / (wx * wx + wz * wz)));
+      if (Math.hypot(x - (w.x0 + wx * u), z - (w.z0 + wz * u)) < WALL_HALF + radius) return true;
+    }
+    return false;
+  }
+
+  /** Can the hero stand at (x, z) in this dimension? */
+  private standable(x: number, z: number): boolean {
+    const relax = this.rule.relax;
+    if (!this.walkable(x, z, this.kit.body)) return false;
+    if ((relax === 'none' || relax === 'water') && this.inSolid(x, z, this.kit.radius())) return false;
+    return this.rule.allowed(x, z, this.mb, this.ruleCtx);
+  }
+
+  /** Never stuck: a switch that leaves the hero inside something puts him on the nearest spot he may stand. */
+  private unstick(): void {
+    const b = this.kit.body;
+    if (this.standable(b.pos.x, b.pos.y)) return;
+    const p = this.probe;
+    for (let r = 0.5; r <= 60; r += 0.5) {
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        p.x = b.pos.x + Math.cos(a) * r;
+        p.z = b.pos.y + Math.sin(a) * r;
+        this.rule.snapHero?.(p);
+        if (!this.standable(p.x, p.z)) continue;
+        b.pos.set(p.x, p.z);
+        b.vel.set(0, 0);
+        this.syncBody();
+        return;
+      }
+    }
+  }
+
+  private renderDial(): void {
+    if (!this.dialEl) return;
+    const r = this.rule;
+    let ticks = '';
+    for (let d = 0; d < 12; d++) ticks += `<span class="earth-dial-tick${d === r.dim ? ' on' : ''}">${d}D</span>`;
+    this.dialEl.innerHTML =
+      `<div class="earth-dial-ticks">${ticks}</div><div class="earth-dial-name">${r.dim}D · ${r.name}</div><div class="earth-dial-blurb">${r.blurb}</div>`;
   }
 
   // ───────────── Look (hero animation and camera copied from the island) ─────────────
@@ -486,6 +660,7 @@ export class Earth {
     }
     this.toastEl.classList.add('hidden');
     this.promptEl.classList.add('hidden');
+    this.dialEl?.classList.add('hidden');
     for (const e of this.islandOnly) if (e) e.style.display = '';
     this.kit.dispose();
     this.art.dispose();

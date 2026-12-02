@@ -125,12 +125,10 @@ describe('stateful lenses', () => {
     rule6D.onSiddhi('twin', c, body());
     expect(rule6D.collapsed(ts[0])).toBe(false);
   });
-  it('10D: dead while fast, live while sitting; frozen thing still reacts', () => {
+  it('10D: dead while fast, live while sitting', () => {
     expect(rule10D.thingsLive(body({ speed: 5 }))).toBe(false);
     expect(rule10D.thingsLive(body({ speed: 5, sitting: true }))).toBe(true);
     expect(rule10D.thingsLive(body({ speed: 0 }))).toBe(true);
-    class R extends EarthThing { react() { return { anim: 'hop' as const }; } }
-    expect(new R('pot', { x: 0, z: 0 }, 0.5).react()).not.toBeNull();
     expect(rule10D.reach('samadhi', 1)).toBe(Infinity);
     expect(rule10D.breath(0)).toBeCloseTo(0); expect(rule10D.breath(3)).toBeCloseTo(1);
   });
