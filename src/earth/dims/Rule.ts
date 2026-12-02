@@ -2,7 +2,7 @@ import type { EarthThing } from '../EarthThing';
 import type { P, SiddhiId } from '../SiddhiEvent';
 
 export type Dim = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
-export interface MoveBody { size: 'normal' | 'tiny' | 'giant'; hopT: number; flyT: number; diveT: number; sitting: boolean; farsight: boolean; speed: number }
+export interface MoveBody { size: 'normal' | 'tiny' | 'giant'; hopT: number; dashT: number; flyT: number; diveT: number; sitting: boolean; farsight: boolean; speed: number }
 export interface RuleCtx { things: readonly EarthThing[]; hero: P; now: number; toast(msg: string): void; fire(id: SiddhiId, at: P, reach: number): void }
 export type Relax = 'none' | 'water' | 'solids-slow' | 'all';
 

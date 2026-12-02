@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { RULES, ruleFor, BASE_RULE, type MoveBody, type RuleCtx } from '../src/earth/dims';
 import { SOLIDS, HERO_START } from '../src/earth/EarthMap';
 import { EarthThing } from '../src/earth/EarthThing';
+import { ALL_SIDDHIS } from '../src/earth/SiddhiEvent';
 
 class T extends EarthThing { react() { return null; } }
-const body = (o: Partial<MoveBody> = {}): MoveBody => ({ size: 'normal', hopT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 1, ...o });
+const body = (o: Partial<MoveBody> = {}): MoveBody => ({ size: 'normal', hopT: -1, dashT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 1, ...o });
 const ctx = (things: EarthThing[] = [], hero = { x: 0, z: 0 }): RuleCtx => ({ things, hero, now: 0, toast: vi.fn(), fire: vi.fn() });
 
 describe('dim rules', () => {
@@ -41,6 +42,7 @@ describe('dim rules', () => {
     const c = ctx([t]);
     expect(r.allowed(5.2, 0, body(), c)).toBe(false);
     expect(r.allowed(5.2, 0, body({ hopT: 0.1 }), c)).toBe(true);
+    expect(r.allowed(5.2, 0, body({ dashT: 0.1 }), c)).toBe(true); // Thread Dash shoots past it
     expect(r.allowed(8, 0, body(), c)).toBe(true);
     t.following = true;
     expect(r.allowed(5.2, 0, body(), c)).toBe(true);
@@ -54,7 +56,16 @@ describe('dim rules', () => {
   it('7D hopScale 3, flyScale 2', () => {
     expect([ruleFor(7).hopScale, ruleFor(7).flyScale]).toEqual([3, 2]);
   });
-  it('8D relax solids-slow', () => { expect(ruleFor(8).relax).toBe('solids-slow'); });
+  it('8D relax solids-slow; Dive and Tummo fire Divine Touch around the hero', () => {
+    const r = ruleFor(8);
+    expect(r.relax).toBe('solids-slow');
+    const c = ctx([], { x: 2, z: 3 });
+    r.onSiddhi('dive', c, body()); r.onSiddhi('tummo', c, body());
+    expect(c.fire).toHaveBeenCalledTimes(2);
+    expect(c.fire).toHaveBeenCalledWith('touch', { x: 2, z: 3 }, 7);
+    r.onSiddhi('pulse', c, body());
+    expect(c.fire).toHaveBeenCalledTimes(2);
+  });
   it('9D relax water, and pulse pulls a thing 3 closer', () => {
     const r = ruleFor(9);
     expect(r.relax).toBe('water');
@@ -64,6 +75,12 @@ describe('dim rules', () => {
     const far = new T('pot', { x: 20, z: 0 }, 0.5);
     r.onSiddhi('pulse', ctx([far]), body());
     expect(far.pos.x).toBe(20);
+    const near = new T('pot', { x: 2, z: 0 }, 0.5);
+    r.onSiddhi('pulse', ctx([near]), body());
+    expect(near.pos.x).toBeCloseTo(1.1, 5); // stops a body's width short of the hero
+    const touching = new T('pot', { x: 1, z: 0 }, 0.5);
+    r.onSiddhi('pulse', ctx([touching]), body());
+    expect(touching.pos.x).toBe(1);
   });
   it('11D relax all, rainbow anywhere', () => {
     expect(ruleFor(11).relax).toBe('all'); expect(ruleFor(11).rainbowAnywhere).toBe(true);
@@ -131,7 +148,11 @@ describe('stateful lenses', () => {
     expect(rule6D.collapsed(ts[0])).toBe(true);
     expect(ts[0].anim).toBe('look');
     expect(ts.filter((t) => rule6D.collapsed(t)).length).toBe(1);
-    expect(rule6D.allowed(3, 0, body(), c)).toBe(false);
+    const o = rule6D.versionOffset(ts[0], rule6D.chosen(ts[0]));
+    expect(rule6D.allowed(3 + o.x, o.z, body(), c)).toBe(false); // blocks where it is drawn
+    const away = 0.5 + 0.4 + 0.05; // just outside, on the side away from the drawn spot
+    const ol = Math.hypot(o.x, o.z);
+    expect(rule6D.allowed(3 + o.x - (o.x / ol) * away, o.z - (o.z / ol) * away, body(), c)).toBe(true);
     rule6D.onSiddhi('twin', c, body());
     expect(rule6D.collapsed(ts[0])).toBe(false);
   });
@@ -139,6 +160,7 @@ describe('stateful lenses', () => {
     expect(rule10D.thingsLive(body({ speed: 5 }))).toBe(false);
     expect(rule10D.thingsLive(body({ speed: 5, sitting: true }))).toBe(true);
     expect(rule10D.thingsLive(body({ speed: 0 }))).toBe(true);
+    expect(rule10D.thingsLive(body({ speed: 3.6 }))).toBe(true); // walking Tiny is walking slowly
     expect(rule10D.reach('samadhi', 1)).toBe(Infinity);
     expect(rule10D.breath(0)).toBeCloseTo(0); expect(rule10D.breath(3)).toBeCloseTo(1);
   });
@@ -149,6 +171,33 @@ describe('stateful lenses', () => {
         r.thingsLive(body({ speed: 5 })), r.allowed(3, 0, body(), c), r.allowed(SOLIDS[0].x, SOLIDS[0].z, body(), c), r.reachable(ts[1], body({ size: 'tiny' }))]); };
     const base = probe(ruleFor(3));
     for (const r of RULES) if (r.dim !== 3) expect(probe(r), `dim ${r.dim}`).not.toBe(base);
+  });
+  it('every dim but 3D gives at least one siddhi an extra effect', () => {
+    const bodies = [body(), body({ size: 'tiny' }), body({ size: 'giant' })];
+    const effects = (r: typeof RULES[number]): string[] => {
+      const out: string[] = [];
+      for (const id of ALL_SIDDHIS) {
+        const ts = things(); r.enter(ts, { x: 0, z: 0 });
+        const seen = () => JSON.stringify([ts.map((t) => [t.pos, t.anim]), ts.map((t) => bodies.map((b) => r.reachable(t, b)))]);
+        const before = seen(), c = ctx(ts, { x: 3, z: 0 });
+        r.onSiddhi(id, c, body());
+        if (seen() !== before || vi.mocked(c.fire).mock.calls.length || vi.mocked(c.toast).mock.calls.length) out.push(`${id}:onSiddhi`);
+        if (r.reach(id, 7) !== 7) out.push(`${id}:reach`);
+      }
+      const ts = things(); r.enter(ts, { x: 0, z: 0 }); const c = ctx(ts, { x: 3, z: 0 });
+      if (ts.some((t) => bodies.some((b) => !r.reachable(t, b)))) out.push('reachable'); // 4D size/blink/farsight, 6D echo/farsight
+      // movement siddhis the rule answers outside onSiddhi
+      for (const [x, z] of [[3, 0], [SOLIDS[0].x, SOLIDS[0].z]]) {
+        if (!r.allowed(x, z, body(), c) && r.allowed(x, z, body({ hopT: 0.1 }), c)) out.push('hop:allowed');
+        if (!r.allowed(x, z, body(), c) && r.allowed(x, z, body({ dashT: 0.1 }), c)) out.push('dash:allowed');
+      }
+      if (r.hopScale !== 1) out.push('hop:hopScale');
+      if (r.flyScale !== 1) out.push('flight:flyScale');
+      if (r.rainbowAnywhere) out.push('rainbow:anywhere');
+      return out;
+    };
+    expect(effects(ruleFor(3))).toEqual([]);
+    for (const r of RULES) if (r.dim !== 3) expect(effects(r), `dim ${r.dim}`).not.toEqual([]);
   });
   it('1D blocks at a solid on the thread unless hopping', () => {
     const r = ruleFor(1);

@@ -4,10 +4,10 @@ import type { AudioHooks, InputState } from '../src/core/types';
 import { Earth, EARTH_TOASTS } from '../src/earth/Earth';
 // the kit's own source text (vite ?raw import; the project has no node types for fs)
 import kitSource from '../src/siddhi/SiddhiKit.ts?raw';
-import { HERO_START, HOUSES, RIVER, SOLIDS, SPAWNS, STALLS } from '../src/earth/EarthMap';
+import { HERO_START, HOUSES, MANGO, RIVER, SOLIDS, SPAWNS, STALLS } from '../src/earth/EarthMap';
 import type { EarthThing } from '../src/earth/EarthThing';
 import { ABILITIES } from '../src/overworld/OverworldRules';
-import { rule4D, rule6D, ruleFor } from '../src/earth/dims';
+import { rule10D, rule4D, rule6D, ruleFor } from '../src/earth/dims';
 import { BOONS } from '../src/overworld/Villagers';
 
 // node has no DOM: every element is a do-nothing stand-in, every canvas call a no-op
@@ -46,7 +46,7 @@ function make() {
   const camera = new THREE.PerspectiveCamera();
   let left = 0;
   const earth = new Earth(scene, camera, { audio, onLeave: () => left++ });
-  return { scene, earth, left: () => left };
+  return { scene, camera, earth, left: () => left };
 }
 
 // test-only peeks at the controller's private state
@@ -318,6 +318,8 @@ describe('Earth controller', () => {
       earth.update(0.016, 1, input('KeyQ'));
       expect(e.things.some((t) => rule6D.collapsed(t))).toBe(true);
       earth.dispose();
+      expect(rule6D.collapsed(tara)).toBe(false); // the lens forgot the old things
+      expect(rule6D.versionOffset(tara, 1)).toEqual({ x: 0, z: 0 });
       earth.enter();
       expect(earth.dim).toBe(3);
       earth.setDim(6);
@@ -376,6 +378,12 @@ describe('Earth controller', () => {
       expect(fired).toContain('rainbow');
       expect(fired).not.toContain('pulse');
       expect(e.art.rainbow).toBe(true);
+      fired.length = 0; // standing under the mango is still the rainbow body, as in 3D
+      e.kit.body.sitting = false;
+      e.kit.body.pos.set(MANGO.x + 1, MANGO.z);
+      earth.update(0.016, 3, input('Space'));
+      expect(fired).toContain('rainbow');
+      expect(fired).not.toContain('pulse');
     });
 
     it('4D as Tiny: swap ignores a nearer thing at another W', () => {
@@ -454,7 +462,7 @@ describe('Earth controller', () => {
       t.pos.x = 20;
       t.pos.z = HERO_START.z;
       const rule = ruleFor(1);
-      const mb = { size: 'normal', hopT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 0 } as const;
+      const mb = { size: 'normal', hopT: -1, dashT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 0 } as const;
       const rc = { things, hero: { x: 0, z: 0 }, now: 0, toast: () => undefined, fire: () => undefined };
       const edge = t.pos.x - t.radius - 0.4 - 0.02; // just outside the blocked zone
       body.pos.set(edge, HERO_START.z);
@@ -537,19 +545,123 @@ describe('Earth controller', () => {
       expect(snap()).toEqual(before);
     });
 
-    it('10D: a thing keeps its offset from the village at the breath peak', () => {
+    it('10D: the breath pivots on the hero, so a thing at the hero stays put', () => {
       const { earth } = make();
       earth.enter();
       earth.setDim(10);
       pose(earth, 1); // finish the blend
       const e = inner(earth);
-      const t = e.things.find((x) => Math.hypot(x.pos.x, x.pos.z) > 15)!;
-      const g = art(earth).recs.get(t)!.g;
+      const h = e.kit.body.pos;
+      const [here, far] = e.things.filter((x) => x.kind === 'tree');
+      here.pos.x = h.x; here.pos.z = h.y;
+      const g = art(earth).recs.get(here)!.g, gf = art(earth).recs.get(far)!.g;
       const statics = (earth as unknown as { art: { statics: THREE.Object3D } }).art.statics;
-      for (let i = 0; i < 360; i++) earth.update(1 / 60, 3 + i / 60, held([])); // breath peaks at 3 s (period 6)
-      expect(statics.scale.x).toBeGreaterThan(1.05);
-      expect(g.position.x).toBeCloseTo(t.pos.x * statics.scale.x, 3);
-      expect(g.position.z).toBeCloseTo(t.pos.z * statics.scale.z, 3);
+      (e as unknown as { world: { pointTo(p: THREE.Vector2): void } }).world.pointTo(new THREE.Vector2(h.x + 10, h.y));
+      const mark = (earth as unknown as { mark: THREE.Sprite }).mark;
+      for (let i = 0; i <= 360; i++) earth.update(1 / 60, 3 + i / 60, held([])); // ends at 9 s, a breath peak (period 6)
+      const s = statics.scale.x;
+      expect(s).toBeGreaterThan(1.05);
+      expect(rule10D.breath(9)).toBeCloseTo(1, 5);
+      expect(g.position.x).toBeCloseTo(h.x, 3);
+      expect(g.position.z).toBeCloseTo(h.y, 3);
+      expect(gf.position.x).toBeCloseTo(h.x + (far.pos.x - h.x) * s, 3);
+      expect(gf.position.z).toBeCloseTo(h.y + (far.pos.z - h.y) * s, 3);
+      expect(statics.position.x).toBeCloseTo(h.x * (1 - s), 3); // the village scales about the hero too
+      expect(statics.position.z).toBeCloseTo(h.y * (1 - s), 3);
+      expect(mark.position.x).toBeCloseTo(h.x + 10 * s, 3);
+    });
+
+    it('1D: the side camera sits on the +z side, so D (+x) is screen-right', () => {
+      const { earth, camera } = make();
+      earth.enter();
+      earth.setDim(1);
+      pose(earth, 2);
+      expect(camera.position.z).toBeGreaterThan(inner(earth).kit.body.pos.y + 10);
+    });
+
+    /** Every thing far away, then `xs` on the thread. */
+    const lineUp = (earth: Earth, xs: number[]) => {
+      const { things } = inner(earth);
+      for (const o of things) o.pos.x = 500;
+      xs.forEach((x, i) => { things[i].pos.x = x; things[i].pos.z = HERO_START.z; });
+      return things.slice(0, xs.length);
+    };
+    const inside = (x: number, ts: EarthThing[]) => ts.some((t) => Math.abs(t.pos.x - x) < t.radius + 0.4);
+
+    it('1D: a hop that lands in a crowd steps out and stays blocked', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(1);
+      const { kit } = inner(earth);
+      kit.body.pos.set(-3, HERO_START.z);
+      walk(earth, ['KeyD'], 0.3); // face +x
+      const x0 = kit.body.pos.x;
+      const crowd = lineUp(earth, Array.from({ length: 40 }, (_, i) => x0 + 2 + i)); // no gap, longer than any hop
+      earth.update(1 / 60, 2, held(['KeyD'], 'KeyF'));
+      let maxX = x0;
+      for (let i = 0; i < 240; i++) { // the hop, then a second of walking into the crowd
+        earth.update(1 / 60, 2 + i / 60, held(['KeyD']));
+        maxX = Math.max(maxX, kit.body.pos.x);
+      }
+      expect(maxX).toBeGreaterThan(x0 + 3); // the hop did carry him into the crowd
+      expect(inside(kit.body.pos.x, crowd)).toBe(false);
+      expect(kit.body.pos.x).toBeLessThan(x0 + 2);
+    });
+
+    it('1D: Thread Dash shoots past a thing', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(1);
+      const { kit } = inner(earth);
+      kit.body.pos.set(-3, HERO_START.z);
+      walk(earth, ['KeyD'], 0.3);
+      const [t] = lineUp(earth, [kit.body.pos.x + 2]);
+      walk(earth, ['KeyD'], 0.3, 2);
+      expect(kit.body.pos.x).toBeLessThan(t.pos.x); // walking alone is blocked
+      earth.update(1 / 60, 3, held(['KeyD'], 'ShiftLeft'));
+      walk(earth, ['KeyD'], 0.5, 3.1);
+      expect(kit.body.pos.x).toBeGreaterThan(t.pos.x + t.radius + 0.4);
+    });
+
+    it('8D: Earth Dive turns a nearby flower to bloom (Divine Touch); in 3D it does not', () => {
+      for (const dim of [3, 8] as const) {
+        const { earth } = make();
+        earth.enter();
+        earth.setDim(dim);
+        const e = inner(earth);
+        const f = e.things.find((t) => t.kind === 'flower')!;
+        e.kit.body.pos.set(f.pos.x + 1.5, f.pos.z);
+        f.anim = null;
+        earth.update(1 / 60, 1, input('KeyK'));
+        expect(f.anim, `${dim}D`).toBe(dim === 8 ? 'bloom' : null);
+      }
+    });
+
+    it('0D: passive ticks keep the base reach', () => {
+      const { earth } = make();
+      earth.enter();
+      const e = inner(earth);
+      const reaches: number[] = [];
+      const real = e.router.fire.bind(e.router);
+      e.router.fire = (ev, reach, ...rest: unknown[]) => (ev.passive && reaches.push(reach!), (real as (...a: unknown[]) => unknown[])(ev, reach, ...rest));
+      earth.setDim(0);
+      pose(earth, 1.1);
+      expect(reaches.length).toBeGreaterThan(0);
+      expect(reaches.every((r) => r === 7)).toBe(true);
+    });
+
+    it('4D: a faded thing loses its ink outline; back in 3D it has it again', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(4);
+      pose(earth, 2);
+      const recs = (art(earth) as unknown as { recs: Map<EarthThing, { hulls: THREE.Object3D[]; op: number }> }).recs;
+      const [, r] = [...recs].find(([t, x]) => rule4D.wOf(t) !== 0 && x.hulls.length > 0)!;
+      expect(r.op).toBeLessThan(0.5);
+      expect(r.hulls.every((h) => !h.visible)).toBe(true);
+      earth.setDim(3);
+      pose(earth, 2);
+      expect(r.hulls.every((h) => h.visible)).toBe(true);
     });
 
     it.each([9, 11] as const)('3D to %iD and back restores the river, lamps and every thing', (dim) => {

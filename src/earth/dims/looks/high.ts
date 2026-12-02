@@ -6,7 +6,7 @@ import { rule4D, rule6D, rule10D } from '..';
 /** 4D to 11D. The rules' read-only state is read directly (it outlives a blend out of a dimension). */
 
 /** The body the controller keeps in sync; the 4D look reads it for Far Sight and Blink. */
-export const lensBody: MoveBody = { size: 'normal', hopT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 0 };
+export const lensBody: MoveBody = { size: 'normal', hopT: -1, dashT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 0 };
 
 const pose3 = look3.poseThing;
 const still = look3.poseStatic;
@@ -53,8 +53,9 @@ export const look9: Look = { dim: 9, camera: 'follow', poseThing: pose3, poseSta
 
 export const look10: Look = {
   dim: 10, camera: 'follow',
-  poseThing(t, i, h, r, n, o) { const s = 1 + 0.06 * rule10D.breath(n); pose3(t, i, h, r, n, o); o.x *= s; o.z *= s; o.scale = s; }, // about the origin, like the village
-  poseStatic(_h, _r, n, o) { const s = 1 + 0.06 * rule10D.breath(n); o.sx = s; o.sy = s; o.sz = s; o.ox = 0; o.oz = 0; o.opacity = 1; },
+  // pivots on the hero, so what is drawn near him stays where it collides
+  poseThing(t, i, h, r, n, o) { const s = 1 + 0.06 * rule10D.breath(n); pose3(t, i, h, r, n, o); o.x = h.x + (o.x - h.x) * s; o.z = h.z + (o.z - h.z) * s; o.scale = s; },
+  poseStatic(h, _r, n, o) { const s = 1 + 0.06 * rule10D.breath(n); o.sx = s; o.sy = s; o.sz = s; o.ox = h.x; o.oz = h.z; o.opacity = 1; },
   tint(n, out) { out.setHSL((n * 0.04) % 1, 0.4, 0.72); return true; },
 };
 

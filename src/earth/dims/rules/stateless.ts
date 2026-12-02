@@ -22,7 +22,7 @@ export const rule1D: Rule = {
   filterMove: (m) => { m.z = 0; },
   snapHero: (h) => { h.z = THREAD_Z; },
   allowed(x, _z, body, ctx) {
-    if (body.hopT >= 0) return true;
+    if (body.hopT >= 0 || body.dashT >= 0) return true; // Thread Dash shoots along the line past what blocks
     for (const o of SOLIDS) if ((x - o.x) ** 2 + (THREAD_Z - o.z) ** 2 < o.r * o.r) return false; // the thread cannot pass through a post
     for (const t of ctx.things) {
       if (!t.following && Math.abs(t.pos.x - x) < t.radius + 0.4) return false;
@@ -64,6 +64,8 @@ export const rule7D: Rule = {
 export const rule8D: Rule = {
   ...BASE_RULE, dim: 8, name: 'Soft matter', blurb: 'Solids can be walked through, slowly.',
   arriveToast: 'Matter goes soft.', relax: 'solids-slow',
+  // Earth Dive and Tummo melt matter: stone around you turns to flowers (the things' Divine Touch bloom)
+  onSiddhi(id, ctx) { if (id === 'dive' || id === 'tummo') ctx.fire('touch', ctx.hero, 7); },
 };
 
 const PULL = 3, PULL_REACH = 7;
@@ -78,7 +80,7 @@ export const rule9D: Rule = {
       const dx = h.x - t.pos.x, dz = h.z - t.pos.z;
       const d = Math.sqrt(dx * dx + dz * dz);
       if (d > PULL_REACH || d === 0) continue;
-      const k = Math.min(PULL, d) / d;
+      const k = Math.max(0, Math.min(PULL, d - t.radius - 0.6)) / d; // never onto the hero
       const nx = t.pos.x + dx * k, nz = t.pos.z + dz * k;
       if (inBounds(nx, nz) && !isWater(nx, nz)) { t.pos.x = nx; t.pos.z = nz; }
     }

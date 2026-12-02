@@ -113,3 +113,5 @@ A compact dial showing `0D … 11D` with the current one lit, its name, and a on
 - **4D uses size as W**, following the game's own story line (Tiny means −W and Giant means +W).
 - **Each of 7D, 8D and 9D gets a different physical-law rule** (gravity, matter, flipped laws). 10D is breath and 11D is light, following the story's table.
 - **Leaving a dimension never traps you:** the hero is always moved to the nearest walkable spot.
+- **9D's felt rule is the reversed Pulse.** Earth already grants Lightness, so the solid river only changes play if Lightness is lost.
+- **8D's siddhi effect:** Earth Dive and Tummo fire Divine Touch around you, so nearby flowers and trees bloom (the things' own touch reactions).

@@ -66,7 +66,8 @@ function collapseNearest(things: readonly EarthThing[], hero: P, want: boolean):
   for (const t of things) {
     const s = six.get(t);
     if (!s || s.collapsed === want) continue;
-    const dx = t.pos.x - hero.x, dz = t.pos.z - hero.z, d = dx * dx + dz * dz;
+    const o = s.off[s.chosen]; // where look6 draws it once collapsed
+    const dx = t.pos.x + o.x - hero.x, dz = t.pos.z + o.z - hero.z, d = dx * dx + dz * dz;
     if (d < bd || (best === null && d <= bd)) { best = t; bd = d; }
   }
   return best;
@@ -90,8 +91,10 @@ export const rule6D: Rule6D = {
   reachable: (t) => six.get(t)?.collapsed ?? false,
   allowed(x, z, _b, ctx) {
     for (const t of ctx.things) {
-      if (t.following || !six.get(t)?.collapsed) continue;
-      const dx = x - t.pos.x, dz = z - t.pos.z, r = t.radius + 0.4;
+      const s = six.get(t);
+      if (t.following || !s?.collapsed) continue;
+      const o = s.off[s.chosen]; // collide where look6 draws it
+      const dx = x - t.pos.x - o.x, dz = z - t.pos.z - o.z, r = t.radius + 0.4;
       if (dx * dx + dz * dz < r * r) return false;
     }
     return true;
@@ -117,7 +120,10 @@ export interface Rule10D extends Rule { breath(now: number): number }
 export const rule10D: Rule10D = {
   ...BASE_RULE, dim: 10, name: 'Breath', blurb: 'Stillness wakes the world. Move fast and it freezes.',
   arriveToast: 'The world holds its breath.',
-  thingsLive: (b) => b.sitting || b.speed < 2,
+  thingsLive: (b) => b.sitting || b.speed < 4, // a Tiny walk (3.6) counts as slow
   reach: (id, base) => (id === 'samadhi' || id === 'petalwind' ? Infinity : base),
   breath: (now) => 0.5 - 0.5 * Math.cos((now * Math.PI * 2) / 6),
 };
+
+/** Drop every lens's per-thing state, so a finished visit keeps no things alive. */
+export function resetDimState(): void { w4.clear(); trails.clear(); six.clear(); blinkT = 0; trailAcc = 0; }

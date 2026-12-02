@@ -37,6 +37,8 @@ interface Rec {
   /** Each clone's own opacity and transparency, which a look's opacity multiplies. */
   base: { op: number; tr: boolean }[];
   op: number;
+  /** Its ink outline hulls (shared opaque material): hidden while it is faded. */
+  hulls: THREE.Object3D[];
   pa: ThingPose;
   pb: ThingPose;
   blob: THREE.Mesh | null;
@@ -45,7 +47,7 @@ interface Rec {
   /** 5D: its trail sprites, made on the first 5D entry (living things only). */
   trail: THREE.Sprite[] | null;
 }
-interface Ghost { g: THREE.Group; mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number }
+interface Ghost { g: THREE.Group; mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number; hulls: THREE.Object3D[] }
 interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
 
 const newPose = (): ThingPose => ({ x: 0, y: 0, z: 0, scale: 1, opacity: 1, visible: true });
@@ -461,14 +463,16 @@ export class EarthArt {
     this.group.add(g);
     const mats: THREE.Material[] = [];
     const base: { op: number; tr: boolean }[] = [];
+    const hulls: THREE.Object3D[] = [];
     body.traverse((o) => {
       const m = o as THREE.Mesh;
+      if (m.userData.isOutline) hulls.push(m);
       if (!m.isMesh || m.userData.isOutline || Array.isArray(m.material)) return;
       mats.push((m.material = m.material.clone()));
       base.push({ op: m.material.opacity, tr: m.material.transparent });
     });
     const blob = alive ? (g.children.find((c) => (c as THREE.Mesh).geometry === this.blobGeo) as THREE.Mesh) : null;
-    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, pa: newPose(), pb: newPose(), blob, ghosts: null, trail: null });
+    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, hulls, pa: newPose(), pb: newPose(), blob, ghosts: null, trail: null });
   }
 
   // ───────────── per frame ─────────────
@@ -588,9 +592,11 @@ export class EarthArt {
         const body = r.body.clone(true);
         g.add(body);
         const mats: THREE.Material[] = [];
+        const hulls: THREE.Object3D[] = [];
         let i = 0;
         body.traverse((o) => {
           const m = o as THREE.Mesh;
+          if (m.userData.isOutline) hulls.push(m);
           if (!m.isMesh || m.userData.isOutline || Array.isArray(m.material)) return;
           mats.push((m.material = m.material.clone()));
           m.material.opacity = r.base[i].op; // the clone may have been faded; its base is not
@@ -598,7 +604,7 @@ export class EarthArt {
         });
         g.visible = false;
         this.group.add(g);
-        return { g, mats, base: r.base, op: 1 };
+        return { g, mats, base: r.base, op: 1, hulls };
       });
     }
   }
@@ -671,9 +677,10 @@ export class EarthArt {
     this.points = d === 11;
   }
 
-  private setOpacity(r: { mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number }, o: number): void {
+  private setOpacity(r: { mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number; hulls: THREE.Object3D[] }, o: number): void {
     if (Math.abs(r.op - o) < 0.005) return;
     r.op = o;
+    for (let i = 0; i < r.hulls.length; i++) r.hulls[i].visible = o > 0.99; // a faded thing loses its ink
     for (let i = 0; i < r.mats.length; i++) {
       const m = r.mats[i];
       const b = r.base[i];

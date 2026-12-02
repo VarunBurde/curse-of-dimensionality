@@ -11,7 +11,7 @@ import { HERO_START, LANDMARKS, MANGO, SOLIDS, SPAWNS, WALLS, inBounds, isWater 
 import { EarthRouter } from './EarthRouter';
 import type { EarthThing, ThingKind } from './EarthThing';
 import { ALL_SIDDHIS, isPassive, type P, type Reaction, type SiddhiEvent, type SiddhiId } from './SiddhiEvent';
-import { ruleFor, type Dim, type MoveBody, type Rule, type RuleCtx } from './dims';
+import { resetDimState, ruleFor, rule10D, type Dim, type MoveBody, type Rule, type RuleCtx } from './dims';
 import { makeThing } from './things';
 import { lensBody } from './dims/looks/high';
 import { LOOKS, type CameraMode, type Look } from './dims/looks/Look';
@@ -68,6 +68,8 @@ export class Earth {
   private hero = buildHero();
   private blob: THREE.Object3D | null = null;
   private mark = glowSprite(0xfff1b0, 3, 0);
+  /** Where pointTo put the mark, before any look moves it. */
+  private markAt = new THREE.Vector2();
   private input!: InputState;
 
   // ── the dimension dial ──
@@ -289,6 +291,7 @@ export class Earth {
     grace: () => undefined,
     blessedAt: () => false,
     pointTo: (pos) => {
+      this.markAt.copy(pos);
       this.mark.position.set(pos.x, 1.4, pos.y);
       this.markT = MARK_SECONDS;
     },
@@ -361,13 +364,16 @@ export class Earth {
     this.syncBody();
     this.prevPos.copy(b.pos);
     const wasAllowed = rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx);
+    const airborne = b.hopT >= 0 || b.dashT >= 0;
     this.kit.update(dt, this.filterInput(input));
     if (rule.hopScale !== 1 && b.hopT >= 0) this.kit.resolveMove(this.step.copy(b.pos).addScaledVector(b.vel, dt * (rule.hopScale - 1)));
     if (rule.relax === 'solids-slow' && this.inSolid(b.pos.x, b.pos.y, 0) && b.vel.length() > WALK_SPEED / 2) b.vel.setLength(WALK_SPEED / 2); // half walk speed inside a solid
     this.settle(wasAllowed);
+    // a hop or dash that lands inside a blocker: step to the nearest free spot, or he would ghost on through
+    if (airborne && b.hopT < 0 && b.dashT < 0 && !rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx)) this.unstick();
 
     // SPACE under the mango tree is the rainbow body (not the pulse); in 11D, wherever you sit
-    const nearMango = rule.rainbowAnywhere ? b.sitting : Math.hypot(b.pos.x - MANGO.x, b.pos.y - MANGO.z) < 2.5;
+    const nearMango = Math.hypot(b.pos.x - MANGO.x, b.pos.y - MANGO.z) < 2.5 || (rule.rainbowAnywhere && b.sitting);
     if (nearMango && input.justPressed.has('Space')) {
       this.rainbowT = RAINBOW_SECONDS;
       this.art.setRainbow(true);
@@ -384,7 +390,9 @@ export class Earth {
     this.tickT += dt;
     if (this.tickT >= TICK) {
       this.tickT -= TICK;
-      for (let i = 0; i < PASSIVE.length; i++) this.fire(this.evtAt(this.passiveEvt, PASSIVE[i], false), elapsed);
+      // 0D's endless reach is for powers you use; passive ticks keep the base reach, or every thing would speak at once
+      const reach = rule.dim === 0 ? 7 : undefined;
+      for (let i = 0; i < PASSIVE.length; i++) this.fire(this.evtAt(this.passiveEvt, PASSIVE[i], false), elapsed, reach);
     }
 
     if (this.rainbowT > 0 && (this.rainbowT -= dt) <= 0) this.art.setRainbow(false);
@@ -486,6 +494,7 @@ export class Earth {
     const m = this.mb;
     m.size = b.size;
     m.hopT = b.hopT;
+    m.dashT = b.dashT;
     m.flyT = b.flyT;
     m.diveT = b.diveT;
     m.sitting = b.sitting;
@@ -609,6 +618,12 @@ export class Earth {
       this.blob.position.y = -h.root.position.y / (this.scaleNow * HERO_LOOK) + 0.03;
       this.blob.scale.setScalar(1 - Math.min(0.5, h.root.position.y * 0.3));
     }
+    if (this.rule.dim === 10) {
+      // the mark breathes with the village, about the hero (as look10 poses things)
+      const s = 1 + 0.06 * rule10D.breath(elapsed);
+      this.mark.position.x = b.pos.x + (this.markAt.x - b.pos.x) * s;
+      this.mark.position.z = b.pos.y + (this.markAt.y - b.pos.y) * s;
+    } else this.mark.position.set(this.markAt.x, 1.4, this.markAt.y);
     this.mark.material.opacity = this.markT > 0 ? Math.min(1, this.markT) * (0.7 + Math.sin(elapsed * 6) * 0.3) : 0;
     this.kit.animate(dt, elapsed);
   }
@@ -651,7 +666,7 @@ export class Earth {
         look.set(0, 0.6, -1.2);
         break;
       }
-      case 'side': off.set(0, 3, -24 * zoom); look.set(0, 1.2, 0); break; // looks along +z
+      case 'side': off.set(0, 3, 24 * zoom); look.set(0, 1.2, 0); break; // looks along −z, so screen-right is +x (D)
       case 'top': off.set(0, 30 * zoom, 0.1); look.set(0, 0, 0); break;
       case 'point': off.set(0, 2.5, 7); look.set(0, 0.6, 0); break;
     }
@@ -721,6 +736,7 @@ export class Earth {
     for (const e of this.islandOnly) if (e) e.style.display = '';
     this.kit.dispose();
     this.art.dispose();
+    resetDimState();
     this.scene.remove(this.root);
     this.root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
