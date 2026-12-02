@@ -66,3 +66,80 @@ describe('dim rules', () => {
     expect([r.hopScale, r.flyScale, r.rainbowAnywhere]).toEqual([1, 1, false]);
   });
 });
+
+import { rule4D, rule5D, rule6D, rule10D } from '../src/earth/dims';
+import { WALLS } from '../src/earth/EarthMap';
+
+describe('gap tests', () => {
+  it('2D wall segment blocks within 0.4, free beyond', () => {
+    const w = WALLS[0], mx = (w.x0 + w.x1) / 2, mz = (w.z0 + w.z1) / 2;
+    const r = ruleFor(2);
+    expect(r.allowed(mx, mz, body(), ctx())).toBe(false);
+    const dx = w.x1 - w.x0, dz = w.z1 - w.z0, l = Math.hypot(dx, dz);
+    expect(r.allowed(mx - (dz / l) * 0.3, mz + (dx / l) * 0.3, body(), ctx())).toBe(false);
+    expect(r.allowed(mx - (dz / l) * 0.6, mz + (dx / l) * 0.6, body(), ctx())).toBe(true);
+  });
+  it('9D pull stops at water and bounds', () => {
+    const r = ruleFor(9);
+    const wet = new T('pot', { x: 0, z: 45 }, 0.5);
+    r.onSiddhi('pulse', ctx([wet], { x: 0, z: 42 }), body());
+    expect(wet.pos).toEqual({ x: 0, z: 45 });
+    const out = new T('pot', { x: 75, z: 0 }, 0.5);
+    r.onSiddhi('pulse', ctx([out], { x: 72, z: 0 }), body());
+    expect(out.pos.x).toBe(75);
+  });
+  it('1D thing at another z still blocks', () => {
+    expect(ruleFor(1).allowed(5.2, 0, body(), ctx([new T('pot', { x: 5, z: 12 }, 0.5)]))).toBe(false);
+  });
+});
+
+describe('stateful lenses', () => {
+  const things = () => [0, 1, 2, 3, 4, 5].map((i) => new T('pot', { x: 3 + i, z: 0 }, 0.5));
+  it('4D: Tiny reaches w -1 only; Blink 1.5 s; Far Sight all', () => {
+    const ts = things(); rule4D.enter(ts, { x: 0, z: 0 });
+    const tiny = body({ size: 'tiny' });
+    expect(ts.map((t) => rule4D.reachable(t, tiny))).toEqual([true, false, false, true, false, false]);
+    expect(rule4D.reachable(ts[1], body({ farsight: true }))).toBe(true);
+    rule4D.onSiddhi('blink', ctx(ts), tiny);
+    expect(rule4D.reachable(ts[1], tiny)).toBe(true);
+    rule4D.update(1.6, ctx(ts), tiny);
+    expect(rule4D.reachable(ts[1], tiny)).toBe(false);
+  });
+  it('5D: rewind reach infinite; trail fills to 8 after 2 s', () => {
+    expect(rule5D.reach('rewind', 5)).toBe(Infinity);
+    const ts = things(); rule5D.enter(ts, { x: 0, z: 0 });
+    const c = ctx(ts);
+    for (let i = 0; i < 130; i++) rule5D.update(1 / 60, c, body());
+    expect(rule5D.trail(ts[0]).length).toBe(8);
+  });
+  it('6D: collapse, twin, blocking', () => {
+    const ts = things(); rule6D.enter(ts, { x: 0, z: 0 });
+    const c = ctx(ts, { x: 3.2, z: 0 });
+    expect(ts.some((t) => rule6D.reachable(t, body()))).toBe(false);
+    expect(rule6D.allowed(3, 0, body(), c)).toBe(true);
+    rule6D.onSiddhi('echo', c, body());
+    expect(rule6D.collapsed(ts[0])).toBe(true);
+    expect(ts[0].anim).toBe('look');
+    expect(ts.filter((t) => rule6D.collapsed(t)).length).toBe(1);
+    expect(rule6D.allowed(3, 0, body(), c)).toBe(false);
+    rule6D.onSiddhi('twin', c, body());
+    expect(rule6D.collapsed(ts[0])).toBe(false);
+  });
+  it('10D: dead while fast, live while sitting; frozen thing still reacts', () => {
+    expect(rule10D.thingsLive(body({ speed: 5 }))).toBe(false);
+    expect(rule10D.thingsLive(body({ speed: 5, sitting: true }))).toBe(true);
+    expect(rule10D.thingsLive(body({ speed: 0 }))).toBe(true);
+    class R extends EarthThing { react() { return { anim: 'hop' as const }; } }
+    expect(new R('pot', { x: 0, z: 0 }, 0.5).react()).not.toBeNull();
+    expect(rule10D.reach('samadhi', 1)).toBe(Infinity);
+    expect(rule10D.breath(0)).toBeCloseTo(0); expect(rule10D.breath(3)).toBeCloseTo(1);
+  });
+  it('every dim differs from 3D in at least one answer', () => {
+    const ts = things(); const c = ctx(ts, { x: 3, z: 0 });
+    const probe = (r: typeof RULES[number]) => { r.enter(ts, { x: 0, z: 0 }); const m = { x: 1, z: 1 }; r.filterMove(m);
+      return JSON.stringify([m, r.relax, r.reach('rewind', 5), r.reach('samadhi', 5), r.hopScale, r.flyScale, r.rainbowAnywhere,
+        r.thingsLive(body({ speed: 5 })), r.allowed(3, 0, body(), c), r.allowed(SOLIDS[0].x, SOLIDS[0].z, body(), c), r.reachable(ts[1], body({ size: 'tiny' }))]); };
+    const base = probe(ruleFor(3));
+    for (const r of RULES) if (r.dim !== 3) expect(probe(r), `dim ${r.dim}`).not.toBe(base);
+  });
+});
