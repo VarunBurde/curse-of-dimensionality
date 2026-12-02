@@ -23,6 +23,7 @@ export const rule1D: Rule = {
   snapHero: (h) => { h.z = THREAD_Z; },
   allowed(x, _z, body, ctx) {
     if (body.hopT >= 0) return true;
+    for (const o of SOLIDS) if ((x - o.x) ** 2 + (THREAD_Z - o.z) ** 2 < o.r * o.r) return false; // the thread cannot pass through a post
     for (const t of ctx.things) {
       if (!t.following && Math.abs(t.pos.x - x) < t.radius + 0.4) return false;
     }

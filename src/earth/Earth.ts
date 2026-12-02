@@ -13,6 +13,7 @@ import type { EarthThing, ThingKind } from './EarthThing';
 import { ALL_SIDDHIS, isPassive, type P, type Reaction, type SiddhiEvent, type SiddhiId } from './SiddhiEvent';
 import { ruleFor, type Dim, type MoveBody, type Rule, type RuleCtx } from './dims';
 import { makeThing } from './things';
+import { LOOKS, type CameraMode, type Look } from './dims/looks/Look';
 
 /**
  * Earth: Tārā's village, walked in god mode after the journey. Every siddhi is held, nothing can hurt you,
@@ -33,6 +34,8 @@ const START_FACING = new THREE.Vector2(0.3, 1).normalize();
 const HERO_LOOK = 1.3;
 const WALL_HALF = 0.25;
 const TICK = 0.5;
+const WALK_SPEED = 5.6;
+const SKY = 0x8fd4f5;
 const RAINBOW_SECONDS = 6;
 const PHOWA_SECONDS = 4;
 const MARK_SECONDS = 4;
@@ -70,6 +73,14 @@ export class Earth {
   private rule: Rule = ruleFor(3);
   /** 0→1 over LOOK_SECONDS after a switch. */
   lookBlend = 1;
+  private fromLook: Look = LOOKS[3];
+  private toLook: Look = LOOKS[3];
+  private offA = new THREE.Vector3();
+  private offB = new THREE.Vector3();
+  private lookA = new THREE.Vector3();
+  private lookB = new THREE.Vector3();
+  private skyA = new THREE.Color();
+  private skyB = new THREE.Color();
   /** What the kit sees of the keys after the rule filters the walk; rebuilt in place each frame. */
   private moveIn: InputState = { keys: new Set(), justPressed: new Set(), mouseNDC: new THREE.Vector2(), mouseDown: false, mouseJustClicked: false, mouseDelta: new THREE.Vector2(), wheelDelta: 0 };
   private mv = { x: 0, z: 0 };
@@ -152,6 +163,7 @@ export class Earth {
     this.ruleCtx.things = this.things;
     this.applyDim(3); // every visit starts in 3D, with no lens state left from the last one
     this.lookBlend = 1;
+    this.fromLook = this.toLook = LOOKS[3];
     this.root.add(this.hero.root, this.mark);
 
     this.prevBackground = this.scene.background as THREE.Color | THREE.Texture | null;
@@ -159,8 +171,8 @@ export class Earth {
     this.prevFov = this.camera.fov;
     this.camera.fov = 48;
     this.camera.updateProjectionMatrix();
-    this.scene.background = new THREE.Color(0x8fd4f5);
-    this.scene.fog = new THREE.Fog(0x8fd4f5, 34, 90);
+    this.scene.background = new THREE.Color(SKY);
+    this.scene.fog = new THREE.Fog(SKY, 34, 90);
     this.scene.add(this.root);
 
     this.hud.classList.remove('hidden');
@@ -342,7 +354,7 @@ export class Earth {
     if (input.justPressed.has('BracketRight')) this.setDim(Math.min(11, this.rule.dim + 1) as Dim);
     this.lookBlend = Math.min(1, this.lookBlend + dt / LOOK_SECONDS);
     const rule = this.rule;
-    this.ruleCtx.now = elapsed;
+    this.ruleCtx.now = this.elapsedNow = elapsed;
 
     // walk through the dimension's rules; a hero already somewhere disallowed may always walk out
     this.syncBody();
@@ -350,7 +362,7 @@ export class Earth {
     const wasAllowed = rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx);
     this.kit.update(dt, this.filterInput(input));
     if (rule.hopScale !== 1 && b.hopT >= 0) this.kit.resolveMove(this.step.copy(b.pos).addScaledVector(b.vel, dt * (rule.hopScale - 1)));
-    if (rule.relax === 'solids-slow' && this.inSolid(b.pos.x, b.pos.y, 0)) b.vel.multiplyScalar(0.5);
+    if (rule.relax === 'solids-slow' && this.inSolid(b.pos.x, b.pos.y, 0) && b.vel.length() > WALK_SPEED / 2) b.vel.setLength(WALK_SPEED / 2); // half walk speed inside a solid
     this.settle(wasAllowed);
 
     // SPACE under the mango tree is the rainbow body (not the pulse); in 11D, wherever you sit
@@ -395,7 +407,8 @@ export class Earth {
     }
 
     this.animate(dt, elapsed);
-    this.art.update(dt, elapsed, this.things);
+    this.art.setLook(this.fromLook, this.toLook, this.lookBlend);
+    this.art.update(dt, elapsed, this.things, this.heroP, rule);
     this.updateCamera(dt);
     this.renderHud(false, nearMango, dt);
   }
@@ -462,7 +475,8 @@ export class Earth {
     if (this.rule.snapHero) this.snapHero();
     this.unstick();
     this.renderDial();
-    this.art.setLook(d);
+    this.fromLook = this.toLook;
+    this.toLook = LOOKS[d];
   }
 
   /** The kit's body as the rules see it; copies fields, allocates nothing. */
@@ -485,7 +499,10 @@ export class Earth {
     const b = this.kit.body;
     this.syncBody();
     if (this.rule.snapHero) this.snapHero();
-    if (wasAllowed && !this.rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx)) b.pos.copy(this.prevPos);
+    if (wasAllowed && !this.rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx)) {
+      b.pos.copy(this.prevPos);
+      b.vel.set(0, 0);
+    }
     this.syncBody();
   }
 
@@ -606,24 +623,56 @@ export class Earth {
       fog.near = 34 * zoom + this.liftNow * 60;
       fog.far = 90 * zoom + this.liftNow * 90;
     }
-    this.camLook.set(b.pos.x, 0.6, b.pos.y - 1.2);
+    this.blendCam(zoom);
+    this.camLook.set(b.pos.x, 0, b.pos.y).add(this.lookA);
     this.camTarget.lerp(this.camLook, Math.min(1, dt * 6));
-    this.camWant.copy(this.camTarget).add(this.offset(zoom));
+    this.camWant.copy(this.camTarget).add(this.offA);
     this.camera.position.lerp(this.camWant, Math.min(1, dt * 5));
     this.camera.lookAt(this.camTarget);
+    this.tintSky();
   }
 
-  private offset(zoom: number): THREE.Vector3 {
-    // Phowa lifts the view straight up over the village
-    const l = this.liftNow;
-    return this.camOffset.set(0, 11.5 * zoom + l * 55, 9.2 * zoom * (1 - l) + 0.1);
+  /** The two looks' camera framings, blended by lookBlend into offA (position) and lookA (aim), both relative to the hero. */
+  private blendCam(zoom: number): void {
+    this.frame(this.fromLook.camera, zoom, this.offA, this.lookA);
+    if (this.lookBlend >= 1 && this.fromLook === this.toLook) return;
+    this.frame(this.toLook.camera, zoom, this.offB, this.lookB);
+    this.offA.lerp(this.offB, this.lookBlend);
+    this.lookA.lerp(this.lookB, this.lookBlend);
   }
-  private camOffset = new THREE.Vector3();
+
+  private frame(mode: CameraMode, zoom: number, off: THREE.Vector3, look: THREE.Vector3): void {
+    switch (mode) {
+      case 'follow': {
+        // Phowa lifts the view straight up over the village
+        const l = this.liftNow;
+        off.set(0, 11.5 * zoom + l * 55, 9.2 * zoom * (1 - l) + 0.1);
+        look.set(0, 0.6, -1.2);
+        break;
+      }
+      case 'side': off.set(0, 3, -24 * zoom); look.set(0, 1.2, 0); break; // looks along +z
+      case 'top': off.set(0, 30 * zoom, 0.1); look.set(0, 0, 0); break;
+      case 'point': off.set(0, 2.5, 7); look.set(0, 0.6, 0); break;
+    }
+  }
+
+  /** Sky and fog colour: the looks' tints blended, or plain daylight. */
+  private tintSky(): void {
+    const bg = this.scene.background as THREE.Color | null;
+    if (!bg || !bg.isColor) return;
+    const t = this.elapsedNow;
+    if (!this.fromLook.tint?.(t, this.skyA.setHex(SKY))) this.skyA.setHex(SKY);
+    if (!this.toLook.tint?.(t, this.skyB.setHex(SKY))) this.skyB.setHex(SKY);
+    bg.copy(this.skyA).lerp(this.skyB, this.lookBlend);
+    (this.scene.fog as THREE.Fog | null)?.color.copy(bg);
+  }
+  private elapsedNow = 0;
 
   private snapCamera(): void {
     const b = this.kit.body;
-    this.camTarget.set(b.pos.x, 0.6, b.pos.y - 1.2);
-    this.camera.position.copy(this.camTarget).add(this.offset(this.zoomNow));
+    this.blendCam(this.zoomNow);
+    this.camTarget.set(b.pos.x, 0, b.pos.y).add(this.lookA);
+    this.camera.position.copy(this.camTarget).add(this.offA);
     this.camera.lookAt(this.camTarget);
   }
 

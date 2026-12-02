@@ -150,4 +150,10 @@ describe('stateful lenses', () => {
     const base = probe(ruleFor(3));
     for (const r of RULES) if (r.dim !== 3) expect(probe(r), `dim ${r.dim}`).not.toBe(base);
   });
+  it('1D blocks at a solid on the thread unless hopping', () => {
+    const r = ruleFor(1);
+    expect(r.allowed(30, 5, body(), ctx())).toBe(false); // market post at (30, 6)
+    expect(r.allowed(30, 5, body({ hopT: 0.1 }), ctx())).toBe(true);
+    expect(r.allowed(20, 5, body(), ctx())).toBe(true);
+  });
 });

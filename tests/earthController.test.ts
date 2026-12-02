@@ -405,5 +405,42 @@ describe('Earth controller', () => {
       expect(e.dialEl.innerHTML).toContain(rule6D.name);
       expect(e.dialEl.innerHTML).toContain(rule6D.blurb);
     });
+
+    const pose = (earth: Earth, seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) earth.update(1 / 60, 1 + i / 60, held([]));
+    };
+    const meshes = (earth: Earth) => [...(inner(earth) as unknown as { art: { recs: Map<EarthThing, { g: THREE.Group }> } }).art.recs.values()].map((r) => r.g);
+
+    it('0D look puts every thing at the hero', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(0);
+      pose(earth, 0.7);
+      const p = inner(earth).kit.body.pos;
+      for (const g of meshes(earth)) {
+        expect(Math.abs(g.position.x - p.x)).toBeLessThan(0.1);
+        expect(Math.abs(g.position.z - p.y)).toBeLessThan(0.1);
+      }
+    });
+
+    it('1D look puts every thing on the thread', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(1);
+      pose(earth, 0.7);
+      for (const g of meshes(earth)) expect(g.position.z).toBeCloseTo(HERO_START.z, 5);
+    });
+
+    it('8D: inside a solid the hero never exceeds half walk speed', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(8);
+      const { kit } = inner(earth);
+      kit.body.pos.set(SOLIDS[0].x, SOLIDS[0].z);
+      for (let i = 0; i < 20; i++) {
+        earth.update(1 / 60, 1 + i / 60, held(['KeyD']));
+        expect((kit.body as unknown as { vel: THREE.Vector2 }).vel.length()).toBeLessThanOrEqual(2.8 + 1e-6);
+      }
+    });
   });
 });

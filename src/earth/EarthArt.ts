@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, type Windy } from '../overworld/IslandArt';
 import { EARTH_R, HOUSES, LANDMARKS, RIVER, SOLIDS, STALLS, WALLS, isWater } from './EarthMap';
 import type { EarthThing, ThingKind } from './EarthThing';
-import type { Dim } from './dims';
+import type { Rule } from './dims';
+import type { Look, StaticPose, ThingPose } from './dims/looks/Look';
+import type { P } from './SiddhiEvent';
 import { Ice, Pot } from './things/objects';
 
 /** The village of Earth in the island's toon style: ground, river, buildings, one small figure per thing, and the procedural playback of each reaction. */
@@ -29,13 +31,28 @@ interface Rec {
   y0: number;
   phase: number;
   heading: number;
+  idx: number;
+  /** Per-rec copies of the body's materials, so one thing's opacity never touches another's. */
+  mats: THREE.Material[];
+  op: number;
+  pa: ThingPose;
+  pb: ThingPose;
 }
 interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
 
+const newPose = (): ThingPose => ({ x: 0, y: 0, z: 0, scale: 1, opacity: 1, visible: true });
 const smooth = (u: number): number => u * u * (3 - 2 * u);
 
 export class EarthArt {
   private group = new THREE.Group();
+  /** Ground, river, buildings and grass: everything a look may flatten. */
+  private statics = new THREE.Group();
+  private from: Look | null = null;
+  private to: Look | null = null;
+  private k = 1;
+  private sa: StaticPose = { sx: 1, sy: 1, sz: 1, ox: 0, oz: 0, opacity: 1 };
+  private sb: StaticPose = { sx: 1, sy: 1, sz: 1, ox: 0, oz: 0, opacity: 1 };
+  private heroGlow = glowSprite(0xfff4c0, 14, 0);
   private recs = new Map<EarthThing, Rec>();
   private lines: Line[] = [];
   private waters: (THREE.ShaderMaterial & Windy)[] = [];
@@ -113,6 +130,11 @@ export class EarthArt {
       return [x, z];
     });
     g.add(this.grass);
+
+    // everything so far except the lights is the static village
+    for (const c of g.children.slice()) if (!(c as THREE.Light).isLight) this.statics.add(c);
+    g.add(this.statics, this.heroGlow);
+    this.heroGlow.visible = false;
 
     for (const t of things) this.addThing(t);
   }
@@ -419,17 +441,24 @@ export class EarthArt {
     const y0 = thing.kind === 'bird' ? 1.1 : thing.kind === 'boat' ? -0.12 : 0;
     g.position.set(thing.pos.x, y0, thing.pos.z);
     this.group.add(g);
-    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, });
+    const mats: THREE.Material[] = [];
+    body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.userData.isOutline || Array.isArray(m.material)) return;
+      mats.push((m.material = m.material.clone()));
+    });
+    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, op: 1, pa: newPose(), pb: newPose() });
   }
 
   // ───────────── per frame ─────────────
 
-  update(dt: number, elapsed: number, things: EarthThing[]): void {
+  update(dt: number, elapsed: number, things: EarthThing[], hero: P, rule: Rule): void {
     for (const w of this.waters) w.update(elapsed, 0);
     this.grass?.update(elapsed, 0);
+    this.poseStatics(hero, rule, elapsed);
     for (const thing of things) {
       const r = this.recs.get(thing);
-      if (r) this.pose(r, thing, elapsed);
+      if (r) this.pose(r, thing, hero, rule, elapsed);
     }
     if (this.rainbow) {
       for (let i = 0; i < this.rainbowMats.length; i++) {
@@ -444,15 +473,49 @@ export class EarthArt {
         this.removeLine(i);
         continue;
       }
-      l.sprite.position.set(l.thing.pos.x, l.h + Math.min(1, l.t * 4) * 0.3 + l.t * 0.15, l.thing.pos.z);
+      const lg = this.recs.get(l.thing)?.g.position ?? l.thing.pos;
+      l.sprite.position.set(lg.x, l.h + Math.min(1, l.t * 4) * 0.3 + l.t * 0.15, l.thing.pos.z);
       (l.sprite.material as THREE.SpriteMaterial).opacity = Math.min(1, (LINE_SECONDS - l.t) * 2.5);
     }
   }
 
-  private pose(r: Rec, thing: EarthThing, elapsed: number): void {
+  /** The village scaled about the look's pivot, blended between the two looks. */
+  private poseStatics(hero: P, rule: Rule, now: number): void {
+    const a = this.sa, b = this.sb, k = this.k, s = this.statics;
+    if (!this.from || !this.to) return;
+    this.from.poseStatic(hero, rule, now, a);
+    this.to.poseStatic(hero, rule, now, b);
+    const l = (x: number, y: number): number => x + (y - x) * k;
+    s.scale.set(l(a.sx, b.sx), l(a.sy, b.sy), l(a.sz, b.sz));
+    s.position.set(l(a.ox * (1 - a.sx), b.ox * (1 - b.sx)), 0, l(a.oz * (1 - a.sz), b.oz * (1 - b.sz)));
+    const gk = (this.from.dim === 0 ? 1 - k : 0) + (this.to.dim === 0 ? k : 0);
+    this.heroGlow.visible = gk > 0.01;
+    this.heroGlow.position.set(hero.x, 0.8, hero.z);
+    (this.heroGlow.material as THREE.SpriteMaterial).opacity = gk;
+  }
+
+  private setOpacity(r: Rec, o: number): void {
+    if (Math.abs(r.op - o) < 0.005) return;
+    r.op = o;
+    for (let i = 0; i < r.mats.length; i++) {
+      const m = r.mats[i];
+      m.opacity = o;
+      if (m.transparent !== o < 1) { m.transparent = o < 1; m.needsUpdate = true; }
+    }
+  }
+
+  private pose(r: Rec, thing: EarthThing, hero: P, rule: Rule, elapsed: number): void {
     const { g, body, glow, ring } = r;
     const k = thing.kind;
-    g.position.set(thing.pos.x, r.y0, thing.pos.z);
+    if (this.from && this.to) {
+      const a = r.pa, b = r.pb, u = this.k;
+      this.from.poseThing(thing, r.idx, hero, rule, elapsed, a);
+      this.to.poseThing(thing, r.idx, hero, rule, elapsed, b);
+      g.position.set(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u + r.y0, a.z + (b.z - a.z) * u);
+      g.scale.setScalar(a.scale + (b.scale - a.scale) * u);
+      g.visible = u < 0.5 ? a.visible : b.visible;
+      this.setOpacity(r, a.opacity + (b.opacity - a.opacity) * u);
+    } else g.position.set(thing.pos.x, r.y0, thing.pos.z);
     body.position.set(0, 0, 0);
     body.rotation.set(0, 0, 0);
     body.scale.set(1, 1, 1);
@@ -569,8 +632,12 @@ export class EarthArt {
     this.lines.splice(i, 1);
   }
 
-  /** shortcut: no-op until Task 4 draws each dimension's look. */
-  setLook(_dim: Dim): void {}
+  /** Draw through `from` blending into `to` by `k` (0 to 1). */
+  setLook(from: Look, to: Look, k: number): void {
+    this.from = from;
+    this.to = to;
+    this.k = k;
+  }
 
   setRainbow(on: boolean): void {
     this.rainbow = on;
