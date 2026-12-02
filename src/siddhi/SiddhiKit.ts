@@ -65,6 +65,8 @@ export class SiddhiKit {
   private rizqT = 0;
   private barakaT = 0;
   private move = new THREE.Vector2();
+  /** A world may steer the hero (e.g. click-to-walk): a unit direction, used only while no walk key is held. */
+  readonly steer = new THREE.Vector2();
   private next = new THREE.Vector2();
   private aim = new THREE.Vector2();
   private tmp = new THREE.Vector2();
@@ -190,6 +192,7 @@ export class SiddhiKit {
       (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0),
       (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0)
     );
+    if (move.lengthSq() === 0) move.copy(this.steer);
     const speed = (this.speed =
       (b.size === 'tiny' ? 3.6 : b.size === 'giant' ? 5.2 : 5.6) *
       (this.abilities.has('anurmi') ? 1.3 : 1) *

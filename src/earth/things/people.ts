@@ -1,4 +1,5 @@
 import { EarthThing, type ThingKind } from '../EarthThing';
+import { SOLIDS, inBounds, isWater } from '../EarthMap';
 import type { Anim, P, Reaction, SiddhiEvent, SiddhiId } from '../SiddhiEvent';
 
 type Row = [Anim, string];
@@ -59,8 +60,50 @@ const FOLK: Partial<Record<SiddhiId, Row>> = {
   discernment: ['look', 'Clear as a bell. What is true, what is not.'],
 };
 
-abstract class Person extends EarthThing {
+/** How far from home a person strolls, and how fast (children hurry). */
+export const WANDER_R = 3;
+const WANDER_SPEED = 1.1;
+
+export abstract class Person extends EarthThing {
   constructor(kind: ThingKind, pos: P, radius = 0.6) { super(kind, pos, radius); }
+  /** Where the stroll is heading, or null while standing. */
+  goal: P | null = null;
+  private goalP: P = { x: 0, z: 0 };
+  private restT = 1 + Math.random() * 4;
+
+  update(dt: number): void {
+    super.update(dt);
+    if (!this.wanders || this.anim || this.following) {
+      this.goal = null;
+      return;
+    }
+    if (!this.goal) {
+      if ((this.restT -= dt) > 0) return;
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.8 + Math.random() * (WANDER_R - 0.8);
+      const x = this.home.x + Math.cos(a) * r;
+      const z = this.home.z + Math.sin(a) * r;
+      this.restT = 2.5 + Math.random() * 4;
+      if (!inBounds(x, z) || isWater(x, z) || SOLIDS.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + this.radius + 0.3)) return; // try again later
+      this.goalP.x = x;
+      this.goalP.z = z;
+      this.goal = this.goalP;
+      return;
+    }
+    const dx = this.goal.x - this.pos.x;
+    const dz = this.goal.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    const step = WANDER_SPEED * (this.kind === 'child' ? 1.5 : 1) * dt;
+    if (d <= step) {
+      this.pos.x = this.goal.x;
+      this.pos.z = this.goal.z;
+      this.goal = null;
+    } else {
+      this.pos.x += (dx / d) * step;
+      this.pos.z += (dz / d) * step;
+    }
+  }
+
   /** Own reactions first; anything unhandled falls back to the village table. */
   react(e: SiddhiEvent): Reaction | null {
     const r = FOLK[e.siddhi];

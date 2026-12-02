@@ -1,3 +1,4 @@
+import { EARTH_R } from '../src/earth/EarthMap';
 import { describe, expect, it, vi } from 'vitest';
 import { RULES, ruleFor, BASE_RULE, type MoveBody, type RuleCtx } from '../src/earth/dims';
 import { SOLIDS, HERO_START } from '../src/earth/EarthMap';
@@ -111,9 +112,9 @@ describe('gap tests', () => {
     const wet = new T('pot', { x: 0, z: 45 }, 0.5);
     r.onSiddhi('pulse', ctx([wet], { x: 0, z: 42 }), body());
     expect(wet.pos).toEqual({ x: 0, z: 45 });
-    const out = new T('pot', { x: 75, z: 0 }, 0.5);
-    r.onSiddhi('pulse', ctx([out], { x: 72, z: 0 }), body());
-    expect(out.pos.x).toBe(75);
+    const out = new T('pot', { x: EARTH_R + 5, z: 0 }, 0.5);
+    r.onSiddhi('pulse', ctx([out], { x: EARTH_R + 2, z: 0 }), body());
+    expect(out.pos.x).toBe(EARTH_R + 5);
   });
   it('1D thing at another z still blocks', () => {
     expect(ruleFor(1).allowed(5.2, 0, body(), ctx([new T('pot', { x: 5, z: 12 }, 0.5)]))).toBe(false);

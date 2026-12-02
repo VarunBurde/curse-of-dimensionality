@@ -124,6 +124,10 @@ export interface TerrainSpec {
   paths: [number, number, number, number][];
   /** Darker, damp ground near water. Returns distance to the nearest water (∞ if none near). */
   waterDistance: (x: number, z: number) => number;
+  /** Grid vertices per unit (default 2.2). A large land can use fewer. */
+  density?: number;
+  /** Recolour a vertex after grass, damp and paths (e.g. sand or snow); `onPath` is 0–1. */
+  tint?: (x: number, z: number, c: THREE.Color, onPath: number) => void;
 }
 
 function segDist(px: number, pz: number, s: [number, number, number, number]): number {
@@ -137,7 +141,7 @@ function segDist(px: number, pz: number, s: [number, number, number, number]): n
 /** A painted grass ground with soft dirt paths, sloping down into the beach at the edge. */
 export function buildTerrain(spec: TerrainSpec): THREE.Mesh {
   const size = (spec.radius + 4) * 2;
-  const seg = Math.round(size * 2.2); // keep paths crisp however big the island is
+  const seg = Math.round(size * (spec.density ?? 2.2)); // keep paths crisp however big the island is
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -166,7 +170,9 @@ export function buildTerrain(spec: TerrainSpec): THREE.Mesh {
     let pd = Infinity;
     for (const s of spec.paths) pd = Math.min(pd, segDist(x, z, s));
     const wobble = (valueNoise(x * 0.9, z * 0.9) - 0.5) * 0.35;
-    if (pd < 1.05 + wobble) c.copy(dirtEdge).lerp(dirt, THREE.MathUtils.smoothstep(1.05 + wobble - pd, 0, 0.35));
+    const onPath = pd < 1.05 + wobble ? THREE.MathUtils.smoothstep(1.05 + wobble - pd, 0, 0.35) : 0;
+    if (pd < 1.05 + wobble) c.copy(dirtEdge).lerp(dirt, onPath);
+    spec.tint?.(x, z, c, pd < 1.05 + wobble ? Math.max(onPath, 0.5) : 0);
     if (r > spec.radius - 1.2) c.lerp(sand, THREE.MathUtils.smoothstep(r, spec.radius - 1.2, spec.radius + 0.3));
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;

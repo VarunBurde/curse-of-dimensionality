@@ -1,11 +1,16 @@
 import * as THREE from 'three';
-import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, type Windy } from '../overworld/IslandArt';
-import { EARTH_R, HOUSES, LANDMARKS, RIVER, SOLIDS, STALLS, WALLS, isWater } from './EarthMap';
+import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, valueNoise, type Windy } from '../overworld/IslandArt';
+import {
+  DESERT, DESERT_HOUSES, DUNES, EARTH_R, HOUSES, LANDMARKS, MONASTERY, MOUNTAINS, OASIS, PALACE, RIVER, ROADS, SNOW, SNOW_HOUSES, SOLIDS, SPAWNS, STALLS, WALLS,
+  isWater, terrainAt, terrainWeight, type Terrain,
+} from './EarthMap';
 import type { EarthThing, ThingKind } from './EarthThing';
 import { rule5D, rule6D, TRAIL_N, type Rule } from './dims';
 import type { Look, StaticPose, ThingPose } from './dims/looks/Look';
 import type { P } from './SiddhiEvent';
 import { Ice, Pot } from './things/objects';
+import type { HumanAssets } from '../entities/HumanCharacter';
+import { RiggedPerson, motionFor } from './EarthHumans';
 
 /** The village of Earth in the island's toon style: ground, river, buildings, one small figure per thing, and the procedural playback of each reaction. */
 
@@ -21,7 +26,45 @@ const PEOPLE: Partial<Record<ThingKind, { robe: number; hair: number; s: number 
 };
 const ROBES = [0x4aa3a0, 0xc9573f, 0x8a6fc2, 0x5f9e45];
 const LINE_Y: Partial<Record<ThingKind, number>> = { tree: 16, kite: 6, bird: 1.6, cow: 2, goat: 1.6, dog: 1.3, child: 1.8, boat: 2.4 };
-const PATHS: [number, number, number, number][] = [[0, 0, 26, 0], [0, 0, 0, -28], [0, 0, 4, 37], [0, 0, -24, 2], [0, 0, -34, -32]];
+const PATHS = ROADS;
+const FLAKE_BOX = 60;
+const FLAKE_H = 22;
+/** Robes by terrain: village cottons, desert saffron and indigo, mountain wool. */
+const ROBES_BY: Record<Terrain, number[]> = {
+  village: ROBES,
+  desert: [0xf2a33a, 0x3a4fa0, 0xf4efe0, 0xc9573f, 0xe0457a],
+  snow: [0x7a2a2a, 0x4a5a7a, 0x6a4a30, 0x8a3a5a],
+};
+function robeOf(kind: ThingKind, idx: number, land: Terrain): number {
+  const palette = ROBES_BY[land];
+  if (kind === 'priest' && land === 'snow') return 0x8a1f2a; // a monk's maroon
+  return kind === 'villager' || (kind === 'child' && land !== 'village') ? palette[idx % palette.length] : PEOPLE[kind]!.robe;
+}
+/** Rigged heights, in the village's units (its doors and pots are built for people about this tall, as the 3D stage's ~2 m human). */
+const RIG_HEIGHT: Partial<Record<ThingKind, number>> = { tara: 1.95, child: 1.4, villager: 2.1, potter: 2.05, priest: 2.15, fisherman: 2.1 };
+const SAND = new THREE.Color(0xe8c98a);
+const SAND_DARK = new THREE.Color(0xd4a862);
+const SAND_ROAD = new THREE.Color(0xc0935a);
+const SNOW_C = new THREE.Color(0xf4f8ff);
+const SNOW_SHADE = new THREE.Color(0xcfdcee);
+const SNOW_ROAD = new THREE.Color(0xa9b3bf);
+const tmpC = new THREE.Color();
+/** Sand dunes and snowfields laid over the village grass, by how far into each city a spot is. */
+function tintTerrain(x: number, z: number, c: THREE.Color, onPath: number): void {
+  const wd = terrainWeight(DESERT, x, z);
+  if (wd > 0) {
+    const ripple = Math.sin(x * 0.55 + z * 0.2 + valueNoise(x * 0.08, z * 0.08) * 6) * 0.5 + 0.5;
+    tmpC.copy(SAND).lerp(SAND_DARK, ripple * 0.55 + valueNoise(x * 0.3, z * 0.3) * 0.25);
+    if (onPath > 0) tmpC.lerp(SAND_ROAD, onPath);
+    c.lerp(tmpC, wd);
+  }
+  const ws = terrainWeight(SNOW, x, z);
+  if (ws > 0) {
+    tmpC.copy(SNOW_C).lerp(SNOW_SHADE, valueNoise(x * 0.12, z * 0.12) * 0.8);
+    if (onPath > 0) tmpC.lerp(SNOW_ROAD, onPath * 0.8);
+    c.lerp(tmpC, ws);
+  }
+}
 
 interface Rec {
   g: THREE.Group;
@@ -48,6 +91,14 @@ interface Rec {
   trail: THREE.Sprite[] | null;
   /** A tree's leafy crown (indices into mats, and their ink hulls): see-through while it would hide the hero. */
   canopy: { mats: number[]; hulls: THREE.Object3D[]; r: number; /** −1 until first posed */ now: number } | null;
+  /** The toon figure (hidden once a rigged human stands in for it). */
+  fig: THREE.Object3D;
+  /** People: the rigged, animated human, once the model has loaded. */
+  rig: RiggedPerson | null;
+  /** Where it stood last frame (for its walking speed) and which way it faces. */
+  lastX: number;
+  lastZ: number;
+  yaw: number;
 }
 interface Ghost { g: THREE.Group; mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number; hulls: THREE.Object3D[] }
 interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
@@ -113,11 +164,21 @@ export class EarthArt {
 
     // outlined village first, so the ground, water and grass stay un-inked
     this.buildVillage();
+    this.buildDesert();
+    this.buildSnow();
     this.buildRainbowArch();
     addOutline(g, 0.035);
 
     // ground, sea and river
-    g.add(buildTerrain({ radius: EARTH_R, paths: PATHS, waterDistance: (x, z) => (isWater(x, z) ? 0 : z < RIVER.zFrom ? RIVER.zFrom - z : z - RIVER.zTo) }));
+    g.add(
+      buildTerrain({
+        radius: EARTH_R,
+        paths: PATHS,
+        density: 1.3,
+        tint: tintTerrain,
+        waterDistance: (x, z) => (isWater(x, z) ? 0 : Math.min(z < RIVER.zFrom ? RIVER.zFrom - z : z - RIVER.zTo, Math.hypot(x - OASIS.x, z - OASIS.z) - OASIS.r)),
+      })
+    );
     const addWater = (geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial & Windy, y: number): void => {
       geo.rotateX(-Math.PI / 2);
       const w = new THREE.Mesh(geo, mat);
@@ -139,12 +200,13 @@ export class EarthArt {
     addWater(new THREE.ShapeGeometry(shape), buildWaterMaterial({ mode: 'river', shape: [RIVER.zFrom, RIVER.zTo, 1e4, 1e4, 0] }), 0.04);
 
     // swaying grass, away from paths, river and the tree
-    this.grass = buildGrass(30000, () => {
+    // thick in the village, thinner on the wild land between the cities, none on sand or snow
+    this.grass = buildGrass(70000, () => {
       const a = Math.random() * Math.PI * 2;
-      const r = Math.sqrt(Math.random()) * (EARTH_R - 1);
+      const r = Math.sqrt(Math.random()) * (Math.random() < 0.45 ? 70 : EARTH_R - 1);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (isWater(x, z) || Math.hypot(x, z) < 3.5) return null;
+      if (isWater(x, z) || Math.hypot(x, z) < 3.5 || terrainAt(x, z) !== 'village') return null;
       for (const [x0, z0, x1, z1] of PATHS) {
         const dx = x1 - x0;
         const dz = z1 - z0;
@@ -158,6 +220,7 @@ export class EarthArt {
     // everything so far except the lights is the static village
     for (const c of g.children.slice()) if (!(c as THREE.Light).isLight) this.statics.add(c);
     g.add(this.statics, this.heroGlow);
+    this.buildSnowfall();
     this.heroGlow.visible = false;
 
     for (const t of things) this.addThing(t);
@@ -219,6 +282,186 @@ export class EarthArt {
     });
   }
 
+  /** Marupur: sandstone houses with flat roofs, a domed palace, the oasis, dunes, rocks and cacti. */
+  private buildDesert(): void {
+    const g = this.group;
+    DESERT_HOUSES.forEach(([x, z], i) => {
+      const c = i % 2 ? 0xe2b878 : 0xd9a868;
+      this.box(5, 3.4, 5, c, x, 1.7, z);
+      this.box(5.4, 0.35, 5.4, 0xc89452, x, 3.55, z); // the parapet
+      this.box(1, 1.8, 0.2, 0x6a4a22, x, 0.9, z + 2.55);
+      for (const wx of [-1.5, 1.5]) this.box(0.6, 0.6, 0.15, 0x3a2a1a, x + wx, 2.3, z + 2.53);
+      if (i % 3 === 0) {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.4, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.m(0xf4efe0));
+        dome.position.set(x, 3.7, z);
+        g.add(dome);
+      }
+    });
+    // the palace: a broad base, a white dome, four towers
+    const P = PALACE;
+    this.box(9.4, 5, 9.4, 0xe8b870, P.x, 2.5, P.z);
+    this.box(9.8, 0.4, 9.8, 0xc89452, P.x, 5.2, P.z);
+    this.box(6, 2.4, 6, 0xf0c886, P.x, 6.4, P.z);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.m(0xf4efe0));
+    dome.position.set(P.x, 7.6, P.z);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.4, 8), toon(0xffcf4a, { emissive: 0xc08a10, emissiveIntensity: 0.4 }));
+    tip.position.set(P.x, 11.2, P.z);
+    g.add(dome, tip);
+    for (const tx of [-1, 1]) for (const tz of [-1, 1]) {
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 7.5, 10), this.m(0xe2b878));
+      tower.position.set(P.x + tx * 4.4, 3.75, P.z + tz * 4.4);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), this.m(0xf4efe0));
+      cap.position.set(P.x + tx * 4.4, 7.5, P.z + tz * 4.4);
+      g.add(tower, cap);
+    }
+    this.box(2, 3, 0.3, 0x6a3a1a, P.x - 4.75, 1.5, P.z).rotation.y = Math.PI / 2; // the gate, facing the oasis
+    // the oasis: still water ringed with darker sand
+    const ring = new THREE.Mesh(new THREE.CircleGeometry(OASIS.r + 1.1, 28), this.m(0xc8a060));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(OASIS.x, 0.03, OASIS.z);
+    ring.userData.noOutline = true;
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(OASIS.r, 28), toon(0x2f9fd0, { emissive: 0x0f4f7a, emissiveIntensity: 0.25 }));
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(OASIS.x, 0.06, OASIS.z);
+    pool.userData.noOutline = true;
+    g.add(ring, pool);
+    for (const [x, z, r] of DUNES) {
+      const dune = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 10), this.m(0xe3bf7a));
+      dune.scale.set(1.5, 0.32, 1);
+      dune.position.set(x, -0.2, z);
+      dune.userData.noOutline = true;
+      g.add(dune);
+    }
+    // small rocks and cacti on the sand, clear of the roads and houses
+    this.scatter(DESERT.at.x, DESERT.at.z, 24, 44, 26, (x, z, i) => {
+      if (i % 3 === 0) {
+        const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 + (i % 4) * 0.15, 0), this.m(0xc98a52));
+        r.position.set(x, 0.25, z);
+        r.scale.y = 0.6;
+        g.add(r);
+      } else {
+        this.box(0.35, 1.2 + (i % 3) * 0.3, 0.35, 0x4f9a4a, x, 0.6, z);
+        this.box(0.25, 0.5, 0.25, 0x4f9a4a, x + 0.3, 0.9, z);
+      }
+    });
+  }
+
+  /** Himgiri: stone houses under steep snowy roofs, the monastery with prayer flags, the peaks behind, pines. */
+  private buildSnow(): void {
+    const g = this.group;
+    SNOW_HOUSES.forEach(([x, z], i) => {
+      this.box(4.4, 2.8, 4.4, i % 2 ? 0x9a9a96 : 0x8a8f96, x, 1.4, z);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.7, 2.8, 4), this.m(0xf4f8ff));
+      roof.position.set(x, 4.2, z);
+      roof.rotation.y = Math.PI / 4;
+      g.add(roof);
+      this.box(0.9, 1.6, 0.2, 0x5a3a22, x, 0.8, z + 2.25);
+      this.box(0.5, 1.4, 0.5, 0x6a6a66, x + 1.2, 4.6, z - 0.8); // chimney
+    });
+    const M = MONASTERY;
+    this.box(10, 6, 9, 0xf4f0e6, M.x, 3, M.z);
+    this.box(10.3, 1, 9.3, 0x8a1f2a, M.x, 6.3, M.z);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(6.6, 3, 4), this.m(0xe0a830));
+    roof.position.set(M.x, 8.3, M.z);
+    roof.rotation.y = Math.PI / 4;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.6, 8), toon(0xffcf4a, { emissive: 0xc08a10, emissiveIntensity: 0.4 }));
+    tip.position.set(M.x, 10.6, M.z);
+    g.add(roof, tip);
+    for (let i = 0; i < 3; i++) this.box(4.4 - i * 0.6, 0.3, 1, 0xd8d4cc, M.x, 0.15 + i * 0.3, M.z + 5 - i * 0.6);
+    this.box(1.6, 2.4, 0.2, 0x8a1f2a, M.x, 1.2, M.z + 4.55);
+    // prayer flags strung between two poles before the monastery
+    const flagCols = [0x3a6fd0, 0xf4f8ff, 0xd94f3a, 0x4fae3e, 0xf2c14e];
+    for (const px of [-12, 12]) this.box(0.15, 4.5, 0.15, 0x6a4a22, M.x + px, 2.25, M.z + 7);
+    for (let i = 0; i < 20; i++) {
+      const u = i / 19;
+      const sag = Math.sin(u * Math.PI) * 0.9;
+      const f = this.box(0.6, 0.7, 0.04, flagCols[i % 5], M.x - 11.5 + u * 23, 4 - sag, M.z + 7);
+      f.userData.noOutline = true;
+    }
+    // the peaks: grey rock with snow on top
+    for (const [x, z, r] of MOUNTAINS) {
+      const h = r * 2.4;
+      const rock = new THREE.Mesh(new THREE.ConeGeometry(r * 1.15, h, 7), this.m(0x7f8fa6));
+      rock.position.set(x, h / 2 - 0.5, z);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, h * 0.48, 7), this.m(0xf4f8ff));
+      cap.position.set(x, h - 0.5 - h * 0.24 + 0.05, z);
+      g.add(rock, cap);
+    }
+    // pines all round the city, clear of the roads and houses
+    this.scatter(SNOW.at.x, SNOW.at.z, 22, 42, 30, (x, z, i) => {
+      const o = new THREE.Group();
+      o.position.set(x, 0, z);
+      this.pine(o, 0.8 + (i % 4) * 0.15);
+      g.add(o);
+    });
+  }
+
+  private buildSnowfall(): void {
+    const N = 1400;
+    const base = (this.flakeBase = new Float32Array(N * 3));
+    for (let i = 0; i < N; i++) {
+      base[i * 3] = Math.random() * FLAKE_BOX;
+      base[i * 3 + 1] = Math.random() * FLAKE_H;
+      base[i * 3 + 2] = Math.random() * FLAKE_BOX;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, transparent: true, opacity: 0, depthWrite: false });
+    this.flakes = new THREE.Points(geo, mat);
+    this.flakes.frustumCulled = false;
+    this.flakes.visible = false;
+    this.group.add(this.flakes);
+  }
+
+  /** Flakes fall and drift, wrapped into a box about the hero; only where it snows, and only in the walking views. */
+  private updateSnowfall(dt: number, elapsed: number, hero: P): void {
+    const f = this.flakes;
+    const base = this.flakeBase;
+    if (!f || !base) return;
+    const w = terrainWeight(SNOW, hero.x, hero.z) * (this.to?.camera === 'follow' && this.to.dim !== 11 ? 1 : 0);
+    f.visible = w > 0.02;
+    if (!f.visible) return;
+    (f.material as THREE.PointsMaterial).opacity = 0.9 * w;
+    const pos = (f.geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
+    const half = FLAKE_BOX / 2;
+    const fall = dt * 2.2;
+    for (let i = 0; i < base.length; i += 3) {
+      let y = base[i + 1] - fall;
+      if (y < 0) y += FLAKE_H;
+      base[i + 1] = y;
+      const sway = Math.sin(elapsed * 0.8 + i) * 0.6;
+      // world-anchored: each flake keeps its place on the ground as the hero walks through
+      pos[i] = hero.x + ((((base[i] + sway - hero.x) % FLAKE_BOX) + FLAKE_BOX) % FLAKE_BOX) - half;
+      pos[i + 1] = y;
+      pos[i + 2] = hero.z + ((((base[i + 2] - hero.z) % FLAKE_BOX) + FLAKE_BOX) % FLAKE_BOX) - half;
+    }
+    f.geometry.getAttribute('position').needsUpdate = true;
+  }
+
+  /**
+   * `n` decorations in a ring (rMin–rMax) about a centre, on a fixed pattern so every visit looks the same,
+   * skipping spots on a road, in water or by anything solid.
+   */
+  private scatter(cx: number, cz: number, rMin: number, rMax: number, n: number, put: (x: number, z: number, i: number) => void): void {
+    let placed = 0;
+    for (let i = 0; placed < n && i < n * 6; i++) {
+      const a = i * 2.399963; // the golden angle
+      const r = rMin + ((i * 0.618034) % 1) * (rMax - rMin);
+      const x = cx + Math.cos(a) * r;
+      const z = cz + Math.sin(a) * r;
+      if (x * x + z * z > (EARTH_R - 3) ** 2 || isWater(x, z)) continue;
+      if (SOLIDS.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + 1.5)) continue;
+      if (SPAWNS.some((o) => Math.hypot(x - o.at.x, z - o.at.z) < 2.5)) continue;
+      if (PATHS.some(([x0, z0, x1, z1]) => {
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz)));
+        return Math.hypot(x - (x0 + dx * t), z - (z0 + dz * t)) < 2.2;
+      })) continue;
+      put(x, z, placed++);
+    }
+  }
+
   private buildRainbowArch(): void {
     const cols = [0xff4a4a, 0xff9a3a, 0xffe14a, 0x5fd05a, 0x4aa8ff, 0x8a5aff];
     cols.forEach((c, i) => {
@@ -234,9 +477,9 @@ export class EarthArt {
 
   // ───────────── figures ─────────────
 
-  private person(kind: ThingKind, idx: number): THREE.Group {
+  private person(kind: ThingKind, idx: number, land: Terrain): THREE.Group {
     const spec = PEOPLE[kind]!;
-    const robe = kind === 'villager' ? ROBES[idx % ROBES.length] : spec.robe;
+    const robe = robeOf(kind, idx, land);
     const p = new THREE.Group();
     const skin = this.m(0xd29a6a);
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.36, 0.95, 10), this.m(robe));
@@ -264,11 +507,24 @@ export class EarthArt {
       p.add(bun);
       for (const s of [-1, 1]) this.box(0.16, 0.7, 0.2, 0xffd24a, s * 0.34, 0.62, 0, p);
     } else if (kind === 'priest') {
-      this.box(0.5, 0.12, 0.3, 0xe39a3a, 0, 0.85, 0.25, p).rotation.z = -0.5;
+      this.box(0.5, 0.12, 0.3, land === 'snow' ? 0xf2c14e : 0xe39a3a, 0, 0.85, 0.25, p).rotation.z = -0.5;
     } else if (kind === 'potter') {
       const pot = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), this.m(0xc9573f));
       pot.position.set(0.4, 0.5, 0.2);
       p.add(pot);
+    }
+    if (land === 'desert' && kind !== 'tara' && kind !== 'priest' && idx % 2 === 0) {
+      // a bright turban against the sun
+      const turban = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.27, 0.22, 12), this.m([0xd94f3a, 0xf2c14e, 0xf4efe0, 0x3a4fa0][idx % 4]));
+      turban.position.y = 1.42;
+      p.add(turban);
+    } else if (land === 'snow' && kind !== 'priest') {
+      // a wool cap with a bobble
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), this.m([0xd94f3a, 0x3f6fb5, 0xf2c14e][idx % 3]));
+      cap.position.y = 1.26;
+      const bob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), this.m(0xf4f8ff));
+      bob.position.y = 1.58;
+      p.add(cap, bob);
     }
     p.scale.setScalar(spec.s);
     return p;
@@ -279,8 +535,18 @@ export class EarthArt {
     return (this.eyeMatCache ??= new THREE.MeshBasicMaterial({ color: 0x1a1208 }));
   }
 
-  private animal(kind: ThingKind): THREE.Group {
+  private animal(kind: ThingKind, land: Terrain): THREE.Group {
     const a = new THREE.Group();
+    if (kind === 'cow' && land === 'desert') return this.camel(a);
+    if (kind === 'cow' && land === 'snow') return this.yak(a);
+    if (kind === 'goat' && land === 'snow') {
+      // a mountain goat in thick white wool
+      this.box(0.85, 0.5, 0.5, 0xf2f2ee, 0, 0.6, 0, a);
+      this.box(0.3, 0.28, 0.3, 0xe0dcd0, 0.5, 0.82, 0, a).rotation.z = -0.2;
+      for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.1, 0.4, 0.1, 0x4a3a30, lx * 0.3, 0.2, lz * 0.16, a);
+      for (const sz of [-1, 1]) this.box(0.06, 0.3, 0.06, 0x6a5a4a, 0.5, 1.05, sz * 0.1, a).rotation.z = 0.5;
+      return a;
+    }
     const spec = { cow: [0xf4f0e6, 1.3, 0.7, 0.55], goat: [0xcfc6b0, 0.8, 0.45, 0.4], dog: [0xc99a5a, 0.6, 0.3, 0.28] }[kind as 'cow' | 'goat' | 'dog'];
     if (kind === 'bird') {
       const b = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.m(0x4a8fe0));
@@ -309,6 +575,77 @@ export class EarthArt {
     for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.12, 0.4, 0.12, kind === 'dog' ? 0x8a5a2a : 0x4a3a30, lx * L * 0.35, 0.2, lz * W * 0.32, a);
     if (kind === 'dog') this.box(0.3, 0.08, 0.08, 0x8a5a2a, -L / 2 - 0.1, 0.9 * H + 0.3, 0, a).rotation.z = 0.7;
     return a;
+  }
+
+  /** Marupur's cows are camels: long legs, a hump and a curved neck. */
+  private camel(a: THREE.Group): THREE.Group {
+    const tan = 0xd2a868;
+    this.box(1.5, 0.6, 0.6, tan, 0, 1.45, 0, a);
+    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), this.m(0xc89a5a));
+    hump.scale.set(1.1, 0.8, 0.9);
+    hump.position.set(-0.05, 1.8, 0);
+    a.add(hump);
+    this.box(0.3, 0.9, 0.3, tan, 0.85, 1.95, 0, a).rotation.z = -0.35;
+    this.box(0.55, 0.3, 0.3, tan, 1.15, 2.4, 0, a);
+    for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.13, 1.15, 0.13, 0xb8905a, lx * 0.55, 0.58, lz * 0.2, a);
+    this.box(0.9, 0.08, 0.66, 0xd94f3a, 0, 1.8, 0, a); // a saddle blanket
+    return a;
+  }
+
+  /** Himgiri's cows are yaks: dark, shaggy, with wide pale horns. */
+  private yak(a: THREE.Group): THREE.Group {
+    this.box(1.5, 0.85, 0.8, 0x3a2e28, 0, 0.95, 0, a);
+    this.box(1.3, 0.35, 0.95, 0x2e241f, 0, 0.55, 0, a); // the long skirt of hair
+    this.box(0.5, 0.55, 0.55, 0x2e241f, 0.85, 1.05, 0, a);
+    for (const sz of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.45, 6), this.m(0xf0e2bd));
+      horn.position.set(0.95, 1.4, sz * 0.32);
+      horn.rotation.x = sz * 0.9;
+      a.add(horn);
+    }
+    for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.15, 0.4, 0.15, 0x1f1814, lx * 0.5, 0.2, lz * 0.28, a);
+    return a;
+  }
+
+  private palm(o: THREE.Group): void {
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.1, 8), this.m(i % 2 ? 0x8a6a40 : 0x9a7a4c));
+      seg.position.set(Math.sin(i * 0.25) * 0.5, 0.55 + i * 1.05, 0);
+      seg.rotation.z = -0.12;
+      seg.userData.canopy = true; // a palm is all trunk: the whole tree clears the view
+      o.add(seg);
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const frond = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.55), this.m(i % 2 ? 0x3f9a3a : 0x4fae3e));
+      frond.userData.canopy = true;
+      frond.geometry.translate(1.3, 0, 0);
+      frond.position.set(0.9, 6.6, 0);
+      frond.rotation.set(0, a, -0.45);
+      o.add(frond);
+    }
+    for (let i = 0; i < 3; i++) {
+      const nut = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), this.m(0x6a4a22));
+      nut.position.set(0.9 + Math.cos(i * 2.1) * 0.3, 6.3, Math.sin(i * 2.1) * 0.3);
+      nut.userData.canopy = true;
+      o.add(nut);
+    }
+  }
+
+  private pine(o: THREE.Group, scale = 1): void {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.3 * scale, 1.4 * scale, 8), this.m(0x5a3a22));
+    trunk.position.y = 0.7 * scale;
+    o.add(trunk);
+    for (let i = 0; i < 3; i++) {
+      const r = (1.9 - i * 0.5) * scale;
+      const tier = new THREE.Mesh(new THREE.ConeGeometry(r, 2 * scale, 9), this.m(0x2f6a48));
+      tier.position.y = (2 + i * 1.25) * scale;
+      tier.userData.canopy = true;
+      const snow = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, 0.9 * scale, 9), this.m(0xf4f8ff));
+      snow.position.y = (2.6 + i * 1.25) * scale;
+      snow.userData.canopy = true;
+      o.add(tier, snow);
+    }
   }
 
   private mango(): THREE.Group {
@@ -341,8 +678,9 @@ export class EarthArt {
 
   private figure(thing: EarthThing, idx: number): THREE.Group {
     const k = thing.kind;
-    if (PEOPLE[k]) return this.person(k, idx);
-    if (k === 'cow' || k === 'goat' || k === 'dog' || k === 'bird') return this.animal(k);
+    const land = terrainAt(thing.pos.x, thing.pos.z);
+    if (PEOPLE[k]) return this.person(k, idx, land);
+    if (k === 'cow' || k === 'goat' || k === 'dog' || k === 'bird') return this.animal(k, land);
     const o = new THREE.Group();
     switch (k) {
       case 'pot': {
@@ -381,13 +719,25 @@ export class EarthArt {
         const b = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), toon(0xbfe8ff, { emissive: 0x5aa0d0, emissiveIntensity: 0.35 }));
         b.position.y = 0.9;
         o.add(b);
+        if (land === 'snow') {
+          // Himgiri's fountain, frozen in its stone basin
+          const basin = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.1, 0.6, 16, 1, true), toon(0x9aa2ad, { side: THREE.DoubleSide }));
+          basin.position.y = 0.3;
+          o.add(basin);
+        }
         break;
       }
       case 'boulder': {
-        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 0), this.m(0x9d988f));
+        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 0), this.m(land === 'desert' ? 0xd79a5a : land === 'snow' ? 0x8f949c : 0x9d988f));
         b.position.y = 0.9;
         b.scale.y = 0.75;
         o.add(b);
+        if (land === 'snow') {
+          const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), this.m(0xf4f8ff));
+          cap.position.y = 1.55;
+          cap.scale.y = 0.35;
+          o.add(cap);
+        }
         break;
       }
       case 'well': {
@@ -416,8 +766,23 @@ export class EarthArt {
         break;
       }
       case 'flower': {
+        if (land === 'desert') {
+          // a cactus with one pink flower on top
+          const cm = this.m(0x4f9a4a);
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 1.8, 10), cm);
+          stem.position.y = 0.9;
+          o.add(stem);
+          for (const sx of [-1, 1]) {
+            this.box(0.45, 0.22, 0.22, 0x4f9a4a, sx * 0.4, 0.9 + sx * 0.15, 0, o);
+            this.box(0.22, 0.6, 0.22, 0x4f9a4a, sx * 0.6, 1.15 + sx * 0.15, 0, o);
+          }
+          const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), this.m(0xff6aa8));
+          bloom.position.y = 1.85;
+          o.add(bloom);
+          break;
+        }
         this.box(0.06, 0.6, 0.06, 0x3f9a3a, 0, 0.3, 0, o);
-        const col = [0xff6aa8, 0xffd24a, 0xffffff, 0xb07aff][idx % 4];
+        const col = land === 'snow' ? 0x5aa0ff : [0xff6aa8, 0xffd24a, 0xffffff, 0xb07aff][idx % 4]; // blue poppies in the snow
         for (let i = 0; i < 5; i++) {
           const pt = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), this.m(col));
           pt.position.set(Math.cos(i * 1.256) * 0.18, 0.65, Math.sin(i * 1.256) * 0.18);
@@ -431,6 +796,14 @@ export class EarthArt {
       default: {
         // tree: the one at the centre is the great mango
         if (Math.hypot(thing.pos.x, thing.pos.z) < 1) return this.mango();
+        if (land === 'desert') {
+          this.palm(o);
+          break;
+        }
+        if (land === 'snow') {
+          this.pine(o, 1.2);
+          break;
+        }
         const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, 3, 8), this.m(0x7a5230));
         trunk.position.y = 1.5;
         const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1), this.m(0x4fae3e));
@@ -448,6 +821,7 @@ export class EarthArt {
     const body = new THREE.Group();
     const fig = this.figure(thing, idx);
     body.add(fig);
+    fig.userData.fig = true;
     addOutline(body, 0.025);
     g.add(body);
     const alive = PEOPLE[thing.kind] || ['cow', 'goat', 'dog'].includes(thing.kind);
@@ -488,7 +862,7 @@ export class EarthArt {
       for (const e of this.rainbowMats) if (e.mat === was) e.mat = m.material as THREE.MeshToonMaterial;
     });
     const blob = alive ? (g.children.find((c) => (c as THREE.Mesh).geometry === this.blobGeo) as THREE.Mesh) : null;
-    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, hulls, pa: newPose(), pb: newPose(), blob, ghosts: null, trail: null, canopy });
+    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, hulls, pa: newPose(), pb: newPose(), blob, ghosts: null, trail: null, canopy, fig, rig: null, lastX: thing.pos.x, lastZ: thing.pos.z, yaw: idx * 2.4 });
   }
 
   // ───────────── per frame ─────────────
@@ -498,6 +872,7 @@ export class EarthArt {
     for (const w of this.waters) w.update(elapsed, 0);
     this.grass?.update(elapsed, 0);
     this.poseStatics(hero, rule, elapsed);
+    this.updateSnowfall(dt, elapsed, hero);
     for (const thing of things) {
       const r = this.recs.get(thing);
       if (r) this.pose(r, thing, hero, rule, elapsed);
@@ -609,7 +984,11 @@ export class EarthArt {
     for (const r of this.recs.values()) {
       r.ghosts = [0, 1].map(() => {
         const g = new THREE.Group();
-        const body = r.body.clone(true);
+        // the toon figure only: a skinned rig cannot be copied this way, and a faint version needs no skeleton
+        const body = new THREE.Group();
+        const fig = r.fig.clone(true);
+        fig.visible = true;
+        body.add(fig);
         g.add(body);
         const mats: THREE.Material[] = [];
         const hulls: THREE.Object3D[] = [];
@@ -700,6 +1079,9 @@ export class EarthArt {
   private dt = 0;
   /** The open sea: a 700 m plane that would shrink into a pale slab around a 0D point, so 0D hides it. */
   private sea: THREE.Object3D | null = null;
+  /** Snow falling over Himgiri: flakes wrap round a box that follows the hero. */
+  private flakes: THREE.Points | null = null;
+  private flakeBase: Float32Array | null = null;
   private seaHidden = false;
 
   /**
@@ -709,10 +1091,11 @@ export class EarthArt {
   private clearView(r: Rec, c: NonNullable<Rec['canopy']>, thing: EarthThing, hero: P): void {
     let want = 1;
     if (this.to?.camera === 'follow') {
+      // the 2.5D camera stands up and south: anything on that line, beside the hero or a few steps south of him
       const dz = thing.pos.z - hero.z;
-      const d = Math.hypot(thing.pos.x - hero.x, dz - Math.max(0, Math.min(9, dz)));
+      const d = Math.hypot(thing.pos.x - hero.x, dz - Math.max(0, Math.min(15, dz)));
       if (d < c.r) want = 0.2;
-    }
+    } else if (this.to?.camera === 'top' && Math.hypot(thing.pos.x - hero.x, thing.pos.z - hero.z) < c.r) want = 0.2; // straight overhead
     const was = c.now;
     // the first frame starts where it should be; after that it eases, and lands exactly
     c.now = was < 0 ? want : c.now + (want - c.now) * Math.min(1, this.dt * 6);
@@ -782,6 +1165,26 @@ export class EarthArt {
       body.scale.set(1.1, 0.35, 1.1);
       body.rotation.z = 0.4;
     }
+    if (r.rig) {
+      this.poseRig(r, thing, hero);
+      body.position.y = 0; // the rig breathes on its own
+      const ra = thing.anim;
+      if (!ra) return;
+      const u = Math.min(1, thing.animT / ANIM_D);
+      const pulse = Math.sin(Math.PI * u);
+      const gm = glow.material as THREE.SpriteMaterial;
+      if (ra === 'run' || ra === 'scatter') {
+        body.position.x = Math.cos(r.heading) * pulse * 3;
+        body.position.z = Math.sin(r.heading) * pulse * 3;
+      } else if (ra === 'float') body.position.y = pulse * 1.5;
+      else if (ra === 'glow' || ra === 'light') {
+        glow.visible = true;
+        gm.color.setHex(ra === 'glow' ? 0xffe9a0 : 0xffc040);
+        gm.opacity = 0.9 * pulse;
+        glow.scale.setScalar(3 + pulse);
+      }
+      return;
+    }
     const a = thing.anim;
     if (!a) return;
     const t = thing.animT;
@@ -844,6 +1247,85 @@ export class EarthArt {
 
   // ───────────── text lines ─────────────
 
+  /** Swap every person's toon figure for a rigged human (called once the model has loaded). */
+  attachRigs(assets: HumanAssets): void {
+    for (const [thing, r] of this.recs) {
+      if (!PEOPLE[thing.kind] || r.rig) continue;
+      const land = terrainAt(thing.home.x, thing.home.z);
+      const rig = new RiggedPerson(
+        assets,
+        { height: RIG_HEIGHT[thing.kind] ?? 1.6, tint: robeOf(thing.kind, r.idx, land), tintK: thing.kind === 'tara' ? 0.25 : 0.42, hat: this.hatFor(thing.kind, r.idx, land) ?? undefined },
+        r.idx
+      );
+      rig.group.traverse((o) => (o.userData.shared = true)); // geometry and textures belong to the shared model
+      r.body.add(rig.group);
+      r.fig.visible = false;
+      for (const h of r.hulls) h.visible = false;
+      r.hulls.length = 0;
+      // the rig's clothes fade with its look like any other material
+      for (const m of rig.materials) {
+        r.mats.push(m);
+        r.base.push({ op: m.opacity, tr: m.transparent });
+      }
+      r.rig = rig;
+    }
+  }
+
+  /** A turban against the desert sun, a wool cap in the snow, the fisherman's hat. */
+  private hatFor(kind: ThingKind, idx: number, land: Terrain): THREE.Object3D | null {
+    if (kind === 'fisherman') {
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.18, 12), this.m(0xe0c070));
+      hat.position.y = 0.02;
+      return hat;
+    }
+    if (land === 'desert' && kind !== 'tara' && kind !== 'priest' && idx % 2 === 0) {
+      const t = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.055, 8, 16), this.m([0xd94f3a, 0xf2c14e, 0xf4efe0, 0x3a4fa0][idx % 4]));
+      t.rotation.x = Math.PI / 2;
+      t.scale.set(1, 1, 1.4);
+      const top = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), t.material);
+      top.position.y = 0.04;
+      const g = new THREE.Group();
+      g.add(t, top);
+      return g;
+    }
+    if (land === 'snow' && kind !== 'priest') {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), this.m([0xd94f3a, 0x3f6fb5, 0xf2c14e][idx % 3]));
+      const bob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), this.m(0xf4f8ff));
+      bob.position.y = 0.13;
+      const g = new THREE.Group();
+      g.add(cap, bob);
+      return g;
+    }
+    return null;
+  }
+
+  /**
+   * A rigged person's move this frame: faces where they walk, or the hero while reacting, and plays the
+   * matching clip. Far-off people keep their pose (no mixer work out of sight).
+   */
+  private poseRig(r: Rec, thing: EarthThing, hero: P): void {
+    const rig = r.rig!;
+    const dt = this.dt;
+    const dx = thing.pos.x - r.lastX;
+    const dz = thing.pos.z - r.lastZ;
+    r.lastX = thing.pos.x;
+    r.lastZ = thing.pos.z;
+    const speed = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
+    const a = thing.anim;
+    let want = r.yaw;
+    if (a === 'run' || a === 'scatter') want = Math.PI / 2 - r.heading; // the way the run carries them
+    else if (a) want = Math.atan2(hero.x - thing.pos.x, hero.z - thing.pos.z); // turn to whoever did it
+    else if (speed > 0.2) want = Math.atan2(dx, dz);
+    let d = want - r.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    r.yaw += d * Math.min(1, dt * 8);
+    rig.group.rotation.y = r.yaw;
+    const near = Math.abs(thing.pos.x - hero.x) + Math.abs(thing.pos.z - hero.z) < 80;
+    if (!near || !r.g.visible) return;
+    rig.play(motionFor(a, a === 'run' || a === 'scatter' ? 5 : speed));
+    rig.update(dt, a === 'run' || a === 'scatter' ? 5 : speed);
+  }
+
   showLine(thing: EarthThing): void {
     if (!thing.line) return;
     for (let i = this.lines.length - 1; i >= 0; i--) if (this.lines[i].thing === thing) this.removeLine(i);
@@ -897,10 +1379,16 @@ export class EarthArt {
 
   dispose(): void {
     while (this.lines.length) this.removeLine(this.lines.length - 1);
+    for (const r of this.recs.values()) {
+      if (!r.rig) continue;
+      r.rig.group.removeFromParent(); // its skin is the shared model's: never dispose that
+      r.rig.dispose();
+    }
     this.root.remove(this.group);
     const glowTex = getGlowTexture();
     this.group.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
+      if (mesh.userData.shared) return;
       if (mesh.geometry && !(obj as THREE.Sprite).isSprite) mesh.geometry.dispose(); // sprites share one geometry
       if (mesh.userData.isOutline) return; // outline materials are cached and shared with the island
       const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;

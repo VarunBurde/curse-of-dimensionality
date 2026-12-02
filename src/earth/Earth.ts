@@ -8,12 +8,16 @@ import { ABILITIES } from '../overworld/OverworldRules';
 import { ABILITY_ICONS } from '../overworld/PowerIcons';
 import { BOONS } from '../overworld/Villagers';
 import { EarthArt } from './EarthArt';
-import { HERO_START, LANDMARKS, MANGO, SOLIDS, SPAWNS, WALLS, inBounds, isWater } from './EarthMap';
+import { DESERT, HERO_START, LANDMARKS, MANGO, SNOW, SOLIDS, SPAWNS, VILLAGE, WALLS, cityAt, groundSpeedAt, inBounds, isWater, terrainAt, terrainWeight, type City } from './EarthMap';
 import { EarthRouter } from './EarthRouter';
 import type { EarthThing, ThingKind } from './EarthThing';
 import { ALL_SIDDHIS, isPassive, type P, type Reaction, type SiddhiEvent, type SiddhiId } from './SiddhiEvent';
 import { resetDimState, ruleFor, rule10D, type Dim, type MoveBody, type Rule, type RuleCtx } from './dims';
 import { makeThing } from './things';
+import { loadHumanAssets } from '../entities/HumanCharacter';
+import { loadStudioEnvironment } from '../render/Environment';
+import { RiggedPerson, type RigMotion } from './EarthHumans';
+import { talk, talkVerb } from './Talk';
 import { lensBody } from './dims/looks/high';
 import { LOOKS, type CameraMode, type Look } from './dims/looks/Look';
 
@@ -24,6 +28,8 @@ import { LOOKS, type CameraMode, type Look } from './dims/looks/Look';
 
 export interface EarthCallbacks {
   audio: AudioHooks;
+  /** For the studio light the rigged humans' skin needs (none in tests). */
+  renderer?: THREE.WebGLRenderer;
   onLeave: () => void;
 }
 
@@ -47,6 +53,50 @@ const PHOWA_SECONDS = 4;
 const MARK_SECONDS = 4;
 /** How long a new dimension's look takes to blend in. */
 const LOOK_SECONDS = 0.6;
+/**
+ * The 2.5D view: a narrow lens from further away, so the village reads like a painted board seen at an angle
+ * (no wide-angle stretch at the edges). CAM_K scales every framing to keep the old field of view's coverage.
+ */
+const CAM_FOV = 30;
+const CAM_K = Math.tan((48 / 2) * (Math.PI / 180)) / Math.tan((CAM_FOV / 2) * (Math.PI / 180));
+const ZOOM_MIN = 0.55;
+const ZOOM_MAX = 2;
+const ZOOM_START = 1.3;
+/** Things further than this from the hero hold still (they are out of sight), unless they follow you. */
+const LIVE_R = 70;
+/** People stroll only where walking is ordinary (not on a point, a thread, a page, in the breath or the light). */
+const WANDER_DIMS = new Set<Dim>([3, 4, 5, 7, 8, 9]);
+/** How close you must stand to talk to, pet or use something. */
+const TALK_R = 3.2;
+const HERO_HEIGHT = 2.2;
+/** Powers that go somewhere: with the cursor over the world they head toward it. */
+const AIMED = new Set<SiddhiId>(['blink', 'dash', 'tejolesya', 'hop', 'leap']);
+const SKY_DESERT = 0xf3d6a2;
+const SKY_SNOW = 0xd9e6f4;
+/** What the cursor calls each kind of thing (cows, trees and flowers take their city's shape). */
+const THING_NAMES: Record<ThingKind, string> = {
+  tara: 'Tārā', child: 'a child', villager: 'a villager', potter: 'the potter', priest: 'the priest', fisherman: 'the fisherman',
+  cow: 'a cow', goat: 'a goat', dog: 'a dog', bird: 'a bird', pot: 'a clay pot', bell: 'a temple bell', lamp: 'a lamp', boat: 'a boat',
+  ice: 'the kulfi cart\u2019s ice', boulder: 'a boulder', well: 'the well', kite: 'a kite', flower: 'a flower', tree: 'a tree',
+};
+function thingName(t: EarthThing): string {
+  if (t.kind === 'tree' && Math.hypot(t.pos.x - MANGO.x, t.pos.z - MANGO.z) < 1) return 'the great mango tree';
+  const land = terrainAt(t.pos.x, t.pos.z);
+  if (land === 'desert') {
+    if (t.kind === 'cow') return 'a camel';
+    if (t.kind === 'tree') return 'a date palm';
+    if (t.kind === 'flower') return 'a flowering cactus';
+    if (t.kind === 'potter') return 'the spice seller';
+  }
+  if (land === 'snow') {
+    if (t.kind === 'cow') return 'a yak';
+    if (t.kind === 'tree') return 'a pine';
+    if (t.kind === 'priest') return 'a monk';
+    if (t.kind === 'ice') return 'the frozen fountain';
+    if (t.kind === 'flower') return 'a blue poppy';
+  }
+  return THING_NAMES[t.kind];
+}
 /** The kit speaks of the island (doubts, petals, the bridge); Earth has none of those. */
 export const EARTH_TOASTS = new Map<string, string>([
   ['You sit, and breathe. Your heart is already full.', 'You sit, and breathe.'],
@@ -86,6 +136,52 @@ export class Earth {
   private clickedPassive: SiddhiId | null = null;
   private drawerOpen = false;
   private pendingDim: Dim | null = null;
+
+  // ── the cursor ──
+  private canvas = document.getElementById('game-canvas') as HTMLElement | null;
+  /** The pointer's last move was over the world (not the HUD or a panel). */
+  private overCanvas = false;
+  private onPointerMove = (e: Event): void => {
+    this.overCanvas = e.target === this.canvas;
+  };
+  private ray = new THREE.Raycaster();
+  private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private hit = new THREE.Vector3();
+  /** Where the cursor meets the ground this frame (valid only while `cursorOk`). */
+  readonly cursor = new THREE.Vector2();
+  cursorOk = false;
+  /** The thing under the cursor. */
+  hovered: EarthThing | null = null;
+  /** Click-to-walk: where the hero is heading, the thing he is walking up to, and how close counts as there. */
+  walkTo: THREE.Vector2 | null = null;
+  private walkToV = new THREE.Vector2();
+  private walkThing: EarthThing | null = null;
+  private walkStop = 0.4;
+  private walkBest = Infinity;
+  private walkStuckT = 0;
+  private hoverRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40), new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+  private goRing = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  private goT = 0;
+  private hoverEl: HTMLDivElement | null = null;
+  private hoverShown: EarthThing | null = null;
+  private cursorStyle = '';
+  /** The 2.5D view starts pulled back to show more of the land; the wheel moves it. */
+  private userZoom = ZOOM_START;
+  private city: City | null = VILLAGE;
+  private skyC = new THREE.Color();
+
+  // ── the rigged humans, and talking ──
+  private heroRig: RiggedPerson | null = null;
+  private disposed = false;
+  private prevEnv: THREE.Texture | null = null;
+  private prevEnvI = 1;
+  private envSet = false;
+  private talkN = new Map<EarthThing, number>();
+  /** The hero's nod while he talks. */
+  private talkT = 0;
+  /** The nearest thing you can talk to, pet or use (for the ENTER prompt). */
+  nearby: EarthThing | null = null;
+  private promptText = '';
   private onDialClick = (e: Event): void => {
     const t = (e.target as HTMLElement).closest('[data-dim]') as HTMLElement | null;
     if (t) this.pendingDim = Number(t.dataset.dim) as Dim;
@@ -202,10 +298,10 @@ export class Earth {
     this.prevBackground = this.scene.background as THREE.Color | THREE.Texture | null;
     this.prevFog = this.scene.fog;
     this.prevFov = this.camera.fov;
-    this.camera.fov = 48;
+    this.camera.fov = CAM_FOV;
     this.camera.updateProjectionMatrix();
     this.scene.background = new THREE.Color(SKY);
-    this.scene.fog = new THREE.Fog(SKY, 34, 90);
+    this.scene.fog = new THREE.Fog(SKY, 34 * CAM_K, 100 * CAM_K);
     this.scene.add(this.root);
 
     this.hud.classList.remove('hidden');
@@ -216,11 +312,28 @@ export class Earth {
       this.areaEl.classList.remove('show');
       void (this.areaEl as HTMLElement).offsetWidth; // restart the banner animation
       this.areaEl.classList.add('show');
-      this.keysEl.innerHTML = '<kbd>WASD</kbd> Walk &nbsp;·&nbsp; <kbd>[</kbd> <kbd>]</kbd> Dimension &nbsp;·&nbsp; <kbd>M</kbd> Atlas &nbsp;·&nbsp; <kbd>Esc</kbd> Go home';
+      this.keysEl.innerHTML = '<kbd>WASD</kbd> / <kbd>CLICK</kbd> Walk &nbsp;·&nbsp; <kbd>WHEEL</kbd> Zoom &nbsp;·&nbsp; <kbd>[</kbd> <kbd>]</kbd> Dimension &nbsp;·&nbsp; <kbd>M</kbd> Atlas &nbsp;·&nbsp; <kbd>Esc</kbd> Go home';
     }
     for (const e of this.islandOnly) if (e) e.style.display = 'none';
     this.dialEl?.classList.remove('hidden');
     this.hud.addEventListener('click', this.onHudClick);
+    if (typeof window !== 'undefined') window.addEventListener('pointermove', this.onPointerMove);
+    this.overCanvas = false;
+    for (const r of [this.hoverRing, this.goRing]) {
+      r.rotation.x = -Math.PI / 2;
+      r.visible = false;
+      r.renderOrder = 2;
+      this.root.add(r);
+    }
+    this.hoverEl = document.createElement?.('div') ?? null;
+    if (this.hoverEl) {
+      this.hoverEl.className = 'earth-hover hidden';
+      this.hud.appendChild?.(this.hoverEl);
+    }
+    this.city = VILLAGE;
+    this.userZoom = ZOOM_START;
+    this.loadRigs();
+    this.walkTo = null;
     this.dialEl?.addEventListener('click', this.onDialClick);
     this.cb.audio.setDimensionAmbience(3);
     this.renderHud(true);
@@ -272,7 +385,7 @@ export class Earth {
     isWater: (x, z) => isWater(x, z),
     collide: (_prev, next, _body, radius, ignoreWalls) => this.collide(next, radius, ignoreWalls),
     waterBlocked: () => undefined,
-    groundSpeed: () => 1,
+    groundSpeed: (p) => (this.kit.body.flyT > 0 ? 1 : groundSpeedAt(p.x, p.y)),
     // the router answers every keyed power after the kit has run, so the area powers need nothing here
     pulse: () => undefined,
     echo: () => undefined,
@@ -432,6 +545,14 @@ export class Earth {
     const rule = this.rule;
     this.ruleCtx.now = this.elapsedNow = elapsed;
 
+    this.updateCursor(input, dt);
+    this.talkT = Math.max(0, this.talkT - dt);
+    this.nearby = this.nearest3();
+    if ((input.justPressed.has('Enter') || input.justPressed.has('NumpadEnter')) && this.rule.dim !== 0) {
+      if (this.nearby) this.interact(this.nearby);
+      else this.toast('Walk up to someone, or something, and press ENTER (or click it).', 2.6);
+    }
+
     // walk through the dimension's rules; a hero already somewhere disallowed may always walk out
     this.syncBody();
     this.prevPos.copy(b.pos);
@@ -451,6 +572,7 @@ export class Earth {
       this.art.setRainbow(true);
       this.fire(this.evtAt(this.evt, 'rainbow', true), elapsed);
     } else {
+      this.aimAtCursor();
       this.kit.usePowers(dt, this.keys);
       if (rule.flyScale !== 1 && b.flyT > 0) b.flyT += dt * (1 - 1 / rule.flyScale); // flight lasts flyScale times as long
       this.settle(wasAllowed); // blink, fold and the rest move the hero inside usePowers
@@ -483,6 +605,8 @@ export class Earth {
     const live = rule.thingsLive(this.mb);
     for (let i = 0; live && i < this.things.length; i++) {
       const t = this.things[i];
+      t.wanders = WANDER_DIMS.has(rule.dim);
+      if (!t.following && t.anim === null && Math.abs(t.pos.x - b.pos.x) + Math.abs(t.pos.z - b.pos.y) > LIVE_R) continue; // out of sight holds still
       t.update(dt);
       if (!t.following) continue;
       const dx = b.pos.x - t.pos.x;
@@ -499,7 +623,221 @@ export class Earth {
     this.art.setLook(this.fromLook, this.toLook, this.lookBlend);
     this.art.update(dt, elapsed, this.things, this.heroP, rule);
     this.updateCamera(dt);
+    this.drawCursor(dt, elapsed);
+    this.checkCity();
     this.renderHud(false, nearMango, dt);
+  }
+
+  // ───────────── Rigged humans (as in the 3D stage), and walking up to things ─────────────
+
+  /** Loads the animated human once (shared with the 3D stage) and swaps every person and the hero onto it. */
+  private loadRigs(): void {
+    if (typeof window === 'undefined') return; // tests: the toon figures stay
+    loadHumanAssets()
+      .then((assets) => {
+        if (this.disposed) return;
+        this.art.attachRigs(assets);
+        const rig = (this.heroRig = new RiggedPerson(assets, { height: HERO_HEIGHT, tint: 0xf08a24, tintK: 0.3 }, 0));
+        rig.group.traverse((o) => (o.userData.shared = true));
+        this.root.add(rig.group);
+        // the toon hero keeps only his shadow
+        for (const c of this.hero.root.children) if (c !== this.blob) c.visible = false;
+      })
+      .catch(() => undefined); // the toon figures are fine without it
+    const r = this.cb.renderer;
+    if (r)
+      loadStudioEnvironment(r)
+        .then((env) => {
+          if (this.disposed) return;
+          this.prevEnv = this.scene.environment;
+          this.prevEnvI = this.scene.environmentIntensity;
+          this.scene.environment = env;
+          this.scene.environmentIntensity = 0.55;
+          this.envSet = true;
+        })
+        .catch(() => undefined);
+  }
+
+  /** Talk to a person, pet an animal, use a thing: no siddhi needed. */
+  interact(t: EarthThing): void {
+    const n = this.talkN.get(t) ?? 0;
+    this.talkN.set(t, n + 1);
+    const mango = t.kind === 'tree' && Math.hypot(t.home.x - MANGO.x, t.home.z - MANGO.z) < 1;
+    const r = talk(t.kind, terrainAt(t.home.x, t.home.z), n, mango);
+    t.play(r);
+    this.played(t, r, true, false);
+    const b = this.kit.body;
+    const dx = t.pos.x - b.pos.x;
+    const dz = t.pos.z - b.pos.y;
+    const d = Math.hypot(dx, dz);
+    if (d > 1e-3) b.facing.set(dx / d, dz / d);
+    this.talkT = 1.6;
+  }
+
+  /** The nearest thing within talking distance (in reach of this dimension). */
+  private nearest3(): EarthThing | null {
+    const b = this.kit.body;
+    let best: EarthThing | null = null;
+    let bestD = TALK_R;
+    for (const t of this.things) {
+      const d = Math.hypot(t.pos.x - b.pos.x, t.pos.z - b.pos.y) - t.radius;
+      if (d < bestD && this.reachOk(t)) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  private heroMotion(): RigMotion {
+    const b = this.kit.body;
+    if (this.rainbowT > 0) return 'dance';
+    if (this.talkT > 0) return 'agree';
+    if (b.sitting) return 'sneak';
+    const v = b.vel.length();
+    return v > 4.2 ? 'run' : v > 0.35 ? 'walk' : 'idle';
+  }
+
+  // ───────────── The cursor: hover to name, click to walk, aim the powers that go somewhere ─────────────
+
+  /** The cursor works in the views that look down on the ground (3D-like and 2D's page). */
+  private cursorView(): boolean {
+    const c = this.toLook.camera;
+    return c === 'follow' || c === 'top';
+  }
+
+  private updateCursor(input: InputState, dt: number): void {
+    // the wheel zooms the 2.5D view
+    if (input.wheelDelta !== 0) this.userZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, this.userZoom * Math.exp(input.wheelDelta * 0.12)));
+    this.cursorOk = false;
+    this.hovered = null;
+    // a click is the canvas's own, so it counts as over the world even before the pointer has moved
+    if ((this.overCanvas || input.mouseJustClicked) && this.cursorView() && this.lookBlend >= 1) {
+      this.ray.setFromCamera(input.mouseNDC, this.camera);
+      if (this.ray.ray.intersectPlane(this.ground, this.hit)) {
+        this.cursor.set(this.hit.x, this.hit.z);
+        this.cursorOk = true;
+        let best = Infinity;
+        for (const t of this.things) {
+          if (!this.reachOk(t)) continue;
+          const d = Math.hypot(t.pos.x - this.cursor.x, t.pos.z - this.cursor.y) - (t.radius + 0.7);
+          if (d < 0 && d < best) {
+            best = d;
+            this.hovered = t;
+          }
+        }
+      }
+    }
+    const kb = input.keys;
+    const walking = kb.has('KeyW') || kb.has('KeyA') || kb.has('KeyS') || kb.has('KeyD') || kb.has('ArrowUp') || kb.has('ArrowDown') || kb.has('ArrowLeft') || kb.has('ArrowRight');
+    if (walking) this.walkTo = null; // the keys take over
+    else if (this.cursorOk && input.mouseJustClicked) {
+      const t = this.hovered;
+      this.setWalk(t ? t.pos.x : this.cursor.x, t ? t.pos.z : this.cursor.y, t ? t.radius + 1.3 : 0.4, t);
+      this.goT = 1;
+    } else if (this.cursorOk && input.mouseDown && !this.walkThing && this.walkTo) this.setWalk(this.cursor.x, this.cursor.y, 0.4, null); // hold to keep walking toward the cursor
+    this.steer(dt);
+  }
+
+  setWalk(x: number, z: number, stop: number, thing: EarthThing | null): void {
+    this.walkTo = this.walkToV.set(x, z);
+    this.walkStop = stop;
+    this.walkThing = thing;
+    this.walkBest = Infinity;
+    this.walkStuckT = 0;
+  }
+
+  /** Point the kit at the walk target; stop on arrival, or when a wall or a dimension's rule holds him back. */
+  private steer(dt: number): void {
+    const b = this.kit.body;
+    const st = this.kit.steer;
+    st.set(0, 0);
+    const to = this.walkTo;
+    if (!to) return;
+    if (this.walkThing) to.set(this.walkThing.pos.x, this.walkThing.pos.z);
+    const dx = to.x - b.pos.x;
+    const dz = to.y - b.pos.y;
+    const d = Math.hypot(dx, dz);
+    if (d <= this.walkStop) {
+      const t = this.walkThing;
+      this.walkTo = null;
+      this.walkThing = null;
+      if (t) this.interact(t); // walked up to them: say hello (it turns him to face them)
+      return;
+    }
+    if (d < this.walkBest - 0.05) {
+      this.walkBest = d;
+      this.walkStuckT = 0;
+    } else if ((this.walkStuckT += dt) > 0.8) {
+      this.walkTo = null; // blocked: give up rather than push at the wall
+      return;
+    }
+    this.mv.x = dx / d;
+    this.mv.z = dz / d;
+    this.rule.filterMove(this.mv);
+    st.set(this.mv.x, this.mv.z);
+    if (st.lengthSq() > 1e-6) st.normalize();
+  }
+
+  /** A power that goes somewhere, pressed with the cursor over the world, turns the hero to face the cursor first. */
+  private aimAtCursor(): void {
+    if (!this.cursorOk) return;
+    let aim = false;
+    for (const id of AIMED) {
+      const codes = CODES.get(id);
+      if (codes) for (let i = 0; i < codes.length; i++) if (this.jp.has(codes[i])) aim = true;
+    }
+    if (!aim) return;
+    const b = this.kit.body;
+    const dx = this.cursor.x - b.pos.x;
+    const dz = this.cursor.y - b.pos.y;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.5) b.facing.set(dx / d, dz / d);
+  }
+
+  private drawCursor(dt: number, elapsed: number): void {
+    const h = this.hovered;
+    const ring = this.hoverRing;
+    ring.visible = !!h;
+    if (h) {
+      ring.position.set(h.pos.x, 0.08, h.pos.z);
+      ring.scale.setScalar(h.radius + 0.6 + Math.sin(elapsed * 5) * 0.06);
+    }
+    this.goT = Math.max(0, this.goT - dt * 1.6);
+    const go = this.goRing;
+    go.visible = this.goT > 0 && !!this.walkTo;
+    if (go.visible && this.walkTo) {
+      go.position.set(this.walkTo.x, 0.08, this.walkTo.y);
+      go.scale.setScalar(1 + (1 - this.goT) * 0.8);
+      (go.material as THREE.MeshBasicMaterial).opacity = this.goT;
+    }
+    const style = h ? 'pointer' : this.cursorOk ? 'crosshair' : '';
+    if (this.canvas && style !== this.cursorStyle) this.canvas.style.cursor = this.cursorStyle = style;
+    const el = this.hoverEl;
+    if (!el) return;
+    if (h !== this.hoverShown) {
+      this.hoverShown = h;
+      el.classList.toggle('hidden', !h);
+      if (h) el.innerHTML = `<b>${esc(thingName(h))}</b><span>click to ${talkVerb(h.kind)} · power keys act here</span>`;
+    }
+    if (h) {
+      const sx = (this.input.mouseNDC.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-this.input.mouseNDC.y * 0.5 + 0.5) * window.innerHeight;
+      el.style.transform = `translate(${Math.round(sx + 16)}px, ${Math.round(sy + 14)}px)`;
+    }
+  }
+
+  /** Walking into a city (or back home) raises its banner. */
+  private checkCity(): void {
+    const b = this.kit.body;
+    const c = cityAt(b.pos.x, b.pos.y);
+    if (!c || c === this.city) return;
+    this.city = c;
+    if (!this.areaEl) return;
+    this.areaEl.innerHTML = `<div class="ow-area-small">${esc(c.title)}</div><div class="ow-area-big">${esc(c.name)}</div><div class="ow-area-line"></div>`;
+    this.areaEl.classList.remove('show');
+    void (this.areaEl as HTMLElement).offsetWidth;
+    this.areaEl.classList.add('show');
   }
 
   private now = 0;
@@ -699,6 +1037,15 @@ export class Earth {
     h.feet[1].position.z = 0.04 - swing * 0.25;
     h.arms[0].rotation.x = -swing * 0.8;
     h.arms[1].rotation.x = swing * 0.8;
+    const rig = this.heroRig;
+    if (rig) {
+      rig.group.position.copy(h.root.position);
+      rig.group.rotation.y = h.root.rotation.y;
+      rig.group.scale.setScalar(this.scaleNow);
+      rig.group.visible = h.root.visible;
+      rig.play(this.heroMotion());
+      rig.update(dt, b.vel.length());
+    }
     if (this.blob) {
       this.blob.position.y = -h.root.position.y / (this.scaleNow * HERO_LOOK) + 0.03;
       this.blob.scale.setScalar(1 - Math.min(0.5, h.root.position.y * 0.3));
@@ -715,14 +1062,14 @@ export class Earth {
 
   private updateCamera(dt: number): void {
     const b = this.kit.body;
-    const want0 = (b.size === 'giant' ? 1.3 : b.size === 'tiny' ? 0.75 : 1) * (b.farsight ? (this.kit.boons.has('dibbacakkhu') ? 3.8 : 2.6) : 1);
+    const want0 = (b.size === 'giant' ? 1.3 : b.size === 'tiny' ? 0.75 : 1) * (b.farsight ? (this.kit.boons.has('dibbacakkhu') ? 3.8 : 2.6) : 1) * this.userZoom;
     this.zoomNow += (want0 - this.zoomNow) * Math.min(1, dt * 3);
     this.liftNow += ((this.phowaT > 0 ? 1 : 0) - this.liftNow) * Math.min(1, dt * 2);
     const zoom = this.zoomNow;
     const fog = this.scene.fog as THREE.Fog | null;
     if (fog && 'near' in fog) {
-      fog.near = 34 * zoom + this.liftNow * 60;
-      fog.far = 90 * zoom + this.liftNow * 90;
+      fog.near = (34 * zoom + this.liftNow * 60) * CAM_K;
+      fog.far = (100 * zoom + this.liftNow * 90) * CAM_K;
     }
     this.blendCam(zoom);
     this.camLook.set(b.pos.x, 0, b.pos.y).add(this.lookA);
@@ -747,13 +1094,13 @@ export class Earth {
       case 'follow': {
         // Phowa lifts the view straight up over the village
         const l = this.liftNow;
-        off.set(0, 11.5 * zoom + l * 55, 9.2 * zoom * (1 - l) + 0.1);
+        off.set(0, (11.5 * zoom + l * 55) * CAM_K, 9.2 * zoom * (1 - l) * CAM_K + 0.1);
         look.set(0, 0.6, -1.2);
         break;
       }
-      case 'side': off.set(0, 5.5, 30 * zoom); look.set(0, 5, 0); break; // looks along −z, so screen-right is +x (D); framed to fit the mango
-      case 'top': off.set(0, 30 * zoom, 0.1); look.set(0, 0, 0); break;
-      case 'point': off.set(0, 2.5, 7); look.set(0, 0.6, 0); break;
+      case 'side': off.set(0, 5.5, 30 * zoom * CAM_K); look.set(0, 5, 0); break; // looks along −z, so screen-right is +x (D); framed to fit the mango
+      case 'top': off.set(0, 30 * zoom * CAM_K, 0.1); look.set(0, 0, 0); break;
+      case 'point': off.set(0, 2.5 * CAM_K, 7 * CAM_K); look.set(0, 0.6, 0); break;
     }
   }
 
@@ -762,12 +1109,17 @@ export class Earth {
     const bg = this.scene.background as THREE.Color | null;
     if (!bg || !bg.isColor) return;
     const t = this.elapsedNow;
-    if (!this.fromLook.tint?.(t, this.skyA.setHex(SKY))) this.skyA.setHex(SKY);
-    if (!this.toLook.tint?.(t, this.skyB.setHex(SKY))) this.skyB.setHex(SKY);
+    // daylight takes the colour of the land: warm over the sand, pale over the snow
+    const b = this.kit.body;
+    const sky = this.skyC.setHex(SKY).lerp(this.skyTmp.setHex(SKY_DESERT), terrainWeight(DESERT, b.pos.x, b.pos.y) * 0.8);
+    sky.lerp(this.skyTmp.setHex(SKY_SNOW), terrainWeight(SNOW, b.pos.x, b.pos.y) * 0.85);
+    if (!this.fromLook.tint?.(t, this.skyA.copy(sky))) this.skyA.copy(sky);
+    if (!this.toLook.tint?.(t, this.skyB.copy(sky))) this.skyB.copy(sky);
     bg.copy(this.skyA).lerp(this.skyB, this.lookBlend);
     (this.scene.fog as THREE.Fog | null)?.color.copy(bg);
   }
   private elapsedNow = 0;
+  private skyTmp = new THREE.Color();
 
   private snapCamera(): void {
     const b = this.kit.body;
@@ -788,10 +1140,17 @@ export class Earth {
   /** Lists every power; redraws only when one of the lit states changes. */
   private renderHud(force: boolean, nearMango = false, dt = 0): void {
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.toastEl.classList.add('hidden');
-    if (nearMango !== this.promptShown || force) {
-      this.promptShown = nearMango;
-      this.promptEl.innerHTML = nearMango ? '<kbd>SPACE</kbd> RAINBOW BODY' : '';
-      this.promptEl.classList.toggle('hidden', !nearMango);
+    const n = this.nearby;
+    const text = nearMango
+      ? '<kbd>SPACE</kbd> RAINBOW BODY'
+      : n && this.rule.dim !== 0
+        ? `<kbd>ENTER</kbd> ${talkVerb(n.kind) === 'talk' ? 'TALK TO' : talkVerb(n.kind) === 'pet' ? 'PET' : 'USE'} ${esc(thingName(n).replace(/^(the|a|an) /i, (w) => (talkVerb(n.kind) === 'talk' ? '' : w))).toUpperCase()}`
+        : '';
+    if (text !== this.promptText || force) {
+      this.promptText = text;
+      this.promptShown = !!text;
+      this.promptEl.innerHTML = text;
+      this.promptEl.classList.toggle('hidden', !text);
     }
     const b = this.kit.body;
     const state =
@@ -821,6 +1180,10 @@ export class Earth {
 
   dispose(): void {
     this.hud.removeEventListener('click', this.onHudClick);
+    if (typeof window !== 'undefined') window.removeEventListener('pointermove', this.onPointerMove);
+    if (this.canvas) this.canvas.style.cursor = '';
+    this.hoverEl?.remove?.();
+    this.hoverEl = null;
     this.dialEl?.removeEventListener('click', this.onDialClick);
     this.boonsEl.classList.remove('earth-drawer');
     this.hud.classList.add('hidden');
@@ -833,6 +1196,17 @@ export class Earth {
     this.promptEl.classList.add('hidden');
     this.dialEl?.classList.add('hidden');
     for (const e of this.islandOnly) if (e) e.style.display = '';
+    this.disposed = true;
+    if (this.heroRig) {
+      this.heroRig.group.removeFromParent(); // the shared model's skin: never disposed here
+      this.heroRig.dispose();
+      this.heroRig = null;
+    }
+    if (this.envSet) {
+      this.scene.environment = this.prevEnv;
+      this.scene.environmentIntensity = this.prevEnvI;
+      this.envSet = false;
+    }
     this.kit.dispose();
     this.art.dispose();
     resetDimState();

@@ -797,7 +797,7 @@ class CurseOfDimensionalityApp {
     this.senseView = null;
     this.touch?.setVisible(false);
     this.powerCard.setBar([], []);
-    const earth = new Earth(this.scene, this.camera, { audio: this.audio, onLeave: () => this.closeEarth() });
+    const earth = new Earth(this.scene, this.camera, { audio: this.audio, renderer: this.post.renderer, onLeave: () => this.closeEarth() });
     earth.enter();
     this.earthWorld = earth;
     this.post.setRealisticOutput(earth.realisticOutput);

@@ -12,8 +12,14 @@ export abstract class EarthThing {
   animT = 0;
   line: string | null = null;
   following = false;
+  /** Set by the world each frame: people may stroll about (only in the dimensions where walking is ordinary). */
+  wanders = false;
+  /** Where it was put on the map; strolls stay near it. */
+  readonly home: P;
 
-  constructor(readonly kind: ThingKind, public pos: P, readonly radius: number) {}
+  constructor(readonly kind: ThingKind, public pos: P, readonly radius: number) {
+    this.home = { x: pos.x, z: pos.z };
+  }
 
   abstract react(e: SiddhiEvent): Reaction | null;
 

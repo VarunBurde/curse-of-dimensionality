@@ -53,7 +53,7 @@ function make() {
 
 // test-only peeks at the controller's private state
 type Inner = {
-  kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2; flyT: number; size: string; sitting: boolean } };
+  kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2; facing: THREE.Vector2; flyT: number; size: string; sitting: boolean } };
   dialEl: { innerHTML: string };
   things: EarthThing[];
   world: { walkable: (x: number, z: number, b: unknown) => boolean; swapNearest: (at: THREE.Vector2, within: number) => THREE.Vector2 | null; befriendNearest: (at: THREE.Vector2, within: number) => boolean; recallTarget: (at: THREE.Vector2) => THREE.Vector2 | null };
@@ -147,6 +147,99 @@ describe('Earth controller', () => {
       earth.update(0.016, 1, input());
       expect(art.rainbow).toBe(false);
       expect(toastEl.textContent).toMatch(/mango/i);
+    });
+  });
+
+  describe('click to walk', () => {
+    it('walks to a spot and stops there', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit } = inner(earth);
+      kit.body.pos.set(10, 20);
+      earth.setWalk(16, 20, 0.4, null);
+      for (let i = 0; i < 120; i++) earth.update(1 / 60, i / 60, input());
+      expect(kit.body.pos.x).toBeGreaterThan(15.4);
+      expect(Math.abs(kit.body.pos.y - 20)).toBeLessThan(0.3);
+      expect(earth.walkTo).toBeNull();
+    });
+
+    it('walks up to a thing and turns to face it', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, things } = inner(earth);
+      const tara = things.find((t) => t.kind === 'tara')!;
+      kit.body.pos.set(tara.pos.x + 8, tara.pos.z);
+      earth.setWalk(tara.pos.x, tara.pos.z, tara.radius + 1.3, tara);
+      for (let i = 0; i < 180 && earth.walkTo; i++) earth.update(1 / 60, i / 60, input());
+      expect(earth.walkTo).toBeNull();
+      expect(Math.hypot(kit.body.pos.x - tara.pos.x, kit.body.pos.y - tara.pos.z)).toBeLessThan(tara.radius + 1.6);
+      expect(kit.body.facing.x).toBeLessThan(-0.9); // looking back west at her
+    });
+
+    it('a walk key takes over', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setWalk(30, 20, 0.4, null);
+      earth.update(1 / 60, 0, held(['KeyW']));
+      expect(earth.walkTo).toBeNull();
+    });
+
+    it('walking up to someone says hello: they react and answer', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, things } = inner(earth);
+      const tara = things.find((t) => t.kind === 'tara')!;
+      kit.body.pos.set(tara.pos.x + 6, tara.pos.z);
+      earth.setWalk(tara.pos.x, tara.pos.z, tara.radius + 1.3, tara);
+      for (let i = 0; i < 180 && earth.walkTo; i++) earth.update(1 / 60, i / 60, input());
+      expect(tara.anim).not.toBeNull();
+      expect(tara.line).toBeTruthy();
+    });
+
+    it('ENTER talks to whoever is beside you, and asking again gets the next answer', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, things } = inner(earth);
+      const v = things.find((t) => t.kind === 'villager')!;
+      kit.body.pos.set(v.pos.x + 1.5, v.pos.z);
+      earth.update(1 / 60, 0, input('Enter'));
+      const first = v.line;
+      expect(first).toBeTruthy();
+      for (let i = 0; i < 120; i++) earth.update(1 / 60, i / 60, input());
+      earth.update(1 / 60, 3, input('Enter'));
+      expect(v.line).toBeTruthy();
+      expect(v.line).not.toBe(first);
+    });
+
+    it('ENTER with no one near only says how', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, toastEl } = inner(earth);
+      kit.body.pos.set(60, 60); // open ground south of the river
+      earth.update(1 / 60, 0, input('Enter'));
+      expect(toastEl.textContent).toMatch(/ENTER/);
+    });
+
+    it('gives up when something solid is in the way', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit } = inner(earth);
+      const [hx, hz] = HOUSES[0];
+      kit.body.pos.set(hx + 5, hz);
+      earth.setWalk(hx, hz, 0.4, null); // the middle of a house
+      for (let i = 0; i < 240 && earth.walkTo; i++) earth.update(1 / 60, i / 60, input());
+      expect(earth.walkTo).toBeNull();
+    });
+
+    it('in 0D nothing walks', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit } = inner(earth);
+      earth.setDim(0);
+      const x = kit.body.pos.x;
+      earth.setWalk(x + 10, kit.body.pos.y, 0.4, null);
+      for (let i = 0; i < 30; i++) earth.update(1 / 60, i / 60, input());
+      expect(kit.body.pos.x).toBe(x);
     });
   });
 

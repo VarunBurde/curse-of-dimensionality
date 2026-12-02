@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { HumanAssets, HumanGesture, HumanMotion } from '../entities/HumanCharacter';
+import type { Anim } from './SiddhiEvent';
+
+/**
+ * Earth's people as real rigged humans, animated like the 3D stage's: the walk cycle under every stroll,
+ * and a body move for every reaction (a nod, a head shake, a samba, a crouch, a run).
+ */
+
+export type RigMotion = HumanMotion | HumanGesture;
+
+/** The move a person makes: a reaction's own, or idle / walk / run by how fast they are going. Pure. */
+export function motionFor(anim: Anim | null, speed: number): RigMotion {
+  switch (anim) {
+    case 'hop':
+    case 'bloom':
+      return 'dance';
+    case 'spin':
+      return 'headShake';
+    case 'sit':
+      return 'sneak';
+    case 'run':
+    case 'scatter':
+      return 'run';
+    case 'melt':
+      return 'sad';
+    case 'look':
+    case 'glow':
+    case 'light':
+    case 'ring':
+    case 'mend':
+      return 'agree';
+    case 'follow':
+      return speed > 0.3 ? 'walk' : 'agree';
+    default:
+      return speed > 3.2 ? 'run' : speed > 0.25 ? 'walk' : 'idle';
+  }
+}
+
+export interface RigLook {
+  /** Standing height in metres. */
+  height: number;
+  /** Clothes colour, mixed into the body by `tintK` (0 keeps Michelle's own colours). */
+  tint: number;
+  tintK: number;
+  /** A hat, turban or cap built in metres about the top of the head; worn on the head bone. */
+  hat?: THREE.Object3D;
+}
+
+const MICHELLE_HEIGHT = 1.68;
+const FADE = 0.22;
+/** The head bone sits near the base of the skull; a hat goes this far above it. */
+const HAT_LIFT = 0.16;
+
+export class RiggedPerson {
+  readonly group = new THREE.Group();
+  readonly materials: THREE.MeshStandardMaterial[] = [];
+  private mixer: THREE.AnimationMixer;
+  private actions: Record<RigMotion, THREE.AnimationAction>;
+  current: RigMotion = 'idle';
+
+  constructor(assets: HumanAssets, look: RigLook, phase = 0) {
+    const body = SkeletonUtils.clone(assets.template);
+    body.scale.setScalar(look.height / MICHELLE_HEIGHT);
+    this.group.add(body);
+    let head: THREE.Object3D | null = null;
+    const tint = new THREE.Color(look.tint);
+    body.traverse((o) => {
+      if (o.name === 'mixamorigHead') head = o;
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      mesh.userData.noOutline = true; // an ink hull would not follow the skin
+      mesh.castShadow = false;
+      const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+      mat.color.lerp(tint, look.tintK);
+      mesh.material = mat;
+      this.materials.push(mat);
+    });
+    if (look.hat && head) {
+      // undo the bone's own scale, so the hat is built at Michelle's size and grows with the body
+      this.group.updateMatrixWorld(true);
+      const s = (head as THREE.Object3D).getWorldScale(new THREE.Vector3()).y / (look.height / MICHELLE_HEIGHT);
+      look.hat.scale.setScalar(1 / s);
+      look.hat.position.set(0, HAT_LIFT / s, 0);
+      (head as THREE.Object3D).add(look.hat);
+    }
+
+    this.mixer = new THREE.AnimationMixer(body);
+    const all = { ...assets.clips, ...assets.gestures };
+    this.actions = {} as Record<RigMotion, THREE.AnimationAction>;
+    for (const k of Object.keys(all) as RigMotion[]) {
+      const a = this.mixer.clipAction(all[k]);
+      a.enabled = true;
+      a.setEffectiveWeight(0);
+      a.play();
+      a.time = (phase * 0.37) % Math.max(0.01, all[k].duration); // so a crowd never moves in step
+      this.actions[k] = a;
+    }
+    this.actions.idle.setEffectiveWeight(1);
+  }
+
+  /** Cross-fade to a move (no-op when it is already playing). */
+  play(m: RigMotion): void {
+    if (m === this.current) return;
+    const from = this.actions[this.current];
+    const to = this.actions[m];
+    to.reset();
+    to.setEffectiveWeight(1);
+    to.crossFadeFrom(from, FADE, true);
+    to.play();
+    this.current = m;
+  }
+
+  /** @param speed ground speed, so feet keep pace with the ground. */
+  update(dt: number, speed: number): void {
+    if (this.current === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 1.5);
+    if (this.current === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 5, 0.7, 1.4);
+    this.mixer.update(dt);
+  }
+
+  dispose(): void {
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.mixer.getRoot());
+    for (const m of this.materials) m.dispose();
+  }
+}

@@ -12,10 +12,13 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
  */
 
 export type HumanMotion = 'idle' | 'walk' | 'run';
+/** One-off moves beside the walk cycle: a nod, a head shake, a slump, a crouch, and Michelle's own samba. */
+export type HumanGesture = 'agree' | 'headShake' | 'sad' | 'sneak' | 'dance';
 
-interface HumanAssets {
+export interface HumanAssets {
   template: THREE.Object3D;
   clips: Record<HumanMotion, THREE.AnimationClip>;
+  gestures: Record<HumanGesture, THREE.AnimationClip>;
 }
 
 let assetsPromise: Promise<HumanAssets> | null = null;
@@ -146,9 +149,13 @@ export function loadHumanAssets(): Promise<HumanAssets> {
         if (!clip) throw new Error(`Missing animation clip "${name}" in xbot.glb`);
         return retargetXbotClip(clip, motion.scene, body.scene, restWorld);
       };
+      const samba = body.animations.find((c) => c.name === 'SambaDance');
+      if (!samba) throw new Error('Missing SambaDance clip in michelle.glb');
       return {
         template: body.scene,
         clips: { idle: find('idle'), walk: find('walk'), run: find('run') },
+        // the samba is Michelle's own, so it needs no retarget
+        gestures: { agree: find('agree'), headShake: find('headShake'), sad: find('sad_pose'), sneak: find('sneak_pose'), dance: samba },
       };
     })();
   }
