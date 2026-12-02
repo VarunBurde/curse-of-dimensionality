@@ -158,7 +158,6 @@ export class SiddhiKit {
       const was = this.world.swapNearest(here, 15);
       if (was) {
         b.pos.copy(was);
-        b.trail.length = 0;
         this.swapCooldown = cooldown(5, this.boons);
         this.fx.flash(here);
         this.world.grace(1);
@@ -200,7 +199,6 @@ export class SiddhiKit {
       this.fx.flash(b.pos);
       b.pos.copy(t);
       this.resolveMove(this.tmp.copy(b.pos), true);
-      b.trail.length = 0;
       this.audio.playPulse(740, 0.12, 'sawtooth');
       return;
     }

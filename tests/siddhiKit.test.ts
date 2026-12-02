@@ -192,14 +192,24 @@ describe('SiddhiKit: movement powers', () => {
     const trails: number[] = [];
     kit.body.facing.set(1, 0);
     kit.boons = new Set(['tayy', 'parakaya']);
-    for (const id of ['blink', 'rewind', 'fold', 'bilocate', 'tayy', 'parakaya']) {
+    for (const id of ['rewind', 'fold', 'bilocate', 'tayy']) {
       kit.body.twinPos = at(7, 7);
       kit.body.trail.push(at(0.5, 0.5));
       kit.usePowers(0.016, press(id));
       trails.push(kit.body.trail.length);
       kit.usePowers(5, noKeys); // let cooldowns lapse
     }
-    expect(trails).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(trails).toEqual([0, 0, 0, 0]);
+  });
+
+  it('blink and parakaya leave the trail alone', () => {
+    const { kit } = makeKit({ swapNearest: () => at(4, 4) });
+    kit.boons = new Set(['parakaya']);
+    kit.body.facing.set(1, 0);
+    kit.body.trail.push(at(0.5, 0.5));
+    kit.usePowers(0.016, press('blink'));
+    kit.usePowers(0.016, press('parakaya'));
+    expect(kit.body.trail.length).toBe(1);
   });
 
   it('flight never lands on water', () => {
