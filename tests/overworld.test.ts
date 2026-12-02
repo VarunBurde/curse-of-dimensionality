@@ -13,7 +13,6 @@ import {
   collectPetals,
   TWELFTH,
   hopSeconds,
-  nextFold,
   gateState,
   newArcadeState,
   ringBlock,
@@ -49,12 +48,7 @@ describe('the island: one gate per stage, each opened by the power before it', (
     for (const taken of ['KeyG', 'KeyM', 'KeyH', 'KeyV', 'KeyN', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Tab', 'Enter']) expect(codes).not.toContain(taken);
   });
 
-  it('Page Fold cycles the tree and every walked gate, and Long Leap doubles a hop', () => {
-    expect(nextFold(-1, 0)).toBeNull();
-    expect(nextFold(-1, 3)).toBe(0);
-    expect(nextFold(0, 3)).toBe(1);
-    expect(nextFold(2, 3)).toBe(-1);
-    expect(nextFold(-1, GATE_COUNT)).toBe(0);
+  it('Long Leap doubles a hop', () => {
     expect(hopSeconds(abilitiesFor(0))).toBeCloseTo(0.55);
     expect(hopSeconds(abilitiesFor(GATE_COUNT))).toBeCloseTo(1.1);
   });

@@ -2,15 +2,11 @@ import * as THREE from 'three';
 import type { InputState } from '../core/types';
 import { AbilityId, hopSeconds } from '../overworld/OverworldRules';
 import { BoonId, cooldown } from '../overworld/Villagers';
+import { addOutline, glowSprite, toon } from '../overworld/IslandArt';
 import type { AudioHooks, FoldStop, PowerKeys, SiddhiBody, SiddhiWorld } from './SiddhiWorld';
 
-/** What the kit asks the world to show when a power acts (visuals live outside the kit for now). */
-export interface SiddhiFx {
-  /** A flash of light at `at` (a teleport leaving, a ray landing). Read it now: `at` is a scratch vector. */
-  flash(at: THREE.Vector2): void;
-  /** The second self now stands at `at`, or is gone (null). Read it now. */
-  twin(at: THREE.Vector2 | null): void;
-}
+/** The second self's look. Injected: the hero's model lives with the world's art, not in the kit. */
+export type TwinMaker = () => { root: THREE.Group; body: THREE.Group };
 
 /**
  * The hero's body and the siddhis, usable in any world that implements SiddhiWorld.
@@ -78,8 +74,110 @@ export class SiddhiKit {
     private audio: AudioHooks,
     private toast: (msg: string, s?: number) => void,
     private world: SiddhiWorld,
-    private fx: SiddhiFx
-  ) {}
+    private makeTwin: TwinMaker
+  ) {
+    const ring = (inner: number, segs: number, color: number) => {
+      const m = new THREE.Mesh(
+        new THREE.RingGeometry(inner, 1, segs),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      m.rotation.x = -Math.PI / 2;
+      return m;
+    };
+    this.pulseRing = ring(0.9, 48, 0xfff2b0);
+    this.echoRing = ring(0.95, 64, 0x67f5d8);
+    this.blinkFlash = glowSprite(0xc070ff, 3, 0);
+    this.wardGlow = glowSprite(0xffe08a, 4.2, 0);
+    this.rainbowGlow = glowSprite(0xffffff, 6, 0);
+    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), toon(0x4caf45));
+    leaves.scale.y = 0.8;
+    leaves.position.y = 0.45;
+    addOutline(leaves, 0.035);
+    this.bush.add(leaves);
+    this.bush.visible = false;
+    root.add(this.pulseRing, this.echoRing, this.blinkFlash, this.wardGlow, this.rainbowGlow, this.bush);
+  }
+
+  // ───────────── Look: the rings, flashes and bodies the powers show ─────────────
+
+  private pulseRing: THREE.Mesh;
+  private echoRing: THREE.Mesh;
+  private blinkFlash: THREE.Sprite;
+  private blinkT = -1;
+  private wardGlow: THREE.Sprite;
+  private rainbowGlow: THREE.Sprite;
+  private bush = new THREE.Group();
+  /** The second self's model, or null when there is none. */
+  twin: ReturnType<TwinMaker> | null = null;
+
+  /** Draw the powers' effects. Call once a frame, after the hero's own look is set. */
+  animate(dt: number, elapsed: number): void {
+    const b = this.body;
+    this.wardGlow.position.set(b.pos.x, 1, b.pos.y);
+    this.wardGlow.material.opacity = Math.min(0.75, b.wardT) * (0.8 + Math.sin(elapsed * 9) * 0.2);
+    this.bush.visible = b.bushForm;
+    this.bush.position.set(b.pos.x, 0, b.pos.y);
+    if (b.rainbowT >= 0) {
+      // the rainbow body: the hero fades into a light that cycles through every colour
+      b.rainbowT += dt;
+      this.rainbowGlow.position.set(b.pos.x, 1.4, b.pos.y);
+      this.rainbowGlow.material.color.setHSL((elapsed * 0.3) % 1, 0.9, 0.65);
+      this.rainbowGlow.material.opacity = Math.min(1, b.rainbowT * 0.5);
+      this.rainbowGlow.scale.setScalar(3 + b.rainbowT * 1.5);
+    }
+    if (this.twin) this.twin.body.position.y = Math.sin(elapsed * 2.4) * 0.03;
+    this.pulseRing.visible = b.pulseT >= 0;
+    if (b.pulseT >= 0) {
+      const t = b.pulseT / 0.4;
+      this.pulseRing.position.set(b.pos.x, 0.2, b.pos.y);
+      this.pulseRing.scale.setScalar(0.3 + t * this.pulseReach());
+      (this.pulseRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+    }
+    if (b.echoT >= 0) {
+      const t = b.echoT / 1.1;
+      this.echoRing.position.set(b.pos.x, 0.15, b.pos.y);
+      this.echoRing.scale.setScalar(0.5 + t * 10);
+      (this.echoRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - t));
+    }
+    if (this.blinkT >= 0) {
+      this.blinkT += dt;
+      this.blinkFlash.material.opacity = Math.max(0, 1 - this.blinkT * 3);
+      if (this.blinkT > 0.4) this.blinkT = -1;
+    }
+  }
+
+  /** A flash of light at `at` (a teleport leaving, a ray landing). `at` may be a scratch vector. */
+  private flash(at: THREE.Vector2): void {
+    this.blinkFlash.position.set(at.x, 1, at.y);
+    this.blinkT = 0;
+  }
+
+  /** The second self now stands at `at`, or is gone (null). */
+  private setTwin(at: THREE.Vector2 | null): void {
+    if (!at) {
+      if (!this.twin) return;
+      this.root.remove(this.twin.root);
+      this.disposeTree(this.twin.root);
+      this.twin = null;
+      return;
+    }
+    if (!this.twin) {
+      this.twin = this.makeTwin();
+      this.twin.root.rotation.y = Math.atan2(this.body.facing.x, this.body.facing.y);
+      this.root.add(this.twin.root);
+    }
+    this.twin.root.position.set(at.x, 0, at.y);
+  }
+
+  private disposeTree(o: THREE.Object3D): void {
+    o.traverse((c) => {
+      const m = c as THREE.Mesh;
+      if (m.isMesh) {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }
+    });
+  }
 
   update(dt: number, input: InputState, keys: PowerKeys): void {
     const b = this.body;
@@ -150,7 +248,7 @@ export class SiddhiKit {
   }
 
   /** How far the pulse (and the warm ring of tummo) reaches. */
-  pulseReach(): number {
+  private pulseReach(): number {
     return this.boons.has('hastibala') ? 5.8 : 3.4;
   }
 
@@ -183,7 +281,7 @@ export class SiddhiKit {
       this.fireCooldown = cooldown(3, this.boons);
       const hit = this.world.fireRay(b.pos, b.facing, 14);
       this.audio.playPulse(220, 0.12, 'sawtooth');
-      if (hit) this.fx.flash(hit);
+      if (hit) this.flash(hit);
       else this.toast('The ray of fire finds nothing ahead.', 1.4);
     }
   }
@@ -239,7 +337,7 @@ export class SiddhiKit {
       if (was) {
         b.pos.copy(was);
         this.swapCooldown = cooldown(5, this.boons);
-        this.fx.flash(here);
+        this.flash(here);
         this.world.grace(1);
         this.world.snapCamera();
         this.audio.playPulse(392, 0.1, 'triangle');
@@ -253,7 +351,7 @@ export class SiddhiKit {
     }
     if (keys.boonPressed('tayy') && this.tayyCooldown <= 0) {
       this.tayyCooldown = cooldown(10, this.boons);
-      this.fx.flash(b.pos);
+      this.flash(b.pos);
       b.pos.copy(this.world.tayyTarget());
       b.vel.set(0, 0);
       b.trail.length = 0;
@@ -371,7 +469,7 @@ export class SiddhiKit {
     for (const dist of [3.6, 3, 2.4]) {
       const t = this.aim.copy(b.pos).addScaledVector(b.facing, dist);
       if (!this.world.walkable(t.x, t.y, b)) continue;
-      this.fx.flash(b.pos);
+      this.flash(b.pos);
       b.pos.copy(t);
       this.resolveMove(this.tmp.copy(b.pos), true);
       this.audio.playPulse(740, 0.12, 'sawtooth');
@@ -385,7 +483,7 @@ export class SiddhiKit {
     const b = this.body;
     const back = b.trail.find((p) => this.world.walkable(p.x, p.y, b));
     if (!back) return;
-    this.fx.flash(b.pos);
+    this.flash(b.pos);
     b.pos.copy(back);
     b.vel.set(0, 0);
     b.trail.length = 0;
@@ -408,7 +506,7 @@ export class SiddhiKit {
       to = stops[(at + 1) % stops.length];
       this.lastFoldTag = to.tag ?? this.lastFoldTag;
     }
-    this.fx.flash(b.pos);
+    this.flash(b.pos);
     if (!everywhere && to.facing) {
       if (to.fresh) this.reset(to.pos, to.facing);
       else {
@@ -427,7 +525,7 @@ export class SiddhiKit {
     const b = this.body;
     if (b.twinPos) {
       b.twinPos = null;
-      this.fx.twin(null);
+      this.setTwin(null);
       this.audio.playPulse(300, 0.08, 'sine');
       return;
     }
@@ -436,7 +534,7 @@ export class SiddhiKit {
       const ahead = this.aim.copy(b.pos).addScaledVector(b.facing, 6);
       if (this.world.walkable(ahead.x, ahead.y, b)) b.twinPos.copy(ahead);
     }
-    this.fx.twin(b.twinPos);
+    this.setTwin(b.twinPos);
     this.audio.playPulse(600, 0.1, 'sine');
   }
 
@@ -450,8 +548,8 @@ export class SiddhiKit {
     const here = this.tmp.copy(b.pos);
     b.pos.copy(b.twinPos);
     b.twinPos.copy(here);
-    this.fx.twin(b.twinPos);
-    this.fx.flash(here);
+    this.setTwin(b.twinPos);
+    this.flash(here);
     b.trail.length = 0;
     this.world.snapCamera();
     this.audio.playPulse(784, 0.1, 'sine');
@@ -498,6 +596,12 @@ export class SiddhiKit {
   }
 
   dispose(): void {
-    // nothing of the kit's own is in the scene yet
+    this.setTwin(null);
+    for (const o of [this.pulseRing, this.echoRing, this.blinkFlash, this.wardGlow, this.rainbowGlow, this.bush]) {
+      this.root.remove(o);
+      this.disposeTree(o);
+      // sprites share the art's glow texture, so only the material goes
+      if ((o as THREE.Sprite).isSprite) (o as THREE.Sprite).material.dispose();
+    }
   }
 }

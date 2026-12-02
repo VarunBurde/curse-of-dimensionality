@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { InputState, STAGE_CATALOG } from '../core/types';
-import { SiddhiKit, SiddhiFx } from '../siddhi/SiddhiKit';
+import { SiddhiKit } from '../siddhi/SiddhiKit';
 import type { AudioHooks, FoldStop, PowerKeys, SiddhiBody, SiddhiWorld } from '../siddhi/SiddhiWorld';
 
 import { GATE_NAMES, GATE_STAGES } from './OverworldRules';
@@ -38,6 +38,8 @@ import {
   buildSealMaterial,
   buildTerrain,
   buildWaterMaterial,
+  getGlowTexture,
+  glowSprite,
   toon,
   ToonParams,
 } from './IslandArt';
@@ -189,30 +191,6 @@ function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-let glowTexture: THREE.Texture | null = null;
-function getGlowTexture(): THREE.Texture {
-  if (glowTexture) return glowTexture;
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  glowTexture = new THREE.CanvasTexture(c);
-  return glowTexture;
-}
-
-function glowSprite(color: number, size: number, opacity = 1): THREE.Sprite {
-  const s = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: getGlowTexture(), color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  s.scale.set(size, size, 1);
-  return s;
 }
 
 function labelSprite(top: string, bottom: string, color: string): THREE.Sprite {
@@ -455,15 +433,9 @@ export class Overworld {
   private scaleNow = 1;
 
   // ---- powers ----
-  private pulseRing: THREE.Mesh;
-  private echoRing: THREE.Mesh;
-  private blinkFlash: THREE.Sprite;
-  private blinkT = -1;
-  private twin: ReturnType<typeof buildHero> | null = null;
   private duskMix = 0;
   /** Dusk as of last frame: the sunmoon boon stills the doubts when it flips. */
   private wasDusk = false;
-  private wardGlow: THREE.Sprite;
   private zoomNow = 1;
   private memories: { id: string; pos: THREE.Vector2; glow: THREE.Sprite; color: string; lines: string[]; ready: () => boolean }[] = [];
   // ---- villagers, shrines and the boons they give ----
@@ -482,8 +454,6 @@ export class Overworld {
   private refilled = new Map<object, number>();
   private temples: { id: string; pos: THREE.Vector2; lines: string[] }[] = [];
   private listeners: [EventTarget, string, EventListener][] = [];
-  private bush: THREE.Group;
-  private rainbowGlow: THREE.Sprite;
   private twelfthGate: THREE.Group | null = null;
   /** Saved in the browser: the twelfth gate walked, and which stones have spoken. */
   private static twelfthWalked = false;
@@ -587,27 +557,7 @@ export class Overworld {
     private camera: THREE.PerspectiveCamera,
     private cb: OverworldCallbacks
   ) {
-    this.pulseRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.9, 1, 48),
-      new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
-    );
-    this.pulseRing.rotation.x = -Math.PI / 2;
-    this.echoRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.95, 1, 64),
-      new THREE.MeshBasicMaterial({ color: 0x67f5d8, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
-    );
-    this.echoRing.rotation.x = -Math.PI / 2;
-    this.blinkFlash = glowSprite(0xc070ff, 3, 0);
-    this.wardGlow = glowSprite(0xffe08a, 4.2, 0);
-    this.rainbowGlow = glowSprite(0xffffff, 6, 0);
     this.glow = glowSprite(0xfff1b0, 5, 0);
-    this.bush = new THREE.Group();
-    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), std(0x4caf45));
-    leaves.scale.y = 0.8;
-    leaves.position.y = 0.45;
-    addOutline(leaves, 0.035);
-    this.bush.add(leaves);
-    this.bush.visible = false;
   }
 
   /** The finale asks: did Ajita walk the twelfth direction first? */
@@ -621,7 +571,7 @@ export class Overworld {
     this.attract = attract;
     this.cleared = Math.max(0, Math.min(GATE_COUNT, cleared));
     Overworld.loadMemory();
-    this.kit = new SiddhiKit(this.root, this.cb.audio, (msg, s) => this.toast(msg, s), this.world, this.fx);
+    this.kit = new SiddhiKit(this.root, this.cb.audio, (msg, s) => this.toast(msg, s), this.world, () => buildHero(true));
     this.abilities = abilitiesFor(this.cleared, Overworld.twelfthWalked);
     this.boons = boonsFrom(Overworld.helped, Overworld.shrinesFound);
     // Barriers you have already passed stay open
@@ -653,7 +603,7 @@ export class Overworld {
     this.spawnWisps();
     this.scatterPetals();
 
-    this.root.add(this.hero.root, this.pulseRing, this.echoRing, this.blinkFlash, this.wardGlow, this.rainbowGlow, this.bush, this.glow);
+    this.root.add(this.hero.root, this.glow);
     this.scene.add(this.root);
     this.respawnAtStart();
     if (fromGate !== null && GATE_POS[fromGate]) {
@@ -771,7 +721,7 @@ export class Overworld {
       abilities: [...this.abilities],
       size: this.kit.body.size,
       dusk: this.kit.body.dusk,
-      twin: !!this.twin,
+      twin: !!this.kit.twin,
       hearts: this.arcade.hearts,
       petals: this.arcade.petals,
       soundOpen: this.soundOpen,
@@ -1456,7 +1406,7 @@ export class Overworld {
   }
 
   private updateVillagers(): void {
-    const twin = this.twin && this.kit.body.twinPos ? { x: this.kit.body.twinPos.x, z: this.kit.body.twinPos.y } : null;
+    const twin = this.kit.twin && this.kit.body.twinPos ? { x: this.kit.body.twinPos.x, z: this.kit.body.twinPos.y } : null;
     for (const vr of this.villagers) {
       const { v } = vr;
       if (!vr.group.visible && (this.has('seeall') || this.boons.has('siddhadarsana'))) {
@@ -1938,35 +1888,6 @@ export class Overworld {
     pressed: (id) => this.pressed(this.input, id),
     boonPressed: (id) => this.boonPressed(this.input, id),
     hit: (code) => this.hit(this.input, code),
-  };
-
-  /** The kit's flashes and its second self, drawn here until the visuals move into the kit. */
-  private fx: SiddhiFx = {
-    flash: (at) => {
-      this.blinkFlash.position.set(at.x, 1, at.y);
-      this.blinkT = 0;
-    },
-    twin: (at) => {
-      if (!at) {
-        if (!this.twin) return;
-        this.root.remove(this.twin.root);
-        this.twin.root.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (m.isMesh) {
-            m.geometry.dispose();
-            (m.material as THREE.Material).dispose();
-          }
-        });
-        this.twin = null;
-        return;
-      }
-      if (!this.twin) {
-        this.twin = buildHero(true);
-        this.twin.root.rotation.y = Math.atan2(this.kit.body.facing.x, this.kit.body.facing.y);
-        this.root.add(this.twin.root);
-      }
-      this.twin.root.position.set(at.x, 0, at.y);
-    },
   };
 
   private world: SiddhiWorld = {
@@ -2506,7 +2427,7 @@ export class Overworld {
       if (this.doorMesh) this.doorMesh.visible = false;
       this.cb.audio.playLockChime(3);
       this.toast('Two plates, one moment: the door slides open!', 2.6);
-    } else if (!this.doorOpen && pressedCount === 1 && !this.twin) {
+    } else if (!this.doorOpen && pressedCount === 1 && !this.kit.twin) {
       this.hintOnce('plate', 'Click! But the door needs BOTH plates at once…');
     }
   }
@@ -2656,8 +2577,6 @@ export class Overworld {
     this.scaleNow += (targetScale - this.scaleNow) * Math.min(1, dt * 10);
     const hopLen = this.kit.hopLength();
     const hopY = this.kit.body.hopT >= 0 ? Math.sin((this.kit.body.hopT / hopLen) * Math.PI) * 1.3 * (hopLen / 0.55) ** 0.5 : 0;
-    this.wardGlow.position.set(this.kit.body.pos.x, 1, this.kit.body.pos.y);
-    this.wardGlow.material.opacity = Math.min(0.75, this.kit.body.wardT) * (0.8 + Math.sin(elapsed * 9) * 0.2);
     for (const m of this.memories) m.glow.material.opacity = 0.35 + Math.sin(elapsed * 2 + m.pos.x) * 0.2;
     const moving = this.kit.body.vel.length() > 0.4;
     const bob = moving ? Math.abs(Math.sin(this.kit.body.walkPhase * 2)) * 0.08 : Math.sin(elapsed * 2) * 0.015;
@@ -2667,16 +2586,6 @@ export class Overworld {
     const sink = sitDrop + (this.kit.body.diveT >= 0 ? -Math.sin(Math.min(1, this.kit.body.diveT / 1.0) * Math.PI) * 1.9 : 0);
     this.hero.root.position.set(this.kit.body.pos.x, hopY + bob * this.scaleNow + sink, this.kit.body.pos.y);
     this.hero.root.visible = !this.kit.body.bushForm && (this.kit.body.rainbowT < 0 || this.kit.body.rainbowT < 2.5) && (this.kit.body.videhaT <= 0 || Math.floor(elapsed * 6) % 2 === 0);
-    this.bush.visible = this.kit.body.bushForm;
-    this.bush.position.set(this.kit.body.pos.x, 0, this.kit.body.pos.y);
-    if (this.kit.body.rainbowT >= 0) {
-      // the rainbow body: the hero fades into a light that cycles through every colour
-      this.kit.body.rainbowT += dt;
-      this.rainbowGlow.position.set(this.kit.body.pos.x, 1.4, this.kit.body.pos.y);
-      this.rainbowGlow.material.color.setHSL((elapsed * 0.3) % 1, 0.9, 0.65);
-      this.rainbowGlow.material.opacity = Math.min(1, this.kit.body.rainbowT * 0.5);
-      this.rainbowGlow.scale.setScalar(3 + this.kit.body.rainbowT * 1.5);
-    }
     this.hero.root.scale.setScalar(this.scaleNow * HERO_LOOK);
     this.hero.root.rotation.y = Math.atan2(this.kit.body.facing.x, this.kit.body.facing.y);
     const swing = moving ? Math.sin(this.kit.body.walkPhase * 2) * 0.5 : 0;
@@ -2685,27 +2594,9 @@ export class Overworld {
     this.hero.arms[0].rotation.x = -swing * 0.8;
     this.hero.arms[1].rotation.x = swing * 0.8;
     this.hero.body.visible = this.arcade.grace <= 0 || Math.floor(elapsed * 14) % 2 === 0;
-    if (this.twin) this.twin.body.position.y = Math.sin(elapsed * 2.4) * 0.03;
 
     // power effects
-    this.pulseRing.visible = this.kit.body.pulseT >= 0;
-    if (this.kit.body.pulseT >= 0) {
-      const t = this.kit.body.pulseT / 0.4;
-      this.pulseRing.position.set(this.kit.body.pos.x, 0.2, this.kit.body.pos.y);
-      this.pulseRing.scale.setScalar(0.3 + t * this.kit.pulseReach());
-      (this.pulseRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
-    }
-    if (this.kit.body.echoT >= 0) {
-      const t = this.kit.body.echoT / 1.1;
-      this.echoRing.position.set(this.kit.body.pos.x, 0.15, this.kit.body.pos.y);
-      this.echoRing.scale.setScalar(0.5 + t * 10);
-      (this.echoRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - t));
-    }
-    if (this.blinkT >= 0) {
-      this.blinkT += dt;
-      this.blinkFlash.material.opacity = Math.max(0, 1 - this.blinkT * 3);
-      if (this.blinkT > 0.4) this.blinkT = -1;
-    }
+    this.kit.animate(dt, elapsed);
 
     // dawn ↔ dusk
     this.duskMix += ((this.kit.body.dusk ? 1 : 0) - this.duskMix) * Math.min(1, dt * 2.5);
@@ -2857,7 +2748,7 @@ export class Overworld {
       prompt = `<kbd>SPACE</kbd> ENTER ${meta.dimTag}${again} · ${meta.title}`;
     }
     const hearts = String(this.arcade.hearts);
-    const ab = ABILITIES.map((a) => `${a.id}:${this.has(a.id) ? 1 : 0}`).join(',') + `|${this.kit.body.size}|${this.kit.body.dusk}|${this.twin ? 1 : 0}|${this.kit.body.farsight}|${this.kit.body.wardT > 0}|${this.kit.body.bushForm}|${this.kit.body.sitting}|${this.selected}|${[...this.boons].join(',')}|${this.kit.body.flyT > 0}|${this.kit.body.videhaT > 0}|${this.kit.body.dreamT > 0}`;
+    const ab = ABILITIES.map((a) => `${a.id}:${this.has(a.id) ? 1 : 0}`).join(',') + `|${this.kit.body.size}|${this.kit.body.dusk}|${this.kit.twin ? 1 : 0}|${this.kit.body.farsight}|${this.kit.body.wardT > 0}|${this.kit.body.bushForm}|${this.kit.body.sitting}|${this.selected}|${[...this.boons].join(',')}|${this.kit.body.flyT > 0}|${this.kit.body.videhaT > 0}|${this.kit.body.dreamT > 0}`;
     const key = `${hearts}|${this.arcade.petals}|${prompt}|${ab}`;
     if (!force && key === this.lastHud) return;
     this.lastHud = key;
@@ -2874,7 +2765,7 @@ export class Overworld {
     const tags = GATES.map((m) => m.dimTag);
     this.abilitiesEl.innerHTML = ABILITIES.map((a) => {
       const got = this.has(a.id);
-      const on = (a.id === 'size' && this.kit.body.size !== 'normal') || (a.id === 'timefold' && this.kit.body.dusk) || (a.id === 'twin' && !!this.twin) || (a.id === 'farsight' && this.kit.body.farsight) || (a.id === 'ward' && this.kit.body.wardT > 0) || (a.id === 'kamarupa' && this.kit.body.bushForm) || (a.id === 'samadhi' && this.kit.body.sitting);
+      const on = (a.id === 'size' && this.kit.body.size !== 'normal') || (a.id === 'timefold' && this.kit.body.dusk) || (a.id === 'twin' && !!this.kit.twin) || (a.id === 'farsight' && this.kit.body.farsight) || (a.id === 'ward' && this.kit.body.wardT > 0) || (a.id === 'kamarupa' && this.kit.body.bushForm) || (a.id === 'samadhi' && this.kit.body.sitting);
       const dim = dimLabel(a.fromStage, tags);
       return `<div class="ow-slot${got ? '' : ' locked'}${on ? ' active' : ''}${sel === a.id ? ' selected' : ''}" ${got ? `data-power="${a.id}"` : ''} title="${got ? `${dim} · ${a.name}\n${a.siddhi}\n${a.what}\n(click to use)` : `A power of ${dim}. Walk that world to find it.`}">
         ${got ? ABILITY_ICONS[a.id] : '<span class="ow-slot-q">?</span>'}
@@ -2911,7 +2802,7 @@ export class Overworld {
       if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
       else if (mat) {
         const map = (mat as THREE.SpriteMaterial).map;
-        if (map && map !== glowTexture) map.dispose();
+        if (map && map !== getGlowTexture()) map.dispose();
         mat.dispose();
       }
     });

@@ -94,17 +94,6 @@ export function hopSeconds(abilities: Set<AbilityId>): number {
   return abilities.has('leap') ? 1.1 : 0.55;
 }
 
-/**
- * Page Fold: the places you can fold to, in order (the tree first, then every walked gate),
- * and which one comes after `from` (-1 = the tree). Returns null if nothing is walked yet.
- */
-export function nextFold(from: number, cleared: number): number | null {
-  if (cleared <= 0) return null;
-  const stops = [-1, ...Array.from({ length: Math.min(cleared, GATE_COUNT) }, (_, i) => i)];
-  const at = stops.indexOf(from);
-  return stops[(at + 1) % stops.length];
-}
-
 /** What blocks the way to each gate, and which ability gets you past it. */
 export const GATE_BARRIERS: { kind: BarrierKind; needs: AbilityId | null }[] = [
   { kind: 'none', needs: null },

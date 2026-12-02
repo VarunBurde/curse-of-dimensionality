@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { AudioHooks, InputState } from '../src/core/types';
-import { SiddhiKit, type SiddhiFx } from '../src/siddhi/SiddhiKit';
+import { SiddhiKit } from '../src/siddhi/SiddhiKit';
 import type { PowerKeys, SiddhiWorld } from '../src/siddhi/SiddhiWorld';
 
 type Calls = Record<string, unknown[][]>;
@@ -45,6 +45,11 @@ function keysDown(...codes: string[]): InputState {
   };
 }
 
+// the kit's glow sprites paint a canvas texture; node has no DOM, so give it a blank one
+(globalThis as { document?: unknown }).document ??= {
+  createElement: () => ({ getContext: () => ({ createRadialGradient: () => ({ addColorStop: () => undefined }), fillRect: () => undefined }) }),
+};
+const makeTwin = () => ({ root: new THREE.Group(), body: new THREE.Group() });
 const noKeys: PowerKeys = { pressed: () => false, boonPressed: () => false, hit: () => false };
 
 function makeKit(overrides: Partial<SiddhiWorld> = {}) {
@@ -52,8 +57,7 @@ function makeKit(overrides: Partial<SiddhiWorld> = {}) {
   const toasts: string[] = [];
   const audioCalls: string[] = [];
   const spy = new Proxy({}, { get: (_t, n: string) => () => void audioCalls.push(n) }) as AudioHooks;
-  const fx: SiddhiFx = { flash: () => undefined, twin: () => undefined };
-  const kit = new SiddhiKit(new THREE.Group(), spy, (m) => toasts.push(m), world, fx);
+  const kit = new SiddhiKit(new THREE.Group(), spy, (m) => toasts.push(m), world, makeTwin);
   return { kit, calls, toasts, audioCalls };
 }
 
@@ -354,7 +358,7 @@ describe('SiddhiKit: sound, fire and foes', () => {
     expect(kit.body.pulseT).toBe(0);
     waitThenPress(kit, 0.5, 'pulse');
     expect(calls.pulse.length).toBe(1);
-    waitThenPress(kit, 0.2, 'pulse'); // 0.75 s after the first
+    waitThenPress(kit, 0.2, 'pulse'); // 0.8 s after the first
     expect(calls.pulse.length).toBe(2);
     const wide = makeKit();
     wide.kit.boons = new Set(['hastibala']);
@@ -388,14 +392,14 @@ describe('SiddhiKit: sound, fire and foes', () => {
   });
 
   it('a fire ray that hits flashes where it landed', () => {
-    const flashes: number[] = [];
+    const root = new THREE.Group();
     const { world } = fakeWorld({ fireRay: () => new THREE.Vector2(4, 5) });
-    const kit = new SiddhiKit(new THREE.Group(), new Proxy({}, { get: () => () => undefined }) as AudioHooks, () => undefined, world, {
-      flash: (at) => flashes.push(at.x, at.y),
-      twin: () => undefined,
-    });
+    const kit = new SiddhiKit(root, new Proxy({}, { get: () => () => undefined }) as AudioHooks, () => undefined, world, makeTwin);
     kit.usePowers(0.1, press('tejolesya'));
-    expect(flashes).toEqual([4, 5]);
+    kit.animate(0.1, 0);
+    const flash = root.children.find((o) => (o as THREE.Sprite).isSprite && o.position.x === 4) as THREE.Sprite;
+    expect(flash.position.z).toBe(5);
+    expect(flash.material.opacity).toBeGreaterThan(0);
   });
 
   it('prakamya drops three petals, cooldown 30 s', () => {

@@ -64,6 +64,32 @@ export function addOutline(obj: THREE.Object3D, thickness = 0.035): void {
   }
 }
 
+// ───────────── Glow sprites ─────────────
+
+let glowTexture: THREE.Texture | null = null;
+export function getGlowTexture(): THREE.Texture {
+  if (glowTexture) return glowTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  glowTexture = new THREE.CanvasTexture(c);
+  return glowTexture;
+}
+
+export function glowSprite(color: number, size: number, opacity = 1): THREE.Sprite {
+  const s = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: getGlowTexture(), color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  s.scale.set(size, size, 1);
+  return s;
+}
+
 export function disposeArtCaches(): void {
   for (const m of outlineMats.values()) m.dispose();
   outlineMats.clear();
