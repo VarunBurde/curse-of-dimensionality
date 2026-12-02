@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ALL_SIDDHIS } from '../src/earth/SiddhiEvent';
 import { SPAWNS } from '../src/earth/EarthMap';
 import { makeThing } from '../src/earth/things';
-import { Cow } from '../src/earth/things/animals';
+import { Bird, Cow } from '../src/earth/things/animals';
 import { Ice, Pot } from '../src/earth/things/objects';
 import { Tara } from '../src/earth/things/people';
 
@@ -48,5 +48,21 @@ describe('Earth things', () => {
     }
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.filter((l) => l.length > 60)).toEqual([]);
+  });
+  it('Cow and Bird answer mauna differently', () => {
+    const c = new Cow(at).react({ siddhi: 'mauna', at }), b = new Bird(at).react({ siddhi: 'mauna', at });
+    expect(c).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(c).not.toEqual(b);
+  });
+  it('melted Ice returns null to everything', () => {
+    const t = new Ice(at);
+    t.react({ siddhi: 'tummo', at });
+    expect(ALL_SIDDHIS.filter((id) => t.react({ siddhi: id, at }) !== null)).toEqual([]);
+  });
+  it('a broken pot does not re-break on dash', () => {
+    const t = new Pot(at);
+    t.react({ siddhi: 'dash', at });
+    expect(t.react({ siddhi: 'dash', at })).toBeNull();
   });
 });
