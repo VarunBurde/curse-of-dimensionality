@@ -341,15 +341,20 @@ describe('SiddhiKit: sight, time and states', () => {
 
 describe('SiddhiKit: sound, fire and foes', () => {
   const frame = (kit: SiddhiKit, ...ids: string[]) => kit.usePowers(0.1, press(...ids));
+  /** Let `seconds` pass (in 0.05 s frames, nothing pressed), then press `id` once. */
+  const waitThenPress = (kit: SiddhiKit, seconds: number, id: string) => {
+    for (let i = 0; i < Math.round(seconds / 0.05); i++) kit.usePowers(0.05, press());
+    kit.usePowers(0.05, press(id));
+  };
 
   it('pulse reach is 3.4, 5.8 with hastibala; cooldown 0.7 s', () => {
     const { kit, calls } = makeKit();
     frame(kit, 'pulse');
     expect(calls.pulse[0][1]).toBe(3.4);
     expect(kit.body.pulseT).toBe(0);
-    for (let i = 0; i < 5; i++) frame(kit, 'pulse');
-    expect(calls.pulse.length).toBe(1); // 0.5 s in: still cooling
-    for (let i = 0; i < 3; i++) frame(kit, 'pulse');
+    waitThenPress(kit, 0.5, 'pulse');
+    expect(calls.pulse.length).toBe(1);
+    waitThenPress(kit, 0.2, 'pulse'); // 0.75 s after the first
     expect(calls.pulse.length).toBe(2);
     const wide = makeKit();
     wide.kit.boons = new Set(['hastibala']);
@@ -376,9 +381,9 @@ describe('SiddhiKit: sound, fire and foes', () => {
     frame(kit, 'tejolesya');
     expect(toasts).toEqual(['The ray of fire finds nothing ahead.']);
     expect(calls.fireRay[0][2]).toBe(14);
-    for (let i = 0; i < 20; i++) frame(kit, 'tejolesya');
+    waitThenPress(kit, 2.8, 'tejolesya');
     expect(calls.fireRay.length).toBe(1);
-    for (let i = 0; i < 10; i++) frame(kit, 'tejolesya');
+    waitThenPress(kit, 0.3, 'tejolesya'); // 3.2 s after the first
     expect(calls.fireRay.length).toBe(2);
   });
 
@@ -397,24 +402,29 @@ describe('SiddhiKit: sound, fire and foes', () => {
     const { kit, calls } = makeKit();
     frame(kit, 'prakamya');
     expect(calls.dropPetal.length).toBe(3);
-    for (let i = 0; i < 100; i++) frame(kit, 'prakamya');
+    waitThenPress(kit, 29, 'prakamya');
     expect(calls.dropPetal.length).toBe(3);
-    for (let i = 0; i < 200; i++) frame(kit, 'prakamya');
+    waitThenPress(kit, 1.5, 'prakamya'); // 30.6 s after the first
     expect(calls.dropPetal.length).toBe(6);
   });
 
   it('vasita with no foe near toasts, and costs no cooldown', () => {
-    const { kit, toasts } = makeKit();
+    const { kit, toasts, audioCalls } = makeKit();
     frame(kit, 'vasita');
     frame(kit, 'vasita');
     expect(toasts).toEqual(['No doubt close enough to ask.', 'No doubt close enough to ask.']);
+    expect(audioCalls).not.toContain('playPulse');
   });
 
-  it('vasita befriends within 8 and then cools down 20 s', () => {
-    const { kit, calls } = makeKit({ befriendNearest: () => true });
+  it('vasita befriends within 8, toasts and sounds, then cools down 20 s', () => {
+    const { kit, calls, toasts, audioCalls } = makeKit({ befriendNearest: () => true });
     frame(kit, 'vasita');
-    frame(kit, 'vasita');
-    expect(calls.befriendNearest.length).toBe(1);
     expect(calls.befriendNearest[0][1]).toBe(8);
+    expect(toasts).toEqual(['The doubt turns gold. It’s on your side now!']);
+    expect(audioCalls).toContain('playPulse');
+    waitThenPress(kit, 19.5, 'vasita');
+    expect(calls.befriendNearest.length).toBe(1);
+    waitThenPress(kit, 1, 'vasita'); // 20.6 s after the first
+    expect(calls.befriendNearest.length).toBe(2);
   });
 });
