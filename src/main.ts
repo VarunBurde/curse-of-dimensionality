@@ -32,6 +32,8 @@ import { stageMeta } from './core/StageMeta';
 import { StageForm, defaultForm, hasBeingForm, hasHumanForm, preferredForm, rememberForm, setActiveForm, formFor } from './core/Form';
 import { lockIntro } from './core/LockStory';
 import { Overworld } from './overworld/Overworld';
+import { Earth } from './earth/Earth';
+import { isEarthUnlocked, unlockEarth } from './earth/EarthUnlock';
 import { ABILITIES, GATE_COUNT, GATE_STAGES, abilitiesGrantedBy, endsGate, gateOfStage } from './overworld/OverworldRules';
 import { BOONS } from './overworld/Villagers';
 import { codexPages } from './overworld/Codex';
@@ -253,6 +255,8 @@ class CurseOfDimensionalityApp {
   private activeChamber: ChamberController | null = null;
   // ---- The journey (solo): the island hub between gates, and Patra the guide ----
   private overworld: Overworld | null = null;
+  /** Post-game Earth (not the EarthFromSpace backdrop in `this.earth`). */
+  private earthWorld: Earth | null = null;
   /** Gates walked, in order, on this journey. */
   private cleared = 0;
   /** Solo journey: finishing a gate's last stage returns to the island instead of going straight on. */
@@ -353,6 +357,7 @@ class CurseOfDimensionalityApp {
         this.beginJourney();
       },
       onContinueRun: () => this.continueJourney(),
+      onWalkEarth: () => this.openEarth(),
       onSelectStage: (idx) => this.jumpToStage(idx),
       onTriggerHint: () => this.fireGhostHint(),
       onResetLock: () => this.activeChamber?.resetCurrentLock(),
@@ -365,6 +370,8 @@ class CurseOfDimensionalityApp {
     });
 
     const furthest = this.progress.getFurthestStage();
+    this.refreshEarthButtons();
+    document.getElementById('btn-earth-home')?.addEventListener('click', () => this.closeEarth());
     this.hud.setContinueTarget(stageMeta(furthest, formAvailable(furthest) ? preferredForm(furthest) : defaultForm(furthest)));
 
     this.companions = new CoopCompanions(this.scene);
@@ -466,6 +473,7 @@ class CurseOfDimensionalityApp {
     this.leaveRoom();
     this.coop = CoopSession.host(name);
     this.wireCoop(this.coop);
+    this.refreshEarthButtons();
     this.lobby.showRoom(this.coop.roomCode, true);
     this.renderRoster();
   }
@@ -474,6 +482,7 @@ class CurseOfDimensionalityApp {
     this.leaveRoom();
     this.coop = CoopSession.join(code, name);
     this.wireCoop(this.coop);
+    this.refreshEarthButtons();
     this.lobby.showRoom(this.coop.roomCode, false);
     this.renderRoster();
     const session = this.coop;
@@ -501,6 +510,7 @@ class CurseOfDimensionalityApp {
     document.body.classList.remove('coop-guest');
     document.getElementById('emote-bar')?.classList.add('hidden');
     this.companions.clear();
+    this.refreshEarthButtons();
     this.lobby.showStart();
     this.renderRoster();
   }
@@ -762,6 +772,51 @@ class CurseOfDimensionalityApp {
     this.overworld = null;
   }
 
+  /** WALK ON EARTH shows only once finished, and never in a co-op room (Earth is solo). */
+  private refreshEarthButtons(): void {
+    this.hud.setEarthVisible(!this.coop && isEarthUnlocked(getBrowserStorage()));
+  }
+
+  private openEarth(): void {
+    if (this.coop || !isEarthUnlocked(getBrowserStorage())) return;
+    this.audio.unlock();
+    this.closeOverworld();
+    this.clearStage();
+    this.attractMode = false;
+    this.hud.showOverworldMode();
+    this.creatureCard.close();
+    this.closePowerCard();
+    this.guide.close();
+    this.guide.setChipVisible(false);
+    this.narration.discardQueued();
+    this.cartesian.setVisible(false);
+    this.eyePanel.render(null);
+    this.senseView = null;
+    this.touch?.setVisible(false);
+    this.powerCard.setBar([], []);
+    const earth = new Earth(this.scene, this.camera, { audio: this.audio, onLeave: () => this.closeEarth() });
+    earth.enter();
+    this.earthWorld = earth;
+    this.post.setRealisticOutput(earth.realisticOutput);
+    this.post.cleanLens = true;
+    document.getElementById('btn-earth-home')?.classList.remove('hidden');
+    this.transitionWarp = 0.8;
+  }
+
+  /** Esc or GO HOME: back to the title, with the quiet first world behind it as at start-up. */
+  private closeEarth(): void {
+    if (!this.earthWorld) return;
+    this.earthWorld.dispose();
+    this.earthWorld = null;
+    document.getElementById('btn-earth-home')?.classList.add('hidden');
+    this.post.cleanLens = false;
+    this.attractMode = true;
+    this.mountStage(0);
+    this.hud.showTitleScreen();
+    this.refreshEarthButtons();
+    this.transitionWarp = 0.8;
+  }
+
   /** Take the current stage (and its sky statue, Watcher and Earth) out of the scene. */
   private clearStage(): void {
     if (this.activeChamber) {
@@ -807,6 +862,7 @@ class CurseOfDimensionalityApp {
     if (Overworld.walkedTwelfth()) lines.splice(3, 0, ...TWELFTH_FINALE);
     if (this.overworld?.getAbilities().has('rainbow')) lines.push(RAINBOW_FINALE);
     this.guide.say(lines, () => {
+      unlockEarth(getBrowserStorage());
       this.progress.clear();
       this.hud.setContinueTarget(null);
       this.cleared = 0;
@@ -1343,6 +1399,7 @@ class CurseOfDimensionalityApp {
     const outcome = this.director.completeCurrentStage();
     if (outcome.finishedOuroboros) {
       // The loop is closed: back to the spark, and the ending
+      unlockEarth(getBrowserStorage());
       this.progress.clear();
       this.hud.setContinueTarget(null);
       // Nārada's last word, from the 11D you just played (human or being), before 0D is built
@@ -1463,6 +1520,7 @@ class CurseOfDimensionalityApp {
 
     // Global hotkeys
     if (snapshot.justPressed.has('Escape')) {
+      if (this.earthWorld && this.hud.isModalOpen()) snapshot.justPressed.delete('Escape'); // Esc closes the modal; stay on Earth
       this.hud.closeChapterModal();
       this.lobby.close();
     }
@@ -1500,6 +1558,9 @@ class CurseOfDimensionalityApp {
       strain = 0; // the island is a calm, clean picture (no lens fringing)
       this.overworld.setFrozen(this.guide.isOpen() || this.hud.isModalOpen() || this.book.isOpen() || this.settings.isOpen());
       this.overworld.update(dt, this.elapsed, snapshot);
+    } else if (this.earthWorld) {
+      strain = 0;
+      this.earthWorld.update(dt, this.elapsed, snapshot);
     } else if (this.activeChamber) {
       // Allow backdrop animation on title screen, but only process gameplay input & timer when playing
       const playing = !this.hud.isModalOpen() && !this.guide.isOpen() && !this.book.isOpen() && !this.settings.isOpen() && !this.taraMeeting.isOpen();

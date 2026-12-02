@@ -2054,6 +2054,8 @@ body.large-text .tara-line { font-size: 21px; }
 /* ───────────── The island (overworld) HUD ───────────── */
 .ow-hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; font-family: 'Space Grotesk', sans-serif; }
 .ow-hud.hidden { display: none; }
+.earth-home { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); pointer-events: auto; cursor: pointer; font: 700 12px 'Space Grotesk', sans-serif; letter-spacing: 0.12em; padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.7); background: rgba(20,24,50,0.55); color: #fff; }
+.earth-home.hidden { display: none; }
 .ow-vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(10, 20, 40, 0.42) 100%); }
 .ow-tilt { position: absolute; left: 0; right: 0; height: 16vh; backdrop-filter: blur(2.5px); -webkit-backdrop-filter: blur(2.5px); }
 .ow-tilt-top { top: 0; mask-image: linear-gradient(to bottom, #000, transparent); -webkit-mask-image: linear-gradient(to bottom, #000, transparent); }

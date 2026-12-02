@@ -12,6 +12,7 @@ import { POWERS } from '../core/Powers';
 export interface HUDCallbacks {
   onBeginRun: () => void;
   onContinueRun: () => void;
+  onWalkEarth: () => void;
   onSelectStage: (stageIndex: number) => void;
   onTriggerHint: () => void;
   onResetLock: () => void;
@@ -79,6 +80,11 @@ export class GameHUD {
     });
     this.continueBtnEl.addEventListener('click', () => {
       this.callbacks.onContinueRun();
+    });
+    document.getElementById('btn-earth')?.addEventListener('click', () => this.callbacks.onWalkEarth());
+    document.getElementById('btn-earth-complete')?.addEventListener('click', () => {
+      this.completeModal.classList.add('hidden');
+      this.callbacks.onWalkEarth();
     });
     document.getElementById('btn-chapters-title')?.addEventListener('click', () => {
       this.openChapterModal();
@@ -225,6 +231,17 @@ export class GameHUD {
     this.completeModal.classList.add('hidden');
     this.chapterModal.classList.add('hidden');
     this.splitsPanel.classList.add('hidden');
+    this.hudRoot.classList.add('hidden');
+  }
+
+  /** WALK ON EARTH, on the title and the completion screen. */
+  setEarthVisible(on: boolean): void {
+    for (const id of ['btn-earth', 'btn-earth-complete']) document.getElementById(id)?.classList.toggle('hidden', !on);
+  }
+
+  /** Back to the title screen (the quiet first world is mounted behind it by the caller). */
+  showTitleScreen(): void {
+    this.titleScreen.classList.remove('hidden');
     this.hudRoot.classList.add('hidden');
   }
 
