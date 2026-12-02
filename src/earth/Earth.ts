@@ -35,6 +35,18 @@ const TICK = 0.5;
 const RAINBOW_SECONDS = 6;
 const PHOWA_SECONDS = 4;
 const MARK_SECONDS = 4;
+/** The kit speaks of the island (doubts, petals, the bridge); Earth has none of those. */
+const EARTH_TOASTS = new Map<string, string>([
+  ['The doubt turns gold. It’s on your side now!', 'It trusts you now. It’ll follow a while.'],
+  ['No doubt close enough to ask.', 'No creature near enough to ask.'],
+  ['No doubt near enough to slip into.', 'No one near enough to slip into.'],
+  ['OMMMM… the doubts can’t touch you for a moment.', 'OMMMM… the whole village hums along.'],
+  ['…………  (the doubts hang still)', '…………'],
+  ['You let go of your body. The doubts can’t find you.', 'You let go of your body. Light as a thought.'],
+  ['You wish… and three petals drift down.', 'You wish… and the air smells of flowers.'],
+  ['DUSK · the bridge of light appears', 'DUSK'],
+]);
+
 /** Fold and tayy land a step south of a place, clear of its trunk, well or boulder. */
 const stopAt = (x: number, z: number): THREE.Vector2 => new THREE.Vector2(x, z + 2.5);
 
@@ -166,7 +178,10 @@ export class Earth {
       const t = this.nearest(at, within, false);
       if (!t) return false;
       const r = t.react({ siddhi: 'vasita', at: { x: at.x, z: at.y } });
-      if (r) this.played(t, r);
+      if (r) {
+        t.play(r);
+        this.played(t, r, false, true); // the kit sounds the befriending; the router may answer too
+      }
       return true;
     },
     swapNearest: (at, within) => {
@@ -332,11 +347,12 @@ export class Earth {
 
   private fire(e: SiddhiEvent, elapsed: number): void {
     const out = this.router.fire(e, 7, elapsed);
-    for (let i = 0; i < out.length; i++) this.played(out[i].thing, out[i].reaction, i === 0);
+    for (let i = 0; i < out.length; i++) this.played(out[i].thing, out[i].reaction, i === 0, !e.passive);
   }
 
-  private played(t: EarthThing, r: Reaction, sound = true): void {
-    this.reacted.add(t);
+  /** `tried`: the player aimed a power at it (Recall then skips it); passive ticks don't count. */
+  private played(t: EarthThing, r: Reaction, sound: boolean, tried: boolean): void {
+    if (tried) this.reacted.add(t);
     this.art.showLine(t);
     if (sound && r.sound) this.sound(r.sound);
   }
@@ -420,7 +436,7 @@ export class Earth {
   // ───────────── HUD ─────────────
 
   private toast(msg: string, seconds = 2.4): void {
-    this.toastEl.textContent = msg;
+    this.toastEl.textContent = EARTH_TOASTS.get(msg) ?? msg;
     this.toastEl.classList.remove('hidden');
     this.toastT = seconds;
   }

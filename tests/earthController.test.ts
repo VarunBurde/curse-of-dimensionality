@@ -44,18 +44,37 @@ function make() {
 }
 
 // test-only peeks at the controller's private state
-type Inner = { kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2 } }; things: EarthThing[]; world: { walkable: (x: number, z: number, b: unknown) => boolean; befriendNearest: (at: THREE.Vector2, within: number) => boolean } };
+type Inner = {
+  kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2; flyT: number } };
+  things: EarthThing[];
+  world: { walkable: (x: number, z: number, b: unknown) => boolean; befriendNearest: (at: THREE.Vector2, within: number) => boolean; recallTarget: (at: THREE.Vector2) => THREE.Vector2 | null };
+  router: { fire: (e: { siddhi: string; passive?: boolean }, reach?: number, now?: number) => unknown[] };
+  art: { rainbow: boolean };
+  reacted: Set<EarthThing>;
+  toast: (msg: string) => void;
+  toastEl: { textContent: string };
+};
 const inner = (e: Earth) => e as unknown as Inner;
 
 describe('Earth controller', () => {
   it('enter then dispose leaves the scene as it was', () => {
     const { scene, earth } = make();
+    const camera = (earth as unknown as { camera: THREE.PerspectiveCamera }).camera;
+    const bg = new THREE.Color(0x123456);
+    const fog = new THREE.Fog(0, 1, 2);
+    scene.background = bg;
+    scene.fog = fog;
+    camera.fov = 61;
     const before = scene.children.length;
     earth.enter();
     expect(scene.children.length).toBeGreaterThan(before);
+    expect(scene.background).not.toBe(bg);
     earth.update(0.016, 0.016, input());
     earth.dispose();
     expect(scene.children.length).toBe(before);
+    expect(scene.background).toBe(bg);
+    expect(scene.fog).toBe(fog);
+    expect(camera.fov).toBe(61);
   });
 
   it('god mode: every ability and boon', () => {
@@ -84,6 +103,49 @@ describe('Earth controller', () => {
     const z = (RIVER.zFrom + RIVER.zTo) / 2;
     kit.body.pos.set(0, z);
     expect(world.walkable(0, z, kit.body)).toBe(true);
+    kit.abilities.delete('lightness');
+    kit.body.flyT = 0;
+    expect(world.walkable(0, z, kit.body)).toBe(false);
+    kit.body.flyT = 1;
+    expect(world.walkable(0, z, kit.body)).toBe(true);
+  });
+
+  it('SPACE under the mango is the rainbow body; the passive tick never fires rainbow', () => {
+    const { earth } = make();
+    earth.enter();
+    const e = inner(earth);
+    const fired: { siddhi: string; passive?: boolean }[] = [];
+    const real = e.router.fire.bind(e.router);
+    e.router.fire = (ev, reach, now) => (fired.push({ ...ev }), real(ev, reach, now));
+    for (let i = 0; i < 20; i++) earth.update(0.1, i * 0.1, input()); // 2 s of passive ticks
+    expect(fired.some((f) => f.passive)).toBe(true);
+    expect(fired.some((f) => f.siddhi === 'rainbow')).toBe(false);
+    expect(e.art.rainbow).toBe(false);
+    e.kit.body.pos.set(0, 2); // 2 from the mango
+    earth.update(0.016, 3, input('Space'));
+    expect(e.art.rainbow).toBe(true);
+    expect(fired.filter((f) => f.siddhi === 'rainbow')).toEqual([{ siddhi: 'rainbow', at: expect.anything(), dir: expect.anything() }]);
+    expect(fired.some((f) => f.siddhi === 'pulse')).toBe(false); // SPACE went to the tree, not the pulse
+  });
+
+  it('passive reactions do not count as tried for Recall', () => {
+    const { earth } = make();
+    earth.enter();
+    const e = inner(earth);
+    for (let i = 0; i < 20; i++) earth.update(0.1, i * 0.1, input());
+    expect(e.reacted.size).toBe(0);
+  });
+
+  it('island toasts become Earth toasts', () => {
+    const { earth } = make();
+    earth.enter();
+    const e = inner(earth);
+    for (const msg of ['The doubt turns gold. It’s on your side now!', 'No doubt close enough to ask.', 'No doubt near enough to slip into.', 'OMMMM… the doubts can’t touch you for a moment.', 'You let go of your body. The doubts can’t find you.', '…………  (the doubts hang still)']) {
+      e.toast(msg);
+      expect(e.toastEl.textContent).not.toMatch(/doubt/i);
+    }
+    e.toast('Dreaming awake… everything slows.');
+    expect(e.toastEl.textContent).toBe('Dreaming awake… everything slows.');
   });
 
   it('a befriended animal trails the hero', () => {
@@ -94,6 +156,8 @@ describe('Earth controller', () => {
     kit.body.pos.set(cow.pos.x + 1, cow.pos.z);
     expect(world.befriendNearest(kit.body.pos, 8)).toBe(true);
     expect(cow.following).toBe(true);
+    expect(cow.anim).toBe('follow');
+    expect(cow.line).toBeTruthy();
     kit.body.pos.set(cow.pos.x + 6, cow.pos.z);
     const before = 6;
     earth.update(0.1, 1, input());
