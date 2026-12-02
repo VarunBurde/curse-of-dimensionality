@@ -128,16 +128,20 @@ export class SiddhiKit {
     if (this.twin) this.twin.body.position.y = Math.sin(elapsed * 2.4) * 0.03;
     this.pulseRing.visible = b.pulseT >= 0;
     if (b.pulseT >= 0) {
+      b.pulseT += dt;
       const t = b.pulseT / 0.4;
       this.pulseRing.position.set(b.pos.x, 0.2, b.pos.y);
       this.pulseRing.scale.setScalar(0.3 + t * this.pulseReach());
       (this.pulseRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t);
+      if (t >= 1) b.pulseT = -1;
     }
     if (b.echoT >= 0) {
+      b.echoT += dt;
       const t = b.echoT / 1.1;
       this.echoRing.position.set(b.pos.x, 0.15, b.pos.y);
       this.echoRing.scale.setScalar(0.5 + t * 10);
       (this.echoRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - t));
+      if (t >= 1) b.echoT = -1;
     }
     if (this.blinkT >= 0) {
       this.blinkT += dt;
@@ -179,7 +183,7 @@ export class SiddhiKit {
     });
   }
 
-  update(dt: number, input: InputState, keys: PowerKeys): void {
+  update(dt: number, input: InputState): void {
     const b = this.body;
     const k = input.keys;
     const move = this.move.set(
@@ -222,10 +226,6 @@ export class SiddhiKit {
   /** The siddhis and the boon keys. Call once a frame, after `update`. */
   usePowers(dt: number, keys: PowerKeys): void {
     const b = this.body;
-    if (b.pulseT >= 0) {
-      b.pulseT += dt;
-      if (b.pulseT >= 0.4) b.pulseT = -1;
-    }
     if (keys.pressed('pulse') && this.pulseCooldown <= 0) {
       b.pulseT = 0;
       this.pulseCooldown = 0.7;
@@ -233,10 +233,6 @@ export class SiddhiKit {
       this.world.pulse(b.pos, this.pulseReach());
     }
     this.pulseCooldown -= dt;
-    if (b.echoT >= 0) {
-      b.echoT += dt;
-      if (b.echoT >= 1.1) b.echoT = -1;
-    }
     if (keys.pressed('echo') && b.echoT < 0) {
       b.echoT = 0;
       this.audio.playPulse(1240, 0.1, 'sine');
@@ -393,7 +389,7 @@ export class SiddhiKit {
       const found = w.recallTarget(b.pos);
       if (!found) this.toast('You remember everything there is to find here.', 2.2);
       else {
-        w.pointTo(found.pos);
+        w.pointTo(found);
         this.audio.playPulse(523, 0.08, 'sine');
       }
     }
@@ -502,8 +498,12 @@ export class SiddhiKit {
       to = stops[this.foldSpot];
     } else {
       if (stops.length < 2) return;
-      const at = stops.findIndex((s) => s.tag === this.lastFoldTag);
+      const found = stops.findIndex((s) => s.tag === this.lastFoldTag);
+      // untagged stops can't be found by tag: count with foldSpot instead
+      const untagged = found < 0 && stops[0].tag === undefined;
+      const at = untagged ? this.foldSpot : found;
       to = stops[(at + 1) % stops.length];
+      if (untagged) this.foldSpot = (at + 1) % stops.length;
       this.lastFoldTag = to.tag ?? this.lastFoldTag;
     }
     this.flash(b.pos);

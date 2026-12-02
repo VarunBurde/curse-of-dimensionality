@@ -67,7 +67,7 @@ function press(...ids: string[]): PowerKeys {
 }
 
 function walk(kit: SiddhiKit, input: InputState, seconds = 1, steps = 60): void {
-  for (let i = 0; i < steps; i++) kit.update(seconds / steps, input, noKeys);
+  for (let i = 0; i < steps; i++) kit.update(seconds / steps, input);
 }
 
 /** Distance covered in one second once the walk has ramped up (the velocity lerp takes ~0.4 s). */
@@ -154,6 +154,17 @@ describe('SiddhiKit: movement powers', () => {
 
   it('fold cycles stops in order', () => {
     const stops = [at(10, 0), at(20, 0), at(30, 0)].map((pos, i) => ({ pos, label: 'ABC'[i], tag: i - 1 }));
+    const { kit } = makeKit({ foldStops: () => stops });
+    const landed: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      kit.usePowers(0.016, press('fold'));
+      landed.push(kit.body.pos.x);
+    }
+    expect(landed).toEqual([20, 30, 10]);
+  });
+
+  it('fold cycles untagged stops too', () => {
+    const stops = [at(10, 0), at(20, 0), at(30, 0)].map((pos, i) => ({ pos, label: 'ABC'[i] }));
     const { kit } = makeKit({ foldStops: () => stops });
     const landed: number[] = [];
     for (let i = 0; i < 3; i++) {
@@ -261,7 +272,7 @@ describe('SiddhiKit: sight, time and states', () => {
     expect(kit.body.sitting).toBe(true);
     for (let i = 0; i < 31; i++) kit.usePowers(0.1, noKeys);
     expect(calls.heal?.length).toBe(2);
-    kit.update(0.016, keysDown('KeyD'), noKeys);
+    kit.update(0.016, keysDown('KeyD'));
     expect(kit.body.sitting).toBe(false);
   });
 
@@ -270,9 +281,10 @@ describe('SiddhiKit: sight, time and states', () => {
     kit.usePowers(0.016, press('echo'));
     expect(calls.echo).toEqual([[kit.body.pos, 10]]);
     expect(kit.body.echoT).toBe(0);
-    kit.usePowers(0.5, press('echo'));
+    kit.animate(0.5, 0);
+    kit.usePowers(0.016, press('echo'));
     expect(calls.echo.length).toBe(1);
-    kit.usePowers(0.7, noKeys);
+    kit.animate(0.7, 0);
     expect(kit.body.echoT).toBe(-1);
     kit.usePowers(0.016, press('echo'));
     expect(calls.echo.length).toBe(2);
@@ -291,7 +303,7 @@ describe('SiddhiKit: sight, time and states', () => {
 
   it('recall points the way, or toasts when nothing is left', () => {
     const spot = at(3, 4);
-    let found: { pos: THREE.Vector2; dist: number } | null = { pos: spot, dist: 5 };
+    let found: THREE.Vector2 | null = spot;
     const { kit, calls, toasts } = makeKit({ recallTarget: () => found });
     kit.usePowers(0.016, press('recall'));
     expect(calls.pointTo).toEqual([[spot]]);
@@ -369,7 +381,14 @@ describe('SiddhiKit: sound, fire and foes', () => {
   it('the pulse ring fades out after 0.4 s', () => {
     const { kit } = makeKit();
     frame(kit, 'pulse');
-    for (let i = 0; i < 4; i++) frame(kit);
+    for (let i = 0; i < 4; i++) kit.animate(0.1, 0);
+    expect(kit.body.pulseT).toBe(-1);
+  });
+
+  it('the pulse ring ends with animate alone (island paused)', () => {
+    const { kit } = makeKit();
+    frame(kit, 'pulse');
+    kit.animate(0.5, 0);
     expect(kit.body.pulseT).toBe(-1);
   });
 

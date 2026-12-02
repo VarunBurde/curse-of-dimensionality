@@ -2342,7 +2342,7 @@ export class Overworld {
 
     // ---- movement ----
     this.input = input;
-    this.kit.update(dt, input, this.keys);
+    this.kit.update(dt, input);
     if (!this.kit.body.idle) this.idleT = 0;
 
     // ---- the gate / tree in front of you takes SPACE first ----
@@ -2394,7 +2394,7 @@ export class Overworld {
   }
 
   /** The nearest stone, casket, villager or shrine you haven't found yet. */
-  private recallTarget(at: THREE.Vector2): { pos: THREE.Vector2; dist: number } | null {
+  private recallTarget(at: THREE.Vector2): THREE.Vector2 | null {
     let best: THREE.Vector2 | null = null;
     let bestD = Infinity;
     const consider = (x: number, z: number) => {
@@ -2408,8 +2408,7 @@ export class Overworld {
     for (const c of this.caskets) if (!c.opened) consider(c.x, c.z);
     for (const v of this.villagers) if (!Overworld.helped.has(v.v.id)) consider(v.pos.x, v.pos.y);
     for (const sh of this.shrines) if (!Overworld.shrinesFound.has(sh.boon) && (sh.guard !== 'all' || kaivalyaReady(this.boons))) consider(sh.pos.x, sh.pos.y);
-    const b = best as THREE.Vector2 | null;
-    return b ? { pos: b, dist: bestD } : null;
+    return best as THREE.Vector2 | null;
   }
 
   private updatePlates(): void {

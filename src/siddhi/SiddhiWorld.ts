@@ -82,7 +82,7 @@ export interface SiddhiWorld {
   tayyTarget(): THREE.Vector2;
   /** Phowa: leave through the last place folded to (`tag`), or the world's default. */
   travel(tag: number | undefined): void;
-  recallTarget(at: THREE.Vector2): { pos: THREE.Vector2; dist: number } | null;
+  recallTarget(at: THREE.Vector2): THREE.Vector2 | null;
   hurt(): boolean;
   heal(): void;
   grace(seconds: number): void;
