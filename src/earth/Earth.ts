@@ -215,6 +215,7 @@ export class Earth {
       let best: EarthThing | null = null;
       let bestD = range;
       for (const t of this.things) {
+        if (!this.reachOk(t)) continue;
         const dx = t.pos.x - from.x;
         const dz = t.pos.z - from.y;
         const d = Math.hypot(dx, dz);
@@ -261,7 +262,7 @@ export class Earth {
       let best: EarthThing | null = null;
       let bestD = Infinity;
       for (const t of this.things) {
-        if (this.reacted.has(t)) continue;
+        if (this.reacted.has(t) || !this.reachOk(t)) continue;
         const d = Math.hypot(t.pos.x - at.x, t.pos.z - at.y);
         if (d < bestD) {
           bestD = d;
@@ -317,7 +318,7 @@ export class Earth {
     let best: EarthThing | null = null;
     let bestD = within;
     for (const t of this.things) {
-      if (!ANIMALS.has(t.kind) && !(people && PEOPLE.has(t.kind))) continue;
+      if ((!ANIMALS.has(t.kind) && !(people && PEOPLE.has(t.kind))) || !this.reachOk(t)) continue;
       const d = Math.hypot(t.pos.x - at.x, t.pos.z - at.y);
       if (d < bestD) {
         bestD = d;
@@ -350,13 +351,10 @@ export class Earth {
     this.kit.update(dt, this.filterInput(input));
     if (rule.hopScale !== 1 && b.hopT >= 0) this.kit.resolveMove(this.step.copy(b.pos).addScaledVector(b.vel, dt * (rule.hopScale - 1)));
     if (rule.relax === 'solids-slow' && this.inSolid(b.pos.x, b.pos.y, 0)) b.vel.multiplyScalar(0.5);
-    this.syncBody();
-    if (rule.snapHero) this.snapHero();
-    if (wasAllowed && !rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx)) b.pos.copy(this.prevPos);
-    this.syncBody();
+    this.settle(wasAllowed);
 
-    // SPACE under the mango tree is the rainbow body (not the pulse); in 11D, anywhere
-    const nearMango = rule.rainbowAnywhere || Math.hypot(b.pos.x - MANGO.x, b.pos.y - MANGO.z) < 2.5;
+    // SPACE under the mango tree is the rainbow body (not the pulse); in 11D, wherever you sit
+    const nearMango = rule.rainbowAnywhere ? b.sitting : Math.hypot(b.pos.x - MANGO.x, b.pos.y - MANGO.z) < 2.5;
     if (nearMango && input.justPressed.has('Space')) {
       this.rainbowT = RAINBOW_SECONDS;
       this.art.setRainbow(true);
@@ -364,7 +362,7 @@ export class Earth {
     } else {
       this.kit.usePowers(dt, this.keys);
       if (rule.flyScale !== 1 && b.flyT > 0) b.flyT += dt * (1 - 1 / rule.flyScale); // flight lasts flyScale times as long
-      this.syncBody();
+      this.settle(wasAllowed); // blink, fold and the rest move the hero inside usePowers
       this.now = elapsed;
       this.pressedIds.forEach(this.fireKeyed);
     }
@@ -480,6 +478,15 @@ export class Earth {
     m.speed = b.vel.length();
     this.heroP.x = b.pos.x;
     this.heroP.z = b.pos.y;
+  }
+
+  /** Snap to the rule's line and undo a move into a disallowed spot (unless he was already in one). */
+  private settle(wasAllowed: boolean): void {
+    const b = this.kit.body;
+    this.syncBody();
+    if (this.rule.snapHero) this.snapHero();
+    if (wasAllowed && !this.rule.allowed(b.pos.x, b.pos.y, this.mb, this.ruleCtx)) b.pos.copy(this.prevPos);
+    this.syncBody();
   }
 
   private snapHero(): void {

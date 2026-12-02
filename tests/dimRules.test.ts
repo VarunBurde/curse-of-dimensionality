@@ -22,6 +22,16 @@ describe('dim rules', () => {
     r.onSiddhi('pulse', c, body()); r.onSiddhi('samadhi', c, body());
     expect(c.fire).not.toHaveBeenCalled();
   });
+  it('0D pins the hero to where he stood on entering', () => {
+    const r = ruleFor(0);
+    r.enter([], { x: 1, z: 2 });
+    expect(r.allowed(1, 2, body(), ctx())).toBe(true);
+    expect(r.allowed(1.005, 2, body(), ctx())).toBe(true);
+    expect(r.allowed(1.5, 2, body({ hopT: 0.1 }), ctx())).toBe(false);
+    const h = { x: 9, z: 9 }; r.snapHero!(h); expect(h).toEqual({ x: 1, z: 2 });
+    r.enter([], { x: 4, z: 4 });
+    expect(r.allowed(1, 2, body(), ctx())).toBe(false);
+  });
   it('1D keeps only x and blocks at a thing unless hopping', () => {
     const r = ruleFor(1), m = { x: 1, z: 2 };
     r.filterMove(m);

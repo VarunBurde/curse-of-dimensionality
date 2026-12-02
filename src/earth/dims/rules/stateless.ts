@@ -3,11 +3,17 @@ import { BASE_RULE, type Rule } from '../Rule';
 
 export const THREAD_Z = HERO_START.z;
 
+const anchor = { x: 0, z: 0 };
+
 export const rule0D: Rule = {
   ...BASE_RULE, dim: 0, name: 'Point', blurb: 'One bright point. Nothing moves, everything answers.',
   arriveToast: 'The village folds into a point.',
   filterMove: (m) => { m.x = 0; m.z = 0; },
   reach: () => Infinity, // Earth's normal firing already reaches everything; nothing extra needed
+  // pinned to where he stood on arriving: no dash, hop, blink or fold moves him; only the dial does
+  enter: (_t, h) => { anchor.x = h.x; anchor.z = h.z; },
+  snapHero: (h) => { h.x = anchor.x; h.z = anchor.z; },
+  allowed: (x, z) => Math.abs(x - anchor.x) <= 0.01 && Math.abs(z - anchor.z) <= 0.01,
 };
 
 export const rule1D: Rule = {
@@ -79,6 +85,6 @@ export const rule9D: Rule = {
 };
 
 export const rule11D: Rule = {
-  ...BASE_RULE, dim: 11, name: 'Light', blurb: 'No collision. Rainbow Body works anywhere.',
+  ...BASE_RULE, dim: 11, name: 'Light', blurb: 'No collision. Sit anywhere and SPACE is the Rainbow Body.',
   arriveToast: 'Everything becomes light.', relax: 'all', rainbowAnywhere: true,
 };

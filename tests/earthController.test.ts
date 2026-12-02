@@ -51,10 +51,10 @@ function make() {
 
 // test-only peeks at the controller's private state
 type Inner = {
-  kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2; flyT: number; size: string } };
+  kit: { abilities: Set<string>; boons: Set<string>; body: { pos: THREE.Vector2; flyT: number; size: string; sitting: boolean } };
   dialEl: { innerHTML: string };
   things: EarthThing[];
-  world: { walkable: (x: number, z: number, b: unknown) => boolean; befriendNearest: (at: THREE.Vector2, within: number) => boolean; recallTarget: (at: THREE.Vector2) => THREE.Vector2 | null };
+  world: { walkable: (x: number, z: number, b: unknown) => boolean; swapNearest: (at: THREE.Vector2, within: number) => THREE.Vector2 | null; befriendNearest: (at: THREE.Vector2, within: number) => boolean; recallTarget: (at: THREE.Vector2) => THREE.Vector2 | null };
   router: { fire: (e: { siddhi: string; passive?: boolean }, reach?: number, now?: number) => unknown[] };
   art: { rainbow: boolean };
   reacted: Set<EarthThing>;
@@ -339,6 +339,60 @@ describe('Earth controller', () => {
       expect(tara.anim).not.toBeNull(); // frozen mid-reaction
       walk(earth, [], 3, 6); // stand still: the world breathes again
       expect(tara.anim).toBeNull();
+    });
+
+    it('0D: Dash and Hop leave the hero where he was', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit } = inner(earth);
+      earth.setDim(0);
+      const x = kit.body.pos.x, z = kit.body.pos.y;
+      earth.update(1 / 60, 1, input('ShiftLeft'));
+      walk(earth, [], 0.5, 1.1);
+      earth.update(1 / 60, 2, input('KeyF'));
+      walk(earth, ['KeyD'], 1, 2.1);
+      expect(kit.body.pos.x).toBe(x);
+      expect(kit.body.pos.y).toBe(z);
+      earth.setDim(1); // the dial still turns him loose
+      walk(earth, ['KeyD'], 0.5, 4);
+      expect(kit.body.pos.x).not.toBe(x);
+    });
+
+    it('11D: SPACE is the pulse standing, the rainbow body sitting', () => {
+      const { earth } = make();
+      earth.enter();
+      const e = inner(earth);
+      const fired: string[] = [];
+      const real = e.router.fire.bind(e.router);
+      e.router.fire = (ev, reach, now, ...rest: unknown[]) => (fired.push(ev.siddhi), (real as (...a: unknown[]) => unknown[])(ev, reach, now, ...rest));
+      earth.setDim(11); // the hero stands 5 from the mango
+      earth.update(0.016, 1, input('Space'));
+      expect(fired).toContain('pulse');
+      expect(fired).not.toContain('rainbow');
+      expect(e.art.rainbow).toBe(false);
+      fired.length = 0;
+      e.kit.body.sitting = true;
+      earth.update(0.016, 2, input('Space'));
+      expect(fired).toContain('rainbow');
+      expect(fired).not.toContain('pulse');
+      expect(e.art.rainbow).toBe(true);
+    });
+
+    it('4D as Tiny: swap ignores a nearer thing at another W', () => {
+      const { earth } = make();
+      earth.enter();
+      const e = inner(earth);
+      earth.setDim(4);
+      e.kit.body.size = 'tiny';
+      earth.update(0.016, 1, input()); // the rules see the tiny body
+      const beings = e.things.filter((t) => ['cow', 'goat', 'dog', 'bird', 'tara', 'child', 'villager', 'potter', 'priest', 'fisherman'].includes(t.kind));
+      const other = beings.find((t) => rule4D.wOf(t) !== -1)!;
+      const at = new THREE.Vector2(other.pos.x + 0.3, other.pos.z);
+      const was = { ...other.pos };
+      expect(e.world.swapNearest(at, 1000)).not.toBeNull();
+      expect(other.pos).toEqual(was);
+      const swapped = e.things.find((t) => t.pos.x === at.x && t.pos.z === at.y)!;
+      expect(rule4D.wOf(swapped)).toBe(-1);
     });
 
     it('the dial DOM shows the current dim', () => {
