@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, type Windy } from '../overworld/IslandArt';
 import { EARTH_R, HOUSES, LANDMARKS, RIVER, SOLIDS, STALLS, WALLS, isWater } from './EarthMap';
 import type { EarthThing, ThingKind } from './EarthThing';
-import type { Rule } from './dims';
+import { rule5D, rule6D, type Rule } from './dims';
 import type { Look, StaticPose, ThingPose } from './dims/looks/Look';
 import type { P } from './SiddhiEvent';
 import { Ice, Pot } from './things/objects';
@@ -39,7 +39,14 @@ interface Rec {
   op: number;
   pa: ThingPose;
   pb: ThingPose;
+  blob: THREE.Mesh | null;
+  /** 6D: two more versions of this thing, made on the first 6D entry. */
+  ghosts: Ghost[] | null;
+  /** 5D: its trail sprites, made on the first 5D entry (living things only). */
+  trail: THREE.Sprite[] | null;
 }
+interface Ghost { g: THREE.Group; mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number }
+const TRAIL_N = 8;
 interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
 
 const newPose = (): ThingPose => ({ x: 0, y: 0, z: 0, scale: 1, opacity: 1, visible: true });
@@ -60,6 +67,15 @@ export class EarthArt {
   private lines: Line[] = [];
   private waters: (THREE.ShaderMaterial & Windy)[] = [];
   private grass: (THREE.InstancedMesh & Windy) | null = null;
+  private applied = 3; // the look whose state toggles (glassy river, blue lamps, glow points) are on
+  private points = false;
+  private glassed: { deep: THREE.Color; shallow: THREE.Color; deep0: THREE.Color; shallow0: THREE.Color } | null = null;
+  private lamps: { m: THREE.MeshToonMaterial; c: THREE.Color; e: THREE.Color }[] | null = null;
+  private fade: { mats: THREE.Material[]; base: { op: number; tr: boolean }[]; hide: THREE.Object3D[]; op: number } | null = null;
+  private trailsOn = false;
+  private ghostsOn = false;
+  private trailsMade = false;
+  private ghostsMade = false;
   private rainbow = false;
   private rainbowMats: { mat: THREE.MeshToonMaterial | THREE.MeshBasicMaterial; base: number; arc: boolean }[] = [];
   private arch = new THREE.Group();
@@ -452,7 +468,8 @@ export class EarthArt {
       mats.push((m.material = m.material.clone()));
       base.push({ op: m.material.opacity, tr: m.material.transparent });
     });
-    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, pa: newPose(), pb: newPose() });
+    const blob = alive ? (g.children.find((c) => (c as THREE.Mesh).geometry === this.blobGeo) as THREE.Mesh) : null;
+    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, pa: newPose(), pb: newPose(), blob, ghosts: null, trail: null });
   }
 
   // ───────────── per frame ─────────────
@@ -465,6 +482,8 @@ export class EarthArt {
       const r = this.recs.get(thing);
       if (r) this.pose(r, thing, hero, rule, elapsed);
     }
+    this.drawGhosts(things);
+    this.drawTrails(things);
     if (this.rainbow) {
       for (let i = 0; i < this.rainbowMats.length; i++) {
         const e = this.rainbowMats[i];
@@ -492,6 +511,7 @@ export class EarthArt {
     if (!this.from || !this.to) return;
     this.from.poseStatic(hero, rule, now, a);
     this.to.poseStatic(hero, rule, now, b);
+    this.fadeStatics(lerp(a.opacity, b.opacity, k));
     s.scale.set(lerp(a.sx, b.sx, k), lerp(a.sy, b.sy, k), lerp(a.sz, b.sz, k));
     s.position.set(lerp(a.ox * (1 - a.sx), b.ox * (1 - b.sx), k), 0, lerp(a.oz * (1 - a.sz), b.oz * (1 - b.sz), k));
     const gk = (this.from.dim === 0 ? 1 - k : 0) + (this.to.dim === 0 ? k : 0);
@@ -500,7 +520,154 @@ export class EarthArt {
     (this.heroGlow.material as THREE.SpriteMaterial).opacity = gk;
   }
 
-  private setOpacity(r: Rec, o: number): void {
+  /** Static village opacity (11D). Materials and the things that cannot fade are collected the first time it is needed. */
+  private fadeStatics(o: number): void {
+    let f = this.fade;
+    if (!f) {
+      if (o > 0.999) return;
+      const seen = new Set<THREE.Material>();
+      f = this.fade = { mats: [], base: [], hide: [], op: 1 };
+      this.statics.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mat = m.material as THREE.Material;
+        if (m.userData.isOutline || (mat as THREE.ShaderMaterial).isShaderMaterial || (m as THREE.InstancedMesh).isInstancedMesh) { f!.hide.push(m); return; }
+        if (seen.has(mat)) return;
+        seen.add(mat);
+        f!.mats.push(mat);
+        f!.base.push({ op: mat.opacity, tr: mat.transparent });
+      });
+    }
+    if (Math.abs(f.op - o) < 0.005) return;
+    f.op = o;
+    for (let i = 0; i < f.mats.length; i++) {
+      const m = f.mats[i];
+      m.opacity = f.base[i].op * o;
+      const tr = f.base[i].tr || o < 1;
+      if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
+    }
+    const vis = o > 0.5; // inked edges, water and grass cannot fade, so they go
+    for (let i = 0; i < f.hide.length; i++) f.hide[i].visible = vis;
+  }
+
+  /** How much of dimension d the current blend shows. */
+  private weight(d: number): number {
+    return (this.from && this.from.dim === d ? 1 - this.k : 0) + (this.to && this.to.dim === d ? this.k : 0);
+  }
+
+  /** 6D: the other two versions of each thing, unless it has collapsed. */
+  private drawGhosts(things: EarthThing[]): void {
+    const w = this.weight(6);
+    if (w <= 0.01 && !this.ghostsOn) return;
+    if (!this.ghostsMade) { this.ghostsMade = true; this.makeGhosts(); }
+    this.ghostsOn = w > 0.01;
+    for (const thing of things) {
+      const r = this.recs.get(thing);
+      if (!r?.ghosts) continue;
+      const show = w > 0.01 && r.g.visible && !rule6D.collapsed(thing);
+      for (let v = 0; v < 2; v++) {
+        const gh = r.ghosts[v];
+        gh.g.visible = show;
+        if (!show) continue;
+        const off = rule6D.versionOffset(thing, (v + 1) as 1 | 2);
+        gh.g.position.set(thing.pos.x + off.x, r.g.position.y, thing.pos.z + off.z);
+        gh.g.scale.copy(r.g.scale);
+        this.setOpacity(gh, 0.45 * w);
+      }
+    }
+  }
+
+  private makeGhosts(): void {
+    for (const r of this.recs.values()) {
+      r.ghosts = [0, 1].map(() => {
+        const g = new THREE.Group();
+        const body = r.body.clone(true);
+        g.add(body);
+        const mats: THREE.Material[] = [];
+        let i = 0;
+        body.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || m.userData.isOutline || Array.isArray(m.material)) return;
+          mats.push((m.material = m.material.clone()));
+          m.material.opacity = r.base[i].op; // the clone may have been faded; its base is not
+          m.material.transparent = r.base[i++].tr;
+        });
+        g.visible = false;
+        this.group.add(g);
+        return { g, mats, base: r.base, op: 1 };
+      });
+    }
+  }
+
+  /** 5D: fading sprites at each living thing's last positions. */
+  private drawTrails(things: EarthThing[]): void {
+    const w = this.weight(5);
+    if (w <= 0.01) {
+      if (!this.trailsOn) return;
+      this.trailsOn = false;
+      for (const thing of things) this.recs.get(thing)?.trail?.forEach((s) => (s.visible = false));
+      return;
+    }
+    this.trailsOn = true;
+    for (const thing of things) {
+      const r = this.recs.get(thing);
+      if (!r?.trail) continue;
+      const tr = rule5D.trail(thing);
+      for (let i = 0; i < TRAIL_N; i++) {
+        const s = r.trail[i];
+        s.visible = i < tr.length && r.g.visible;
+        if (!s.visible) continue;
+        const f = (i + 1) / tr.length;
+        s.position.set(tr[i].x, 0.5, tr[i].z);
+        s.scale.setScalar(0.4 + 0.5 * f);
+        (s.material as THREE.SpriteMaterial).opacity = 0.6 * f * w;
+      }
+    }
+  }
+
+  private makeTrails(): void {
+    for (const r of this.recs.values()) {
+      if (!r.blob) continue; // only living things have a blob
+      r.trail = Array.from({ length: TRAIL_N }, () => {
+        const s = glowSprite(0x9ad0ff, 1, 0);
+        s.visible = false;
+        this.group.add(s);
+        return s;
+      });
+    }
+  }
+
+  /** The look's state toggles; each is undone exactly when another look takes over. */
+  private applyState(d: number): void {
+    const gl = this.glassed;
+    if (this.applied === 9 && gl) { gl.deep.copy(gl.deep0); gl.shallow.copy(gl.shallow0); }
+    if (this.applied === 9 && this.lamps) for (const l of this.lamps) { l.m.color.copy(l.c); l.m.emissive.copy(l.e); }
+    this.points = false;
+    this.applied = d;
+    if (d === 5 && !this.trailsMade) { this.trailsMade = true; this.makeTrails(); }
+    if (d === 9) {
+      const mat = this.waters[1];
+      if (mat && !this.glassed) {
+        const deep = mat.uniforms.uDeep.value as THREE.Color, shallow = mat.uniforms.uShallow.value as THREE.Color;
+        this.glassed = { deep, shallow, deep0: deep.clone(), shallow0: shallow.clone() };
+      }
+      if (this.glassed) { this.glassed.deep.setHex(0xb8e4f4); this.glassed.shallow.setHex(0xeefcff); }
+      if (!this.lamps) {
+        this.lamps = [];
+        for (const [t, r] of this.recs) {
+          if (t.kind !== 'lamp') continue;
+          for (const m of r.mats) {
+            const x = m as THREE.MeshToonMaterial;
+            if (x.emissiveIntensity > 0) this.lamps.push({ m: x, c: x.color.clone(), e: x.emissive.clone() });
+          }
+        }
+      }
+      for (const l of this.lamps) { l.m.color.setHex(0x9ad0ff); l.m.emissive.setHex(0x2a70ff); }
+    }
+    this.points = d === 11;
+  }
+
+  private setOpacity(r: { mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number }, o: number): void {
     if (Math.abs(r.op - o) < 0.005) return;
     r.op = o;
     for (let i = 0; i < r.mats.length; i++) {
@@ -530,6 +697,16 @@ export class EarthArt {
     glow.visible = false;
     glow.position.y = 1.2;
     ring.visible = false;
+    body.visible = !this.points;
+    if (r.blob) r.blob.visible = !this.points;
+    if (this.points) {
+      glow.visible = true;
+      glow.position.y = 0.8;
+      const pm = glow.material as THREE.SpriteMaterial;
+      pm.color.setHex(0xbfe0ff);
+      pm.opacity = 0.9;
+      glow.scale.setScalar(1.2);
+    }
     // idle life
     if (k === 'bird') body.position.y = Math.sin(elapsed * 6 + r.phase) * 0.05;
     else if (k === 'boat') body.rotation.z = Math.sin(elapsed * 1.4 + r.phase) * 0.05;
@@ -645,6 +822,7 @@ export class EarthArt {
     this.from = from;
     this.to = to;
     this.k = k;
+    if (to.dim !== this.applied) this.applyState(to.dim);
   }
 
   setRainbow(on: boolean): void {

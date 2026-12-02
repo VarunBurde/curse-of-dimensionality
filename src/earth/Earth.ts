@@ -13,6 +13,7 @@ import type { EarthThing, ThingKind } from './EarthThing';
 import { ALL_SIDDHIS, isPassive, type P, type Reaction, type SiddhiEvent, type SiddhiId } from './SiddhiEvent';
 import { ruleFor, type Dim, type MoveBody, type Rule, type RuleCtx } from './dims';
 import { makeThing } from './things';
+import { lensBody } from './dims/looks/high';
 import { LOOKS, type CameraMode, type Look } from './dims/looks/Look';
 
 /**
@@ -84,7 +85,7 @@ export class Earth {
   /** What the kit sees of the keys after the rule filters the walk; rebuilt in place each frame. */
   private moveIn: InputState = { keys: new Set(), justPressed: new Set(), mouseNDC: new THREE.Vector2(), mouseDown: false, mouseJustClicked: false, mouseDelta: new THREE.Vector2(), wheelDelta: 0 };
   private mv = { x: 0, z: 0 };
-  private mb: MoveBody = { size: 'normal', hopT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 0 };
+  private mb: MoveBody = lensBody; // shared with the 4D look
   private heroP: P = { x: 0, z: 0 };
   private probe: P = { x: 0, z: 0 };
   private prevPos = new THREE.Vector2();

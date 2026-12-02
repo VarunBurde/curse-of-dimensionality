@@ -3,6 +3,7 @@ import type { EarthThing } from '../../EarthThing';
 import type { P } from '../../SiddhiEvent';
 import type { Dim, Rule } from '../Rule';
 import { look0, look1, look2, look3 } from './low';
+import { look4, look5, look6, look7, look8, look9, look10, look11 } from './high';
 
 /** How a dimension draws Earth: a pose for every thing and for the static village, plus which camera frames it. */
 export interface ThingPose { x: number; y: number; z: number; scale: number; opacity: number; visible: boolean }
@@ -19,5 +20,5 @@ export interface Look {
   tint?(now: number, out: THREE.Color): boolean;
 }
 
-/** By dim. Dimensions 4 to 11 use the 3D look until their own are written. */
-export const LOOKS: Look[] = [look0, look1, look2, look3, ...Array.from({ length: 8 }, () => look3)];
+/** By dim. */
+export const LOOKS: Look[] = [look0, look1, look2, look3, look4, look5, look6, look7, look8, look9, look10, look11];

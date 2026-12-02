@@ -466,6 +466,73 @@ describe('Earth controller', () => {
       expect(body.vel.length()).toBe(0);
     });
 
+    type Art = { recs: Map<EarthThing, { g: THREE.Group; body: THREE.Group; op: number; mats: THREE.Material[]; ghosts: { g: THREE.Group }[] | null; trail: THREE.Sprite[] | null }>; waters: THREE.ShaderMaterial[] };
+    const art = (earth: Earth) => (inner(earth) as unknown as { art: Art }).art;
+
+    it('enter, 6D and 5D, then dispose leaves the scene child count unchanged', () => {
+      const { scene, earth } = make();
+      const before = scene.children.length;
+      earth.enter();
+      earth.setDim(5);
+      pose(earth, 1);
+      earth.setDim(6);
+      pose(earth, 1);
+      const a = art(earth);
+      expect([...a.recs.values()].every((r) => r.ghosts?.length === 2)).toBe(true);
+      expect([...a.recs.values()].some((r) => r.trail?.length === 8)).toBe(true);
+      earth.dispose();
+      expect(scene.children.length).toBe(before);
+    });
+
+    it('4D: a thing on another slice is small and faded; Far Sight shows it fully', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(4);
+      pose(earth, 2);
+      const far = inner(earth).things.find((t) => rule4D.wOf(t) !== 0)!;
+      const r = art(earth).recs.get(far)!;
+      expect(r.op).toBeLessThan(0.5);
+      expect(r.g.scale.x).toBeCloseTo(0.6, 5);
+      (inner(earth).kit.body as unknown as { farsight: boolean }).farsight = true;
+      pose(earth, 0.1);
+      expect(r.op).toBeCloseTo(1, 5);
+    });
+
+    it('6D: an uncollapsed thing shows three versions, a collapsed one shows one', () => {
+      const { earth } = make();
+      earth.enter();
+      earth.setDim(6);
+      const e = inner(earth);
+      pose(earth, 1);
+      const tara = e.things.find((t) => t.kind === 'tara')!;
+      const rec = art(earth).recs.get(tara)!;
+      expect(rec.ghosts!.every((g) => g.g.visible)).toBe(true);
+      e.kit.body.pos.set(tara.pos.x + 1, tara.pos.z);
+      earth.update(0.016, 1, input('KeyQ'));
+      pose(earth, 1);
+      expect(rule6D.collapsed(tara)).toBe(true);
+      expect(rec.ghosts!.some((g) => g.g.visible)).toBe(false);
+      expect(rec.op).toBeCloseTo(1, 5);
+    });
+
+    it.each([9, 11] as const)('3D to %iD and back restores the river, lamps and every thing', (dim) => {
+      const { earth } = make();
+      earth.enter();
+      pose(earth, 1);
+      const a = art(earth);
+      const snap = () => ({
+        river: [(a.waters[1].uniforms.uDeep.value as THREE.Color).getHex(), (a.waters[1].uniforms.uShallow.value as THREE.Color).getHex()],
+        things: [...a.recs.values()].map((r) => [r.g.visible, r.body.visible, r.op, r.mats.map((m) => [m.opacity, m.transparent, (m as THREE.MeshToonMaterial).color?.getHex(), (m as THREE.MeshToonMaterial).emissive?.getHex()])]),
+      });
+      const before = snap();
+      earth.setDim(dim);
+      pose(earth, 1.5);
+      expect(snap()).not.toEqual(before);
+      earth.setDim(3);
+      pose(earth, 1.5);
+      expect(snap()).toEqual(before);
+    });
+
     it.each([3, 1] as const)('a speech line follows its thing, at the 3D height, in %iD', (dim) => {
       const { earth } = make();
       earth.enter();
