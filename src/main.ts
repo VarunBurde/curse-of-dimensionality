@@ -427,6 +427,9 @@ class CurseOfDimensionalityApp {
       getCurrentStage: () => this.director.getCurrentStageIndex(),
       getCurrentLock: () => this.director.getCurrentLockIndex(),
       getChamber: () => this.activeChamber,
+      /** Testing: the post-game Earth, when it is open. */
+      getEarth: () => this.earthWorld,
+      getScene: () => this.scene,
       jumpToStage: (idx: number) => this.jumpToStage(idx),
       triggerHint: () => this.fireGhostHint(),
       startNewRun: () => this.startNewRun(0),

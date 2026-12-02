@@ -5,6 +5,7 @@ import type { AudioHooks, FoldStop, PowerKeys, SiddhiBody, SiddhiWorld } from '.
 import { buildHero } from '../overworld/HeroArt';
 import { getGlowTexture, glowSprite } from '../overworld/IslandArt';
 import { ABILITIES } from '../overworld/OverworldRules';
+import { ABILITY_ICONS } from '../overworld/PowerIcons';
 import { BOONS } from '../overworld/Villagers';
 import { EarthArt } from './EarthArt';
 import { HERO_START, LANDMARKS, MANGO, SOLIDS, SPAWNS, WALLS, inBounds, isWater } from './EarthMap';
@@ -27,6 +28,10 @@ export interface EarthCallbacks {
 }
 
 const CODES = new Map<SiddhiId, string[]>([...ABILITIES, ...BOONS].map((s) => [s.id, s.codes]));
+const INFO = new Map<string, { name: string; siddhi: string; codes: string[] }>([...ABILITIES, ...BOONS].map((s) => [s.id, s]));
+/** The always-on boons, listed in the siddhi drawer so each one can be clicked too. */
+const PASSIVE_BOONS = BOONS.filter((b) => b.codes.length === 0);
+const esc = (t: string): string => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 /** Keyless siddhis tick on their own; the rainbow body waits for SPACE under the mango tree. */
 const PASSIVE = ALL_SIDDHIS.filter((id) => isPassive(id) && id !== 'rainbow');
 const ANIMALS = new Set<ThingKind>(['cow', 'goat', 'dog', 'bird']);
@@ -59,7 +64,7 @@ export const EARTH_TOASTS = new Map<string, string>([
 const stopAt = (x: number, z: number): THREE.Vector2 => new THREE.Vector2(x, z + 2.5);
 
 export class Earth {
-  readonly realisticOutput = false as const;
+  readonly realisticOutput = true as const;
   private root = new THREE.Group();
   private art!: EarthArt;
   private things: EarthThing[] = [];
@@ -71,6 +76,31 @@ export class Earth {
   /** Where pointTo put the mark, before any look moves it. */
   private markAt = new THREE.Vector2();
   private input!: InputState;
+  /** Keys a clicked HUD slot pressed: they count as pressed on the next frame. */
+  private injected = new Set<string>();
+  private injectedNext = new Set<string>();
+  /** This frame's real presses plus the injected ones; rebuilt in place. */
+  private jp = new Set<string>();
+  private inWrap: InputState = { keys: new Set(), justPressed: this.jp, mouseNDC: new THREE.Vector2(), mouseDown: false, mouseJustClicked: false, mouseDelta: new THREE.Vector2(), wheelDelta: 0 };
+  /** A clicked keyless siddhi, fired on the next frame. */
+  private clickedPassive: SiddhiId | null = null;
+  private drawerOpen = false;
+  private pendingDim: Dim | null = null;
+  private onDialClick = (e: Event): void => {
+    const t = (e.target as HTMLElement).closest('[data-dim]') as HTMLElement | null;
+    if (t) this.pendingDim = Number(t.dataset.dim) as Dim;
+  };
+  private onHudClick = (e: Event): void => {
+    const el = (e.target as HTMLElement).closest('[data-power]') as HTMLElement | null;
+    if (!el) {
+      if ((e.target as HTMLElement).closest('.ow-siddhi-count')) {
+        this.drawerOpen = !this.drawerOpen;
+        this.renderHud(true);
+      }
+      return;
+    }
+    this.usePick(el.dataset.power as SiddhiId);
+  };
 
   // ── the dimension dial ──
   private rule: Rule = ruleFor(3);
@@ -190,6 +220,8 @@ export class Earth {
     }
     for (const e of this.islandOnly) if (e) e.style.display = 'none';
     this.dialEl?.classList.remove('hidden');
+    this.hud.addEventListener('click', this.onHudClick);
+    this.dialEl?.addEventListener('click', this.onDialClick);
     this.cb.audio.setDimensionAmbience(3);
     this.renderHud(true);
     this.snapCamera();
@@ -200,14 +232,34 @@ export class Earth {
   private keys: PowerKeys = {
     pressed: (id) => this.keyed(id),
     boonPressed: (id) => this.keyed(id),
-    hit: (code) => this.input.justPressed.has(code),
+    hit: (code) => this.jp.has(code),
   };
+
+  /** A HUD slot was clicked: press its key next frame, or fire a keyless siddhi straight at whoever is near. */
+  usePick(id: SiddhiId): void {
+    if (id === 'size') {
+      this.injectedNext.add(this.kit.body.size === 'normal' ? 'KeyZ' : 'KeyX');
+      return;
+    }
+    const codes = CODES.get(id);
+    if (codes && codes.length) {
+      this.injectedNext.add(codes[0]);
+      return;
+    }
+    if (id === 'rainbow') {
+      const b = this.kit.body;
+      if (Math.hypot(b.pos.x - MANGO.x, b.pos.y - MANGO.z) < 2.5 || (this.rule.rainbowAnywhere && b.sitting)) this.injectedNext.add('Space');
+      else this.toast('RAINBOW BODY: stand under the great mango tree, beside Tārā.', 3);
+      return;
+    }
+    this.clickedPassive = id;
+  }
 
   private keyed(id: SiddhiId): boolean {
     const codes = CODES.get(id);
     if (!codes) return false;
     for (let i = 0; i < codes.length; i++) {
-      if (this.input.justPressed.has(codes[i])) {
+      if (this.jp.has(codes[i])) {
         this.pressedIds.add(id);
         return true;
       }
@@ -351,11 +403,31 @@ export class Earth {
       this.cb.onLeave();
       return;
     }
+    // a clicked slot's key counts as pressed this frame
+    const swap = this.injected;
+    swap.clear();
+    this.injected = this.injectedNext;
+    this.injectedNext = swap;
+    this.jp.clear();
+    input.justPressed.forEach(this.addJp);
+    this.injected.forEach(this.addJp);
+    const w = this.inWrap;
+    w.keys = input.keys;
+    w.mouseNDC = input.mouseNDC;
+    w.mouseDown = input.mouseDown;
+    w.mouseJustClicked = input.mouseJustClicked;
+    w.mouseDelta = input.mouseDelta;
+    w.wheelDelta = input.wheelDelta;
+    input = w;
     this.input = input;
     this.pressedIds.clear();
     const b = this.kit.body;
     if (input.justPressed.has('BracketLeft')) this.setDim(Math.max(0, this.rule.dim - 1) as Dim);
     if (input.justPressed.has('BracketRight')) this.setDim(Math.min(11, this.rule.dim + 1) as Dim);
+    if (this.pendingDim !== null) {
+      this.setDim(this.pendingDim);
+      this.pendingDim = null;
+    }
     this.lookBlend = Math.min(1, this.lookBlend + dt / LOOK_SECONDS);
     const rule = this.rule;
     this.ruleCtx.now = this.elapsedNow = elapsed;
@@ -384,6 +456,14 @@ export class Earth {
       this.settle(wasAllowed); // blink, fold and the rest move the hero inside usePowers
       this.now = elapsed;
       this.pressedIds.forEach(this.fireKeyed);
+      if (this.clickedPassive) {
+        const id = this.clickedPassive;
+        this.clickedPassive = null;
+        this.rule.onSiddhi(id, this.ruleCtx, this.mb);
+        const n = this.fire(this.evtAt(this.evt, id, true), elapsed);
+        const name = INFO.get(id)?.name ?? id;
+        this.toast(n ? `✦ ${name}` : `✦ ${name} · no one near enough to feel it. Walk closer to someone.`, n ? 2 : 3);
+      }
     }
     rule.update(dt, this.ruleCtx, this.mb);
 
@@ -423,6 +503,9 @@ export class Earth {
   }
 
   private now = 0;
+  private addJp = (c: string): void => {
+    this.jp.add(c);
+  };
   /** Bound once, so firing this frame's keyed siddhis allocates nothing. */
   private fireKeyed = (id: SiddhiId): void => {
     // the lens first, so a 6D echo collapses a thing that can then answer it
@@ -442,9 +525,10 @@ export class Earth {
     return e;
   }
 
-  private fire(e: SiddhiEvent, elapsed: number, reach = this.rule.reach(e.siddhi, 7)): void {
+  private fire(e: SiddhiEvent, elapsed: number, reach = this.rule.reach(e.siddhi, 7)): number {
     const out = this.router.fire(e, reach, elapsed, this.reachOk);
     for (let i = 0; i < out.length; i++) this.played(out[i].thing, out[i].reaction, i === 0, !e.passive);
+    return out.length;
   }
 
   /** `tried`: the player aimed a power at it (Recall then skips it); passive ticks don't count. */
@@ -587,7 +671,7 @@ export class Earth {
     if (!this.dialEl) return;
     const r = this.rule;
     let ticks = '';
-    for (let d = 0; d < 12; d++) ticks += `<span class="earth-dial-tick${d === r.dim ? ' on' : ''}">${d}D</span>`;
+    for (let d = 0; d < 12; d++) ticks += `<span class="earth-dial-tick${d === r.dim ? ' on' : ''}" data-dim="${d}" title="Turn Earth to ${d}D">${d}D</span>`;
     this.dialEl.innerHTML =
       `<div class="earth-dial-ticks">${ticks}</div><div class="earth-dial-name">${r.dim}D · ${r.name}</div><div class="earth-dial-blurb">${r.blurb}</div>`;
   }
@@ -596,7 +680,8 @@ export class Earth {
 
   private animate(dt: number, elapsed: number): void {
     const b = this.kit.body;
-    const targetScale = b.size === 'tiny' ? 0.42 : b.size === 'giant' ? 1.9 : 1;
+    // in 0D the hero is a point too: a speck of light at the heart of the collapsed village
+    const targetScale = (b.size === 'tiny' ? 0.42 : b.size === 'giant' ? 1.9 : 1) * (this.rule.dim === 0 ? 0.12 : 1);
     this.scaleNow += (targetScale - this.scaleNow) * Math.min(1, dt * 10);
     const hopLen = this.kit.hopLength();
     const hopY = b.hopT >= 0 ? Math.sin((b.hopT / hopLen) * Math.PI) * 1.3 * (hopLen / 0.55) ** 0.5 : 0;
@@ -666,7 +751,7 @@ export class Earth {
         look.set(0, 0.6, -1.2);
         break;
       }
-      case 'side': off.set(0, 3, 24 * zoom); look.set(0, 1.2, 0); break; // looks along −z, so screen-right is +x (D)
+      case 'side': off.set(0, 5.5, 30 * zoom); look.set(0, 5, 0); break; // looks along −z, so screen-right is +x (D); framed to fit the mango
       case 'top': off.set(0, 30 * zoom, 0.1); look.set(0, 0, 0); break;
       case 'point': off.set(0, 2.5, 7); look.set(0, 0.6, 0); break;
     }
@@ -715,15 +800,29 @@ export class Earth {
     if (!force && state === this.hudState) return;
     this.hudState = state;
     const on: Record<string, number> = { size: 1, timefold: 2, twin: 4, farsight: 8, ward: 16, kamarupa: 32, samadhi: 64, flight: 128, videha: 256, dream: 512 };
-    const slot = (id: string, name: string, key: string, what: string, boon: boolean): string =>
-      `<div class="ow-slot${boon ? ' ow-boon' : ''}${state & (on[id] ?? 0) ? ' active' : ''}" title="${name}\n${what}"><span class="ow-boon-glyph">✦</span><span class="ow-slot-key">${key || 'ALWAYS'}</span></div>`;
-    this.abilitiesEl.innerHTML = ABILITIES.map((a) => slot(a.id, a.name, a.key, a.what, false)).join('');
+    const tip = (id: string, key: string): string => {
+      const i = INFO.get(id)!;
+      return esc(`${i.name}\n${i.siddhi}\n${key ? `Key ${key} · ` : ''}click to use`);
+    };
+    this.abilitiesEl.innerHTML = ABILITIES.map(
+      (a) => `<div class="ow-slot${state & (on[a.id] ?? 0) ? ' active' : ''}" data-power="${a.id}" title="${tip(a.id, a.key)}">${ABILITY_ICONS[a.id]}<span class="ow-slot-key">${a.key || 'TAP'}</span></div>`
+    ).join('');
+    const total = ABILITIES.length + BOONS.length;
+    this.boonsEl.classList.toggle('earth-drawer', this.drawerOpen);
     this.boonsEl.innerHTML =
-      BOONS.filter((x) => x.codes.length).map((x) => slot(x.id, x.name, x.key, x.what, true)).join('') +
-      `<div class="ow-siddhi-count">✦ ${ABILITIES.length + BOONS.length} / ${ABILITIES.length + BOONS.length} SIDDHIS</div>`;
+      BOONS.filter((x) => x.codes.length)
+        .map((x) => `<div class="ow-slot ow-boon${state & (on[x.id] ?? 0) ? ' active' : ''}" data-power="${x.id}" title="${tip(x.id, x.key)}"><span class="earth-boon-name">${esc(x.name.split(/[ -]/)[0].slice(0, 6))}</span><span class="ow-slot-key">${x.key}</span></div>`)
+        .join('') +
+      `<div class="ow-siddhi-count earth-count" title="Show every always-on siddhi, to use any of them by hand">✦ ${total} / ${total} SIDDHIS ${this.drawerOpen ? '▲' : '▼'}</div>` +
+      (this.drawerOpen
+        ? `<div class="earth-chips">${PASSIVE_BOONS.map((x) => `<div class="earth-chip" data-power="${x.id}" title="${tip(x.id, '')}">${esc(x.name)}</div>`).join('')}</div>`
+        : '');
   }
 
   dispose(): void {
+    this.hud.removeEventListener('click', this.onHudClick);
+    this.dialEl?.removeEventListener('click', this.onDialClick);
+    this.boonsEl.classList.remove('earth-drawer');
     this.hud.classList.add('hidden');
     if (this.areaEl && this.keysEl) {
       this.areaEl.innerHTML = this.saved.area;

@@ -16,6 +16,8 @@ const el = (): unknown => ({
   style: {},
   textContent: '',
   innerHTML: '',
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
 });
 const ctx = new Proxy({}, { get: (_t, n) => (n === 'measureText' ? () => ({ width: 0 }) : () => ({ addColorStop: () => undefined })) });
 (globalThis as { document?: unknown }).document = {
@@ -101,6 +103,51 @@ describe('Earth controller', () => {
     kit.body.pos.set(tara.pos.x + 2, tara.pos.z + 1); // within 3
     earth.update(0.016, 1, input('KeyB'));
     expect(tara.anim).not.toBeNull();
+  });
+
+  describe('clicking a siddhi in the HUD', () => {
+    it('a keyed siddhi acts as its key on the next frame', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, things } = inner(earth);
+      const tara = things.find((t) => t.kind === 'tara')!;
+      kit.body.pos.set(tara.pos.x + 2, tara.pos.z + 1);
+      earth.usePick('ward'); // B
+      earth.update(0.016, 1, input());
+      expect(tara.anim).not.toBeNull();
+    });
+
+    it('Tiny / Giant cycles from the slot', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit } = inner(earth);
+      earth.usePick('size');
+      earth.update(0.016, 1, input());
+      expect(kit.body.size).toBe('tiny');
+    });
+
+    it('an always-on boon fires at whoever is near, once', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, things, reacted } = inner(earth);
+      const tara = things.find((t) => t.kind === 'tara')!;
+      kit.body.pos.set(tara.pos.x + 2, tara.pos.z + 1);
+      earth.usePick('garima');
+      earth.update(0.016, 1, input());
+      expect(tara.anim).not.toBeNull();
+      expect(reacted.has(tara)).toBe(true); // a click is a power you aimed, so Recall skips it
+    });
+
+    it('the rainbow body away from the mango tree only says where to go', () => {
+      const { earth } = make();
+      earth.enter();
+      const { kit, art, toastEl } = inner(earth);
+      kit.body.pos.set(MANGO.x + 20, MANGO.z + 20);
+      earth.usePick('rainbow');
+      earth.update(0.016, 1, input());
+      expect(art.rainbow).toBe(false);
+      expect(toastEl.textContent).toMatch(/mango/i);
+    });
   });
 
   it('walks on water', () => {

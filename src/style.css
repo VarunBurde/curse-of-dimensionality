@@ -2168,3 +2168,17 @@ body.island-backdrop #title-screen .title-card {
   .ow-boons .ow-slot { width: 28px; height: 28px; }
   .ow-selected { font-size: 10px; }
 }
+
+/* Earth: every siddhi can be clicked; the always-on ones live in a drawer under the counter */
+.earth-boon-name { font: 700 7px 'JetBrains Mono', monospace; color: #e6ccff; letter-spacing: 0; line-height: 1; }
+.earth-count { pointer-events: auto; cursor: pointer; user-select: none; }
+.earth-count:hover { background: rgba(40, 30, 80, 0.9); }
+.earth-chips { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-height: 46vh; overflow-y: auto;
+  padding: 8px; border-radius: 12px; background: rgba(10, 14, 30, 0.72); pointer-events: auto; }
+.earth-chip { cursor: pointer; padding: 4px 8px; border-radius: 999px; border: 1.5px solid #c07aff; background: rgba(18, 26, 56, 0.9);
+  color: #f1e3ff; font: 700 10px 'JetBrains Mono', monospace; letter-spacing: 0.03em; user-select: none; }
+.earth-chip:hover { background: #c07aff; color: #1a1f3a; }
+.earth-chip:active, .ow-slot[data-power]:active { transform: scale(0.92); }
+.earth-dial { pointer-events: auto; }
+.earth-dial-tick { cursor: pointer; }
+.earth-dial-tick:hover:not(.on) { color: #fff; background: rgba(255, 255, 255, 0.15); }

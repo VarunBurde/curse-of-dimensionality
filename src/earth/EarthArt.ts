@@ -46,6 +46,8 @@ interface Rec {
   ghosts: Ghost[] | null;
   /** 5D: its trail sprites, made on the first 5D entry (living things only). */
   trail: THREE.Sprite[] | null;
+  /** A tree's leafy crown (indices into mats, and their ink hulls): see-through while it would hide the hero. */
+  canopy: { mats: number[]; hulls: THREE.Object3D[]; r: number; /** −1 until first posed */ now: number } | null;
 }
 interface Ghost { g: THREE.Group; mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number; hulls: THREE.Object3D[] }
 interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
@@ -63,7 +65,8 @@ export class EarthArt {
   private k = 1;
   private sa: StaticPose = { sx: 1, sy: 1, sz: 1, ox: 0, oz: 0, opacity: 1 };
   private sb: StaticPose = { sx: 1, sy: 1, sz: 1, ox: 0, oz: 0, opacity: 1 };
-  private heroGlow = glowSprite(0xfff4c0, 14, 0);
+  /** 0D: the hero as a point of light. Kept small: the 0D camera stands only a few steps away. */
+  private heroGlow = glowSprite(0xfff4c0, 2.2, 0);
   private recs = new Map<EarthThing, Rec>();
   private lines: Line[] = [];
   private waters: (THREE.ShaderMaterial & Windy)[] = [];
@@ -123,6 +126,7 @@ export class EarthArt {
       this.waters.push(mat);
     };
     addWater(new THREE.PlaneGeometry(700, 700), buildWaterMaterial({ mode: 'sea', shape: [EARTH_R + 4.4] }), -0.78);
+    this.sea = g.children[g.children.length - 1];
     const R = EARTH_R + 0.9;
     const xs = Math.sqrt(R * R - RIVER.zTo * RIVER.zTo);
     const xn = Math.sqrt(R * R - RIVER.zFrom * RIVER.zFrom);
@@ -310,6 +314,7 @@ export class EarthArt {
   private mango(): THREE.Group {
     const t = new THREE.Group();
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 9, 12), this.m(0x7a5230));
+    trunk.userData.canopy = true; // the whole great tree clears the view, not only its leaves
     trunk.position.y = 4.5;
     t.add(trunk);
     const leaf = [0x3f9a3a, 0x4fae3e, 0x2f8a40, 0x5cb845];
@@ -318,6 +323,7 @@ export class EarthArt {
       const mat = toon(leaf[i % leaf.length]);
       this.rainbowMats.push({ mat, base: leaf[i % leaf.length], arc: false });
       const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat);
+      blob.userData.canopy = true;
       blob.position.set(x, y, z);
       t.add(blob);
     });
@@ -326,6 +332,7 @@ export class EarthArt {
       const a = i * 2.4;
       const f = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), fruit);
       f.scale.y = 1.3;
+      f.userData.canopy = true;
       f.position.set(Math.cos(a) * 5.4, 8.6 + (i % 3) * 0.7, Math.sin(a) * 5.4);
       t.add(f);
     }
@@ -427,6 +434,7 @@ export class EarthArt {
         const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, 3, 8), this.m(0x7a5230));
         trunk.position.y = 1.5;
         const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1), this.m(0x4fae3e));
+        crown.userData.canopy = true;
         crown.position.y = 4.2;
         o.add(trunk, crown);
       }
@@ -464,20 +472,29 @@ export class EarthArt {
     const mats: THREE.Material[] = [];
     const base: { op: number; tr: boolean }[] = [];
     const hulls: THREE.Object3D[] = [];
+    const canopy: Rec['canopy'] = thing.kind === 'tree' ? { mats: [], hulls: [], r: Math.hypot(thing.pos.x, thing.pos.z) < 1 ? 7.5 : 2.6, now: -1 } : null;
     body.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.userData.isOutline) hulls.push(m);
+      if (m.userData.isOutline) {
+        hulls.push(m);
+        if (canopy && m.parent?.userData.canopy) canopy.hulls.push(m);
+      }
       if (!m.isMesh || m.userData.isOutline || Array.isArray(m.material)) return;
+      const was = m.material as THREE.MeshToonMaterial;
       mats.push((m.material = m.material.clone()));
       base.push({ op: m.material.opacity, tr: m.material.transparent });
+      if (canopy && m.userData.canopy) canopy.mats.push(mats.length - 1);
+      // the rainbow body recolours the clone, not the material it was cloned from
+      for (const e of this.rainbowMats) if (e.mat === was) e.mat = m.material as THREE.MeshToonMaterial;
     });
     const blob = alive ? (g.children.find((c) => (c as THREE.Mesh).geometry === this.blobGeo) as THREE.Mesh) : null;
-    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, hulls, pa: newPose(), pb: newPose(), blob, ghosts: null, trail: null });
+    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, idx, mats, base, op: 1, hulls, pa: newPose(), pb: newPose(), blob, ghosts: null, trail: null, canopy });
   }
 
   // ───────────── per frame ─────────────
 
   update(dt: number, elapsed: number, things: EarthThing[], hero: P, rule: Rule): void {
+    this.dt = dt;
     for (const w of this.waters) w.update(elapsed, 0);
     this.grass?.update(elapsed, 0);
     this.poseStatics(hero, rule, elapsed);
@@ -518,6 +535,9 @@ export class EarthArt {
     s.scale.set(lerp(a.sx, b.sx, k), lerp(a.sy, b.sy, k), lerp(a.sz, b.sz, k));
     s.position.set(lerp(a.ox * (1 - a.sx), b.ox * (1 - b.sx), k), 0, lerp(a.oz * (1 - a.sz), b.oz * (1 - b.sz), k));
     const gk = (this.from.dim === 0 ? 1 - k : 0) + (this.to.dim === 0 ? k : 0);
+    // hide the sea in 0D, and give back only what this hid (11D's fade hides it on its own)
+    if (this.sea && gk >= 0.5 && !this.seaHidden && this.sea.visible) { this.sea.visible = false; this.seaHidden = true; }
+    else if (this.sea && gk < 0.5 && this.seaHidden) { this.sea.visible = true; this.seaHidden = false; }
     this.heroGlow.visible = gk > 0.01;
     this.heroGlow.position.set(hero.x, 0.8, hero.z);
     (this.heroGlow.material as THREE.SpriteMaterial).opacity = gk;
@@ -677,6 +697,38 @@ export class EarthArt {
     this.points = d === 11;
   }
 
+  private dt = 0;
+  /** The open sea: a 700 m plane that would shrink into a pale slab around a 0D point, so 0D hides it. */
+  private sea: THREE.Object3D | null = null;
+  private seaHidden = false;
+
+  /**
+   * The follow camera sits up and south of the hero. A crown that stands on that line of sight
+   * (beside the hero or a few steps south) turns see-through, so a tree never swallows the view.
+   */
+  private clearView(r: Rec, c: NonNullable<Rec['canopy']>, thing: EarthThing, hero: P): void {
+    let want = 1;
+    if (this.to?.camera === 'follow') {
+      const dz = thing.pos.z - hero.z;
+      const d = Math.hypot(thing.pos.x - hero.x, dz - Math.max(0, Math.min(9, dz)));
+      if (d < c.r) want = 0.2;
+    }
+    const was = c.now;
+    // the first frame starts where it should be; after that it eases, and lands exactly
+    c.now = was < 0 ? want : c.now + (want - c.now) * Math.min(1, this.dt * 6);
+    if (Math.abs(c.now - want) < 0.01) c.now = want;
+    if (was === c.now && c.now === 1) return;
+    const o = r.op * c.now;
+    for (let i = 0; i < c.hulls.length; i++) c.hulls[i].visible = o > 0.99;
+    for (let i = 0; i < c.mats.length; i++) {
+      const m = r.mats[c.mats[i]];
+      const b = r.base[c.mats[i]];
+      m.opacity = b.op * o;
+      const tr = b.tr || o < 1;
+      if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; }
+    }
+  }
+
   private setOpacity(r: { mats: THREE.Material[]; base: { op: number; tr: boolean }[]; op: number; hulls: THREE.Object3D[] }, o: number): void {
     if (Math.abs(r.op - o) < 0.005) return;
     r.op = o;
@@ -702,6 +754,7 @@ export class EarthArt {
       g.visible = u < 0.5 ? a.visible : b.visible;
       this.setOpacity(r, a.opacity + (b.opacity - a.opacity) * u);
     } else g.position.set(thing.pos.x, r.y0, thing.pos.z);
+    if (r.canopy) this.clearView(r, r.canopy, thing, hero);
     body.position.set(0, 0, 0);
     body.rotation.set(0, 0, 0);
     body.scale.set(1, 1, 1);
