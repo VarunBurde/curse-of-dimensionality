@@ -480,7 +480,7 @@ export class EarthArt {
       }
       const lr = this.recs.get(l.thing);
       const rise = Math.min(1, l.t * 4) * 0.3 + l.t * 0.15;
-      if (lr) l.sprite.position.set(lr.g.position.x, lr.g.position.y + (l.h + rise) * lr.g.scale.x, lr.g.position.z);
+      if (lr) l.sprite.position.set(lr.g.position.x, (lr.g.position.y - lr.y0) + (l.h + rise) * lr.g.scale.x, lr.g.position.z);
       else l.sprite.position.set(l.thing.pos.x, l.h + rise, l.thing.pos.z);
       (l.sprite.material as THREE.SpriteMaterial).opacity = Math.min(1, (LINE_SECONDS - l.t) * 2.5);
     }

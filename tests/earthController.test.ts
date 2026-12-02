@@ -7,7 +7,7 @@ import kitSource from '../src/siddhi/SiddhiKit.ts?raw';
 import { HERO_START, HOUSES, RIVER, SOLIDS, SPAWNS, STALLS } from '../src/earth/EarthMap';
 import type { EarthThing } from '../src/earth/EarthThing';
 import { ABILITIES } from '../src/overworld/OverworldRules';
-import { rule4D, rule6D } from '../src/earth/dims';
+import { rule4D, rule6D, ruleFor } from '../src/earth/dims';
 import { BOONS } from '../src/overworld/Villagers';
 
 // node has no DOM: every element is a do-nothing stand-in, every canvas call a no-op
@@ -438,42 +438,48 @@ describe('Earth controller', () => {
       const { kit } = inner(earth);
       const body = kit.body as unknown as { vel: THREE.Vector2 };
       kit.body.pos.set(SOLIDS[0].x, SOLIDS[0].z);
-      body.vel.set(5.6, 0);
-      earth.update(1 / 60, 1, held([]));
-      expect(body.vel.length()).toBeLessThanOrEqual(2.8 + 1e-6);
-      expect(body.vel.length()).toBeGreaterThan(1); // clamped, not zeroed
+      body.vel.set(4, 0);
+      earth.update(1 / 60, 1, held(['KeyD']));
+      expect(body.vel.length()).toBeCloseTo(2.8, 3); // halving 4 would give 2
     });
 
-    it('a revert zeroes the hero velocity', () => {
+    it('a revert puts the hero back and zeroes his velocity', () => {
       const { earth } = make();
       earth.enter();
       earth.setDim(1);
       const { kit, things } = inner(earth);
+      const body = kit.body as unknown as { pos: THREE.Vector2; vel: THREE.Vector2 };
       const t = things[0];
-      t.pos.x = kit.body.pos.x + 3;
+      for (const o of things) o.pos.x = 500;
+      t.pos.x = 20;
       t.pos.z = HERO_START.z;
-      for (const o of things) if (o !== t) o.pos.x = 500;
-      let hit = false;
-      for (let i = 0; i < 180 && !hit; i++) {
-        earth.update(1 / 60, 1 + i / 60, held(['KeyD']));
-        if (kit.body.pos.x > t.pos.x - t.radius - 0.5) hit = true;
-      }
-      earth.update(1 / 60, 5, held(['KeyD']));
-      expect((kit.body as unknown as { vel: THREE.Vector2 }).vel.length()).toBe(0);
+      const rule = ruleFor(1);
+      const mb = { size: 'normal', hopT: -1, flyT: -1, diveT: -1, sitting: false, farsight: false, speed: 0 } as const;
+      const rc = { things, hero: { x: 0, z: 0 }, now: 0, toast: () => undefined, fire: () => undefined };
+      const edge = t.pos.x - t.radius - 0.4 - 0.02; // just outside the blocked zone
+      body.pos.set(edge, HERO_START.z);
+      body.vel.set(5.6, 0);
+      expect(rule.allowed(edge, HERO_START.z, mb, rc)).toBe(true);
+      expect(rule.allowed(edge + 5.6 / 60, HERO_START.z, mb, rc)).toBe(false); // the step he would take
+      earth.update(1 / 60, 1, held(['KeyD']));
+      expect(body.pos.x).toBeCloseTo(edge, 5);
+      expect(body.vel.length()).toBe(0);
     });
 
-    it('a speech line follows its thing under the 1D look', () => {
+    it.each([3, 1] as const)('a speech line follows its thing, at the 3D height, in %iD', (dim) => {
       const { earth } = make();
       earth.enter();
-      earth.setDim(1);
-      const t = inner(earth).things.find((x) => x.kind === 'cow')!;
-      t.line = 'Moo';
-      const art = inner(earth).art as unknown as { showLine(t: EarthThing): void; lines: { sprite: THREE.Sprite }[]; recs: Map<EarthThing, { g: THREE.Group }> };
+      earth.setDim(dim);
+      const t = inner(earth).things.find((x) => x.kind === 'bird')!; // y0 is 1.1: the line must not inherit it
+      t.line = 'Tweet';
+      const art = inner(earth).art as unknown as { showLine(t: EarthThing): void; lines: { sprite: THREE.Sprite; h: number; t: number }[]; recs: Map<EarthThing, { g: THREE.Group }> };
       art.showLine(t);
       pose(earth, 0.7);
       const g = art.recs.get(t)!.g;
-      expect(art.lines[0].sprite.position.x).toBeCloseTo(g.position.x, 5);
-      expect(art.lines[0].sprite.position.z).toBeCloseTo(g.position.z, 5);
+      const l = art.lines[0];
+      expect(l.sprite.position.y).toBeCloseTo(l.h + Math.min(1, l.t * 4) * 0.3 + l.t * 0.15, 5);
+      expect(l.sprite.position.x).toBeCloseTo(g.position.x, 5);
+      expect(l.sprite.position.z).toBeCloseTo(g.position.z, 5);
     });
   });
 });
