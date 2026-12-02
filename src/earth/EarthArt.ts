@@ -1,0 +1,599 @@
+import * as THREE from 'three';
+import { addOutline, buildGrass, buildTerrain, buildWaterMaterial, getGlowTexture, glowSprite, toon, type Windy } from '../overworld/IslandArt';
+import { EARTH_R, LANDMARKS, RIVER, SOLIDS, WALLS, isWater } from './EarthMap';
+import type { EarthThing, ThingKind } from './EarthThing';
+import { Ice, Pot } from './things/objects';
+
+/** The village of Earth in the island's toon style: ground, river, buildings, one small figure per thing, and the procedural playback of each reaction. */
+
+const ANIM_D = 1.6; // matches EarthThing's animation length
+const LINE_SECONDS = 2.5;
+const PEOPLE: Partial<Record<ThingKind, { robe: number; hair: number; s: number }>> = {
+  tara: { robe: 0xe0457a, hair: 0x1a1010, s: 1 },
+  child: { robe: 0xf2c14e, hair: 0x2a1a12, s: 0.62 },
+  villager: { robe: 0x4aa3a0, hair: 0x2a1a12, s: 1 },
+  potter: { robe: 0xb8643a, hair: 0x3a2a20, s: 1 },
+  priest: { robe: 0xf4efe0, hair: 0xe8e8e8, s: 1.05 },
+  fisherman: { robe: 0x3f6fb5, hair: 0x2a1a12, s: 1 },
+};
+const ROBES = [0x4aa3a0, 0xc9573f, 0x8a6fc2, 0x5f9e45];
+const LINE_Y: Partial<Record<ThingKind, number>> = { tree: 16, kite: 6, bird: 1.6, cow: 2, goat: 1.6, dog: 1.3, child: 1.8, boat: 2.4 };
+const HOUSES: [number, number][] = [[-52, 12], [-54, -8], [52, -14], [54, 6], [-14, -54], [22, -52], [-48, 28], [46, 26]];
+const PATHS: [number, number, number, number][] = [[0, 0, 26, 0], [0, 0, 0, -28], [0, 0, 4, 37], [0, 0, -24, 2], [0, 0, -34, -32]];
+
+interface Rec {
+  g: THREE.Group;
+  body: THREE.Group;
+  glow: THREE.Sprite;
+  ring: THREE.Mesh;
+  y0: number;
+  phase: number;
+  heading: number;
+}
+interface Line { sprite: THREE.Sprite; thing: EarthThing; t: number; h: number }
+
+const smooth = (u: number): number => u * u * (3 - 2 * u);
+
+export class EarthArt {
+  private group = new THREE.Group();
+  private recs = new Map<EarthThing, Rec>();
+  private lines: Line[] = [];
+  private waters: (THREE.ShaderMaterial & Windy)[] = [];
+  private grass: (THREE.InstancedMesh & Windy) | null = null;
+  private rainbow = false;
+  private rainbowMats: { mat: THREE.MeshToonMaterial | THREE.MeshBasicMaterial; base: number; arc: boolean }[] = [];
+  private arch = new THREE.Group();
+  private mats = new Map<number, THREE.MeshToonMaterial>();
+  private blobMat = new THREE.MeshBasicMaterial({ color: 0x0b2a10, transparent: true, opacity: 0.28, depthWrite: false });
+  private blobGeo = new THREE.CircleGeometry(0.5, 14);
+  private ringGeo = new THREE.RingGeometry(0.9, 1, 32);
+
+  constructor(private root: THREE.Object3D) {}
+
+  private m(color: number): THREE.MeshToonMaterial {
+    let x = this.mats.get(color);
+    if (!x) this.mats.set(color, (x = toon(color)));
+    return x;
+  }
+
+  private box(w: number, h: number, d: number, color: number, x: number, y: number, z: number, parent: THREE.Object3D = this.group): THREE.Mesh {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.m(color));
+    b.position.set(x, y, z);
+    parent.add(b);
+    return b;
+  }
+
+  build(things: EarthThing[]): void {
+    const g = this.group;
+    this.root.add(g);
+    g.add(new THREE.HemisphereLight(0xcfe8ff, 0x6a8a4a, 1.1));
+    const sun = new THREE.DirectionalLight(0xfff1d0, 1.6);
+    sun.position.set(30, 50, 20);
+    g.add(sun);
+
+    // outlined village first, so the ground, water and grass stay un-inked
+    this.buildVillage();
+    this.buildRainbowArch();
+    addOutline(g, 0.035);
+
+    // ground, sea and river
+    g.add(buildTerrain({ radius: EARTH_R, paths: PATHS, waterDistance: (x, z) => (isWater(x, z) ? 0 : z < RIVER.zFrom ? RIVER.zFrom - z : z - RIVER.zTo) }));
+    const addWater = (geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial & Windy, y: number): void => {
+      geo.rotateX(-Math.PI / 2);
+      const w = new THREE.Mesh(geo, mat);
+      w.position.y = y;
+      g.add(w);
+      this.waters.push(mat);
+    };
+    addWater(new THREE.PlaneGeometry(700, 700), buildWaterMaterial({ mode: 'sea', shape: [EARTH_R + 4.4] }), -0.78);
+    const R = EARTH_R + 0.9;
+    const xs = Math.sqrt(R * R - RIVER.zTo * RIVER.zTo);
+    const xn = Math.sqrt(R * R - RIVER.zFrom * RIVER.zFrom);
+    const shape = new THREE.Shape();
+    // shape y is -z once rotated flat
+    shape.moveTo(-xs, -RIVER.zTo);
+    shape.lineTo(xs, -RIVER.zTo);
+    shape.lineTo(xn, -RIVER.zFrom);
+    shape.lineTo(-xn, -RIVER.zFrom);
+    addWater(new THREE.ShapeGeometry(shape), buildWaterMaterial({ mode: 'river', shape: [RIVER.zFrom, RIVER.zTo, 1e4, 1e4, 0] }), 0.04);
+
+    // swaying grass, away from paths, river and the tree
+    this.grass = buildGrass(30000, () => {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * (EARTH_R - 1);
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      if (isWater(x, z) || Math.hypot(x, z) < 3.5) return null;
+      for (const [x0, z0, x1, z1] of PATHS) {
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz)));
+        if (Math.hypot(x - (x0 + dx * t), z - (z0 + dz * t)) < 1.15) return null;
+      }
+      return [x, z];
+    });
+    g.add(this.grass);
+
+    for (const t of things) this.addThing(t);
+  }
+
+  private buildVillage(): void {
+    const g = this.group;
+    // walls (market lane and temple court)
+    for (const w of WALLS) {
+      const len = Math.hypot(w.x1 - w.x0, w.z1 - w.z0);
+      const b = this.box(len, 2.4, 0.5, 0xe8d9b0, (w.x0 + w.x1) / 2, 1.2, (w.z0 + w.z1) / 2);
+      b.rotation.y = -Math.atan2(w.z1 - w.z0, w.x1 - w.x0);
+      this.box(len + 0.2, 0.25, 0.7, 0xc9573f, (w.x0 + w.x1) / 2, 2.5, (w.z0 + w.z1) / 2).rotation.y = b.rotation.y;
+    }
+    // pillars on every wall corner
+    for (const s of SOLIDS) {
+      if (Math.abs(s.x) <= 10 && s.z < -26 && s.z > -38) this.box(0.9, 3.4, 0.9, 0xf0e2bd, s.x, 1.7, s.z);
+      else if (s.x >= 30 && s.x <= 40) this.box(0.7, 3, 0.7, 0x8a5a2a, s.x, 1.5, s.z);
+    }
+    // market: striped awning over the lane, stalls with cloth canopies
+    this.box(10.8, 0.2, 12.8, 0xd94f3a, 35, 3.2, 0);
+    const stall = (x: number, z: number, cloth: number): void => {
+      this.box(2.4, 0.9, 1.2, 0x8a5a2a, x, 0.45, z);
+      this.box(2.8, 0.15, 1.6, cloth, x, 2, z);
+      for (const sx of [-1.2, 1.2]) this.box(0.12, 2, 0.12, 0x6a4a22, x + sx, 1, z);
+      this.box(0.6, 0.3, 0.4, 0xf0a030, x - 0.6, 1.05, z);
+      this.box(0.6, 0.3, 0.4, 0xd94f3a, x + 0.5, 1.05, z);
+    };
+    stall(26, -3, 0xf2c14e);
+    stall(33, -3, 0x4aa3a0);
+    stall(37, 3, 0xe0457a);
+    stall(33, 3, 0x8a6fc2);
+    // temple: plinth, sanctum, stacked shikhara spire and steps
+    const T = LANDMARKS[2].at;
+    this.box(13.4, 0.5, 9.4, 0xcfc6ad, T.x, 0.25, T.z);
+    this.box(6, 4, 5, 0xf0e2bd, T.x, 2.5, T.z - 1.5);
+    for (let i = 0; i < 4; i++) this.box(5 - i * 1.1, 1.1, 4.2 - i * 0.9, i % 2 ? 0xf0e2bd : 0xe39a3a, T.x, 5.6 + i * 1.05, T.z - 1.5);
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.2, 8), toon(0xffcf4a, { emissive: 0xc08a10, emissiveIntensity: 0.4 }));
+    finial.position.set(T.x, 10.5, T.z - 1.5);
+    g.add(finial);
+    for (let i = 0; i < 3; i++) this.box(5 - i * 0.6, 0.25, 1, 0xcfc6ad, T.x, 0.6 + i * 0.25, T.z + 5.4 - i * 0.55);
+    // ghat: steps down to the river
+    const G = LANDMARKS[3].at;
+    for (let i = 0; i < 4; i++) this.box(9, 0.2 + (3 - i) * 0.16, 1.4, 0xc9bfa5, G.x, (0.2 + (3 - i) * 0.16) / 2, RIVER.zFrom - 5.6 + i * 1.4);
+    // hill with its boulders (they are things)
+    const H = LANDMARKS[5].at;
+    const hill = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 10, 0.9, 20), this.m(0x7fae4a));
+    hill.position.set(H.x, 0.1, H.z);
+    g.add(hill);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 0.8, 16), this.m(0x93be58));
+    top.position.set(H.x, 0.7, H.z);
+    g.add(top);
+    // round mud-and-thatch houses on the outskirts
+    HOUSES.forEach(([x, z], i) => {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 2.4, 14), this.m(i % 2 ? 0xd9b98a : 0xe8cfa0));
+      body.position.set(x, 1.2, z);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.4, 14), this.m(0xb0803c));
+      roof.position.set(x, 3.6, z);
+      this.box(0.9, 1.5, 0.2, 0x6a4a22, x, 0.75, z + 2.55);
+      g.add(body, roof);
+    });
+  }
+
+  private buildRainbowArch(): void {
+    const cols = [0xff4a4a, 0xff9a3a, 0xffe14a, 0x5fd05a, 0x4aa8ff, 0x8a5aff];
+    cols.forEach((c, i) => {
+      const mat = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.65, depthWrite: false });
+      const band = new THREE.Mesh(new THREE.TorusGeometry(20 + i * 0.9, 0.45, 6, 48, Math.PI), mat);
+      this.arch.add(band);
+      this.rainbowMats.push({ mat, base: c, arc: true });
+    });
+    this.arch.position.set(0, -1, -8);
+    this.arch.visible = false;
+    this.group.add(this.arch);
+  }
+
+  // ───────────── figures ─────────────
+
+  private person(kind: ThingKind, idx: number): THREE.Group {
+    const spec = PEOPLE[kind]!;
+    const robe = kind === 'villager' ? ROBES[idx % ROBES.length] : spec.robe;
+    const p = new THREE.Group();
+    const skin = this.m(0xd29a6a);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.36, 0.95, 10), this.m(robe));
+    body.position.y = 0.48;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 10), skin);
+    head.position.y = 1.2;
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.285, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), this.m(spec.hair));
+    hair.position.y = 1.23;
+    hair.rotation.x = -0.3;
+    const eyeMat = this.eyeMat();
+    for (const x of [-0.09, 0.09]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), eyeMat);
+      e.position.set(x, 1.19, 0.24);
+      e.userData.noOutline = true;
+      p.add(e);
+    }
+    p.add(body, head, hair);
+    if (kind === 'fisherman') {
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.3, 12), this.m(0xe0c070));
+      hat.position.y = 1.5;
+      p.add(hat);
+    } else if (kind === 'tara') {
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), this.m(spec.hair));
+      bun.position.set(0, 1.5, -0.1);
+      p.add(bun);
+      for (const s of [-1, 1]) this.box(0.16, 0.7, 0.2, 0xffd24a, s * 0.34, 0.62, 0, p);
+    } else if (kind === 'priest') {
+      this.box(0.5, 0.12, 0.3, 0xe39a3a, 0, 0.85, 0.25, p).rotation.z = -0.5;
+    } else if (kind === 'potter') {
+      const pot = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), this.m(0xc9573f));
+      pot.position.set(0.4, 0.5, 0.2);
+      p.add(pot);
+    }
+    p.scale.setScalar(spec.s);
+    return p;
+  }
+
+  private eyeMatCache: THREE.MeshBasicMaterial | null = null;
+  private eyeMat(): THREE.MeshBasicMaterial {
+    return (this.eyeMatCache ??= new THREE.MeshBasicMaterial({ color: 0x1a1208 }));
+  }
+
+  private animal(kind: ThingKind): THREE.Group {
+    const a = new THREE.Group();
+    const spec = { cow: [0xf4f0e6, 1.3, 0.7, 0.55], goat: [0xcfc6b0, 0.8, 0.45, 0.4], dog: [0xc99a5a, 0.6, 0.3, 0.28] }[kind as 'cow' | 'goat' | 'dog'];
+    if (kind === 'bird') {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.m(0x4a8fe0));
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 6), this.m(0xf0a030));
+      beak.rotation.x = Math.PI / 2;
+      beak.position.z = 0.26;
+      b.scale.z = 1.3;
+      const tail = this.box(0.16, 0.05, 0.3, 0x2f6fb8, 0, 0, -0.3, a);
+      tail.rotation.x = 0.3;
+      a.add(b, beak);
+      a.position.y = 0;
+      return a;
+    }
+    const [c, L, H, W] = spec;
+    this.box(L, H * 0.8, W, c, 0, H * 0.5 + 0.35, 0, a);
+    if (kind === 'cow') {
+      this.box(0.5, 0.35, 0.56, 0x6a4a30, -0.1, H * 0.5 + 0.55, 0, a);
+      for (const s of [-1, 1]) {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, 6), this.m(0xf0e2bd));
+        horn.position.set(L / 2 + 0.2, H + 0.75, s * 0.2);
+        a.add(horn);
+      }
+    }
+    const head = this.box(H * 0.55, H * 0.5, W * 0.7, kind === 'cow' ? 0xe8e2d4 : c, L / 2 + 0.15, H * 0.5 + 0.55, 0, a);
+    head.rotation.z = -0.2;
+    for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.12, 0.4, 0.12, kind === 'dog' ? 0x8a5a2a : 0x4a3a30, lx * L * 0.35, 0.2, lz * W * 0.32, a);
+    if (kind === 'dog') this.box(0.3, 0.08, 0.08, 0x8a5a2a, -L / 2 - 0.1, 0.9 * H + 0.3, 0, a).rotation.z = 0.7;
+    return a;
+  }
+
+  private mango(): THREE.Group {
+    const t = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 9, 12), this.m(0x7a5230));
+    trunk.position.y = 4.5;
+    t.add(trunk);
+    const leaf = [0x3f9a3a, 0x4fae3e, 0x2f8a40, 0x5cb845];
+    const spots: [number, number, number, number][] = [[0, 12, 0, 6.5], [-5, 10.5, 2, 5], [5, 10.5, -2, 5], [1, 10, 5, 4.6], [-2, 10, -5, 4.6]];
+    spots.forEach(([x, y, z, r], i) => {
+      const mat = toon(leaf[i % leaf.length]);
+      this.rainbowMats.push({ mat, base: leaf[i % leaf.length], arc: false });
+      const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat);
+      blob.position.set(x, y, z);
+      t.add(blob);
+    });
+    const fruit = this.m(0xf0a030);
+    for (let i = 0; i < 12; i++) {
+      const a = i * 2.4;
+      const f = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), fruit);
+      f.scale.y = 1.3;
+      f.position.set(Math.cos(a) * 5.4, 8.6 + (i % 3) * 0.7, Math.sin(a) * 5.4);
+      t.add(f);
+    }
+    return t;
+  }
+
+  private figure(thing: EarthThing, idx: number): THREE.Group {
+    const k = thing.kind;
+    if (PEOPLE[k]) return this.person(k, idx);
+    if (k === 'cow' || k === 'goat' || k === 'dog' || k === 'bird') return this.animal(k);
+    const o = new THREE.Group();
+    switch (k) {
+      case 'pot': {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), this.m(0xc9573f));
+        b.position.y = 0.4;
+        b.scale.y = 0.9;
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.25, 10), this.m(0xb0472f));
+        neck.position.y = 0.85;
+        o.add(b, neck);
+        break;
+      }
+      case 'bell': {
+        this.box(0.2, 2.2, 0.2, 0x6a4a22, -0.8, 1.1, 0, o);
+        this.box(0.2, 2.2, 0.2, 0x6a4a22, 0.8, 1.1, 0, o);
+        this.box(1.8, 0.18, 0.2, 0x6a4a22, 0, 2.2, 0, o);
+        const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.5, 0.7, 12), toon(0xe6b030, { emissive: 0x8a6010, emissiveIntensity: 0.3 }));
+        bell.position.y = 1.7;
+        o.add(bell);
+        break;
+      }
+      case 'lamp': {
+        this.box(0.14, 1.8, 0.14, 0x4a3a30, 0, 0.9, 0, o);
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), toon(0xffe9a0, { emissive: 0xffb020, emissiveIntensity: 0.6 }));
+        orb.position.y = 1.95;
+        o.add(orb);
+        break;
+      }
+      case 'boat': {
+        const hull = this.box(2.6, 0.4, 1, 0x8a5a2a, 0, 0.15, 0, o);
+        hull.scale.set(1, 1, 1);
+        this.box(0.1, 1.6, 0.1, 0x6a4a22, 0, 1, 0, o);
+        this.box(0.05, 1.1, 0.8, 0xf4efe0, 0.05, 1.1, 0, o);
+        break;
+      }
+      case 'ice': {
+        const b = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), toon(0xbfe8ff, { emissive: 0x5aa0d0, emissiveIntensity: 0.35 }));
+        b.position.y = 0.9;
+        o.add(b);
+        break;
+      }
+      case 'boulder': {
+        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 0), this.m(0x9d988f));
+        b.position.y = 0.9;
+        b.scale.y = 0.75;
+        o.add(b);
+        break;
+      }
+      case 'well': {
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.3, 1, 14, 1, true), toon(0xb8b0a0, { side: THREE.DoubleSide }));
+        ring.position.y = 0.5;
+        const water = new THREE.Mesh(new THREE.CircleGeometry(1.15, 14), new THREE.MeshBasicMaterial({ color: 0x1f6fc9 }));
+        water.rotation.x = -Math.PI / 2;
+        water.position.y = 0.6;
+        water.userData.noOutline = true;
+        o.add(ring, water);
+        this.box(0.15, 2.2, 0.15, 0x6a4a22, -1.1, 1.1, 0, o);
+        this.box(0.15, 2.2, 0.15, 0x6a4a22, 1.1, 1.1, 0, o);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.8, 0.9, 4), this.m(0xb0803c));
+        roof.position.y = 2.6;
+        roof.rotation.y = Math.PI / 4;
+        o.add(roof);
+        break;
+      }
+      case 'kite': {
+        const k2 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.1), toon(0xe0457a, { side: THREE.DoubleSide }));
+        k2.position.y = 4;
+        k2.rotation.z = Math.PI / 4;
+        const tail = this.box(0.05, 1.2, 0.05, 0xf2c14e, 0, 3.0, 0, o);
+        o.add(k2);
+        tail.rotation.z = 0.2;
+        break;
+      }
+      case 'flower': {
+        this.box(0.06, 0.6, 0.06, 0x3f9a3a, 0, 0.3, 0, o);
+        const col = [0xff6aa8, 0xffd24a, 0xffffff, 0xb07aff][idx % 4];
+        for (let i = 0; i < 5; i++) {
+          const pt = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), this.m(col));
+          pt.position.set(Math.cos(i * 1.256) * 0.18, 0.65, Math.sin(i * 1.256) * 0.18);
+          o.add(pt);
+        }
+        const c = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), this.m(0xf0a030));
+        c.position.y = 0.67;
+        o.add(c);
+        break;
+      }
+      default: {
+        // tree: the one at the centre is the great mango
+        if (Math.hypot(thing.pos.x, thing.pos.z) < 1) return this.mango();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, 3, 8), this.m(0x7a5230));
+        trunk.position.y = 1.5;
+        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1), this.m(0x4fae3e));
+        crown.position.y = 4.2;
+        o.add(trunk, crown);
+      }
+    }
+    return o;
+  }
+
+  private addThing(thing: EarthThing): void {
+    const idx = this.recs.size;
+    const g = new THREE.Group();
+    const body = new THREE.Group();
+    const fig = this.figure(thing, idx);
+    body.add(fig);
+    addOutline(body, 0.025);
+    g.add(body);
+    const alive = PEOPLE[thing.kind] || ['cow', 'goat', 'dog'].includes(thing.kind);
+    if (alive) {
+      const blob = new THREE.Mesh(this.blobGeo, this.blobMat);
+      blob.rotation.x = -Math.PI / 2;
+      blob.position.y = 0.03;
+      blob.scale.setScalar(1 + thing.radius);
+      g.add(blob);
+    }
+    const glow = glowSprite(0xffe9a0, 3, 0);
+    glow.position.y = 1.2;
+    glow.visible = false;
+    const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.15;
+    ring.visible = false;
+    g.add(glow, ring);
+    const y0 = thing.kind === 'bird' ? 1.1 : thing.kind === 'boat' ? -0.12 : 0;
+    g.position.set(thing.pos.x, y0, thing.pos.z);
+    this.group.add(g);
+    this.recs.set(thing, { g, body, glow, ring, y0, phase: idx * 1.7, heading: idx * 2.4, });
+  }
+
+  // ───────────── per frame ─────────────
+
+  update(dt: number, elapsed: number, things: EarthThing[]): void {
+    for (const w of this.waters) w.update(elapsed, 0);
+    this.grass?.update(elapsed, 0);
+    for (const thing of things) {
+      const r = this.recs.get(thing);
+      if (r) this.pose(r, thing, elapsed);
+    }
+    if (this.rainbow) {
+      for (let i = 0; i < this.rainbowMats.length; i++) {
+        const e = this.rainbowMats[i];
+        e.mat.color.setHSL((elapsed * 0.15 + i * 0.12) % 1, 0.7, e.arc ? 0.55 : 0.5);
+      }
+    }
+    for (let i = this.lines.length - 1; i >= 0; i--) {
+      const l = this.lines[i];
+      l.t += dt;
+      if (l.t >= LINE_SECONDS) {
+        this.removeLine(i);
+        continue;
+      }
+      l.sprite.position.set(l.thing.pos.x, l.h + Math.min(1, l.t * 4) * 0.3 + l.t * 0.15, l.thing.pos.z);
+      (l.sprite.material as THREE.SpriteMaterial).opacity = Math.min(1, (LINE_SECONDS - l.t) * 2.5);
+    }
+  }
+
+  private pose(r: Rec, thing: EarthThing, elapsed: number): void {
+    const { g, body, glow, ring } = r;
+    const k = thing.kind;
+    g.position.set(thing.pos.x, r.y0, thing.pos.z);
+    body.position.set(0, 0, 0);
+    body.rotation.set(0, 0, 0);
+    body.scale.set(1, 1, 1);
+    glow.visible = false;
+    ring.visible = false;
+    // idle life
+    if (k === 'bird') body.position.y = Math.sin(elapsed * 6 + r.phase) * 0.05;
+    else if (k === 'boat') body.rotation.z = Math.sin(elapsed * 1.4 + r.phase) * 0.05;
+    else if (k === 'kite') body.rotation.z = Math.sin(elapsed * 1.8 + r.phase) * 0.12;
+    else if (PEOPLE[k] || k === 'cow' || k === 'goat' || k === 'dog') body.position.y = Math.abs(Math.sin(elapsed * 1.5 + r.phase)) * 0.02;
+    // persistent states
+    if (thing instanceof Ice && thing.melted) body.scale.set(1.5, 0.1, 1.5);
+    if (thing instanceof Pot && thing.broken) {
+      body.scale.set(1.1, 0.35, 1.1);
+      body.rotation.z = 0.4;
+    }
+    const a = thing.anim;
+    if (!a) return;
+    const t = thing.animT;
+    const u = Math.min(1, t / ANIM_D);
+    const pulse = Math.sin(Math.PI * u);
+    const env = Math.min(1, u * 5, (1 - u) * 5);
+    const gm = glow.material as THREE.SpriteMaterial;
+    switch (a) {
+      case 'hop': body.position.y += Math.abs(Math.sin(t * 9)) * 0.5 * (1 - u); break;
+      case 'spin': body.rotation.y = smooth(u) * Math.PI * 4; break;
+      case 'sit': body.scale.y = 1 - 0.35 * env; break;
+      case 'run':
+        body.position.x = Math.cos(r.heading) * pulse * 3;
+        body.position.z = Math.sin(r.heading) * pulse * 3;
+        body.rotation.y = Math.PI / 2 - r.heading;
+        body.position.y += Math.abs(Math.sin(t * 14)) * 0.15;
+        break;
+      case 'follow': body.position.y += Math.abs(Math.sin(t * 8)) * 0.12; break;
+      case 'look': body.rotation.y = Math.sin(u * Math.PI * 2) * 0.9 * env; break;
+      case 'glow':
+        glow.visible = true;
+        gm.color.setHex(0xffe9a0);
+        gm.opacity = 0.9 * pulse;
+        glow.scale.setScalar(3 + pulse);
+        break;
+      case 'light':
+        glow.visible = true;
+        gm.color.setHex(0xffc040);
+        gm.opacity = 1 * env;
+        glow.position.y = k === 'lamp' ? 1.95 : 1.2;
+        glow.scale.setScalar(6 + Math.sin(t * 20) * 0.4);
+        break;
+      case 'ring':
+        body.rotation.z = Math.sin(t * 18) * 0.35 * (1 - u);
+        ring.visible = true;
+        ring.scale.setScalar(0.5 + u * 5);
+        (ring.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - u);
+        break;
+      case 'melt': body.scale.set(1 + 0.5 * smooth(u), 1 - 0.9 * smooth(u), 1 + 0.5 * smooth(u)); break;
+      case 'bloom':
+        body.scale.setScalar(1 + 0.6 * pulse);
+        glow.visible = true;
+        gm.color.setHex(0xff9ac8);
+        gm.opacity = 0.8 * pulse;
+        glow.position.y = 0.7;
+        glow.scale.setScalar(2.2);
+        break;
+      case 'scatter':
+        if (k === 'bird') {
+          body.position.y += pulse * 5;
+          body.position.x = Math.cos(r.heading) * pulse * 4;
+          body.position.z = Math.sin(r.heading) * pulse * 4;
+          body.rotation.y = Math.PI / 2 - r.heading;
+        } else body.scale.setScalar(1 - 0.6 * pulse);
+        break;
+      case 'float': body.position.y += pulse * 1.5 + Math.sin(t * 5) * 0.1 * pulse; break;
+      case 'mend': body.scale.setScalar(Math.min(1, 0.2 + u * 1.2) + Math.sin(u * Math.PI) * 0.1); break;
+    }
+  }
+
+  // ───────────── text lines ─────────────
+
+  showLine(thing: EarthThing): void {
+    if (!thing.line) return;
+    for (let i = this.lines.length - 1; i >= 0; i--) if (this.lines[i].thing === thing) this.removeLine(i);
+    const c = document.createElement('canvas');
+    c.width = 768;
+    c.height = 128;
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'rgba(8,10,20,0.62)';
+    g.beginPath();
+    g.roundRect(8, 16, 752, 96, 30);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    let px = 40;
+    g.font = `600 ${px}px "Space Grotesk", sans-serif`;
+    while (px > 18 && g.measureText(thing.line).width > 700) g.font = `600 ${--px}px "Space Grotesk", sans-serif`;
+    g.fillText(thing.line, 384, 66);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
+    sprite.scale.set(6, 1, 1);
+    sprite.renderOrder = 10;
+    const h = (LINE_Y[thing.kind] ?? 2.6) + 0.6;
+    sprite.position.set(thing.pos.x, h, thing.pos.z);
+    this.group.add(sprite);
+    this.lines.push({ sprite, thing, t: 0, h });
+  }
+
+  private removeLine(i: number): void {
+    const l = this.lines[i];
+    this.group.remove(l.sprite);
+    (l.sprite.material as THREE.SpriteMaterial).map?.dispose();
+    l.sprite.material.dispose();
+    this.lines.splice(i, 1);
+  }
+
+  setRainbow(on: boolean): void {
+    this.rainbow = on;
+    this.arch.visible = on;
+    if (!on) for (const e of this.rainbowMats) e.mat.color.setHex(e.base);
+  }
+
+  dispose(): void {
+    while (this.lines.length) this.removeLine(this.lines.length - 1);
+    this.root.remove(this.group);
+    const glowTex = getGlowTexture();
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.userData.isOutline) return; // outline materials are cached and shared with the island
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+        const map = (m as THREE.SpriteMaterial).map;
+        if (map && map !== glowTex) map.dispose();
+        m.dispose();
+      }
+    });
+    this.recs.clear();
+    this.rainbowMats.length = 0;
+    this.waters.length = 0;
+    this.grass = null;
+  }
+}
