@@ -22,10 +22,10 @@ export class EarthRouter {
         if (!m) this.last.set(thing, (m = new Map()));
         const prev = m.get(e.siddhi);
         if (prev !== undefined && now - prev < PASSIVE_COOLDOWN) continue;
-        m.set(e.siddhi, now);
       }
       const reaction = thing.react(e);
       if (!reaction) continue;
+      if (e.passive) this.last.get(thing)!.set(e.siddhi, now); // only a real reaction starts the cooldown
       thing.play(reaction);
       out.push({ thing, reaction });
     }

@@ -1,0 +1,123 @@
+import { EarthThing, type ThingKind } from '../EarthThing';
+import type { Anim, P, Reaction, SiddhiEvent, SiddhiId } from '../SiddhiEvent';
+
+type Row = [Anim, string];
+
+/** What anyone in the village says and does. Kinds below override the ones they care about. */
+const FOLK: Partial<Record<SiddhiId, Row>> = {
+  ward: ['glow', 'A hum like a warm blanket. Om.'],
+  mauna: ['sit', 'Even the crickets stopped to listen.'],
+  dash: ['look', 'Whoosh! Was that the wind, or you?'],
+  kamarupa: ['hop', 'Since when is there a bush that smiles?'],
+  size: ['look', 'You are... a different size today.'],
+  blink: ['look', 'Now you see him, now you do not!'],
+  twin: ['spin', 'Two of you? One is plenty, thank you.'],
+  bilocate: ['spin', 'Here, there... keep still, I am dizzy.'],
+  recall: ['look', 'I remember that too. Was it a past life?'],
+  samadhi: ['sit', 'Shh. Sit with him a while.'],
+  rainbow: ['look', 'Colours on the tree! Come and see!'],
+  farsight: ['look', 'Is someone looking at us from above?'],
+  hop: ['hop', 'Up and over, light as a sparrow.'],
+  leap: ['hop', 'He leaps like a goat on the hill!'],
+  anurmi: ['follow', 'You never get tired. Tell me your secret.'],
+  fold: ['look', 'The road got shorter. I felt it.'],
+  seeall: ['look', 'He sees all. Even my sweets in the cupboard.'],
+  paracitta: ['look', 'You knew what I was thinking!'],
+  ruta: ['hop', 'He speaks the sparrows tongue. Listen!'],
+  garima: ['sit', 'Hush, the ground got heavy and calm.'],
+  dhruva: ['look', 'The pole star is steady tonight.'],
+  kayasampat: ['glow', 'You shine like new brass.'],
+  pratibha: ['look', 'A bright thought just landed in my head.'],
+  advandva: ['sit', 'Hot, cold, it is all one to him.'],
+  ksut: ['hop', 'My stomach stopped grumbling. Strange.'],
+  maitri: ['glow', 'Everyone feels kind near you today.'],
+  svacchanda: ['hop', 'Free as a kite, that one.'],
+  devakrida: ['look', 'Did you hear singing from above?'],
+  pratistambha: ['sit', 'It all stopped. The fire, the wind, me.'],
+  aparanta: ['look', 'You are not afraid of anything, are you?'],
+  tara: ['glow', 'A star! A little star above the roof.'],
+  siddhadarsana: ['look', 'A wise one walked past. I felt it.'],
+  jvalana: ['glow', 'Warm light from your hands. Lovely.'],
+  videha: ['look', 'Is he even here? I see through him!'],
+  dibbacakkhu: ['look', 'Divine eyes. I feel seen, kindly.'],
+  sunmoon: ['look', 'Sun and moon at once. Marvellous.'],
+  dream: ['sit', 'I dreamed this exact moment last night.'],
+  illusory: ['spin', 'All of it a dream? Then a good dream.'],
+  phowa: ['float', 'A feeling of leaving, and coming home.'],
+  clearlight: ['glow', 'So bright, and so peaceful.'],
+  bardo: ['sit', 'Between, between... it is all right.'],
+  lunggom: ['run', 'Run, run! Walking is for the tired.'],
+  kaivalya: ['sit', 'He is alone, and not lonely at all.'],
+  ausadhi: ['bloom', 'The herbs by my door smell stronger.'],
+  carana: ['float', 'He walks on the air. Mind your head!'],
+  wuwei: ['sit', 'Doing nothing, and all done. Wise.'],
+  firasa: ['look', 'Something tells me you are kind.'],
+  baraka: ['glow', 'A blessing sits on this place today.'],
+  healing: ['glow', 'My old knee feels twenty years younger!'],
+  prophecy: ['look', 'You said it would rain. It will, won’t it?'],
+  discernment: ['look', 'Clear as a bell. What is true, what is not.'],
+};
+
+class Person extends EarthThing {
+  constructor(kind: ThingKind, pos: P, radius = 0.6) { super(kind, pos, radius); }
+  react(e: SiddhiEvent): Reaction | null {
+    const r = FOLK[e.siddhi];
+    return r ? { anim: r[0], line: r[1], sound: e.siddhi === 'healing' ? 'chime' : undefined } : null;
+  }
+}
+
+/** Tara is old now. She remembers every ring. */
+export class Tara extends Person {
+  constructor(pos: P) { super('tara', pos); }
+  react(e: SiddhiEvent): Reaction | null {
+    switch (e.siddhi) {
+      case 'size': return { anim: 'hop', line: 'Tiny again, little brother?', sound: 'laugh' };
+      case 'pulse': return { anim: 'ring', line: 'Clap, clap, clap-clap. I know that one.', sound: 'bell' };
+      case 'samadhi': return { anim: 'sit', line: 'Let me sit beside you, Ajita.' };
+      case 'recall': return { anim: 'look', line: 'You remember. So do I, every day.' };
+      case 'rainbow': return { anim: 'glow', line: 'Oh, the colours. Go on, I will wait.' };
+      default: return super.react(e);
+    }
+  }
+}
+
+export class Child extends Person {
+  constructor(pos: P) { super('child', pos, 0.45); }
+  react(e: SiddhiEvent): Reaction | null {
+    switch (e.siddhi) {
+      case 'kamarupa': return { anim: 'hop', line: 'A talking bush! Do it again!', sound: 'laugh' };
+      case 'size': return { anim: 'spin', line: 'Make me giant too! Please!', sound: 'laugh' };
+      case 'hop': return { anim: 'hop', line: 'Hop hop hop! I can do it too!', sound: 'laugh' };
+      case 'twin': return { anim: 'run', line: 'Two of you to play tag with!' };
+      default: return super.react(e);
+    }
+  }
+}
+
+export class Villager extends Person {
+  constructor(pos: P) { super('villager', pos); }
+}
+
+export class Potter extends Person {
+  constructor(pos: P) { super('potter', pos); }
+  react(e: SiddhiEvent): Reaction | null {
+    if (e.siddhi === 'garima') return { anim: 'sit', line: 'Steady as clay on a still wheel.' };
+    return super.react(e);
+  }
+}
+
+export class Priest extends Person {
+  constructor(pos: P) { super('priest', pos); }
+  react(e: SiddhiEvent): Reaction | null {
+    if (e.siddhi === 'ward') return { anim: 'sit', line: 'Om. The temple hums along with you.', sound: 'bell' };
+    return super.react(e);
+  }
+}
+
+export class Fisherman extends Person {
+  constructor(pos: P) { super('fisherman', pos); }
+  react(e: SiddhiEvent): Reaction | null {
+    if (e.siddhi === 'lightness') return { anim: 'look', line: 'Walking on my river! Mind the fish.' };
+    return super.react(e);
+  }
+}

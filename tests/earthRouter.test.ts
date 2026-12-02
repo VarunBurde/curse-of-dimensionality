@@ -39,6 +39,20 @@ describe('EarthRouter', () => {
     expect(r.fire(e, 7, 10).length).toBe(0);
     expect(r.fire(e, 7, 21).length).toBe(1);
   });
+  it('only cools down after a real reaction', () => {
+    class Stateful extends EarthThing {
+      ready = false;
+      constructor() { super('pot', { x: 1, z: 0 }, 0.5); }
+      react(): Reaction | null { return this.ready ? { anim: 'mend' } : null; }
+    }
+    const t = new Stateful();
+    const r = new EarthRouter([t]);
+    const e: SiddhiEvent = { siddhi: 'anurmi', at: { x: 0, z: 0 }, passive: true };
+    expect(r.fire(e, 7, 0).length).toBe(0);
+    t.ready = true;
+    expect(r.fire(e, 7, 1).length).toBe(1);
+    expect(r.fire(e, 7, 2).length).toBe(0);
+  });
   it('does not cool down keyed ids', () => {
     const r = new EarthRouter([new T(1)]);
     const e: SiddhiEvent = { siddhi: 'pulse', at: { x: 0, z: 0 } };
