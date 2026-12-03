@@ -48,6 +48,12 @@ in the middle of a game), create a room, and send your friends the invite link. 
 gives each player a part, and keys **1–4** send quick messages (👋 Hi, 👉 Over here, 🆘 Help,
 🎉 Yay) that pop up over your head on your friends' screens. Players connect directly to each other (WebRTC); there is no server.
 
+In co-op every dimension has **ten stages**: after a world's own puzzles, the team is lifted into an arena
+between worlds for team trials (gather your colour's motes, light three plates at once, ring the bells in turn,
+aim the mirrors) before the world's breakout. 4D ends with **the Tesseract**, a glowing four-dimensional cube the
+team charges together until it opens a portal into 5D. Every stage gives a **siddhi**: ten per dimension, 120 in
+all (alone, a world's ten are shared out over its stages). They are listed in the Story Book.
+
 On strict networks (mobile data, many school/office Wi-Fi) a direct connection is impossible and
 players need a TURN relay. Get free TURN credentials (e.g. Metered.ca's free tier) and set them as
 repo secrets (used by the deploy workflow) or in a local `.env`:

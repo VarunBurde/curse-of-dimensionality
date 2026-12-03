@@ -220,6 +220,35 @@ Bhāgavatam.
 - **10D:** the rope is a tube, tune the lotus, choose a universe, the donut world, the cosmic veena, up the lotus stem
 - **11D:** ride the breath, two sheets touch, send your light down, Ananta's coil (remember the climb), clocks of other universes, home to 0D
 
+## Co-op: ten stages in every dimension
+
+In co-op every dimension has exactly **ten stages** (`src/core/CoopTrials.ts`). A world's own puzzles come
+first. Then, just before its breakout, the team is lifted into an **arena between worlds** for team trials until
+the world has ten. After the trials the world comes back for its own breakout. (2D's ten-page storybook already
+has ten.) Each trial gives every player a part in their colour (`src/chambers/coop/TrialArena.ts`):
+
+- **Gathering:** collect the motes in your colour (the whole team needs all of them)
+- **Plates:** light all three plates at the same moment (a plate stays lit a few seconds)
+- **Bells:** ring the tune back in the order shown, each bell on its turn
+- **Mirrors:** turn your mirror until its beam strikes the crystal
+
+Every world names its trials in its own way (4D's "Shards of the Hypercube", 9D's "Turn the Gravity Dials"…).
+Later trials of the same kind are harder.
+
+**The Tesseract (4D's tenth stage).** 4D ends in a glowing blue cube that is really a four-dimensional cube
+turning through W (its 16 corners are rotated in 4D every frame and projected, so the inner and outer cubes keep
+swapping places). Each player holds SPACE at their pylon to charge it. When it is full, the cube unfolds and a
+portal opens at its heart, and walking into it takes you to 5D. It takes the place of 4D's own breakout.
+
+**Stage siddhis.** Each dimension has ten siddhis, one for each stage, and each is named only once in the game:
+120 in all (`src/core/StageSiddhis.ts`). Each set fits its world: sound and stillness at 0D, speed along the line
+at 1D, form at 2D, the body at 3D, many selves at 4D (with *Bhuvana-jñāna*, knowing all the worlds, as the
+Tesseract's gift), time at 5D, minds and choices at 6D, dreams and wishes at 7D, the elements at 8D, flight and
+the stars at 9D, the subtle at 10D, and freedom itself (*Kaivalya*) at 11D. In co-op each stage gives its
+siddhi. Played alone, a world has fewer stages, so its ten siddhis are shared out over them (all ten by the
+breakout). The Story Book's YOU tab lists the dimension's ten and ticks the ones you hold. They are saved in the
+browser (`cod.stageSiddhis.v1`).
+
 ## Choices
 
 Several worlds ask you to choose:

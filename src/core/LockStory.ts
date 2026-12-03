@@ -1,4 +1,5 @@
 import { defaultForm, formFor } from './Form';
+import { activeSlot, activeTrial } from './CoopTrials';
 
 /**
  * What is happening in each puzzle of the first five worlds (0D–4D), told by Nārada as the
@@ -60,7 +61,12 @@ export const LOCK_INTROS: (string | null)[][] = [
   ],
 ];
 
-export function lockIntro(stage: number, lock: number): string | null {
+export function lockIntro(stage: number, combinedLock: number): string | null {
+  // Co-op team trials introduce themselves, whatever form the world is played in
+  const trial = activeTrial(stage, combinedLock);
+  if (trial) return trial.intro;
+  const slot = activeSlot(stage, combinedLock);
+  const lock = slot.kind === 'inner' ? slot.lock : combinedLock;
   // (Played in its other form, a stage tells its own story: these lines are the creature's)
   if (formFor(stage) !== defaultForm(stage)) return null;
   return LOCK_INTROS[stage]?.[lock] ?? null;

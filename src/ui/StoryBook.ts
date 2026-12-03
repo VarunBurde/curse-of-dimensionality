@@ -6,7 +6,9 @@ import { PowerId } from '../core/types';
 import { emblemSvg } from './emblems';
 import { NarrationEntry } from './NarrationBar';
 import { goalFor, youAre } from '../core/Goals';
-import { stageMeta } from '../core/StageMeta';
+import { playMeta as stageMeta } from '../core/StageMeta';
+import { STAGE_SIDDHIS, STAGE_SIDDHI_COUNT, StageSiddhiStore } from '../core/StageSiddhis';
+import { getBrowserStorage } from '../core/ProgressStore';
 import { SenseDiagram, senseCaption } from './SenseDiagram';
 import { KAKUDMI_LINES, RHYTHM_WORDS, TARA_SOURCES, TIME_SCIENCE, loopRevealed, taraAt, taraChoice, taraExtraYears } from '../core/TaraStory';
 import { drawTaraScene } from './TaraArt';
@@ -135,6 +137,17 @@ export class StoryBook {
     else this.body.scrollTop = 0;
   }
 
+  /** This dimension's ten siddhis, one per stage (✓ the ones you hold). */
+  private siddhiList(stage: number): string {
+    const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+    const store = new StageSiddhiStore(getBrowserStorage());
+    const list = STAGE_SIDDHIS[stage] ?? [];
+    return `<div class="book-sub">${esc(STAGE_CATALOG[stage].dimTag)} SIDDHIS · ONE PER STAGE (${store.countIn(stage)}/${list.length} · ${store.count()}/${STAGE_SIDDHI_COUNT} IN ALL)</div>
+      <ol class="book-siddhis">${list
+        .map((s, i) => `<li>${store.has(stage, i) ? '✓' : '·'} <b>${esc(s.name)}</b>: ${esc(s.gloss)} <small>(${esc(s.source)})</small></li>`)
+        .join('')}</ol>`;
+  }
+
   private renderTab(stage: number): HTMLElement {
     const el = document.createElement('div');
     el.className = `book-page book-${this.tab}`;
@@ -193,7 +206,8 @@ export class StoryBook {
                   <div class="book-power-what">${esc(p.what)}</div><div class="book-power-why">WHY IT WORKS · ${esc(p.why)}</div></div></div>`
                 )
                 .join('')
-        }`;
+        }
+        ${this.siddhiList(stage)}`;
     } else if (this.tab === 'watcher') {
       const w = story.watcher;
       el.innerHTML = `

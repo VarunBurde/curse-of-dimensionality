@@ -1,4 +1,5 @@
 import { STAGE_CATALOG, StageMetadata } from './types';
+import { activeTrialPlan, combinedTitles } from './CoopTrials';
 import { StageForm, formFor } from './Form';
 import { beingForm } from './BeingForms';
 import { humanForm } from './HumanForms';
@@ -17,4 +18,16 @@ export function stageMeta(stage: number, form: StageForm = formFor(stage)): Stag
   const b = formText(stage, form);
   if (!base || !b) return base;
   return { ...base, title: b.title, axesLabel: b.axesLabel, lockTitles: b.lockTitles, controlsHint: b.controlsHint };
+}
+
+/**
+ * The stage as the player is playing it right now: in co-op, with the team trials slotted in
+ * (ten stages per dimension). Chambers keep using stageMeta for their own locks; the HUD, the
+ * director and Nārada use this.
+ */
+export function playMeta(stage: number, form: StageForm = formFor(stage)): StageMetadata {
+  const meta = stageMeta(stage, form);
+  const plan = activeTrialPlan(stage);
+  if (!meta || !plan || plan.innerCount !== meta.lockTitles.length) return meta;
+  return { ...meta, lockTitles: combinedTitles(plan, meta.lockTitles) };
 }

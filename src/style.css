@@ -1777,6 +1777,9 @@ body.coop-guest #btn-chapters-title {
 .book-power-title { font: 700 14px 'JetBrains Mono', monospace; color: #f8fafc; }
 .book-power-what { margin-top: 4px; font-size: 14.5px; }
 .book-power-why { margin-top: 4px; font-size: 13px; color: #94a3b8; }
+.book-siddhis { margin: 6px 0 0; padding-left: 0; list-style: none; columns: 2; column-gap: 18px; font-size: 13px; color: #cbd5e1; }
+.book-siddhis li { break-inside: avoid; margin: 0 0 6px; }
+.book-siddhis small { color: #94a3b8; }
 .book-log-dim { margin: 14px 0 4px; font: 700 12px 'JetBrains Mono', monospace; color: var(--card-accent, #f5c451); letter-spacing: 0.06em; }
 .book-log-line { padding-left: 12px; border-left: 2px solid rgba(255, 255, 255, 0.12); color: #e2e8f0; }
 .hud-btn-book { border-color: rgba(245, 196, 81, 0.6) !important; color: #fde68a !important; }

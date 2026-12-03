@@ -28,7 +28,10 @@ import { StoryBook } from './ui/StoryBook';
 import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { Settings } from './ui/Settings';
 import { youAre, goalFor } from './core/Goals';
-import { stageMeta } from './core/StageMeta';
+import { playMeta, stageMeta } from './core/StageMeta';
+import { TrialArena } from './chambers/coop/TrialArena';
+import { activeSlot, planFor, setActiveTrialPlan, toCombined } from './core/CoopTrials';
+import { STAGE_SIDDHI_COUNT, StageSiddhiStore, siddhisEarned } from './core/StageSiddhis';
 import { StageForm, defaultForm, hasBeingForm, hasHumanForm, preferredForm, rememberForm, setActiveForm, formFor } from './core/Form';
 import { lockIntro } from './core/LockStory';
 import { Overworld } from './overworld/Overworld';
@@ -253,6 +256,16 @@ class CurseOfDimensionalityApp {
   private higherViewPreferred = true;
 
   private activeChamber: ChamberController | null = null;
+  /** Co-op: the team trials that make this world ten stages (null: solo, or it already has ten). */
+  private trials: TrialArena | null = null;
+  /** The stage whose co-op trials were already decided (so a room opened mid-stage adds them once). */
+  private trialsDecidedFor = -1;
+  private stageSiddhis = new StageSiddhiStore(getBrowserStorage());
+  /** "stage:lock:completed" the siddhis were last given for (so they're only counted on a change). */
+  private siddhiKey = '';
+  private cartesianBeforeTrials = false;
+  /** The context the current stage was entered with (for trials added when a room opens midway). */
+  private stageCtx: ChamberContext | null = null;
   // ---- The journey (solo): the island hub between gates, and Patra the guide ----
   private overworld: Overworld | null = null;
   /** Post-game Earth (not the EarthFromSpace backdrop in `this.earth`). */
@@ -360,7 +373,7 @@ class CurseOfDimensionalityApp {
       onWalkEarth: () => this.openEarth(),
       onSelectStage: (idx) => this.jumpToStage(idx),
       onTriggerHint: () => this.fireGhostHint(),
-      onResetLock: () => this.activeChamber?.resetCurrentLock(),
+      onResetLock: () => this.resetLock(),
       onToggleAudio: () => {
         const muted = this.audio.toggleMute();
         if (muted) this.narration.stopSpeaking();
@@ -444,6 +457,16 @@ class CurseOfDimensionalityApp {
               blocked: [...this.blockedKeys],
             }
           : null,
+      /** Testing: give this stage its co-op team trials even when playing alone. */
+      addTrials: () => {
+        if (!this.trials && this.activeChamber && this.stageCtx) this.addTrials(this.director.getCurrentStageIndex(), this.activeChamber, this.stageCtx, true);
+        return !!this.trials;
+      },
+      /** Testing: the trial arena's state (null: no trials in this stage). */
+      trialState: () => this.trials?.debugState() ?? null,
+      /** Testing: move this player around the trial arena (local x, z). */
+      trialMoveTo: (x: number, z: number) => this.trials?.debugMoveTo(x, z),
+      stageSiddhis: () => this.stageSiddhis.count(),
       /** Testing: finish the current stage as if its breakout were solved. */
       completeStage: () => this.completeStage(),
       guideOpen: () => this.guide.isOpen(),
@@ -828,6 +851,7 @@ class CurseOfDimensionalityApp {
 
   /** Take the current stage (and its sky statue, Watcher and Earth) out of the scene. */
   private clearStage(): void {
+    this.disposeTrials();
     if (this.activeChamber) {
       this.activeChamber.dispose();
       this.activeChamber = null;
@@ -943,7 +967,7 @@ class CurseOfDimensionalityApp {
     const lock = this.director.getCurrentLockIndex();
     const story = getStageStory(stage);
     const info = dimensionInfo(stage);
-    const meta = stageMeta(stage);
+    const meta = playMeta(stage);
     options.push({
       label: 'What do I do here?',
       run: () => {
@@ -956,7 +980,7 @@ class CurseOfDimensionalityApp {
       run: () => {
         if (!this.activeChamber) return;
         this.director.hintSystem.triggerManualEcho();
-        this.guide.say([this.activeChamber.triggerGhostHint().replace(/<[^>]+>/g, '')]);
+        this.guide.say([this.ghostHint().replace(/<[^>]+>/g, '')]);
       },
     });
     // Stuck for a long time on one puzzle (not the breakout): Nārada can carry you past it
@@ -966,6 +990,11 @@ class CurseOfDimensionalityApp {
       options.push({
         label: 'Help me past this puzzle',
         run: () => {
+          if (this.trials?.isRunning()) {
+            if (!this.trials.skipTrial()) return;
+            this.narration.prepend(['There! Sometimes even the wisest need a helping hand. Ask me again whenever you are stuck.']);
+            return;
+          }
           const field = this.activeChamber?.sharedFields?.().find((f) => f.kind === 'lock');
           if (!field) return;
           field.set(lock + 1);
@@ -1015,7 +1044,7 @@ class CurseOfDimensionalityApp {
       !this.coop || this.coop.isHost,
       this.coop?.host?.name ?? 'the host'
     );
-    this.creatureCard.show(stageMeta(stageIndex), previousBreakoutLine);
+    this.creatureCard.show(playMeta(stageIndex), previousBreakoutLine);
     this.progress.recordStorySeen(stageIndex);
     this.narration.remember(getStageStory(stageIndex).narada.intro);
   }
@@ -1037,11 +1066,11 @@ class CurseOfDimensionalityApp {
     this.narration.discardQueued();
     this.mountStage(stage, form);
     this.director.setLockIndex(0);
-    this.hud.setLockProgress(stageMeta(stage), 0);
+    this.hud.setLockProgress(playMeta(stage), 0);
     if (this.creatureCard.isOpen()) {
       // (Redraw the card for the new form; the story log already has this stage's intro)
       this.creatureCard.setForms(stage, formFor(stage), !this.coop || this.coop.isHost, this.coop?.host?.name ?? 'the host');
-      this.creatureCard.show(stageMeta(stage), this.cardBreakoutLine);
+      this.creatureCard.show(playMeta(stage), this.cardBreakoutLine);
     }
     else this.hud.showToast(form === 'being' ? `${STAGE_CATALOG[stage].dimTag}: PLAYING AS A BEING` : `${STAGE_CATALOG[stage].dimTag}: PLAYING AS A HUMAN`, 2);
   }
@@ -1084,6 +1113,7 @@ class CurseOfDimensionalityApp {
     this.guide.close();
     this.narration.setStage(stageIndex, STAGE_CATALOG[stageIndex].dimTag);
     this.touch?.setStage(stageIndex);
+    this.disposeTrials();
     if (this.activeChamber) {
       this.activeChamber.dispose();
       this.activeChamber = null;
@@ -1095,19 +1125,7 @@ class CurseOfDimensionalityApp {
       camera: this.camera,
       renderer: this.post.renderer,
       audio: this.audio,
-      notifyLockSolved: (lockIdx) => {
-        const lastLock = chamber.meta.lockTitles.length - 1;
-        this.director.setLockIndex(Math.min(lastLock, lockIdx + 1));
-        this.hud.setLockProgress(chamber.meta, Math.min(lastLock, lockIdx + 1));
-        // Nārada explains what just happened; his breakout line opens the next stage's card
-        const lines = getStageStory(chamber.meta.index).narada.locks;
-        if (lockIdx < lastLock && lockIdx < lines.length - 1 && lines[lockIdx]) {
-          this.narration.interrupt([lines[lockIdx]]);
-        }
-        // …and what the next puzzle is about (the human-scale worlds tell this themselves)
-        const next = lockIntro(chamber.meta.index, Math.min(lastLock, lockIdx + 1));
-        if (next) this.narration.say([next]);
-      },
+      notifyLockSolved: (innerIdx) => this.onLockSolved(stageIndex, innerIdx, false),
       narrate: (lines) => this.narration.say(lines),
       narrateNow: (lines) => this.narration.interrupt(lines),
       ask: (prompt, options) => {
@@ -1136,10 +1154,15 @@ class CurseOfDimensionalityApp {
 
     chamber.enter(ctx);
     this.activeChamber = chamber;
+    this.stageCtx = ctx;
+    this.siddhiKey = '';
+    this.trialsDecidedFor = -1;
+    setActiveTrialPlan(null);
+    if (this.coop) this.addTrials(stageIndex, chamber, ctx);
     this.companions.setStage(stageIndex, formFor(stageIndex));
     this.myReadyStage = -1;
     this.remotePatches = [];
-    this.sharedWorld.bind(worldKey(stageIndex, formFor(stageIndex)), chamber.sharedFields?.() ?? []);
+    this.bindSharedWorld(stageIndex, chamber);
 
     // The Watcher's vast cosmic form stands far behind this world, so the world stays in front.
     // (Off for now: the painted forms are being replaced by real 3D statues.)
@@ -1216,7 +1239,7 @@ class CurseOfDimensionalityApp {
     // The human-scale worlds are clear daylight, and the beings' worlds are fine glowing lines: no lens fringing
     this.post.cleanLens = Boolean(chamber.drawHigherView) || being;
     this.syncCartesianButton();
-    this.hud.applyStageMetadata(chamber.meta);
+    this.hud.applyStageMetadata(playMeta(stageIndex));
     this.syncPovButton();
   }
 
@@ -1242,10 +1265,98 @@ class CurseOfDimensionalityApp {
     }
   }
 
+  /**
+   * Co-op: give this world its team trials, so it has ten stages (4D: ending in the Tesseract).
+   * `midway`: a room was opened while the world was already being played.
+   */
+  private addTrials(stage: number, chamber: ChamberController, ctx: ChamberContext, midway = false): void {
+    this.trialsDecidedFor = stage;
+    const innerCount = chamber.meta.lockTitles.length;
+    const plan = planFor(stage, innerCount);
+    if (!plan) return;
+    // (Too late: the world's breakout has already begun)
+    if (midway && this.director.getCurrentLockIndex() >= innerCount - 1) return;
+    setActiveTrialPlan(plan);
+    this.trials = new TrialArena(plan, chamber.meta.accentHex, {
+      onBegin: () => {
+        this.cartesianBeforeTrials = this.cartesian.isVisible();
+        this.cartesian.setVisible(false);
+        this.eyePanel.render(null);
+      },
+      onEnd: () => this.cartesian.setVisible(this.cartesianBeforeTrials),
+    });
+    // (The arena reports its locks in the combined list already)
+    this.trials.enter({ ...ctx, notifyLockSolved: (c) => this.onLockSolved(stage, c, true) });
+    if (midway) {
+      this.bindSharedWorld(stage, chamber);
+      this.hud.setLockProgress(playMeta(stage), this.director.getCurrentLockIndex());
+    }
+  }
+
+  private disposeTrials(): void {
+    if (this.trials) {
+      this.trials.dispose();
+      this.trials = null;
+    }
+    setActiveTrialPlan(null);
+  }
+
+  private bindSharedWorld(stage: number, chamber: ChamberController): void {
+    this.sharedWorld.bind(worldKey(stage, formFor(stage)), [...(chamber.sharedFields?.() ?? []), ...(this.trials?.sharedFields() ?? [])]);
+  }
+
+  /** A lock was solved (the world's own index, or `combined` from the trial arena). */
+  private onLockSolved(stage: number, lockIdx: number, combined: boolean): void {
+    const plan = this.trials?.plan;
+    const c = plan && !combined ? toCombined(plan, lockIdx) : lockIdx;
+    const meta = playMeta(stage);
+    const lastLock = meta.lockTitles.length - 1;
+    const next = Math.min(lastLock, c + 1);
+    this.director.setLockIndex(next);
+    this.hud.setLockProgress(meta, next);
+    // Nārada explains what just happened; his breakout line opens the next stage's card
+    const slot = activeSlot(stage, c);
+    const lines = getStageStory(stage).narada.locks;
+    if (slot.kind === 'inner' && c < lastLock && slot.lock < lines.length - 1 && lines[slot.lock]) {
+      this.narration.interrupt([lines[slot.lock]]);
+    }
+    // …and what the next puzzle is about (the human-scale worlds tell this themselves)
+    const intro = lockIntro(stage, next);
+    if (intro) this.narration.say([intro]);
+  }
+
+  /** One siddhi per stage (co-op: ten per world); alone, the world's ten are shared over its stages. */
+  private giveStageSiddhis(stage: number, lock: number, completed: boolean): void {
+    const key = `${stage}:${lock}:${completed}`;
+    if (key === this.siddhiKey) return;
+    this.siddhiKey = key;
+    const total = playMeta(stage).lockTitles.length;
+    const fresh = this.stageSiddhis.grantUpTo(stage, siddhisEarned(lock, total, completed));
+    if (fresh.length === 0) return;
+    const last = fresh[fresh.length - 1];
+    const msg =
+      fresh.length === 1
+        ? `✦ SIDDHI GAINED · ${last.name}: ${last.gloss} (${last.source})`
+        : `✦ ${fresh.length} SIDDHIS GAINED · ${fresh.map((f) => f.name).join(' · ')}`;
+    this.hud.showHintBanner(msg, 5);
+    this.narration.remember(`${msg} · ${this.stageSiddhis.count()} of ${STAGE_SIDDHI_COUNT} stage siddhis are yours.`);
+    this.audio.playPulse(784, 0.1, 'sine');
+  }
+
+  private resetLock(): void {
+    if (this.trials?.isRunning()) this.trials.resetCurrentLock();
+    else this.activeChamber?.resetCurrentLock();
+  }
+
+  private ghostHint(): string {
+    if (this.trials?.isRunning()) return this.trials.triggerGhostHint();
+    return this.activeChamber?.triggerGhostHint() ?? '';
+  }
+
   private fireGhostHint(): void {
     if (!this.activeChamber) return;
     this.director.hintSystem.triggerManualEcho();
-    const msg = this.activeChamber.triggerGhostHint();
+    const msg = this.ghostHint();
     this.hud.showHintBanner(msg, 4.8);
     this.audio.playPulse(528, 0.16, 'sine');
   }
@@ -1292,17 +1403,19 @@ class CurseOfDimensionalityApp {
       mine,
       this.teamSize,
       this.director.getCurrentLockIndex(),
-      stageMeta(stage).lockTitles.length - 1
+      playMeta(stage).lockTitles.length - 1
     );
 
     // Puzzles with a part for every player: nobody's keys are blocked, and the chip says your part
-    const teamChamber: ChamberController | null = this.activeChamber;
-    teamChamber?.setTeam?.({
+    const teamInfo = {
       rank: Math.max(0, team.findIndex((p) => p.id === 'self')),
       size: team.length,
       colours: team.map((p) => p.color),
       host: !this.coop || this.coop.isHost,
-    });
+    };
+    this.trials?.setTeam(teamInfo);
+    const teamChamber: Pick<ChamberController, 'setTeam' | 'freeTeamPlay' | 'teamPart'> | null = this.trials?.isRunning() ? this.trials : this.activeChamber;
+    teamChamber?.setTeam?.(teamInfo);
     const free = teamChamber?.freeTeamPlay?.() ?? false;
     if (free) this.blockedKeys = new Set();
     const part = free && this.teamSize > 1 ? teamChamber?.teamPart?.() ?? null : null;
@@ -1555,7 +1668,7 @@ class CurseOfDimensionalityApp {
         this.openGuideMenu();
         snapshot.justPressed.clear();
       }
-      if (snapshot.justPressed.has('KeyR')) this.activeChamber?.resetCurrentLock();
+      if (snapshot.justPressed.has('KeyR')) this.resetLock();
       if (snapshot.justPressed.has('KeyN')) {
         const muted = this.audio.toggleMute();
         this.hud.setAudioMuted(muted);
@@ -1597,7 +1710,7 @@ class CurseOfDimensionalityApp {
         }
         // Five minutes on one puzzle: Nārada offers to help you past it (once per puzzle)
         const helpKey = `${this.director.getCurrentStageIndex()}:${this.director.getCurrentLockIndex()}`;
-        const lastLock = stageMeta(this.director.getCurrentStageIndex()).lockTitles.length - 1;
+        const lastLock = playMeta(this.director.getCurrentStageIndex()).lockTitles.length - 1;
         if (
           this.helpOfferedFor !== helpKey &&
           this.director.getCurrentLockIndex() < lastLock &&
@@ -1618,7 +1731,8 @@ class CurseOfDimensionalityApp {
         this.remotePatches = [];
       }
       const worldTime = this.worldTime();
-      const result = this.activeChamber.update(dt, worldTime, effectiveInput);
+      const result = this.trials ? this.trials.step(this.activeChamber, dt, worldTime, effectiveInput) : this.activeChamber.update(dt, worldTime, effectiveInput);
+      const inTrials = this.trials?.isRunning() ?? false;
       const powerChamber: ChamberController = this.activeChamber;
       this.powerCard.setBar(
         (powerChamber.usablePowers?.() ?? []).filter((p) => this.powers.has(p)),
@@ -1649,7 +1763,8 @@ class CurseOfDimensionalityApp {
 
       if (playing) {
         this.director.setLockIndex(result.lockIndex);
-        this.hud.setLockProgress(this.activeChamber.meta, result.lockIndex);
+        this.hud.setLockProgress(playMeta(this.director.getCurrentStageIndex()), result.lockIndex);
+        this.giveStageSiddhis(this.director.getCurrentStageIndex(), this.director.getCurrentLockIndex(), !!result.completed);
         this.hud.setControlsOverride(result.controlsOverride);
         this.hud.updateFrame(
           dt,
@@ -1660,9 +1775,9 @@ class CurseOfDimensionalityApp {
           result.centerPrompt
         );
         const chamberForEye: ChamberController = this.activeChamber;
-        this.senseView = chamberForEye.getSenseView?.() ?? null;
+        this.senseView = inTrials ? null : chamberForEye.getSenseView?.() ?? null;
         this.eyePanel.render(this.senseView);
-        this.cartesian.render(
+        if (!inTrials) this.cartesian.render(
           this.director.getCurrentStageIndex(),
           result.lockIndex,
           worldTime, // the clock the world runs on (the host's, for a co-op guest)
@@ -1683,8 +1798,11 @@ class CurseOfDimensionalityApp {
     // Co-op: share where you are; show your friends; let them help with team puzzles
     if (this.coop && this.activeChamber) {
       const coopChamber: ChamberController = this.activeChamber;
-      const focus = coopChamber.getFocusPoint?.() ?? null;
       const stage = this.director.getCurrentStageIndex();
+      // A room opened in the middle of a world: it gets its team trials now (if not past them)
+      if (this.trialsDecidedFor !== stage && !this.trials && this.stageCtx) this.addTrials(stage, coopChamber, this.stageCtx, true);
+      const arena = this.trials?.isRunning() ? this.trials : null;
+      const focus = arena ? arena.getFocusPoint() : coopChamber.getFocusPoint?.() ?? null;
       this.coop.publishPresence(
         stage,
         this.director.isRunActive(),
@@ -1707,7 +1825,11 @@ class CurseOfDimensionalityApp {
             return { ...f, pos: [p.x, p.y, p.z] as [number, number, number] };
           })
         : sameStage;
-      this.companions.update(dt, this.elapsed, shown, (f) => coopChamber.friendIsGhost?.(f.w ?? 0) ?? false);
+      if (arena) {
+        // In the arena between worlds, friends are drawn by the arena itself
+        this.companions.update(dt, this.elapsed, [], () => false);
+        arena.setCoopFriends(sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], color: f.color })));
+      } else this.companions.update(dt, this.elapsed, shown, (f) => coopChamber.friendIsGhost?.(f.w ?? 0) ?? false);
       coopChamber.setCoopFriends?.(
         sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0, color: f.color }))
       );
