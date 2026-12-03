@@ -27,6 +27,7 @@ import { NarrationBar } from './ui/NarrationBar';
 import { StoryBook } from './ui/StoryBook';
 import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { Settings } from './ui/Settings';
+import { Juice } from './ui/Juice';
 import { youAre, goalFor } from './core/Goals';
 import { playMeta, stageMeta } from './core/StageMeta';
 import { TrialArena } from './chambers/coop/TrialArena';
@@ -292,6 +293,10 @@ class CurseOfDimensionalityApp {
   private lastTime = performance.now();
   private elapsed = 0;
   private transitionWarp = 0;
+  /** Fades between worlds, stage-clear banners, siddhi cards. */
+  private juice = new Juice();
+  /** R twice to reset a puzzle (one stray key press shouldn't wipe your progress). */
+  private resetArmedUntil = 0;
 
   constructor() {
     this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -373,7 +378,10 @@ class CurseOfDimensionalityApp {
       onWalkEarth: () => this.openEarth(),
       onSelectStage: (idx) => this.jumpToStage(idx),
       onTriggerHint: () => this.fireGhostHint(),
-      onResetLock: () => this.resetLock(),
+      onResetLock: () => {
+        this.resetLock();
+        this.hud.showToast('PUZZLE RESET', 1.2);
+      },
       onToggleAudio: () => {
         const muted = this.audio.toggleMute();
         if (muted) this.narration.stopSpeaking();
@@ -471,6 +479,14 @@ class CurseOfDimensionalityApp {
       /** Testing: move this player around the trial arena (local x, z). */
       trialMoveTo: (x: number, z: number) => this.trials?.debugMoveTo(x, z),
       stageSiddhis: () => this.stageSiddhis.count(),
+      /** Testing: play the stage-clear and siddhi effects without touching progress. */
+      celebrate: () => {
+        const meta = playMeta(this.director.getCurrentStageIndex());
+        const c = this.director.getCurrentLockIndex();
+        this.hud.popLockPip(c);
+        this.juice.stageClear(c + 1, meta.lockTitles.length, meta.lockTitles[c], meta.lockTitles[c + 1] ?? null, meta.accentHex);
+        this.juice.siddhiGained('Aṇimā', 'becoming as small as a point (test)', 0);
+      },
       /** Testing: finish the current stage as if its breakout were solved. */
       completeStage: () => this.completeStage(),
       guideOpen: () => this.guide.isOpen(),
@@ -701,7 +717,7 @@ class CurseOfDimensionalityApp {
     this.hud.showGameplayHUD();
     this.mountStage(startIdx, form);
     this.showCreatureCard(startIdx);
-    this.transitionWarp = 0.85;
+    this.worldChanged(0.85);
   }
 
   private jumpToStage(stageIndex: number, fromNetwork = false, form?: StageForm): void {
@@ -717,7 +733,7 @@ class CurseOfDimensionalityApp {
     this.hud.showGameplayHUD();
     this.mountStage(stageIndex, form);
     this.showCreatureCard(stageIndex);
-    this.transitionWarp = 0.75;
+    this.worldChanged(0.75);
   }
 
   // ───────────── The journey: the island, the gates, and Patra ─────────────
@@ -777,7 +793,7 @@ class CurseOfDimensionalityApp {
     this.post.setRealisticOutput(ow.realisticOutput);
     this.post.cleanLens = true;
     this.guide.setChipVisible(true);
-    this.transitionWarp = 0.8;
+    this.worldChanged(0.8);
 
     const point = () => this.overworld?.pointToObjective();
     if (opts.prologue) {
@@ -830,7 +846,7 @@ class CurseOfDimensionalityApp {
     this.post.setRealisticOutput(earth.realisticOutput);
     this.post.cleanLens = true;
     document.getElementById('btn-earth-home')?.classList.remove('hidden');
-    this.transitionWarp = 0.8;
+    this.worldChanged(0.8);
   }
 
   private disposeEarth(): void {
@@ -850,7 +866,7 @@ class CurseOfDimensionalityApp {
     this.mountStage(0);
     this.hud.showTitleScreen();
     this.refreshEarthButtons();
-    this.transitionWarp = 0.8;
+    this.worldChanged(0.8);
   }
 
   /** Take the current stage (and its sky statue, Watcher and Earth) out of the scene. */
@@ -888,7 +904,7 @@ class CurseOfDimensionalityApp {
     this.hud.showGameplayHUD();
     this.mountStage(stage);
     this.showCreatureCard(stage);
-    this.transitionWarp = 0.9;
+    this.worldChanged(0.9);
     this.audio.playBreakoutRiser(stage);
   }
 
@@ -1319,6 +1335,12 @@ class CurseOfDimensionalityApp {
     const next = Math.min(lastLock, c + 1);
     this.director.setLockIndex(next);
     this.hud.setLockProgress(meta, next);
+    // A moment to enjoy it (the breakout of the last stage has its own fanfare)
+    if (c < lastLock) {
+      this.hud.popLockPip(c);
+      this.juice.stageClear(c + 1, meta.lockTitles.length, meta.lockTitles[c], meta.lockTitles[next], meta.accentHex);
+      this.transitionWarp = Math.max(this.transitionWarp, 0.22);
+    }
     // Nārada explains what just happened; his breakout line opens the next stage's card
     const slot = activeSlot(stage, c);
     const lines = getStageStory(stage).narada.locks;
@@ -1343,7 +1365,7 @@ class CurseOfDimensionalityApp {
       fresh.length === 1
         ? `✦ SIDDHI GAINED · ${last.name}: ${last.gloss} (${last.source})`
         : `✦ ${fresh.length} SIDDHIS GAINED · ${fresh.map((f) => f.name).join(' · ')}`;
-    this.hud.showHintBanner(msg, 5);
+    this.juice.siddhiGained(last.name, `${last.gloss} (${last.source})`, fresh.length - 1);
     this.narration.remember(`${msg} · ${this.stageSiddhis.count()} of ${STAGE_SIDDHI_COUNT} stage siddhis are yours.`);
     this.audio.playPulse(784, 0.1, 'sine');
   }
@@ -1544,7 +1566,7 @@ class CurseOfDimensionalityApp {
       this.hud.setContinueTarget(stageMeta(outcome.nextStage.index)); // (now in the form it is built in)
       this.narration.remember(breakoutLine);
       this.showCreatureCard(outcome.nextStage.index, breakoutLine);
-      this.transitionWarp = 1.0;
+      this.worldChanged(1.0);
     }
   }
 
@@ -1580,6 +1602,15 @@ class CurseOfDimensionalityApp {
     this.camera.updateProjectionMatrix();
     this.post.resize(w, h);
   };
+
+  /** A new world is on screen: the lens warp plus a short fade in from its own colour. */
+  private worldChanged(warp: number): void {
+    this.transitionWarp = warp;
+    this.juice.clear();
+    const stage = this.director.getCurrentStageIndex();
+    const tint = this.overworld || this.earthWorld ? '#0b1a12' : STAGE_CATALOG[stage]?.accentHex ?? '#05060c';
+    this.juice.dip(tint);
+  }
 
   private loop = (now: number): void => {
     requestAnimationFrame(this.loop);
@@ -1673,7 +1704,17 @@ class CurseOfDimensionalityApp {
         this.openGuideMenu();
         snapshot.justPressed.clear();
       }
-      if (snapshot.justPressed.has('KeyR')) this.resetLock();
+      if (snapshot.justPressed.has('KeyR') && (this.activeChamber || this.trials)) {
+        // R twice: one stray key press shouldn't undo a puzzle's progress
+        if (now < this.resetArmedUntil) {
+          this.resetArmedUntil = 0;
+          this.resetLock();
+          this.hud.showToast('PUZZLE RESET', 1.2);
+        } else {
+          this.resetArmedUntil = now + 1800;
+          this.hud.showToast('PRESS R AGAIN TO RESET THIS PUZZLE', 1.8);
+        }
+      }
       if (snapshot.justPressed.has('KeyN')) {
         const muted = this.audio.toggleMute();
         this.hud.setAudioMuted(muted);

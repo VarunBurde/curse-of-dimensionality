@@ -8,6 +8,7 @@ import { emblemSvg } from './emblems';
 import { youAre, goalFor } from '../core/Goals';
 import { DIMENSIONS } from '../core/DimensionGuide';
 import { POWERS } from '../core/Powers';
+import { SIDDHIS_PER_DIMENSION, STAGE_SIDDHI_COUNT } from '../core/StageSiddhis';
 
 export interface HUDCallbacks {
   onBeginRun: () => void;
@@ -131,12 +132,18 @@ export class GameHUD {
           const chip = document.createElement('button');
           chip.className = 'ladder-chip';
           chip.style.setProperty('--rung', m.accentHex);
+          chip.style.setProperty('--i', String(i));
           chip.title = `${m.dimTag} · ${DIMENSIONS[i].name}: adds ${DIMENSIONS[i].adds}`;
           chip.innerHTML = `<span class="ladder-dim">${m.dimTag}</span><span class="ladder-name">${DIMENSIONS[i].name.toLowerCase()}</span>`;
           chip.addEventListener('click', () => this.callbacks.onSelectStage(i));
           return chip;
         })
       );
+    }
+    // The numbers on the title screen come from the game itself, so they never go stale
+    const metaEl = document.getElementById('title-meta-counts');
+    if (metaEl) {
+      metaEl.textContent = `${STAGE_CATALOG.length} Dimensions · ${STAGE_CATALOG.length * SIDDHIS_PER_DIMENSION} Stages · ${STAGE_SIDDHI_COUNT} Siddhis · 1 Island · 12 Villagers · a secret 12D`;
     }
     document.getElementById('complete-badge')!.textContent = EPILOGUE.badge;
     document.getElementById('complete-title')!.textContent = EPILOGUE.title;
@@ -354,7 +361,17 @@ export class GameHUD {
     this.lockTitleEl.textContent = meta.lockTitles[Math.min(meta.lockTitles.length - 1, lockIndex)];
   }
 
+  /** The pip of the stage just solved gives a little hop. */
+  popLockPip(index: number): void {
+    const pip = this.lockPips[index];
+    if (!pip) return;
+    pip.classList.remove('pop');
+    void pip.offsetWidth;
+    pip.classList.add('pop');
+  }
+
   showToast(message: string, duration = 2.0): void {
+    if (message !== this.toastMessage || this.toastTimer <= 0) this.replayIn(this.centerPromptEl);
     this.toastMessage = message;
     this.toastTimer = duration;
   }
@@ -362,7 +379,15 @@ export class GameHUD {
   showHintBanner(message: string, duration = 4.2): void {
     this.hintTextEl.textContent = message;
     this.hintBannerEl.classList.remove('hidden');
+    this.replayIn(this.hintBannerEl);
     this.hintTimer = duration;
+  }
+
+  /** Replay an element's entrance animation (for a new message in a box that's already showing). */
+  private replayIn(el: HTMLElement): void {
+    el.classList.remove('anim-in');
+    void el.offsetWidth;
+    el.classList.add('anim-in');
   }
 
   updateFrame(
