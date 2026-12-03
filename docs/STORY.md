@@ -225,15 +225,28 @@ Bhāgavatam.
 In co-op every dimension has exactly **ten stages** (`src/core/CoopTrials.ts`). A world's own puzzles come
 first. Then, just before its breakout, the team is lifted into an **arena between worlds** for team trials until
 the world has ten. After the trials the world comes back for its own breakout. (2D's ten-page storybook already
-has ten.) Each trial gives every player a part in their colour (`src/chambers/coop/TrialArena.ts`):
+has ten.)
 
-- **Gathering:** collect the motes in your colour (the whole team needs all of them)
-- **Plates:** light all three plates at the same moment (a plate stays lit a few seconds)
-- **Bells:** ring the tune back in the order shown, each bell on its turn
-- **Mirrors:** turn your mirror until its beam strikes the crystal
+**Every trial is a different puzzle: 65 of them, and none is used twice** (`src/core/TrialCatalog.ts` has their
+names and words; `src/chambers/coop/puzzles/` has their mechanics, one file per dimension). Each dimension has up
+to six, enough for whichever of its two forms has the fewest puzzles of its own, and each fits its world:
 
-Every world names its trials in its own way (4D's "Shards of the Hypercube", 9D's "Turn the Gravity Dials"…).
-Later trials of the same kind are harder.
+- **0D:** gather the notes, call and answer on bells, count the pulses, the silent centre (stand still), tune out the wobble (beats), hush the drones
+- **1D:** beads on your thread (you can only move along it), the echo round (ping to find hidden stones), the knotted line (push beads that can't pass), the worm's relay (hand a baton on), hold the three knots, turn the sonar horns
+- **2D:** ink the page, flip the squares (lights out), shadow puppets, join the ink lines (pipes), slide the torn page (the 8-puzzle), what passed through? (name a 3D shape from its slices)
+- **3D:** Hanumān's tower (Tower of Hanoi)
+- **4D:** shards at their own W, folded doors (paired portals), the knot in W (lift a ring through W past its post), turn the hypercube (quarter turns in the XW, YW and ZW planes), many moments at once (record yourself and press two buttons with your past self), the eight-cell cage (a path through the tesseract's net)
+- **5D:** stop the clocks at noon, footprints of yesterday (walk a trail without straying), the mango tree (fast-forward, let go when ripe), the falling bridge (slow time to cross), against the current
+- **6D:** step between branches, the forking gates (logic gates), the butterfly's dominoes, turn the signposts, weigh both choices (a balance), the rain festival (deliveries)
+- **7D:** drops of Gaṅgā, channel the river, the rainbow prisms (mixing light), the frozen lake (ice sliding), the ferry at the ghat (tiger, goat and grass), the night ghat
+- **8D:** three forges (keep the heat in a band), Śiva's drum (rhythm), aim the star-fire (throw with power), matter meets antimatter, the big crunch, fuse the stars
+- **9D:** low gravity (jump with your own gravity dial), bend the light (gravitational lensing), the magnet law, the slow star (gravitational time dilation), soften the fall
+- **10D:** three curled knots (untangle a graph), the veena's harmonics, up the lotus stem (jumping on circling leaves), the donut world (a world that wraps round), draw the constellation (one stroke, an Euler path), the rope is a tube (shrink onto it)
+- **11D:** ride the breath, send your light down (prisms), sort the universes (by their clocks), remember the climb, the last breath, two sheets touch
+
+Every puzzle gives each player a part in their colour, and only they can work it. Alone, every part is yours.
+Each puzzle carries a small autoplayer, and `tests/coopPuzzles.test.ts` uses it to finish every puzzle with
+one, two and three players sharing the world the way co-op does.
 
 **The Tesseract (4D's tenth stage).** 4D ends in a glowing blue cube that is really a four-dimensional cube
 turning through W (its 16 corners are rotated in 4D every frame and projected, so the inner and outer cubes keep

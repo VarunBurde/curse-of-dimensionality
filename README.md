@@ -49,8 +49,9 @@ gives each player a part, and keys **1–4** send quick messages (👋 Hi, 👉 
 🎉 Yay) that pop up over your head on your friends' screens. Players connect directly to each other (WebRTC); there is no server.
 
 In co-op every dimension has **ten stages**: after a world's own puzzles, the team is lifted into an arena
-between worlds for team trials (gather your colour's motes, light three plates at once, ring the bells in turn,
-aim the mirrors) before the world's breakout. 4D ends with **the Tesseract**, a glowing four-dimensional cube the
+between worlds for team trials before the world's breakout. There are 65 trial puzzles and none is used twice:
+lights-out squares and the 8-puzzle in 2D, Tower of Hanoi in 3D, turning a hypercube through W in 4D, the
+tiger-goat-grass ferry in 7D, gravitational lensing in 9D, a donut world that wraps round in 10D, and more. 4D ends with **the Tesseract**, a glowing four-dimensional cube the
 team charges together until it opens a portal into 5D. Every stage gives a **siddhi**: ten per dimension, 120 in
 all (alone, a world's ten are shared out over its stages). They are listed in the Story Book.
 

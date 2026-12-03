@@ -51,10 +51,10 @@ describe('co-op: ten stages in every dimension', () => {
       expect(titles.slice(0, inner.length - 1)).toEqual(inner.slice(0, -1));
       if (stage === 4) {
         expect(titles[9]).toContain('TESSERACT');
-        expect(plan.trials[plan.trials.length - 1].kind).toBe('tesseract');
+        expect(plan.trials[plan.trials.length - 1].id).toBe('tesseract');
       } else {
         expect(titles[9]).toBe(inner[inner.length - 1]);
-        expect(plan.trials.some((t) => t.kind === 'tesseract')).toBe(false);
+        expect(plan.trials.some((t) => t.id === 'tesseract')).toBe(false);
       }
     }
   });

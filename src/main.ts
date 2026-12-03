@@ -464,6 +464,10 @@ class CurseOfDimensionalityApp {
       },
       /** Testing: the trial arena's state (null: no trials in this stage). */
       trialState: () => this.trials?.debugState() ?? null,
+      /** Testing: skip the trial the team is on (as Nārada's help does). */
+      trialSkip: () => this.trials?.skipTrial() ?? false,
+      /** Testing: start this stage's trials now. */
+      trialBegin: () => this.trials?.debugBegin(),
       /** Testing: move this player around the trial arena (local x, z). */
       trialMoveTo: (x: number, z: number) => this.trials?.debugMoveTo(x, z),
       stageSiddhis: () => this.stageSiddhis.count(),

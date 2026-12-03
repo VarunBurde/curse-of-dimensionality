@@ -99,7 +99,9 @@ export class SharedWorld {
         this.known.set(field.key, encoded);
         this.hot.set(field.key, now);
         if (field.kind === 'any') this.versions.set(field.key, (this.versions.get(field.key) ?? 0) + 1);
-        this.pending[field.key] = v;
+        // Send exactly what was compared (rounded), so a friend can't be left a hair short of a value
+        // that later stops changing (0.9996 sent, then 1 locally: both encode as "1" and 1 is never sent)
+        this.pending[field.key] = JSON.parse(encoded) as SharedValue;
       }
     }
     if (now - this.lastSend < SEND_EVERY_MS || Object.keys(this.pending).length === 0) return null;
