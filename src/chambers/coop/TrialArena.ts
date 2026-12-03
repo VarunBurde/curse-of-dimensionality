@@ -212,7 +212,7 @@ export class TrialArena {
     this.me.set(start[0], 0, start[1]);
     const spec = trial.spec;
     if (spec.id === 'tesseract') this.ctx.notifyCenterToast('THE TESSERACT', 2.6);
-    else this.ctx.notifyCenterToast(first && k === 0 ? `LIFTED BETWEEN WORLDS · ${spec.name}` : `TEAM TRIAL · ${spec.name}`, 2.6);
+    else this.ctx.notifyCenterToast(first && k === 0 ? `LIFTED BETWEEN WORLDS · ${spec.name}` : `TRIAL · ${spec.name}`, 2.6);
   }
 
   /** The combined lock the team is on. */

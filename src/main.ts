@@ -256,7 +256,7 @@ class CurseOfDimensionalityApp {
   private higherViewPreferred = true;
 
   private activeChamber: ChamberController | null = null;
-  /** Co-op: the team trials that make this world ten stages (null: solo, or it already has ten). */
+  /** The trials that make this world ten stages, alone or in co-op (null: it already has ten). */
   private trials: TrialArena | null = null;
   /** The stage whose co-op trials were already decided (so a room opened mid-stage adds them once). */
   private trialsDecidedFor = -1;
@@ -1162,7 +1162,8 @@ class CurseOfDimensionalityApp {
     this.siddhiKey = '';
     this.trialsDecidedFor = -1;
     setActiveTrialPlan(null);
-    if (this.coop) this.addTrials(stageIndex, chamber, ctx);
+    // Alone or together, every world has ten stages
+    this.addTrials(stageIndex, chamber, ctx);
     this.companions.setStage(stageIndex, formFor(stageIndex));
     this.myReadyStage = -1;
     this.remotePatches = [];
@@ -1270,7 +1271,7 @@ class CurseOfDimensionalityApp {
   }
 
   /**
-   * Co-op: give this world its team trials, so it has ten stages (4D: ending in the Tesseract).
+   * Give this world its trials, so it has ten stages (4D: ending in the Tesseract). Alone, every part is yours.
    * `midway`: a room was opened while the world was already being played.
    */
   private addTrials(stage: number, chamber: ChamberController, ctx: ChamberContext, midway = false): void {

@@ -1,5 +1,5 @@
 /**
- * Co-op: every dimension has ten stages. A world's own puzzles come first; then, just before its
+ * Every dimension has ten stages, alone or in co-op. A world's own puzzles come first; then, just before its
  * breakout, the team is lifted into an arena between worlds for "team trials" until the world has
  * ten stages in all. 4D is different: its last stage is THE TESSERACT, a glowing cube of space
  * that the team charges together until it opens a portal straight into 5D (it takes the place of
@@ -19,7 +19,7 @@ export interface TrialSpec {
   /** The puzzle's id (its mechanics live under this id in src/chambers/coop/puzzles). */
   id: string;
   title: string;
-  /** The trial's name without the "TEAM TRIAL" prefix. */
+  /** The trial's name without the "TRIAL" prefix. */
   name: string;
   goal: Goal;
   intro: string;
@@ -38,7 +38,7 @@ export interface TrialPlan {
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 function spec(words: TrialWords, number: number): TrialSpec {
-  const title = words.id === 'tesseract' ? 'FINALE · THE TESSERACT (4D → 5D)' : `TEAM TRIAL ${ROMAN[number] ?? number + 1} · ${words.name}`;
+  const title = words.id === 'tesseract' ? 'FINALE · THE TESSERACT (4D → 5D)' : `TRIAL ${ROMAN[number] ?? number + 1} · ${words.name}`;
   return { id: words.id, title, name: words.name, goal: { goal: words.id === 'tesseract' ? words.goal : `${words.name}: ${words.goal}`, how: words.how }, intro: words.intro, hint: words.hint };
 }
 

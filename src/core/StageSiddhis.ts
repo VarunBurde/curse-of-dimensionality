@@ -8,8 +8,8 @@ import type { StorageLike } from './ProgressStore';
  * line, form on the page, the body in 3D, many selves along W, time, choice, possible worlds,
  * matter, law, the hidden and the subtle, and freedom itself at 11D.
  *
- * In co-op every dimension has ten stages, and each stage gives its siddhi. Played alone, a world
- * has fewer stages, so its ten siddhis are shared out over the stages it has (all ten by the end).
+ * Every dimension has ten stages (alone or in co-op), and each stage gives its siddhi. (Should a
+ * world ever have fewer, its ten are shared out over the stages it has, all ten by the end.)
  * Told as the traditions tell them, not as proven fact.
  */
 
