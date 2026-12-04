@@ -27,6 +27,7 @@ import {
   GREEN,
   WHITE,
 } from './kit';
+import { goTap, partNumbers } from './kit';
 
 /** 3D · Hanumān's tower (Tower of Hanoi). Each disc belongs to one player. */
 const hanoi: PuzzleFactory = (kit) => {
@@ -462,95 +463,96 @@ const turnHypercube: PuzzleFactory = (kit) => {
   };
 };
 
-/** The tesseract's net, unfolded into eight cells: draw one path through them all. */
-const eightCells: PuzzleFactory = (kit) => {
-  const S = 3;
-  // a 2 × 4 net; start on gold (0,0), end on cyan (0,1): you must go all the way round
-  const cells: [number, number][] = [];
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) cells.push([(c - 0.5) * S, (r - 1.5) * S]);
-  const START = 0;
-  const END = 2; // (col 0,row 1)
-  const adj = (a: number, b: number) => {
-    const [ar, ac] = [Math.floor(a / 2), a % 2];
-    const [br, bc] = [Math.floor(b / 2), b % 2];
-    return Math.abs(ar - br) + Math.abs(ac - bc) === 1;
-  };
-  const path: number[] = [];
-  kit.field('path', 'any', () => path.slice(), (v) => {
-    if (Array.isArray(v)) {
-      path.length = 0;
-      for (const x of v) if (typeof x === 'number') path.push(x);
-    }
-  });
-  const owner = (i: number) => i % 3;
-  const tiles = cells.map(([x, z]) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(S - 0.3, 0.1, S - 0.3), glowMat(WHITE, 0.4));
-    m.position.set(x, 0.06, z);
-    kit.group.add(m);
+/**
+ * Room for one more: on a flat floor at most three points can all be the same distance apart (a
+ * triangle); a fourth has nowhere to go. Give it a fourth direction and it fits: lift it along W
+ * above the triangle's middle and all four are equally far apart (a regular tetrahedron's corners;
+ * in n dimensions, n + 1 points fit). Carry your beacon (SPACE), slide along W (Q / E), set it down.
+ */
+const equidistant: PuzzleFactory = (kit) => {
+  const A = 3;
+  const S: [number, number][] = [[-6.5, -3.5], [6.5, -3.5], [0, 6.5]];
+  const tri = S.map(([cx, cz]) => [0, 1, 2].map((i) => {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+    return [cx + (Math.cos(a) * A) / Math.sqrt(3), cz + (Math.sin(a) * A) / Math.sqrt(3)] as [number, number];
+  }));
+  const beacon = partNumbers(kit, S.flatMap(([x, z]) => [x, z + 3.2, 0]), 'b');
+  const done: boolean[] = [false, false, false];
+  kit.field('done', 'max', () => done.slice(), (v) => bools(v, done, true));
+  let carrying = -1;
+  let myW = 0;
+  const distances = (k: number) => tri[k].map(([x, z]) => Math.hypot(beacon[3 * k] - x, beacon[3 * k + 1] - z, beacon[3 * k + 2]));
+  const ok = (k: number) => distances(k).every((d) => Math.abs(d - A) < 0.15);
+  tri.forEach((pts) => pts.forEach(([x, z]) => {
+    pillar(kit.group, x, z, 1, 0x8a8f96, 0.3);
+    const o = orb(kit.group, 0.3, GOLD);
+    o.position.set(x, 1.3, z);
+  }));
+  const beacons = S.map(() => orb(kit.group, 0.35, WHITE));
+  const halos = S.map(() => ring(kit.group, 0, 0, 0.6, WHITE, 0.6, 0.05));
+  const lines = S.map(() => [0, 1, 2].map(() => beam(kit.group, WHITE, 0.6, 0.03)));
+  const gauge = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((v) => {
+    const m = orb(kit.group, 0.16, DIM);
+    m.position.set(-3 + v * 0.5, 0.25, ARENA_R - 1);
     return m;
   });
-  const bead = orb(kit.group, 0.5, WHITE);
-  const startMark = ring(kit.group, ...cells[START], 0.9, GOLD, 0.9, 0.1);
-  const endMark = ring(kit.group, ...cells[END], 0.9, 0x22d3ee, 0.9, 0.1);
-  void startMark;
-  void endMark;
-  const links: THREE.Mesh[] = [];
-  const cellAt = (me: THREE.Vector3) => cells.findIndex(([x, z]) => Math.abs(me.x - x) < S / 2 && Math.abs(me.z - z) < S / 2);
-  const complete = () => path.length === 8 && path[7] === END;
-  /** Depth-first: can the path be finished from here? Returns the next cell, or −1. */
-  const nextStep = (): number => {
-    const used = new Set(path);
-    const dfs = (cur: number, seen: Set<number>): boolean => {
-      if (seen.size === 8) return cur === END;
-      for (let n = 0; n < 8; n++) {
-        if (seen.has(n) || !adj(cur, n)) continue;
-        seen.add(n);
-        if (dfs(n, seen)) return true;
-        seen.delete(n);
-      }
-      return false;
-    };
-    if (!path.length) return START;
-    const cur = path[path.length - 1];
-    for (let n = 0; n < 8; n++) {
-      if (used.has(n) || !adj(cur, n)) continue;
-      const seen = new Set(used);
-      seen.add(n);
-      if (dfs(n, seen)) return n;
-    }
-    return -1;
-  };
   return {
-    update(_dt, _t, input, me) {
-      if (tapped(input)) {
-        const i = cellAt(me);
-        if (i === START && path.length > 0 && !complete()) {
-          path.length = 0;
-          kit.audio.playPulse(200, 0.1, 'triangle');
-        } else if (i >= 0 && kit.mine(owner(i)) && !path.includes(i) && (path.length === 0 ? i === START : adj(path[path.length - 1], i))) {
-          path.push(i);
-          kit.audio.playPulse(400 + path.length * 50, 0.1, 'sine');
-        } else if (i >= 0) kit.audio.playErrorThud();
+    controls: '<strong>SPACE</strong> Pick up / set down your beacon · <strong>Q / E</strong> Slide along W',
+    update(_dt, t, input, me) {
+      if (tapped(input, 'KeyQ')) myW = Math.max(0, myW - 0.25);
+      if (tapped(input, 'KeyE')) myW = Math.min(3, myW + 0.25);
+      for (let k = 0; k < 3; k++) {
+        if (done[k] || !kit.mine(k)) continue;
+        if (carrying === k) {
+          beacon[3 * k] = me.x;
+          beacon[3 * k + 1] = me.z;
+          beacon[3 * k + 2] = myW;
+          if (tapped(input)) {
+            carrying = -1;
+            if (ok(k)) {
+              done[k] = true;
+              kit.audio.playPulse(880, 0.14, 'sine');
+            } else {
+              kit.toast(`Distances ${distances(k).map((d) => d.toFixed(1)).join(' · ')} · all four need ${A}`);
+              kit.audio.playPulse(240, 0.08, 'triangle');
+            }
+          }
+        } else if (carrying < 0 && tapped(input) && near(me, beacon[3 * k], beacon[3 * k + 1], 1.3)) {
+          carrying = k;
+          input.justPressed.delete('Space');
+        }
       }
-      cells.forEach((_, i) => setColour(tiles[i], path.includes(i) ? GREEN : kit.colour(owner(i)), path.includes(i) ? 0.85 : 0.35));
-      const cur = path.length ? path[path.length - 1] : START;
-      bead.position.set(cells[cur][0], 0.8, cells[cur][1]);
-      while (links.length < path.length - 1) links.push(beam(kit.group, GREEN, 0.9, 0.12));
-      links.forEach((l, j) => {
-        l.visible = j < path.length - 1;
-        if (l.visible) aimBeam(l, cells[path[j]][0], 0.4, cells[path[j]][1], cells[path[j + 1]][0], 0.4, cells[path[j + 1]][1]);
-      });
-      return complete();
+      for (let k = 0; k < 3; k++) {
+        const w = beacon[3 * k + 2];
+        // further along W, the beacon fades from 3D sight (it is still there)
+        beacons[k].position.set(beacon[3 * k], 1.3 + Math.sin(t * 3 + k) * 0.05, beacon[3 * k + 1]);
+        setColour(beacons[k], done[k] ? GREEN : kit.colour(k), Math.max(0.25, 1 - w * 0.2));
+        halos[k].position.set(beacon[3 * k], 0.04, beacon[3 * k + 1]);
+        halos[k].scale.setScalar(1 + w * 0.5);
+        const ds = distances(k);
+        lines[k].forEach((l, i) => {
+          const [x, z] = tri[k][i];
+          aimBeam(l, x, 1.3, z, beacon[3 * k], 1.3, beacon[3 * k + 1]);
+          setColour(l, Math.abs(ds[i] - A) < 0.15 ? GREEN : WHITE, 0.6);
+        });
+      }
+      gauge.forEach((g, v) => setColour(g, Math.abs(v * 0.25 - myW) < 0.01 ? GOLD : DIM));
+      return done.every(Boolean);
     },
-    prompt: () => 'SPACE on a cell of your colour next to the bead draws the path on · start on gold, end on cyan · SPACE on gold starts again',
-    metric: () => `CELLS ${path.length}/8`,
-    part: () => `step ${kit.your()} cells`,
+    prompt: () =>
+      carrying >= 0
+        ? `W = ${myW.toFixed(2)} · distances ${distances(carrying).map((d) => d.toFixed(2)).join(' · ')} (all need ${A}) · SPACE sets it down`
+        : 'Three beacons, all 3 apart · put yours 3 from each of them · on the floor there is no such spot',
+    metric: () => `BEACONS PLACED ${done.filter(Boolean).length}/3 · YOUR W ${myW.toFixed(2)}`,
+    part: () => `place ${kit.your()} beacon`,
     bot(rank, me) {
-      let n = nextStep();
-      if (n < 0) n = START; // stuck: start again on gold
-      if (kit.owner(owner(n)) !== rank) return null;
-      const [x, z] = cells[n];
-      return Math.abs(me.x - x) < 0.5 && Math.abs(me.z - z) < 0.5 ? { to: [x, z], tap: 'Space' } : { to: [x, z] };
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (done[k]) continue;
+        if (carrying !== k) return goTap(me, [beacon[3 * k], beacon[3 * k + 1]], 'Space', 1.0);
+        if (myW < 2.5) return { tap: 'KeyE' };
+        return goTap(me, S[k], 'Space', 0.05);
+      }
+      return null;
     },
   };
 };
@@ -713,5 +715,6 @@ const tesseract: PuzzleFactory = (kit) => {
   };
 };
 
+
 export const D3: Record<string, PuzzleFactory> = { hanoi };
-export const D4: Record<string, PuzzleFactory> = { wShards, foldedDoors, wKnot, turnHypercube, wEvade, eightCells, tesseract };
+export const D4: Record<string, PuzzleFactory> = { foldedDoors, wEvade, wShards, equidistant, wKnot, turnHypercube, tesseract };

@@ -385,68 +385,98 @@ const tDuality: PuzzleFactory = (kit) => {
   };
 };
 
-/** The holes in the curled-up shape help set how many families of particles there are: we see three. */
-const calabiHoles: PuzzleFactory = (kit) => {
-  const S = stations(3, 8);
-  const g = partNumbers(kit, [0, 0, 0], 'g');
-  let solved = false;
-  kit.field('solved', 'max', () => solved, (v) => (solved = solved || v === true));
-  const STONE: [number, number] = [0, 0];
-  pad(kit.group, 0, 0, 1.1, GOLD, 0.6);
-  const shapes = S.map(([x, z]) => {
-    const sphere = orb(kit.group, 0.7, WHITE);
-    sphere.position.set(x, 1.6, z);
-    const rings = [0, 1, 2].map((i) => {
-      const m = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.18, 10, 28), glowMat(WHITE));
-      m.position.set(x + (i - 1) * 0.95, 1.6, z);
-      kit.group.add(m);
-      return m;
-    });
-    return { sphere, rings };
+/**
+ * Mirror symmetry (Greene & Plesser 1990; Candelas, de la Ossa, Green & Parkes 1991): two curled-up
+ * shapes that look nothing alike can give exactly the same physics, if one's two kinds of holes are
+ * the other's swapped. Six shapes, each showing its two hole counts: bring each to the altar with
+ * its mirror twin. Every pair belongs to two different players.
+ */
+const mirrorPairs: PuzzleFactory = (kit) => {
+  const PAIRS: [number, number][] = [[1, 4], [2, 7], [3, 5]];
+  const shapes: [number, number][] = PAIRS.flatMap(([a, b]) => [[a, b], [b, a]] as [number, number][]);
+  const owner = (i: number) => i % 3;
+  const ALTARS = stations(3, 4);
+  const home: [number, number][] = shapes.map((_, i) => {
+    const a = (i / shapes.length) * Math.PI * 2 + 0.4;
+    return [Math.cos(a) * 9.5, Math.sin(a) * 9.5];
   });
-  const spots = S.map(([x, z]) => [x * 1.3, z * 1.3] as [number, number]);
-  spots.forEach(([x, z]) => pad(kit.group, x, z, 0.9));
-  const total = () => g[0] + g[1] + g[2];
+  const at = partNumbers(kit, shapes.map(() => -1), 'at');
+  let carrying = -1;
+  const meshes = shapes.map(([a, b]) => {
+    const g = new THREE.Group();
+    const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.4, 0.13, 64, 8, a + 1, b + 1), glowMat(WHITE));
+    g.add(knot);
+    kit.group.add(g);
+    return { g, knot, pipsA: Array.from({ length: a }, () => orb(kit.group, 0.08, GOLD)), pipsB: Array.from({ length: b }, () => orb(kit.group, 0.08, 0x7cc8ff)) };
+  });
+  shapes.forEach(([a, b], i) => label(kit.group, `${a} · ${b}`, home[i][0], 2.6, home[i][1], '#ffffff', 1.4));
+  ALTARS.forEach(([x, z]) => pad(kit.group, x, z, 1.2, GOLD, 0.35));
+  const where = (i: number): [number, number] => {
+    if (at[i] >= 0) {
+      const mates = shapes.map((_, j) => j).filter((j) => at[j] === at[i]);
+      const slot = mates.indexOf(i);
+      const [x, z] = ALTARS[at[i]];
+      return [x + (slot - 0.5) * 1.2, z];
+    }
+    return home[i];
+  };
+  const pairedAt = (alt: number) => {
+    const here = shapes.map((_, j) => j).filter((j) => at[j] === alt);
+    return here.length === 2 && shapes[here[0]][0] === shapes[here[1]][1] && shapes[here[0]][1] === shapes[here[1]][0];
+  };
   return {
-    controls: '<strong>Q / E</strong> One hole fewer / more · <strong>SPACE</strong> on the gold stone: check',
+    controls: '<strong>SPACE</strong> Pick up a shape of your colour / set it on an altar',
     update(_dt, t, input, me) {
-      for (let k = 0; k < 3; k++) {
-        if (!solved && kit.mine(k) && near(me, spots[k][0], spots[k][1], 1.4)) {
-          const d = qe(input);
-          if (d !== 0) {
-            g[k] = clamp(g[k] + d, 0, 3);
-            kit.audio.playPulse(300 + g[k] * 90, 0.07, 'triangle');
+      if (tapped(input)) {
+        if (carrying >= 0) {
+          const alt = ALTARS.findIndex(([x, z]) => near(me, x, z, 1.6));
+          if (alt >= 0) {
+            if (shapes.filter((_, j) => at[j] === alt && j !== carrying).length >= 2) kit.toast('That altar is full');
+            else {
+              at[carrying] = alt;
+              kit.audio.playPulse(pairedAt(alt) ? 880 : 440, 0.12, 'sine');
+              if (!pairedAt(alt) && shapes.filter((_, j) => at[j] === alt).length === 2) kit.toast('Those two are not mirror twins: their hole counts are not swapped');
+              carrying = -1;
+            }
+          }
+        } else {
+          for (let i = 0; i < shapes.length; i++) {
+            const [x, z] = where(i);
+            if (kit.mine(owner(i)) && near(me, x, z, 1.4)) {
+              carrying = i;
+              at[i] = -1;
+              kit.audio.playPulse(520, 0.08, 'triangle');
+              break;
+            }
           }
         }
-        shapes[k].sphere.visible = g[k] === 0;
-        shapes[k].rings.forEach((r, i) => {
-          r.visible = i < g[k];
-          r.rotation.y = t * 0.6 + i;
-          setColour(r, solved ? GREEN : kit.colour(k));
-        });
-        setColour(shapes[k].sphere, kit.colour(k));
       }
-      if (!solved && tapped(input) && near(me, STONE[0], STONE[1], 1.4)) {
-        if (total() === 3 && g.every((x) => x >= 1)) {
-          solved = true;
-          kit.audio.playPulse(880, 0.16, 'sine');
-        } else {
-          kit.toast(`${total()} holes${g.some((x) => x === 0) ? ', and someone has none' : ''}: that world would not have three families`);
-          kit.audio.playErrorThud();
-        }
-      }
-      return solved;
+      shapes.forEach((_, i) => {
+        const m = meshes[i];
+        const [x, z] = carrying === i ? [me.x, me.z] : where(i);
+        const y = carrying === i ? 2.2 : 1.4;
+        m.g.position.set(x, y, z);
+        m.knot.rotation.set(t * 0.5, t * 0.7 + i, 0);
+        const paired = at[i] >= 0 && pairedAt(at[i]);
+        setColour(m.knot, paired ? GREEN : kit.colour(owner(i)));
+        m.pipsA.forEach((p, j) => p.position.set(x - 0.5 + j * 0.2, y + 0.75, z));
+        m.pipsB.forEach((p, j) => p.position.set(x - 0.5 + j * 0.2, y + 0.55, z));
+      });
+      return [0, 1, 2].every(pairedAt);
     },
-    prompt: () => `Holes in all: ${total()} · we see three families of particles · each of you makes at least one`,
-    metric: () => `HOLES ${g.join(' + ')} = ${total()}`,
-    part: () => `shape ${kit.your()} curl`,
+    prompt: () => (carrying >= 0 ? `Carrying ${shapes[carrying].join(' · ')} · its twin has these swapped · SPACE on an altar` : 'Each shape shows its two kinds of holes (gold · blue) · bring each to an altar with its mirror twin'),
+    metric: () => `MIRROR PAIRS ${[0, 1, 2].filter(pairedAt).length}/3`,
+    part: () => `bring ${kit.your()} shapes to their twins`,
     bot(rank, me) {
-      for (const k of partsOf(rank, 3, kit.team())) if (g[k] !== 1) return dialTo(me, spots[k], g[k], 1);
-      return g.every((x) => x === 1) && rank === 0 ? goTap(me, STONE, 'Space') : null;
+      if (carrying >= 0) return goTap(me, ALTARS[Math.floor(carrying / 2)], 'Space', 0.8);
+      for (let i = 0; i < shapes.length; i++) {
+        if (!partsOf(rank, 3, kit.team()).includes(owner(i)) || at[i] === Math.floor(i / 2)) continue;
+        return goTap(me, where(i), 'Space', 1.0);
+      }
+      return null;
     },
   };
 };
-
 
 // ─────────────────────────── 11D · universes ───────────────────────────
 
@@ -939,6 +969,6 @@ const bubbles: PuzzleFactory = (kit) => {
   };
 };
 
-export const D10: Record<string, PuzzleFactory> = { kkTower, harmonics, winding, donutWorld, tDuality, calabiHoles };
-export const D11: Record<string, PuzzleFactory> = { openClosed, warp, sortUniverses, remember, dualityWeb, bubbles };
+export const D10: Record<string, PuzzleFactory> = { kkTower, winding, tDuality, mirrorPairs, harmonics, donutWorld };
+export const D11: Record<string, PuzzleFactory> = { openClosed, warp, dualityWeb, bubbles, sortUniverses, remember };
 export { nums, DIM };

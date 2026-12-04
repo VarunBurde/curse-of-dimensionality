@@ -249,20 +249,22 @@ the string is a membrane-tube you can walk on: Witten 1995). Both forms of 10D a
 rule, the thing that dimension lets you do (`src/core/DimensionGrammar.ts`, with the papers it comes from), and
 each trial explores a different consequence of it. Nārada says the rule before a world's first trial, and every
 trial ends its introduction with "Real science: …", a sentence on the physics it plays with and where it comes
-from. No trial repeats one of its own world's puzzles, and no two trials anywhere are the same kind of puzzle
-(each has a `pattern`; `tests/dimensionGrammar.test.ts` checks all of this).
+from. No world, in either of its forms, plays a trial that repeats one of its own puzzles (by name or by idea:
+the test keeps a list of trials that share an idea with a world puzzle), and no two trials anywhere are the
+same kind of puzzle (each has a `pattern`; `tests/dimensionGrammar.test.ts` checks all of this). A world
+plays the first trials of its dimension's list, so trials that echo the main world's puzzles go last.
 
-- **0D · a point cannot move, it can only vibrate** (you stay on your spot): count the pulses, push at the right moment (resonance), fall into step (phase, Huygens' clocks), the perfect chord (frequency ratios), the atom's ladder (Bohr's quantum jumps), spin without size (Stern–Gerlach)
+- **0D · a point cannot move, it can only vibrate** (you stay on your spot): push at the right moment (resonance), the atom's ladder (Bohr's quantum jumps), spin without size (Stern–Gerlach), how still can a point be? (Heisenberg's uncertainty), the shape-shifting particle (neutrino oscillation), crowders and loners (bosons and fermions)
 - **1D · only forward and back, nothing passes anything** (you live on a thread): beads on your thread, the knotted line (order never changes), the worm's relay, where the waves meet (superposition), the line that closes (a circle is still one-dimensional), keep the singer's note (the Doppler effect)
-- **2D · flat: things slide and turn, nothing goes over anything:** shadow puppets (projection), slide the torn page, ink that never crosses (planar routing, Kuratowski), tile the corner (360° round a point, 3.4.6.4), light on a page (1/r in 2D, 1/r² in 3D), bank the ball (reflection)
+- **2D · flat: things slide and turn, nothing goes over anything:** slide the torn page, ink that never crosses (planar routing, Kuratowski), tile the corner (360° round a point, 3.4.6.4), light on a page (1/r in 2D, 1/r² in 3D), bank the ball (reflection), is your page flat? (curvature measured from inside, Gauss)
 - **3D · up and down:** Hanumān's tower (stacking)
-- **4D · a fourth direction, W:** shards at their own W, folded doors, the knot in W (knots come undone in 4D), turn the hypercube (rotation in a plane), hide along W (a 3D searchlight only sees W = 0), the eight-cell cage (the tesseract's net)
+- **4D · a fourth direction, W:** shards at their own W, folded doors, the knot in W (knots come undone in 4D), turn the hypercube (rotation in a plane), hide along W (a 3D searchlight only sees W = 0), room for one more (4 points all equally far apart need a 4th direction)
 - **5D · time is a road:** stop the clocks at noon, footprints of yesterday (your worldline), inside the light cone (Minkowski), the falling bridge (slowed time), against the current (time's arrow)
 - **6D · every choice splits the world:** twenty questions (a bit halves the branches, Shannon), the forking gates (logic), the butterfly's dominoes (chaos), turn the signposts (a tree of choices), the pegs of chance (the Galton board), both ways at once (the double slit, Young, Feynman)
 - **7D · same laws, different beginnings** (choose the start, then let the world run): the first throw (Laplace's determinism), the double pendulum (chaos, Lorenz), Newton's cannon (orbital speed), seeds of life (Conway's Game of Life), ripples become galaxies (the early universe), which way time runs (entropy)
 - **8D · matter from smaller pieces:** three forges (the first three minutes), three quarks make a proton (colour and charge), matter meets antimatter, the big crunch, fuse the stars (Bethe), build the atom (shells, Pauli)
 - **9D · the laws are dials** (live, while the world runs): the magnet law, how fast is light? (Rømer), the strength of light (the fine-structure constant), a world without grip (friction), how many dimensions? (Ehrenfest: no stable orbits above three)
-- **10D · tiny curled-up dimensions:** smaller is heavier (Kaluza–Klein masses), the veena's harmonics, wound round the curl (winding number), the donut world (a torus), big is small (T-duality), holes make families (Calabi–Yau topology)
+- **10D · tiny curled-up dimensions:** smaller is heavier (Kaluza–Klein masses), the veena's harmonics, wound round the curl (winding number), the donut world (a torus), big is small (T-duality), two shapes, one world (mirror symmetry)
 - **11D · universes are sheets in a bigger space:** stuck to the sheet (D-branes: open strings end on branes, gravity leaks), the warped gap (Randall–Sundrum, Hořava–Witten), sort the universes, remember the climb, five theories, one (Witten's M-theory), bubble universes (Coleman–De Luccia, the landscape)
 
 Every puzzle gives each player a part in their colour, and only they can work it. Alone, every part is yours.

@@ -3,6 +3,7 @@ import {
   PuzzleFactory,
   aimBeam,
   beam,
+  box,
   dialTo,
   doneFlags,
   goTap,
@@ -35,64 +36,6 @@ import {
  */
 
 const HOP = '<strong>A / D</strong> Your other spot';
-
-/** Count the lamp’s pulses; SPACE counts on your spot, E answers. */
-const countPulses: PuzzleFactory = (kit) => {
-  const S = stations(3, 6);
-  const target = [0, 1, 2].map(() => 2 + Math.floor(kit.rand() * 4));
-  const count = partNumbers(kit, [0, 0, 0], 'c');
-  const done = doneFlags(kit);
-  const lamps: THREE.Mesh[] = [];
-  const pips: THREE.Mesh[][] = [];
-  S.forEach(([x, z]) => {
-    pad(kit.group, x, z, 1.1);
-    pillar(kit.group, x * 1.45, z * 1.45, 1.6);
-    const lamp = orb(kit.group, 0.55, WHITE);
-    lamp.position.set(x * 1.45, 2.1, z * 1.45);
-    lamps.push(lamp);
-    pips.push(pipRow(kit.group, 9, x, 1.7, z));
-  });
-  const pulseOn = (k: number, t: number) => {
-    const period = target[k] * 0.6 + 2.2;
-    const p = (t + k * 1.3) % period;
-    return p < target[k] * 0.6 && p % 0.6 < 0.3;
-  };
-  return {
-    controls: `<strong>SPACE</strong> Count · <strong>E</strong> Answer · ${HOP}`,
-    walk: '',
-    move: pointMove(kit, S),
-    update(_dt, t, input, me) {
-      for (let k = 0; k < 3; k++) {
-        setColour(lamps[k], done[k] ? GREEN : pulseOn(k, t) ? kit.colour(k) : DIM);
-        showPips(pips[k], done[k] ? 0 : count[k], kit.colour(k));
-        if (done[k] || !kit.mine(k) || !near(me, S[k][0], S[k][1], 1.2)) continue;
-        if (tapped(input)) {
-          count[k] = (count[k] + 1) % 10;
-          kit.audio.playPulse(300 + count[k] * 40, 0.1, 'triangle');
-        } else if (tapped(input, 'KeyE')) {
-          if (count[k] === target[k]) {
-            done[k] = true;
-            kit.audio.playPulse(880, 0.14, 'sine');
-          } else {
-            count[k] = 0;
-            kit.audio.playErrorThud();
-          }
-        }
-      }
-      return done.every(Boolean);
-    },
-    prompt: () => 'Count your lamp’s pulses · tap SPACE that many times · E to answer',
-    metric: () => `ANSWERED ${done.filter(Boolean).length}/3`,
-    part: () => `count ${kit.your()} lamp`,
-    bot(rank, me) {
-      for (const k of partsOf(rank, 3, kit.team())) {
-        if (done[k]) continue;
-        return goTap(me, S[k], count[k] === target[k] ? 'KeyE' : 'Space');
-      }
-      return null;
-    },
-  };
-};
 
 /** A swing that only grows when it is pushed at its own rhythm. */
 const resonance: PuzzleFactory = (kit) => {
@@ -161,140 +104,6 @@ const resonance: PuzzleFactory = (kit) => {
         return ok ? { to: S[k], tap: 'Space' } : { to: S[k] };
       }
       return null;
-    },
-  };
-};
-
-/** Shift when your light blinks until it beats with the gold heart. */
-const phaseLock: PuzzleFactory = (kit) => {
-  const STEPS = 12;
-  const P = 1.2;
-  const S = stations(3, 6.5);
-  const off = partNumbers(kit, [0, 1, 2].map(() => 3 + Math.floor(kit.rand() * 7)), 'p');
-  const fill = [0, 0, 0];
-  const done = doneFlags(kit);
-  const heart = orb(kit.group, 0.8, GOLD);
-  heart.position.set(0, 2.2, 0);
-  pillar(kit.group, 0, 0, 1.4, 0x6b5a3a, 0.2);
-  const lights = S.map(([x, z]) => {
-    pad(kit.group, x, z, 1.1);
-    const l = orb(kit.group, 0.5, WHITE);
-    l.position.set(x * 0.7, 2.2, z * 0.7);
-    return l;
-  });
-  const rings = S.map(([x, z]) => ring(kit.group, x, z, 1.5, WHITE, 0.6));
-  const blink = (t: number, steps: number) => ((t / P - steps / STEPS) % 1 + 1) % 1 < 0.18;
-  return {
-    controls: `<strong>Q / E</strong> Later / earlier · ${HOP}`,
-    walk: '',
-    move: pointMove(kit, S),
-    update(dt, t, input, me) {
-      heart.scale.setScalar(blink(t, 0) ? 1.25 : 0.9);
-      for (let k = 0; k < 3; k++) {
-        if (!done[k] && kit.mine(k) && near(me, S[k][0], S[k][1], 1.3)) {
-          const d = qe(input);
-          if (d !== 0) {
-            off[k] = (off[k] - d + STEPS) % STEPS; // Q: later (+), E: earlier (−)
-            kit.audio.playPulse(500, 0.05, 'triangle');
-          }
-        }
-        if (!done[k] && kit.mine(k)) {
-          fill[k] = off[k] === 0 ? fill[k] + dt / 2 : 0;
-          if (fill[k] >= 1) {
-            done[k] = true;
-            kit.audio.playPulse(880, 0.14, 'sine');
-          }
-        }
-        const on = done[k] ? blink(t, 0) : blink(t, off[k]);
-        setColour(lights[k], done[k] ? GREEN : on ? kit.colour(k) : DIM);
-        lights[k].scale.setScalar(on ? 1.2 : 0.85);
-        rings[k].scale.setScalar(0.3 + 0.7 * (done[k] ? 1 : fill[k]));
-        setColour(rings[k], done[k] ? GREEN : kit.colour(k));
-      }
-      return done.every(Boolean);
-    },
-    prompt: () => 'Q / E until your light blinks with the gold heart · then hold still',
-    metric: () => `IN STEP ${done.filter(Boolean).length}/3`,
-    part: () => `bring ${kit.your()} light into step`,
-    bot(rank, me) {
-      for (const k of partsOf(rank, 3, kit.team())) {
-        if (done[k]) continue;
-        if (!near(me, S[k][0], S[k][1], 0.9)) return { to: S[k] };
-        if (off[k] === 0) return { to: S[k] };
-        return { to: S[k], tap: off[k] <= STEPS / 2 ? 'KeyE' : 'KeyQ' };
-      }
-      return null;
-    },
-  };
-};
-
-/** Three notes over a drone: a sweet chord needs simple ratios, all at once. */
-const chord: PuzzleFactory = (kit) => {
-  // Just intonation, unison to octave
-  const RATIOS: [number, number][] = [[1, 1], [16, 15], [9, 8], [6, 5], [5, 4], [4, 3], [45, 32], [3, 2], [8, 5], [5, 3], [9, 5], [15, 8], [2, 1]];
-  const WANT = [4, 7, 12]; // 5:4 (a third), 3:2 (a fifth), 2:1 (an octave)
-  const S = stations(3, 6.5);
-  const note = partNumbers(kit, WANT.map((w, k) => (w + 3 + k * 2 + Math.floor(kit.rand() * 3)) % RATIOS.length), 'n');
-  let together = 0;
-  let solved = false;
-  kit.field('solved', 'max', () => solved, (v) => (solved = solved || v === true));
-  const ROOT = 196;
-  const lights = S.map(([x, z]) => {
-    pad(kit.group, x, z, 1.1);
-    pillar(kit.group, x * 1.4, z * 1.4, 2.4, 0x6b5a3a, 0.14);
-    const l = orb(kit.group, 0.5, WHITE);
-    l.position.set(x * 1.4, 2.9, z * 1.4);
-    return l;
-  });
-  // each pillar shows the ratio it wants: the top row of pips over the bottom row
-  S.forEach(([x, z], k) => {
-    const [a, b] = RATIOS[WANT[k]];
-    pipRow(kit.group, a, x * 1.4, 3.9, z * 1.4, GOLD, 0.3, 0.1);
-    pipRow(kit.group, b, x * 1.4, 3.55, z * 1.4, WHITE, 0.3, 0.1);
-    label(kit.group, `${a}:${b}`, x * 1.4, 4.9, z * 1.4, '#ffd23a', 2.6);
-  });
-  const drone = orb(kit.group, 0.7, GOLD);
-  drone.position.set(0, 1.6, 0);
-  return {
-    controls: `<strong>Q / E</strong> Note down / up · ${HOP}`,
-    walk: '',
-    move: pointMove(kit, S),
-    update(dt, t, input, me) {
-      for (let k = 0; k < 3; k++) {
-        if (!solved && kit.mine(k) && near(me, S[k][0], S[k][1], 1.3)) {
-          const d = qe(input);
-          if (d !== 0) {
-            note[k] = Math.max(0, Math.min(RATIOS.length - 1, note[k] + d));
-            const [a, b] = RATIOS[note[k]];
-            kit.audio.playTwoTones((ROOT * a) / b, ROOT, 0.7, 0.06);
-          }
-        }
-        const right = note[k] === WANT[k];
-        const [a, b] = RATIOS[note[k]];
-        // the light pulses at its note’s rate relative to the drone: in tune, it lines up with it
-        const beat = 0.5 + 0.5 * Math.cos(t * Math.PI * 2 * (a / b));
-        setColour(lights[k], solved ? GREEN : right ? kit.colour(k) : DIM, 0.35 + 0.65 * beat);
-      }
-      drone.scale.setScalar(0.9 + 0.1 * Math.sin(t * Math.PI * 2));
-      if (!solved) {
-        together = note.every((n, k) => n === WANT[k]) ? together + dt : 0;
-        if (together > 1.2) {
-          solved = true;
-          kit.audio.playTwoTones(ROOT * 1.5, ROOT * 1.25, 1.6, 0.09);
-        }
-      }
-      return solved;
-    },
-    prompt: () => 'Q / E to the ratio on your pillar · the chord sounds when all three are right together',
-    metric: () => `IN TUNE ${note.filter((n, k) => n === WANT[k]).length}/3`,
-    part: () => `tune ${kit.your()} note`,
-    bot(rank, me) {
-      for (const k of partsOf(rank, 3, kit.team())) {
-        if (note[k] === WANT[k]) continue;
-        return dialTo(me, S[k], note[k], WANT[k]);
-      }
-      const mine = partsOf(rank, 3, kit.team());
-      return mine.length ? { to: S[mine[0]] } : null;
     },
   };
 };
@@ -478,5 +287,258 @@ const spin: PuzzleFactory = (kit) => {
   };
 };
 
-export const D0: Record<string, PuzzleFactory> = { countPulses, resonance, phaseLock, chord, energyLadder, spin };
+/**
+ * Heisenberg (1927): the more exactly a point is pinned down, the more its speed spreads out
+ * (Δx · Δp ≥ ħ/2). Each part has a gate (how sharply it must be pinned) and a speed limit (how far
+ * its speed may spread): only a narrow band of pinning satisfies both.
+ */
+const uncertainty: PuzzleFactory = (kit) => {
+  const S = stations(3, 6.5);
+  const STEP = 0.05;
+  const SPECS: [number, number][] = [[0.6, 1.0], [0.9, 0.7], [0.35, 1.6]]; // [gate Δx ≤, speed Δp ≤]
+  const spec = SPECS.map((x) => x);
+  for (let i = 2; i > 0; i--) {
+    const j = Math.floor(kit.rand() * (i + 1));
+    [spec[i], spec[j]] = [spec[j], spec[i]];
+  }
+  const dp = (dx: number) => 1 / (2 * dx);
+  const okAt = (k: number, i: number) => i * STEP <= spec[k][0] + 1e-9 && dp(i * STEP) <= spec[k][1] + 1e-9;
+  const idx = partNumbers(kit, [30, 30, 30], 'dx');
+  const done = doneFlags(kit);
+  const fill = [0, 0, 0];
+  const blur = S.map(() => orb(kit.group, 1, WHITE, 0.35));
+  const fans = S.map(() => [beam(kit.group, WHITE, 0.8, 0.05), beam(kit.group, WHITE, 0.8, 0.05)]);
+  S.forEach(([x, z], k) => {
+    pad(kit.group, x, z, 1.1);
+    // the gate the blur must fit through, and the speed limit the spread must stay inside
+    const gate = new THREE.Mesh(new THREE.TorusGeometry(spec[k][0], 0.04, 6, 40), new THREE.MeshBasicMaterial({ color: GOLD }));
+    gate.position.set(x * 1.4, 2.4, z * 1.4);
+    gate.rotation.y = Math.atan2(x, z);
+    kit.group.add(gate);
+    const lim = new THREE.Mesh(new THREE.TorusGeometry(spec[k][1] * 1.6, 0.03, 6, 48), new THREE.MeshBasicMaterial({ color: 0x7cc8ff }));
+    lim.rotation.x = Math.PI / 2;
+    lim.position.set(x * 1.4, 0.06, z * 1.4);
+    kit.group.add(lim);
+    label(kit.group, `Δx ≤ ${spec[k][0]} · Δp ≤ ${spec[k][1]}`, x * 1.4, 4.0, z * 1.4, '#ffd23a', 2.8);
+  });
+  return {
+    controls: `<strong>Q / E</strong> Pin it tighter / looser · ${HOP}`,
+    walk: '',
+    move: pointMove(kit, S),
+    update(dt, t, input, me) {
+      for (let k = 0; k < 3; k++) {
+        if (!done[k] && kit.mine(k) && near(me, S[k][0], S[k][1], 1.3)) {
+          const d = qe(input);
+          if (d !== 0) {
+            idx[k] = Math.max(1, Math.min(40, idx[k] + d));
+            kit.audio.playPulse(200 + 600 / idx[k], 0.05, 'triangle');
+          }
+        }
+        if (!done[k] && kit.mine(k)) {
+          fill[k] = okAt(k, idx[k]) ? fill[k] + dt : 0;
+          if (fill[k] >= 1) {
+            done[k] = true;
+            kit.audio.playPulse(880, 0.14, 'sine');
+          }
+        }
+        const dx = idx[k] * STEP;
+        const [x, z] = S[k];
+        blur[k].position.set(x * 1.4, 2.4 + Math.sin(t * 9 + k) * 0.03, z * 1.4);
+        blur[k].scale.setScalar(dx);
+        setColour(blur[k], done[k] ? GREEN : kit.colour(k), 0.4);
+        // the spread of speeds: a fan of arrows, wider when the point is pinned tighter
+        const spread = Math.min(4, dp(dx) * 1.6);
+        fans[k].forEach((f, i) => {
+          const a = t * 2 + i * Math.PI;
+          aimBeam(f, x * 1.4, 0.1, z * 1.4, x * 1.4 + Math.cos(a) * spread, 0.1, z * 1.4 + Math.sin(a) * spread);
+          setColour(f, dp(dx) > spec[k][1] ? RED : done[k] ? GREEN : kit.colour(k), 0.8);
+        });
+      }
+      return done.every(Boolean);
+    },
+    prompt: () => 'Q / E pin your point tighter or looser · it must fit its gold gate, and its spread of speeds (the spinning arrow) must stay inside the blue ring',
+    metric: () => `PINNED JUST RIGHT ${done.filter(Boolean).length}/3`,
+    part: () => `pin ${kit.your()} point`,
+    bot(rank, me) {
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (done[k]) continue;
+        let want = 1;
+        while (want < 40 && !okAt(k, want)) want++;
+        return dialTo(me, S[k], idx[k], want);
+      }
+      return null;
+    },
+  };
+};
+
+/**
+ * Neutrino oscillation (Super-Kamiokande 1998): a neutrino is almost a point, yet as it travels it
+ * changes which kind it is, round and round, at a rate set by its mass. Choose where your detector
+ * stands (Q / E) so the neutrino arrives as your kind, then switch it on (SPACE).
+ */
+const neutrino: PuzzleFactory = (kit) => {
+  const S = stations(3, 4.5);
+  const KINDS = [0xff8a3d, 0x4ade80, 0x60a5fa];
+  const KIND_NAMES = ['ELECTRON', 'MUON', 'TAU'];
+  const STEP = 0.5;
+  const lambda = [2.4, 3.1, 3.9].map((l) => l + kit.rand() * 0.3);
+  const want = [0, 1, 2].map(() => Math.floor(kit.rand() * 3));
+  const kindAt = (k: number, L: number) => Math.floor(3 * ((L / lambda[k]) % 1));
+  const dist = partNumbers(kit, [4, 4, 4], 'L');
+  const done = doneFlags(kit);
+  const dirs = S.map(([x, z]) => [x / 4.5, z / 4.5] as [number, number]);
+  const dots = S.map(() => Array.from({ length: 10 }, () => orb(kit.group, 0.14, WHITE)));
+  const detectors = S.map(() => box(kit.group, 0.8, 0.8, 0.8, WHITE));
+  S.forEach(([x, z], k) => {
+    pad(kit.group, x, z, 1.0);
+    label(kit.group, `CATCH A ${KIND_NAMES[want[k]]} NEUTRINO`, x, 3.0, z, `#${KINDS[want[k]].toString(16).padStart(6, '0')}`, 3.4);
+  });
+  const source = orb(kit.group, 0.6, 0xfff2b0);
+  source.position.set(0, 1, 0);
+  return {
+    controls: `<strong>Q / E</strong> Detector nearer / further · <strong>SPACE</strong> Switch it on · ${HOP}`,
+    walk: '',
+    move: pointMove(kit, S),
+    update(_dt, t, input, me) {
+      for (let k = 0; k < 3; k++) {
+        if (!done[k] && kit.mine(k) && near(me, S[k][0], S[k][1], 1.3)) {
+          const d = qe(input);
+          if (d !== 0) dist[k] = Math.max(1, Math.min(16, dist[k] + d));
+          if (tapped(input)) {
+            const got = kindAt(k, dist[k] * STEP);
+            if (got === want[k]) {
+              done[k] = true;
+              kit.audio.playPulse(880, 0.14, 'sine');
+            } else {
+              kit.toast(`It arrived as a ${KIND_NAMES[got]} neutrino`);
+              kit.audio.playErrorThud();
+            }
+          }
+        }
+        const L = dist[k] * STEP;
+        const [dx, dz] = dirs[k];
+        const R0 = 1.2;
+        // neutrinos fly out from the source, changing colour as they go
+        dots[k].forEach((o, i) => {
+          const s = (((t * 1.6 + i * 0.7) % 8.5) + 8.5) % 8.5;
+          o.visible = s < L;
+          o.position.set(dx * (R0 + s), 1, dz * (R0 + s));
+          setColour(o, KINDS[kindAt(k, s)]);
+        });
+        detectors[k].position.set(dx * (R0 + L), 0.6, dz * (R0 + L));
+        setColour(detectors[k], done[k] ? GREEN : KINDS[kindAt(k, L)]);
+      }
+      return done.every(Boolean);
+    },
+    prompt: () => 'Neutrinos change kind as they fly · Q / E move your detector · SPACE when it would catch your kind',
+    metric: () => `CAUGHT ${done.filter(Boolean).length}/3`,
+    part: () => `place ${kit.your()} detector`,
+    bot(rank, me) {
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (done[k]) continue;
+        let w = 1;
+        while (w < 16 && kindAt(k, w * STEP) !== want[k]) w++;
+        if (dist[k] !== w) return dialTo(me, S[k], dist[k], w);
+        return goTap(me, S[k], 'Space');
+      }
+      return null;
+    },
+  };
+};
+
+/**
+ * Bosons and fermions (Bose 1924, Einstein 1925; Pauli 1925, Fermi 1926). Point particles come in
+ * two kinds: bosons happily all share the lowest level; fermions never share a state, so at most
+ * two (spin up and down) fit on a level. Settle your three particles as low as they can go.
+ */
+const statistics: PuzzleFactory = (kit) => {
+  const S = stations(3, 6.5);
+  const LEVELS = 4;
+  const kind = [0, 1, 0].map((x) => x);
+  if (kit.rand() < 0.5) [kind[0], kind[1]] = [kind[1], kind[0]];
+  // three particles per part, each on a level (start at the top)
+  const level = partNumbers(kit, [0, 1, 2].map(() => 0), 'lv'); // packed: 3 levels in base 4
+  const unpack = (k: number) => [level[k] % 4, Math.floor(level[k] / 4) % 4, Math.floor(level[k] / 16) % 4];
+  const pack = (l: number[]) => l[0] + l[1] * 4 + l[2] * 16;
+  for (let k = 0; k < 3; k++) level[k] = pack([3, 3, 3]);
+  const sel = [0, 0, 0];
+  const done = doneFlags(kit);
+  const ground = (k: number) => (kind[k] === 0 ? 0 : 1); // lowest total: bosons 0+0+0, fermions 0+0+1
+  const total = (k: number) => unpack(k).reduce((a, b) => a + b, 0);
+  const balls = S.map(() => [0, 1, 2].map(() => orb(kit.group, 0.26, WHITE)));
+  const cursor = S.map(() => ring(kit.group, 0, 0, 0.4, WHITE, 0.9, 0.05));
+  S.forEach(([x, z], k) => {
+    pad(kit.group, x, z, 1.1);
+    for (let l = 0; l < LEVELS; l++) {
+      const shelf = box(kit.group, 2.4, 0.08, 0.5, 0x6b7399);
+      shelf.position.set(x * 1.4, 0.6 + l * 0.9, z * 1.4);
+      shelf.rotation.y = Math.atan2(x, z) + Math.PI / 2;
+    }
+    label(kit.group, kind[k] === 0 ? 'BOSONS: THEY SHARE' : 'FERMIONS: NEVER MORE THAN 2 A LEVEL', x * 1.4, 4.6, z * 1.4, '#ffd23a', 3.6);
+  });
+  return {
+    controls: `<strong>Q / E</strong> Choose a particle · <strong>SPACE</strong> Drop it a level · ${HOP}`,
+    walk: '',
+    move: pointMove(kit, S),
+    update(_dt, t, input, me) {
+      for (let k = 0; k < 3; k++) {
+        const l = unpack(k);
+        if (!done[k] && kit.mine(k) && near(me, S[k][0], S[k][1], 1.3)) {
+          const d = qe(input);
+          if (d !== 0) sel[k] = (sel[k] + d + 3) % 3;
+          if (tapped(input)) {
+            const to = l[sel[k]] - 1;
+            const crowd = l.filter((x, i) => i !== sel[k] && x === to).length;
+            if (to < 0) kit.toast('Already on the lowest level');
+            else if (kind[k] === 1 && crowd >= 2) {
+              kit.toast('Two fermions are already there (one spin up, one down): no room for a third');
+              kit.audio.playErrorThud();
+            } else {
+              l[sel[k]] = to;
+              level[k] = pack(l);
+              kit.audio.playPulse(300 + (3 - to) * 120, 0.08, 'sine');
+              if (total(k) === ground(k)) {
+                done[k] = true;
+                kit.audio.playPulse(880, 0.14, 'sine');
+              }
+            }
+          }
+        }
+        const [x, z] = S[k];
+        const side = [Math.cos(Math.atan2(x, z)), -Math.sin(Math.atan2(x, z))];
+        const L2 = unpack(k);
+        balls[k].forEach((b, i) => {
+          const same = L2.slice(0, i).filter((v) => v === L2[i]).length;
+          const off = (same - 0.5) * 0.6;
+          b.position.set(x * 1.4 + side[0] * off, 0.9 + L2[i] * 0.9 + Math.sin(t * 4 + i) * 0.03, z * 1.4 + side[1] * off);
+          setColour(b, done[k] ? GREEN : kit.colour(k));
+        });
+        cursor[k].visible = !done[k];
+        const c = balls[k][sel[k]].position;
+        cursor[k].position.set(c.x, c.y + 0.35, c.z);
+      }
+      return done.every(Boolean);
+    },
+    prompt: () => 'Q / E choose a particle · SPACE drops it a level · settle all three as low as their kind allows',
+    metric: () => `SETTLED ${done.filter(Boolean).length}/3`,
+    part: () => `settle ${kit.your()} particles`,
+    bot(rank, me) {
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (done[k]) continue;
+        if (!near(me, S[k][0], S[k][1], 0.9)) return { to: S[k] };
+        const l = unpack(k);
+        const canDrop = (i: number) => l[i] > 0 && !(kind[k] === 1 && l.filter((x, j) => j !== i && x === l[i] - 1).length >= 2);
+        // the highest particle that can still drop
+        let best = -1;
+        for (let i = 0; i < 3; i++) if (canDrop(i) && (best < 0 || l[i] > l[best])) best = i;
+        if (best < 0) return null;
+        if (sel[k] !== best) return { to: S[k], tap: 'KeyE' };
+        return { to: S[k], tap: 'Space' };
+      }
+      return null;
+    },
+  };
+};
+
+export const D0: Record<string, PuzzleFactory> = { resonance, energyLadder, spin, uncertainty, neutrino, statistics };
 export { RED };

@@ -3,7 +3,8 @@ import { DIMENSION_RULES } from '../src/core/DimensionGrammar';
 import { TESSERACT_WORDS, TRIAL_CATALOG } from '../src/core/TrialCatalog';
 import { STAGE_CATALOG } from '../src/core/types';
 import { stageMeta } from '../src/core/StageMeta';
-import { hasBeingForm, hasHumanForm } from '../src/core/Form';
+import { humanForm } from '../src/core/HumanForms';
+import { beingForm } from '../src/core/BeingForms';
 import { planFor } from '../src/core/CoopTrials';
 import { fold } from '../src/chambers/temple/PlatonicSolids';
 
@@ -16,6 +17,32 @@ const core = (title: string) =>
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase();
+
+/**
+ * Trials that explore the same idea as a world puzzle (under a different name): a world that has
+ * the puzzle must never also play the trial. Keep this up to date when adding either.
+ */
+const SIBLINGS: Record<string, string[]> = {
+  countPulses: ['RHYTHM'],
+  wKnot: ['KNOT'],
+  turnHypercube: ['SHADOW OF A TESSERACT'],
+  shadowPuppets: ['FIT THE DOOR', 'SHADOW DOORS'],
+  footprints: ['FOOTPRINTS'],
+  fallingBridge: ['BRIDGE'],
+  dominoes: ['BUTTERFLY'],
+  antimatter: ['ANTIMATTER'],
+  // (8D being's “seed that makes stars” is about how much matter a universe starts with, not fusion)
+  fusion: ['LIGHT A STAR'],
+  magnets: ['MAGNET'],
+  harmonics: ['VEENA'],
+  donutWorld: ['DONUT'],
+  calabiHoles: ['CHOOSE A UNIVERSE', 'SHAPE DECIDES'],
+  sortUniverses: ['CLOCKS OF OTHER UNIVERSES'],
+  remember: ['REMEMBER THE CLIMB'],
+  ringLine: ['CURLS BACK'],
+  phaseLock: ['OPPOSITE WAVES', 'SHAKING POOL'],
+  chord: ['WOBBLE'],
+};
 
 describe('every dimension has one rule its trials share, grounded in real science', () => {
   it('a rule, an intro and sources for every dimension', () => {
@@ -36,14 +63,26 @@ describe('every dimension has one rule its trials share, grounded in real scienc
     for (const w of all) expect(w.science.length, `${w.id} science`).toBeGreaterThan(30);
   });
 
-  it('no trial repeats one of its own world’s puzzles', () => {
+  it('no world, in any form, plays a trial that repeats one of its own puzzles', () => {
     for (let s = 0; s < STAGE_CATALOG.length; s++) {
-      const own = new Set<string>();
-      for (const form of ['human', 'being'] as const) {
-        if ((form === 'human' && !hasHumanForm(s)) || (form === 'being' && !hasBeingForm(s))) continue;
-        for (const t of stageMeta(s, form).lockTitles) own.add(core(t));
+      // every way a world can be played: its main form and its other form
+      const forms: [string, string[]][] = [['main', STAGE_CATALOG[s].lockTitles]];
+      const h = humanForm(s);
+      const b = beingForm(s);
+      if (h) forms.push(['human', h.lockTitles]);
+      if (b) forms.push(['being', b.lockTitles]);
+      for (const [form, titles] of forms) {
+        const plan = planFor(s, titles.length);
+        const own = titles.map(core);
+        for (const t of plan?.trials ?? []) {
+          const where = `${s}D ${form} · ${t.name}`;
+          expect(own.includes(core(t.name)), `${where}: same name as a world puzzle`).toBe(false);
+          // the same idea under another name
+          for (const word of SIBLINGS[t.id] ?? []) {
+            expect(own.some((o) => o.includes(word)), `${where}: same idea as "${word}" in this world`).toBe(false);
+          }
+        }
       }
-      for (const w of TRIAL_CATALOG[s] ?? []) expect(own.has(core(w.name)), `${s}D · ${w.name} repeats a world puzzle`).toBe(false);
     }
   });
 

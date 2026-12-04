@@ -12,68 +12,6 @@ function tile(g: THREE.Group, x: number, z: number, size: number, colour = WHITE
   return m;
 }
 
-/** Turn a long block (Q / E) until its shadow on the page is as long as the outline. */
-const shadowPuppets: PuzzleFactory = (kit) => {
-  const steps = 12;
-  const L = 3.2;
-  const W = 0.8;
-  const shadowLen = (s: number) => {
-    const a = (s / steps) * Math.PI;
-    return Math.abs(Math.cos(a)) * L + Math.abs(Math.sin(a)) * W;
-  };
-  const rot = [0, 0, 0];
-  const goal = [0, 0, 0];
-  const pos: [number, number][] = [0, 1, 2].map((k) => polar(6.5, (k / 3) * Math.PI * 2 + Math.PI / 2));
-  const blocks: THREE.Mesh[] = [];
-  const shadows: THREE.Mesh[] = [];
-  const outlines: THREE.Mesh[] = [];
-  for (let k = 0; k < 3; k++) {
-    goal[k] = 1 + Math.floor(kit.rand() * 5); // 1..5: never already flat
-    rot[k] = wrap(goal[k] + 3 + Math.floor(kit.rand() * 4), steps);
-    if (Math.abs(shadowLen(rot[k]) - shadowLen(goal[k])) < 0.05) rot[k] = wrap(rot[k] + 3, steps);
-    const [x, z] = pos[k];
-    const b = new THREE.Mesh(new THREE.BoxGeometry(L, W, W), mat(0xd9c7a0));
-    b.position.set(x, 3, z);
-    kit.group.add(b);
-    blocks.push(b);
-    const sh = new THREE.Mesh(new THREE.BoxGeometry(1, 0.04, W), new THREE.MeshBasicMaterial({ color: 0x05060a, transparent: true, opacity: 0.85 }));
-    sh.position.set(x, 0.05, z);
-    kit.group.add(sh);
-    shadows.push(sh);
-    const o = new THREE.Mesh(new THREE.BoxGeometry(shadowLen(goal[k]) + 0.12, 0.03, W + 0.12), glowMat(WHITE, 0.4));
-    o.position.set(x, 0.03, z);
-    kit.group.add(o);
-    outlines.push(o);
-    kit.field(`r${k}`, 'any', () => rot[k], (v) => (rot[k] = wrap(Math.round(num(v)), steps)));
-  }
-  const fits = (k: number) => Math.abs(shadowLen(rot[k]) - shadowLen(goal[k])) < 0.05;
-  return {
-    controls: '<strong>Q / E</strong> Turn your shape',
-    update(_dt, _t, input, me) {
-      for (let k = 0; k < 3; k++) {
-        if (kit.mine(k) && near(me, pos[k][0], pos[k][1], 2.4)) {
-          if (tapped(input, 'KeyQ')) rot[k] = wrap(rot[k] - 1, steps);
-          if (tapped(input, 'KeyE')) rot[k] = wrap(rot[k] + 1, steps);
-        }
-        blocks[k].rotation.z = (rot[k] / steps) * Math.PI;
-        shadows[k].scale.x = shadowLen(rot[k]);
-        setColour(outlines[k], fits(k) ? GREEN : kit.colour(k), 0.6);
-      }
-      return [0, 1, 2].every(fits);
-    },
-    prompt: () => `Q / E turns your shape · ${[0, 1, 2].filter(fits).length}/3 shadows fit`,
-    metric: () => `SHADOWS ${[0, 1, 2].filter(fits).length}/3`,
-    part: () => `turn ${kit.your()} shape`,
-    bot(rank, me) {
-      for (const k of partsOf(rank, 3, kit.team())) {
-        if (fits(k)) continue;
-        return near(me, pos[k][0], pos[k][1], 1.5) ? { to: pos[k], tap: 'KeyE' } : { to: pos[k] };
-      }
-      return null;
-    },
-  };
-};
-
 /** The 8-puzzle: slide pieces into the gap until they read in order. */
 const tornPage: PuzzleFactory = (kit) => {
   const S = 3.1;
@@ -615,4 +553,93 @@ const billiards: PuzzleFactory = (kit) => {
   };
 };
 
-export const D2: Record<string, PuzzleFactory> = { shadowPuppets, tornPage, planarRoute, tiling, falloff, billiards };
+
+/**
+ * Is your page flat? A Flatlander can't see whether its world bulges, but it can measure: walk once
+ * round a circle and compare with the way across. On a flat page around ÷ across is π (3.14); on a
+ * dome it comes out smaller, on a saddle bigger (Gauss, 1827: curvature can be measured from inside).
+ * Three pages look the same from here; walk round each and find the flat one.
+ */
+const curvature: PuzzleFactory = (kit) => {
+  const S = stations(3, 7.5);
+  const R = 2.2;
+  const FACTOR = [1, 0.84, 1.21];
+  for (let i = 2; i > 0; i--) {
+    const j = Math.floor(kit.rand() * (i + 1));
+    [FACTOR[i], FACTOR[j]] = [FACTOR[j], FACTOR[i]];
+  }
+  const flat = FACTOR.indexOf(1);
+  const measured: boolean[] = [false, false, false];
+  kit.field('measured', 'max', () => measured.slice(), (v) => bools(v, measured, true));
+  let solved = false;
+  kit.field('solved', 'max', () => solved, (v) => (solved = solved || v === true));
+  const turned = [0, 0, 0];
+  let lastA: number | null = null;
+  let lastK = -1;
+  const discs = S.map(([x, z]) => pad(kit.group, x, z, R + 0.4, WHITE, 0.25));
+  const rims = S.map(([x, z]) => ring(kit.group, x, z, R, WHITE, 0.7, 0.06));
+  const centres = S.map(([x, z]) => ring(kit.group, x, z, 0.6, GOLD, 0.8, 0.06));
+  const ratio = (k: number) => Math.PI * FACTOR[k];
+  return {
+    controls: '<strong>WALK</strong> once round a page’s rim · <strong>SPACE</strong> in a page’s centre: “this one is flat”',
+    update(_dt, t, input, me) {
+      let k = -1;
+      for (let j = 0; j < 3; j++) {
+        const d = Math.hypot(me.x - S[j][0], me.z - S[j][1]);
+        if (d > R - 0.7 && d < R + 0.7 && kit.mine(j)) k = j;
+      }
+      if (k >= 0 && !measured[k]) {
+        const a = Math.atan2(me.z - S[k][1], me.x - S[k][0]);
+        if (lastA !== null && lastK === k) turned[k] += Math.abs(Math.atan2(Math.sin(a - lastA), Math.cos(a - lastA)));
+        lastA = a;
+        lastK = k;
+        if (turned[k] >= Math.PI * 2) {
+          measured[k] = true;
+          kit.audio.playPulse(523, 0.12, 'sine');
+          kit.toast(`Round ${(2 * R * ratio(k)).toFixed(1)} · across ${(2 * R).toFixed(1)} · round ÷ across = ${ratio(k).toFixed(2)}`);
+        }
+      } else if (k < 0) {
+        lastA = null;
+        lastK = -1;
+      }
+      if (!solved && tapped(input)) {
+        for (let j = 0; j < 3; j++) {
+          if (!near(me, S[j][0], S[j][1], 0.9)) continue;
+          if (!measured[j]) kit.toast('Measure it first: walk once round its rim');
+          else if (j === flat) {
+            solved = true;
+            kit.audio.playPulse(880, 0.16, 'sine');
+          } else {
+            kit.toast(`${ratio(j).toFixed(2)} is not π (3.14): that page is ${FACTOR[j] < 1 ? 'a dome' : 'a saddle'}`);
+            kit.audio.playErrorThud();
+          }
+        }
+      }
+      for (let j = 0; j < 3; j++) {
+        setColour(rims[j], measured[j] ? (solved && j === flat ? GREEN : kit.colour(j)) : WHITE, 0.4 + 0.3 * Math.sin(t * 2 + j));
+        setColour(discs[j], solved && j === flat ? GREEN : WHITE, 0.2);
+        setColour(centres[j], GOLD, measured[j] ? 0.9 : 0.25);
+      }
+      return solved;
+    },
+    prompt: () => {
+      const read = [0, 1, 2].filter((j) => measured[j]).map((j) => `${'ABC'[j]}: ${ratio(j).toFixed(2)}`);
+      return read.length ? `round ÷ across · ${read.join(' · ')} · a flat page gives π = 3.14 · SPACE in its centre` : 'They all look flat from here · walk once round each rim and see what round ÷ across comes to';
+    },
+    metric: () => `PAGES MEASURED ${measured.filter(Boolean).length}/3`,
+    part: () => `measure ${kit.your()} page`,
+    bot(rank, me) {
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (measured[k]) continue;
+        const a = Math.atan2(me.z - S[k][1], me.x - S[k][0]);
+        const onRim = Math.abs(Math.hypot(me.x - S[k][0], me.z - S[k][1]) - R) < 0.3;
+        const na = onRim ? a + 0.3 : 0;
+        return { to: [S[k][0] + Math.cos(na) * R, S[k][1] + Math.sin(na) * R] };
+      }
+      if (rank === 0 && measured.every(Boolean)) return goTap(me, S[flat], 'Space');
+      return null;
+    },
+  };
+};
+
+export const D2: Record<string, PuzzleFactory> = { tornPage, planarRoute, tiling, falloff, billiards, curvature };
