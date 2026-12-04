@@ -263,7 +263,7 @@ export class TrialArena {
       completed,
       metricText: puzzle.metric(),
       centerPrompt: puzzle.prompt(),
-      controlsOverride: `<strong>WASD / ←↑→↓</strong> Walk · ${puzzle.controls ?? '<strong>SPACE</strong> Use'} · <strong>H</strong> Hint`,
+      controlsOverride: `${puzzle.walk ?? '<strong>WASD / ←↑→↓</strong> Walk · '}${puzzle.controls ?? '<strong>SPACE</strong> Use'} · <strong>H</strong> Hint`,
       strainLevel: trial.spec.id === 'tesseract' ? 0.15 : 0.05,
       warpPulse: 0,
     };

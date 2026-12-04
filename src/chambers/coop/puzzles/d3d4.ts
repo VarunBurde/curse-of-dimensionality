@@ -462,90 +462,6 @@ const turnHypercube: PuzzleFactory = (kit) => {
   };
 };
 
-/** Record your walk (hold SPACE); your past self replays it on one button while you stand on the other. */
-const manyMoments: PuzzleFactory = (kit) => {
-  const done = [false, false, false];
-  kit.field('done', 'max', () => done.slice(), (v) => bools(v, done, true));
-  const near1: [number, number][] = [];
-  const far1: [number, number][] = [];
-  const nearPads: THREE.Mesh[] = [];
-  const farPads: THREE.Mesh[] = [];
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * Math.PI * 2 + Math.PI / 2;
-    near1.push(polar(3.5, a));
-    far1.push(polar(10, a + 0.35));
-    nearPads.push(pad(kit.group, ...near1[k], 1, WHITE, 0.5));
-    farPads.push(pad(kit.group, ...far1[k], 1, WHITE, 0.5));
-  }
-  const rec: [number, number][] = [];
-  let recording = false;
-  let recT = 0;
-  let replayT = 0;
-  const ghost = orb(kit.group, 0.4, WHITE, 0.45);
-  ghost.visible = false;
-  const ghostPos = (): [number, number] | null => {
-    if (recording || rec.length === 0) return null;
-    return rec[Math.floor(replayT * 10) % rec.length];
-  };
-  let botStage = 0;
-  return {
-    controls: '<strong>HOLD SPACE</strong> Record your walk',
-    update(dt, _t, input, me) {
-      if (held(input)) {
-        if (!recording) {
-          recording = true;
-          rec.length = 0;
-          recT = 0;
-        }
-        recT += dt;
-        if (rec.length < Math.floor(recT * 10) + 1 && rec.length < 80) rec.push([me.x, me.z]);
-      } else if (recording) {
-        recording = false;
-        replayT = 0;
-      }
-      replayT += dt;
-      const g = ghostPos();
-      ghost.visible = !!g;
-      if (g) ghost.position.set(g[0], 0.75, g[1]);
-      for (let k = 0; k < 3; k++) {
-        if (!done[k] && kit.mine(k) && g) {
-          const meNear = near(me, ...near1[k], 1.1);
-          const meFar = near(me, ...far1[k], 1.1);
-          const gNear = Math.hypot(g[0] - near1[k][0], g[1] - near1[k][1]) < 1.1;
-          const gFar = Math.hypot(g[0] - far1[k][0], g[1] - far1[k][1]) < 1.1;
-          if ((meNear && gFar) || (meFar && gNear)) {
-            done[k] = true;
-            kit.audio.playPulse(800, 0.14, 'sine');
-          }
-        }
-        setColour(nearPads[k], done[k] ? GREEN : kit.colour(k), 0.6);
-        setColour(farPads[k], done[k] ? GREEN : kit.colour(k), 0.6);
-      }
-      return done.every(Boolean);
-    },
-    prompt: () => (recording ? 'Recording… let go to replay' : 'Hold SPACE to record a walk · stand on one button while your past self stands on the other'),
-    metric: () => `PAIRS ${done.filter(Boolean).length}/3`,
-    part: () => `press ${kit.your()} two buttons at once`,
-    bot(rank, me) {
-      const k = partsOf(rank, 3, kit.team()).find((j) => !done[j]);
-      if (k === undefined) return null;
-      // record standing on the far button, then stand on the near one
-      const g = ghostPos();
-      const ghostOnFar = g && Math.hypot(g[0] - far1[k][0], g[1] - far1[k][1]) < 1.1;
-      if (!ghostOnFar) {
-        if (!near(me, ...far1[k], 0.5)) {
-          botStage = 0;
-          return { to: far1[k] };
-        }
-        botStage += 1;
-        return botStage < 8 ? { to: far1[k], keys: ['Space'] } : { to: far1[k] };
-      }
-      botStage = 0;
-      return { to: near1[k] };
-    },
-  };
-};
-
 /** The tesseract's net, unfolded into eight cells: draw one path through them all. */
 const eightCells: PuzzleFactory = (kit) => {
   const S = 3;
@@ -639,6 +555,81 @@ const eightCells: PuzzleFactory = (kit) => {
   };
 };
 
+/**
+ * 4D: a 3D searchlight only lights the slice of the world at W = 0. Step out along W and it
+ * passes straight through where you stand; step back in (W = 0) to touch your lamp.
+ */
+const wEvade: PuzzleFactory = (kit) => {
+  const lanes = [-6, 0, 6];
+  const START_Z = 10;
+  const LAMP_Z = -10;
+  const lights = [-5, 0, 5].map((z, i) => ({ z, w: 0.55 + i * 0.18 + kit.rand() * 0.1, p: kit.rand() * Math.PI * 2 }));
+  const lit: boolean[] = [false, false, false];
+  kit.field('lit', 'max', () => lit.slice(), (v) => bools(v, lit, true));
+  let myW = 0;
+  const lightX = (i: number, t: number) => 9 * Math.sin(t * lights[i].w + lights[i].p);
+  const beams = lights.map(() => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.2, 2), glowMat(0xfff2b0, 0.22));
+    kit.group.add(m);
+    return m;
+  });
+  const floorSpots = lights.map(() => ring(kit.group, 0, 0, 1.4, 0xfff2b0, 0.6, 0.08));
+  const lamps = lanes.map((x) => {
+    pillar(kit.group, x, LAMP_Z, 1.2);
+    const l = orb(kit.group, 0.45, WHITE);
+    l.position.set(x, 1.6, LAMP_Z);
+    return l;
+  });
+  const shadow = ring(kit.group, 0, 0, 0.8, WHITE, 0.8, 0.08);
+  const gauge = [0, 1, 2, 3].map((v) => {
+    const m = orb(kit.group, 0.22, DIM);
+    m.position.set(-1.5 + v, 0.25, ARENA_R - 1);
+    return m;
+  });
+  return {
+    controls: '<strong>Q / E</strong> Slide along W (in / out)',
+    start: [0, START_Z],
+    update(_dt, t, input, me) {
+      if (tapped(input, 'KeyQ')) myW = Math.max(0, myW - 1);
+      if (tapped(input, 'KeyE')) myW = Math.min(3, myW + 1);
+      for (let i = 0; i < lights.length; i++) {
+        const x = lightX(i, t);
+        beams[i].position.set(x, 1.6, lights[i].z);
+        floorSpots[i].position.set(x, 0.04, lights[i].z);
+        // caught in the light, but only in the slice it can see
+        if (myW === 0 && Math.abs(me.x - x) < 1.4 && Math.abs(me.z - lights[i].z) < 1.0) {
+          me.z = START_Z;
+          kit.toast('The searchlight saw you at W = 0: back to the start');
+          kit.audio.playErrorThud();
+        }
+      }
+      for (let k = 0; k < 3; k++) {
+        if (!lit[k] && kit.mine(k) && myW === 0 && near(me, lanes[k], LAMP_Z, 1.3)) {
+          lit[k] = true;
+          kit.audio.playPulse(880, 0.14, 'sine');
+        }
+        setColour(lamps[k], lit[k] ? GREEN : kit.colour(k));
+      }
+      shadow.position.set(me.x, 0.05, me.z);
+      shadow.scale.setScalar(1 + myW * 0.5);
+      setColour(shadow, myW === 0 ? WHITE : 0x9b7bff, myW === 0 ? 0.8 : 0.35);
+      gauge.forEach((g, v) => setColour(g, v === myW ? GOLD : DIM));
+      return lit.every(Boolean);
+    },
+    prompt: () => (myW === 0 ? 'W = 0: the searchlights can see you · E steps out along W' : `W = ${myW}: hidden from 3D · Q steps back in to touch a lamp`),
+    metric: () => `LAMPS ${lit.filter(Boolean).length}/3 · W ${myW}`,
+    part: () => `reach ${kit.your()} lamp`,
+    bot(rank, me) {
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (lit[k]) continue;
+        if (!near(me, lanes[k], LAMP_Z, 1.0)) return myW === 0 ? { tap: 'KeyE' } : { to: [lanes[k], LAMP_Z] };
+        return { to: [lanes[k], LAMP_Z], tap: 'KeyQ' };
+      }
+      return null;
+    },
+  };
+};
+
 /** 4D's finale: charge the Tesseract together; it opens a portal to 5D. */
 const tesseract: PuzzleFactory = (kit) => {
   const group = kit.group;
@@ -723,4 +714,4 @@ const tesseract: PuzzleFactory = (kit) => {
 };
 
 export const D3: Record<string, PuzzleFactory> = { hanoi };
-export const D4: Record<string, PuzzleFactory> = { wShards, foldedDoors, wKnot, turnHypercube, manyMoments, eightCells, tesseract };
+export const D4: Record<string, PuzzleFactory> = { wShards, foldedDoors, wKnot, turnHypercube, wEvade, eightCells, tesseract };

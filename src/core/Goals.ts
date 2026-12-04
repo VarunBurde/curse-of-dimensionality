@@ -35,7 +35,7 @@ export const YOU_ARE: string[] = [
 export const GOALS: Goal[][] = [
   // 0D
   [
-    { goal: 'Feel the music of the string.', how: 'When the ring glows gold, tap SPACE. Do it 3 times in a row.' },
+    { goal: 'Find out what a point can do.', how: 'Try to move every way: W, A, S and D. Then find the one thing that still changes: press SPACE 3 times.' },
     { goal: 'Find which way the tide leans.', how: 'Hold A when the light turns blue (cold). Hold D when it turns gold (warm). Fill both bars.' },
     { goal: 'Answer Nārada’s rhythm (3 rounds).', how: 'Listen while the ring flashes gold. When it turns green, tap SPACE with the same rhythm: the same gaps between the beats.' },
     { goal: 'Make your note match Nārada’s (2 times).', how: 'Two notes that are nearly the same wobble: wah-wah-wah. Hold A to slide your note lower, D to slide it higher. When the wobble stops and the ring turns green, hold still.' },
@@ -56,12 +56,12 @@ export const GOALS: Goal[][] = [
     { goal: 'Guess which 3D toy is visiting your page (3 visitors).', how: 'Watch the golden slice grow and shrink, then stand on the picture of the toy it is.' },
     { goal: 'Cross the gap to the green hexagon.', how: 'The donut above can make a bridge. Hold Q or E until its two circles join, then slither across.' },
     { goal: 'Open all three doors and reach the green hexagon.', how: 'Turn each toy (Q / E) until its shadow matches the shape drawn on its door. Together: each of you turns the toy over your own coloured door.' },
-    { goal: 'Bounce the sunbeam into the blue crystal.', how: 'Stand next to a mirror and turn it with Q / E (it clicks into place when you let go). Use all three mirrors. Together: each of you turns your own coloured mirror.' },
+    { goal: 'Find the Priest: the citizen with the most sides.', how: 'From above it is all fog. Slither round each citizen and watch your eye strip: every change in shading is a corner. Press SPACE beside the one with the most sides.' },
     { goal: 'Get the golden key out of the box that has no door.', how: 'Turn the rainbow (Q / E) so one foot lands on the key. Stand in the other foot, press SPACE, then take the key to the green hexagon.' },
     { goal: 'Collect 4 drops of Gangā and fill the lotus pot.', how: 'Face a square and press F to hop over its wall. Red walls are too tall to hop. Together: collect the drops with YOUR colour ring.' },
-    { goal: 'Build a bridge of boxes across the ink river.', how: 'Walk into a box to push it. Line all three boxes up in ONE row, then push them into the ink one after another. Stuck? Press R.' },
+    { goal: 'Lay one thread round all eight seeds.', how: 'At the stake, Q / E lay the same thread in another shape (triangle, square, hexagon, circle). SPACE pulls it tight; every seed inside sprouts.' },
     { goal: 'Open both doors with the letter keys.', how: 'SPACE picks up a key. If the door wants it backwards, HOP (F) while carrying it. Turn it with Q / E, then SPACE at the door.' },
-    { goal: 'Press all three footprints at the same time.', how: 'Hop into each square and stand on its footprint. Each one glows for 12 seconds after you leave it, so be quick! Together: each of you stands on one.' },
+    { goal: 'Light the lotuses printed on the back of the page.', how: 'This page is a Möbius strip. Slither off the right (or left) edge: you come in at the other edge, upside down, on the back. Touch your lotus there. Together: each of you goes round for your own lotus.' },
     { goal: 'Ride the giant ball up out of Flatland!', how: 'Go to the middle of the circle. When it turns green (rising), hold SPACE.' },
   ],
   // 3D: the temple
@@ -70,10 +70,10 @@ export const GOALS: Goal[][] = [
     { goal: 'Push the magic block through all three holes.', how: 'Pick it up with SPACE and carry it to the wall. Q / E turns it to show its circle, square or triangle side (watch its shadow on the wall). Stand at the matching hole and press SPACE to push it through.' },
     { goal: 'Bring Rāma’s ring to the high altar.', how: 'Press Z to become tiny, walk through the mouse door and pick up the ring (SPACE). Walk out, press Z again, then X to become a giant and put the ring on the tall altar (SPACE).' },
     { goal: 'Find the hidden picture.', how: 'There are three pairs of golden footprints. Stand on one (you will look through your own eyes) and turn slowly with ← → or by dragging. Only one spot makes the pieces join into a picture. Then hold still!' },
-    { goal: 'Play the temple’s tune back on the bells (3 tunes).', how: 'Watch and listen: the bells glow as they ring. Then ring them in the same order (SPACE next to a bell). Forgot it? SPACE at the big gong plays it again. Playing together: ring only the bells in your colour, when their turn comes.' },
+    { goal: 'Light the three lamps, each at the size its test needs.', how: 'Z makes you tiny, X a giant. Your weight grows as size × size × size, your strength only as size × size. Stand on a test and press SPACE: the palm leaf, the jar on stilts, the stone lever. Playing together: each lamp is one player’s.' },
     { goal: 'Turn the left-handed crystal into a right-handed one.', how: 'Pick up the cyan crystal (SPACE) and put it in the purple well in the middle (SPACE). Hold E to turn it through W until it turns green, then put it in the green frame on the east side (SPACE).' },
     { goal: 'Rescue the 3 lamps from the sealed glass boxes.', how: 'Turn until the golden ring on the floor is inside a box: that is where you will land. Press F to blink inside, SPACE to take the lamp, blink out again with F, and put the lamps on the brass stand by the gate (SPACE). Playing together: each box has one player’s colour, and only that player can blink into it.' },
-    { goal: 'Bounce the sunbeam all the way to the lotus lamp.', how: 'Stand next to a mirror and hold Q / E to turn it (let go and it clicks into place). Send the beam from mirror to mirror. The last mirror is on an island in the pool, so W-Blink (F) onto it. Playing together: each player turns the mirror in their colour.' },
+    { goal: 'Raise five different perfect solids on the five altars.', how: 'At an altar, Q / E choose the face (triangle, square, pentagon, hexagon) and SPACE how many meet at each corner. Under 360° round a corner it folds into a solid; exactly 360° it lies flat; more, it can’t close. Playing together: each altar is one player’s.' },
     { goal: 'Leap out of the sealed room after Hanumān!', how: 'Hold Q / E until the tesseract glows pink, step into its middle, then hold SPACE to follow Him through W.' },
   ],
   // 4D
@@ -135,7 +135,7 @@ export const GOALS: Goal[][] = [
   // 10D: the hidden lotus
   [
     { goal: 'Get past the knot on the rope.', how: 'Walk onto the rope and press Z to shrink. Now the rope is a big tube: walk sideways (A / D) to go around it, under the knot, and on to the end.' },
-    { goal: 'Tune the three petals of the hidden lotus.', how: 'Stand at a petal and hold Q or E until its light reaches the green mark. Do all three. Playing together: each of you tunes one.' },
+    { goal: 'See all three curled dimensions in the lotus bud.', how: 'Each pedestal is a probe: hold E for more energy (a shorter wave), Q for less. A curl appears once its probe is strong enough; smaller curls need more. The three share one budget that is only just enough, so find the least each one needs. Playing together: each of you holds one probe.' },
     { goal: 'Choose the universe Brahmā will shape.', how: 'Walk up to a bubble and press SPACE to look inside. Choose the one that can hold stars, rivers and life.' },
     { goal: 'Gather the three sparks in the donut world.', how: 'In this tiny world both directions are curled: walk off any edge and you come back on the other side. Use that to reach the sparks behind the walls (SPACE picks one up).' },
     { goal: 'Make the three particles the recipe asks for.', how: 'Each string can wobble in different patterns (Q / E at a string), and each pattern is a different particle. Match the pattern drawn above each string, then press SPACE to pluck it.' },
@@ -143,7 +143,7 @@ export const GOALS: Goal[][] = [
   ],
   // 11D: the ocean of universes
   [
-    { goal: 'Cross the ocean on the universe bubbles.', how: 'The bubbles rise and sink with a great slow breath. Step onto one when it is level with you, ride it, and step off on the far side.' },
+    { goal: 'Cross to the island on the string.', how: 'The string is a membrane wrapped round a hidden 11th dimension. At the coupling stone, hold E: as the coupling grows, so does the 11th dimension, until the string is a tube wide enough to walk on (green). Too wide (red) jams the arches: hold Q.' },
     { goal: 'Make two sheet-worlds touch.', how: 'Stand at the control stone and hold E to push the two glowing sheets together along the 11th dimension until they touch.' },
     { goal: 'Send your light down to all four worlds below.', how: 'Walk to each window (0D, 1D, 2D, 3D) and press SPACE. Look closely at the 3D window, and at the 0D one…' },
     { goal: 'Walk Ananta’s coil and light a lamp for every world you climbed.', how: 'Walk along the glowing coil. At each lamp press SPACE to remember that dimension. Light all of them.' },

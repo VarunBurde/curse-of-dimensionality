@@ -31,9 +31,9 @@ import { VisitorGuess } from './flatland/VisitorGuess';
 import { ShadowDoors } from './flatland/ShadowDoors';
 import { GangaDrops } from './flatland/GangaDrops';
 import { MirrorKey } from './flatland/MirrorKey';
-import { SunMirrors } from './flatland/SunMirrors';
-import { PaperBoxes } from './flatland/PaperBoxes';
-import { ThreeStrides } from './flatland/ThreeStrides';
+import { FlatlandEye } from './flatland/FlatlandEye';
+import { LongestThread } from './flatland/LongestThread';
+import { OneSidedPage } from './flatland/OneSidedPage';
 import {
   castFlatlandEye,
   createEyeResult,
@@ -51,14 +51,14 @@ const FAN_LENGTH = 8.5;
  * The Flatland storybook: ten pages, each a puzzle. The original three (the donut bridge,
  * the arch over the vault, the sphere that lifts you out) are pages 2, 5 and 10.
  */
-const PAGES = ['visit', 'torus', 'shadow', 'mirrors', 'arch', 'drops', 'boxes', 'mirror', 'strides', 'sphere'] as const;
+const PAGES = ['visit', 'torus', 'shadow', 'eye', 'arch', 'drops', 'thread', 'mirror', 'mobius', 'sphere'] as const;
 type PageId = (typeof PAGES)[number];
 const OLD_PAGE_START: Partial<Record<PageId, [number, number]>> = {
   torus: [-5.5, 0],
   arch: [-4.8, 0],
   sphere: [-2.6, 0],
 };
-const HOP_PAGES: readonly PageId[] = ['drops', 'boxes', 'mirror', 'strides'];
+const HOP_PAGES: readonly PageId[] = ['drops', 'mirror'];
 const HOP_DIST = 2.3;
 const HOP_TIME = 0.7;
 const TURN_TIME = 1.1;
@@ -240,11 +240,11 @@ export class Chamber2D_Flatland implements ChamberController {
     this.trials = {
       visit: new VisitorGuess(),
       shadow: new ShadowDoors(),
-      mirrors: new SunMirrors(),
+      eye: new FlatlandEye(),
       drops: new GangaDrops(),
-      boxes: new PaperBoxes(),
+      thread: new LongestThread(),
       mirror: new MirrorKey(),
-      strides: new ThreeStrides(),
+      mobius: new OneSidedPage(),
     };
     for (const t of Object.values(this.trials)) this.root.add(t.group);
     const self = this;

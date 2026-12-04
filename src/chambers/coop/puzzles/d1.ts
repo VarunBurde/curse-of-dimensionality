@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { glowMat } from '../../human/WorldKit';
+import { glowMat, mat } from '../../human/WorldKit';
 import {
   PuzzleFactory,
   aimBeam,
@@ -22,6 +22,10 @@ import {
   DIM,
   GREEN,
   WHITE,
+  GOLD,
+  doneFlags,
+  lineMove,
+  partNumbers,
 } from './kit';
 
 /** 1D · the line. */
@@ -96,72 +100,6 @@ const lineBeads: PuzzleFactory = (kit) => {
       for (let i = 0; i < n; i++) {
         if (got[i] || kit.owner(i % 3) !== rank) continue;
         return { to: [bx(i, tNow + 0.05), rows[i % 3]] };
-      }
-      return null;
-    },
-  };
-};
-
-/** Ping (SPACE) and hidden stones flash as the echo passes; dig them where they flashed. */
-const sonar: PuzzleFactory = (kit) => {
-  const n = 6;
-  const pos: [number, number][] = [];
-  for (let i = 0; i < n; i++) pos.push(polar(3 + kit.rand() * 8.5, kit.rand() * Math.PI * 2));
-  const dug: boolean[] = new Array(n).fill(false);
-  const flash = new Array(n).fill(0);
-  kit.field('dug', 'max', () => dug.slice(), (v) => bools(v, dug, true));
-  const stones = pos.map(([x, z]) => {
-    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), glowMat(WHITE));
-    m.position.set(x, 0.4, z);
-    kit.group.add(m);
-    return m;
-  });
-  const wave = ring(kit.group, 0, 0, 1, WHITE, 0.7, 0.06);
-  let pingR = -1;
-  const pingAt = new THREE.Vector2();
-  return {
-    controls: '<strong>SPACE</strong> Ping / dig',
-    update(dt, _t, input, me) {
-      if (tapped(input)) {
-        const here = pos.findIndex(([x, z], i) => !dug[i] && flash[i] > 0 && kit.mine(i % 3) && near(me, x, z, 1.1));
-        if (here >= 0) {
-          dug[here] = true;
-          kit.audio.playPulse(700, 0.14, 'sine');
-        } else {
-          pingR = 0;
-          pingAt.set(me.x, me.z);
-          kit.audio.playPulse(1200, 0.08, 'sine');
-        }
-      }
-      if (pingR >= 0) {
-        pingR += dt * 12;
-        for (let i = 0; i < n; i++) {
-          const d = Math.hypot(pos[i][0] - pingAt.x, pos[i][1] - pingAt.y);
-          if (Math.abs(d - pingR) < 0.8) flash[i] = 2;
-        }
-        if (pingR > 26) pingR = -1;
-      }
-      wave.visible = pingR >= 0;
-      if (pingR >= 0) {
-        wave.position.set(pingAt.x, 0.05, pingAt.y);
-        wave.scale.setScalar(Math.max(0.01, pingR));
-      }
-      for (let i = 0; i < n; i++) {
-        flash[i] = Math.max(0, flash[i] - dt);
-        stones[i].visible = dug[i] || flash[i] > 0;
-        setColour(stones[i], dug[i] ? GREEN : kit.colour(i % 3), dug[i] ? 1 : Math.min(1, flash[i]));
-        stones[i].position.y = dug[i] ? 1 : 0.4;
-      }
-      return dug.every(Boolean);
-    },
-    prompt: () => 'SPACE pings · stand where your colour flashed and press SPACE to dig',
-    metric: () => `DUG ${dug.filter(Boolean).length}/${n}`,
-    part: () => `find and dig ${kit.your()} stones`,
-    bot(rank, me) {
-      for (let i = 0; i < n; i++) {
-        if (dug[i] || kit.owner(i % 3) !== rank) continue;
-        if (!near(me, pos[i][0], pos[i][1], 0.6)) return { to: pos[i] };
-        return { to: pos[i], tap: 'Space' }; // pings first (it flashes), then digs
       }
       return null;
     },
@@ -337,106 +275,256 @@ const relay: PuzzleFactory = (kit) => {
   };
 };
 
-const holdKnots: PuzzleFactory = (kit) => {
-  const lit = [false, false, false];
-  const until = [0, 0, 0];
-  const pos: [number, number][] = [0, 1, 2].map((k) => polar(7, (k / 3) * Math.PI * 2 - Math.PI / 2 + 1.6));
-  const tops = pos.map(([x, z]) => pad(kit.group, x, z, 1.15, WHITE, 0.35));
-  for (let k = 0; k < 3; k++) kit.field(`p${k}`, 'any', () => lit[k], (v) => (lit[k] = v === true));
-  let elapsed = 0;
-  return {
-    update(dt, _t, _input, me) {
-      elapsed += dt;
-      const size = kit.team().size;
-      const hold = size >= 3 ? 3.5 : size === 2 ? 6.5 : 8.5;
-      for (let k = 0; k < 3; k++) {
-        if (kit.mine(k)) {
-          if (near(me, pos[k][0], pos[k][1], 1.2)) {
-            if (!lit[k]) kit.audio.playPulse(392 + k * 98, 0.12, 'triangle');
-            until[k] = elapsed + hold;
-            lit[k] = true;
-          } else if (lit[k] && elapsed > until[k]) lit[k] = false;
-        }
-        setColour(tops[k], kit.colour(k), lit[k] ? 1 : 0.3);
-        tops[k].position.y = lit[k] ? 0.3 : 0.23;
-      }
-      return lit[0] && lit[1] && lit[2];
-    },
-    prompt: () => `Stand on your knot · ${lit.filter(Boolean).length} of 3 lit`,
-    metric: () => `KNOTS ${lit.filter(Boolean).length}/3`,
-    part: () => `light ${kit.your()} knot`,
-    bot(rank) {
-      for (const k of partsOf(rank, 3, kit.team())) if (!lit[k]) return { to: pos[k] };
-      const mine = partsOf(rank, 3, kit.team());
-      return mine.length ? { to: pos[mine[mine.length - 1]] } : null;
-    },
+/**
+ * Superposition. One drum at the left end of each thread: a pulse runs to the far end, bounces,
+ * and comes back; a second pulse meets it at x = 8 − 2·Δt. Meet at the gold bead.
+ */
+const superpose: PuzzleFactory = (kit) => {
+  const HALF = 8;
+  const V = 4;
+  const rows = [-5, 0, 5];
+  const bead = [0, 1, 2].map(() => Math.round((-4.5 + kit.rand() * 9) * 2) / 2);
+  const t1 = partNumbers(kit, [-99, -99, -99], 't1');
+  const t2 = partNumbers(kit, [-99, -99, -99], 't2');
+  const done = doneFlags(kit);
+  const drumX = -HALF - 0.8;
+  const pulses: THREE.Mesh[][] = [];
+  const beads: THREE.Mesh[] = [];
+  const meetFlash: THREE.Mesh[] = [];
+  const judged = [-1, -1, -1];
+  rows.forEach((z) => {
+    const line = beam(kit.group, WHITE, 0.6, 0.04);
+    aimBeam(line, -HALF, 0.6, z, HALF, 0.6, z);
+    pillar(kit.group, HALF + 0.2, z, 1.4, 0x6b5a3a, 0.15);
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.5, 20), mat(0x9c4a2e));
+    drum.position.set(drumX, 0.6, z);
+    kit.group.add(drum);
+    pulses.push([orb(kit.group, 0.28, WHITE), orb(kit.group, 0.28, WHITE)]);
+    meetFlash.push(ring(kit.group, 0, z, 0.9, GREEN, 0.9, 0.1));
+  });
+  bead.forEach((x, k) => {
+    const b = orb(kit.group, 0.3, GOLD);
+    b.position.set(x, 0.6, rows[k]);
+    beads.push(b);
+  });
+  // where the first pulse is at time t (it bounces off the far end), and the second
+  const p1 = (k: number, t: number) => {
+    const s = (t - t1[k]) * V;
+    return s <= 2 * HALF ? -HALF + s : HALF - (s - 2 * HALF);
   };
-};
-
-const sonarHorns: PuzzleFactory = (kit) => {
-  const steps = 8;
-  const dial = [0, 0, 0];
-  const target = [0, 0, 0];
-  const pos: [number, number][] = [];
-  const horns: THREE.Mesh[] = [];
-  const beams: THREE.Mesh[] = [];
-  const crystal = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.9, 0),
-    new THREE.MeshStandardMaterial({ color: 0xaee9ff, emissive: 0x3aa0ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 })
-  );
-  crystal.position.y = 1.4;
-  kit.group.add(crystal);
-  for (let k = 0; k < 3; k++) {
-    const p = polar(8, (k / 3) * Math.PI * 2 + 0.7);
-    pos.push(p);
-    const toCentre = Math.atan2(-p[1], -p[0]);
-    target[k] = ((Math.round((toCentre / (Math.PI * 2)) * steps) % steps) + steps) % steps;
-    dial[k] = (target[k] + 2 + Math.floor(kit.rand() * (steps - 3))) % steps;
-    pillar(kit.group, p[0], p[1], 1.2);
-    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.2, 14, 1, true), new THREE.MeshStandardMaterial({ color: 0xc9a55a, metalness: 0.6, roughness: 0.3, side: THREE.DoubleSide }));
-    horn.position.set(p[0], 1.5, p[1]);
-    kit.group.add(horn);
-    horns.push(horn);
-    beams.push(beam(kit.group, WHITE, 0.8, 0.07));
-    kit.field(`d${k}`, 'any', () => dial[k], (v) => (dial[k] = ((Math.round(num(v)) % steps) + steps) % steps));
-  }
-  const aligned = (k: number) => dial[k] === target[k];
+  const p2 = (k: number, t: number) => -HALF + (t - t2[k]) * V;
+  const meetX = (k: number) => HALF - 2 * (t2[k] - t1[k]) * (V / 4);
+  const meetT = (k: number) => (4 * HALF) / V / 2 + (t1[k] + t2[k]) / 2;
   return {
-    update(_dt, t, input, me) {
-      crystal.rotation.y = t * 0.8;
-      if (tapped(input)) {
-        for (let k = 0; k < 3; k++) {
-          if (!kit.mine(k) || !near(me, pos[k][0], pos[k][1], 2.2)) continue;
-          dial[k] = (dial[k] + 1) % steps;
-          kit.audio.playPulse(aligned(k) ? 880 : 330, 0.1, 'triangle');
-          break;
-        }
-      }
-      let all = 0;
+    controls: '<strong>SPACE</strong> Beat the drum · <strong>A / D</strong> Along the thread · <strong>W / S</strong> Your other thread',
+    start: [drumX + 0.5, rows[0]],
+    walk: '',
+    move: lineMove(kit, rows, HALF + 1),
+    update(dt, t, input, me) {
       for (let k = 0; k < 3; k++) {
-        const a = (dial[k] / steps) * Math.PI * 2;
-        const [x, z] = pos[k];
-        horns[k].rotation.set(0, 0, 0);
-        horns[k].rotation.z = Math.PI / 2;
-        horns[k].rotation.y = -a;
-        aimBeam(beams[k], x, 1.4, z, x + Math.cos(a) * 8, 1.4, z + Math.sin(a) * 8);
-        if (aligned(k)) all += 1;
-        setColour(beams[k], aligned(k) ? GREEN : kit.colour(k), 0.85);
+        const z = rows[k];
+        if (!done[k] && kit.mine(k)) {
+          if (tapped(input) && Math.abs(me.z - z) < 0.1 && me.x < drumX + 2) {
+            if (t - t1[k] > (4 * HALF) / V + 0.4) {
+              t1[k] = t;
+              t2[k] = -99;
+              judged[k] = -1;
+              kit.audio.playPulse(180, 0.14, 'triangle');
+            } else if (t2[k] < t1[k]) {
+              t2[k] = t;
+              kit.audio.playPulse(220, 0.14, 'triangle');
+            }
+          }
+          // when they meet, the heights add: if that is at the bead, it lights
+          if (t2[k] > t1[k] && judged[k] !== t1[k] && t >= meetT(k)) {
+            judged[k] = t1[k];
+            if (Math.abs(meetX(k) - bead[k]) < 0.75) {
+              done[k] = true;
+              kit.audio.playPulse(880, 0.14, 'sine');
+            } else kit.audio.playErrorThud();
+          }
+        }
+        const live1 = t - t1[k] >= 0 && t - t1[k] <= (4 * HALF) / V;
+        const live2 = t2[k] > t1[k] && t - t2[k] >= 0 && p2(k, t) <= HALF;
+        pulses[k][0].visible = live1 && !done[k];
+        pulses[k][1].visible = live2 && !done[k];
+        if (live1) pulses[k][0].position.set(p1(k, t), 0.6 + 0.5, z);
+        if (live2) pulses[k][1].position.set(p2(k, t), 0.6 + 0.5, z);
+        const flashing = t2[k] > t1[k] && Math.abs(t - meetT(k)) < 0.35;
+        meetFlash[k].visible = flashing || done[k];
+        if (flashing || done[k]) meetFlash[k].position.x = done[k] ? bead[k] : meetX(k);
+        setColour(pulses[k][0], kit.colour(k));
+        setColour(pulses[k][1], kit.colour(k));
+        setColour(beads[k], done[k] ? GREEN : GOLD);
       }
-      (crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.6 + all * 0.8;
-      return all === 3;
+      return done.every(Boolean);
     },
-    prompt: () => `Turn your horn (SPACE beside it) until its sound hits the crystal · ${[0, 1, 2].filter(aligned).length}/3`,
-    metric: () => `BEAMS ${[0, 1, 2].filter(aligned).length}/3`,
-    part: () => `aim ${kit.your()} horn`,
-    bot(rank, me) {
+    prompt: () => 'SPACE at your drum sends a pulse · send a second so they meet at the gold bead',
+    metric: () => `MET ${done.filter(Boolean).length}/3`,
+    part: () => `send waves down ${kit.your()} thread`,
+    bot(rank, me, t) {
       for (const k of partsOf(rank, 3, kit.team())) {
-        if (aligned(k)) continue;
-        return near(me, pos[k][0], pos[k][1], 1.5) ? { to: pos[k], tap: 'Space' } : { to: pos[k] };
+        if (done[k]) continue;
+        const spot: [number, number] = [drumX + 0.5, rows[k]];
+        if (!near(me, spot[0], spot[1], 0.6)) return { to: spot };
+        const fresh = t - t1[k] > (4 * HALF) / V + 0.4;
+        if (fresh) return { to: spot, tap: 'Space' };
+        const wantDt = (HALF - bead[k]) / 2;
+        if (t2[k] < t1[k] && t - t1[k] >= wantDt) return { to: spot, tap: 'Space' };
+        return { to: spot };
       }
       return null;
     },
   };
 };
 
-export const D1: Record<string, PuzzleFactory> = { lineBeads, sonar, bumpBeads, relay, holdKnots, sonarHorns };
+/**
+ * A line that closes into a ring. Worms can’t pass each other and the short way is walled
+ * off: everyone goes the long way round, the leader first.
+ */
+const ringLine: PuzzleFactory = (kit) => {
+  const R = 8;
+  const TAU = Math.PI * 2;
+  const GAP = 0.45;
+  const WALL = 0.08;
+  const startA = [0.6, 1.25, 1.9];
+  const goalA = [TAU - 1.9, TAU - 1.25, TAU - 0.6];
+  const a = partNumbers(kit, startA, 'a');
+  const at = (ang: number): [number, number] => [Math.cos(ang) * R, Math.sin(ang) * R];
+  const track = new THREE.Mesh(new THREE.TorusGeometry(R, 0.06, 6, 96), new THREE.MeshBasicMaterial({ color: WHITE, transparent: true, opacity: 0.6 }));
+  track.rotation.x = Math.PI / 2;
+  track.position.y = 0.4;
+  kit.group.add(track);
+  const wall = box(kit.group, 0.4, 1.6, 1.4, 0x8a5a3a);
+  wall.position.set(R, 0.8, 0);
+  const worms = [0, 1, 2].map(() => orb(kit.group, 0.45, WHITE));
+  const goals = goalA.map((g) => {
+    const [x, z] = at(g);
+    return ring(kit.group, x, z, 0.7, GOLD, 0.8, 0.08);
+  });
+  const home = (k: number) => Math.abs(a[k] - goalA[k]) < 0.1;
+  // a worm may move only up to the next worm (either way round the ring, never through the wall)
+  const limit = (k: number, want: number) => {
+    let lo = WALL;
+    let hi = TAU - WALL;
+    for (let j = 0; j < 3; j++) {
+      if (j === k) continue;
+      if (a[j] > a[k]) hi = Math.min(hi, a[j] - GAP);
+      else lo = Math.max(lo, a[j] + GAP);
+    }
+    return Math.max(lo, Math.min(hi, want));
+  };
+  return {
+    controls: '<strong>A / D</strong> Back / forward round the ring · <strong>W / S</strong> Your other worm',
+    start: at(startA[0]),
+    walk: '',
+    move(dt, input, me) {
+      const mine = partsOf(kit.team().rank, 3, kit.team());
+      if (mine.length === 0) return true;
+      const myA = Math.atan2(me.z, me.x);
+      const angDist = (x: number) => Math.abs(Math.atan2(Math.sin(x - myA), Math.cos(x - myA)));
+      let cur = mine.reduce((b, k) => (angDist(a[k]) < angDist(a[b]) ? k : b), mine[0]);
+      const i = mine.indexOf(cur);
+      if (tapped(input, 'KeyW') || tapped(input, 'ArrowUp')) cur = mine[(i + 1) % mine.length];
+      if (tapped(input, 'KeyS') || tapped(input, 'ArrowDown')) cur = mine[(i - 1 + mine.length) % mine.length];
+      const [sx] = stick(input);
+      if (sx !== 0) a[cur] = limit(cur, a[cur] + (sx * 6 * dt) / R);
+      const [x, z] = at(a[cur]);
+      me.x = x;
+      me.z = z;
+      return true;
+    },
+    update(_dt, t, _input, _me) {
+      for (let k = 0; k < 3; k++) {
+        const [x, z] = at(a[k]);
+        worms[k].position.set(x, 0.6 + Math.sin(t * 6 + k) * 0.08, z);
+        setColour(worms[k], home(k) ? GREEN : kit.colour(k));
+        setColour(goals[k], home(k) ? GREEN : kit.colour(k));
+      }
+      return [0, 1, 2].every(home);
+    },
+    prompt: () => 'D moves forward round the ring · the wall blocks the short way · the worm in front leads',
+    metric: () => `HOME ${[0, 1, 2].filter(home).length}/3`,
+    part: () => `bring ${kit.your()} worm round`,
+    bot(rank) {
+      // the worm furthest round goes first; the others follow
+      const mine = partsOf(rank, 3, kit.team()).filter((k) => !home(k)).sort((x, y) => a[y] - a[x]);
+      for (const k of mine) {
+        const before = a[k];
+        if (limit(k, a[k] + 0.05) <= before + 1e-6 && a[k] < goalA[k]) continue; // blocked: wait for the one in front
+        const key = a[k] < goalA[k] ? 'KeyD' : 'KeyA';
+        return { to: at(a[k]), keys: [key] };
+      }
+      return null;
+    },
+  };
+};
+
+/** The Doppler effect: keep pace with the singing bead so its note stays true. */
+const doppler: PuzzleFactory = (kit) => {
+  const HALF = 9;
+  const rows = [-5, 0, 5];
+  const speed = [0.45, 0.6, 0.75].map((s) => s + kit.rand() * 0.1);
+  const offset = [0, 1, 2].map(() => kit.rand() * Math.PI * 2);
+  const fill = partNumbers(kit, [0, 0, 0], 'f');
+  const done = doneFlags(kit);
+  const singerX = (k: number, t: number) => 6.5 * Math.sin(t * speed[k] + offset[k]);
+  const singerV = (k: number, t: number) => 6.5 * speed[k] * Math.cos(t * speed[k] + offset[k]);
+  const singers = rows.map(() => orb(kit.group, 0.45, WHITE));
+  const halos = rows.map((z) => ring(kit.group, 0, z, 1.0, WHITE, 0.7, 0.08));
+  rows.forEach((z) => {
+    const line = beam(kit.group, WHITE, 0.5, 0.04);
+    aimBeam(line, -HALF, 0.5, z, HALF, 0.5, z);
+  });
+  let prevX = NaN;
+  let tNow = 0;
+  const BLUE = 0x5aa9ff;
+  const REDDISH = 0xff6b5a;
+  let shift = 0;
+  return {
+    controls: '<strong>A / D</strong> Along the thread · <strong>W / S</strong> Your other thread',
+    walk: '',
+    move: lineMove(kit, rows, HALF),
+    update(dt, t, _input, me) {
+      tNow = t;
+      const vMe = Number.isNaN(prevX) ? 0 : (me.x - prevX) / dt;
+      prevX = me.x;
+      for (let k = 0; k < 3; k++) {
+        const sx = singerX(k, t);
+        singers[k].position.set(sx, 0.9, rows[k]);
+        halos[k].position.x = sx;
+        halos[k].scale.setScalar(0.4 + 0.6 * (done[k] ? 1 : fill[k]));
+        let colour = kit.colour(k);
+        if (kit.mine(k) && Math.abs(me.z - rows[k]) < 0.1 && !done[k]) {
+          // closing in: the note rises (blue); falling behind: it drops (red)
+          const gap = sx - me.x;
+          const closing = -(singerV(k, t) - vMe) * Math.sign(gap || 1);
+          shift = closing;
+          const close = Math.abs(gap) < 2.6;
+          const steady = Math.abs(singerV(k, t) - vMe) < 1.0;
+          fill[k] = close && steady ? Math.min(1, fill[k] + dt / 3) : Math.max(0, fill[k] - dt / 2);
+          colour = !close ? kit.colour(k) : steady ? WHITE : closing > 0 ? BLUE : REDDISH;
+          if (fill[k] >= 1) {
+            done[k] = true;
+            kit.audio.playPulse(880, 0.14, 'sine');
+          }
+        }
+        setColour(singers[k], done[k] ? GREEN : colour);
+        setColour(halos[k], done[k] ? GREEN : kit.colour(k));
+      }
+      return done.every(Boolean);
+    },
+    prompt: () => (Math.abs(shift) < 1 ? 'Walk beside the singer · keep its light white' : shift > 0 ? 'Its note is rising (blue): you are closing in' : 'Its note is falling (red): you are falling behind'),
+    metric: () => `IN STEP ${done.filter(Boolean).length}/3`,
+    part: () => `keep pace with ${kit.your()} singer`,
+    bot(rank) {
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (done[k]) continue;
+        return { to: [singerX(k, tNow) - 1.2, rows[k]] };
+      }
+      return null;
+    },
+  };
+};
+
+export const D1: Record<string, PuzzleFactory> = { lineBeads, bumpBeads, relay, superpose, ringLine, doppler };

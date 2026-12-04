@@ -26,7 +26,16 @@ interface Player {
 const DT = 1 / 30;
 
 /** Plays one puzzle with `size` autoplayers sharing a world; returns the seconds it took (or −1). */
-export function play(id: string, stage: number, index: number, size: number, limit = 400, trace?: (t: number, players: { puzzle: Puzzle; me: THREE.Vector3 }[]) => void): number {
+export function play(
+  id: string,
+  stage: number,
+  index: number,
+  size: number,
+  limit = 400,
+  trace?: (t: number, players: { puzzle: Puzzle; me: THREE.Vector3 }[]) => void,
+  /** Nobody presses anything (to prove a puzzle doesn't solve itself). */
+  idle = false
+): number {
   const players: Player[] = [];
   for (let rank = 0; rank < size; rank++) {
     const team: TeamInfo = { rank, size, colours: PART_COLOURS.slice(0, size), host: rank === 0 };
@@ -43,7 +52,7 @@ export function play(id: string, stage: number, index: number, size: number, lim
   for (let frame = 0; frame < limit / DT; frame++) {
     t += DT;
     for (const p of players) {
-      const step = p.puzzle.bot(p.team.rank, p.me, t);
+      const step = idle ? null : p.puzzle.bot(p.team.rank, p.me, t);
       const input: InputState = {
         keys: new Set(step?.keys ?? []),
         justPressed: new Set(step?.tap ? [step.tap] : []),

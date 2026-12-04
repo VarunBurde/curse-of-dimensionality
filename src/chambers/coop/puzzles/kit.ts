@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AudioHooks, InputState, SharedField, SharedValue } from '../../../core/types';
 import { PART_COLOURS, TeamInfo, isMyPart, partColourHex, partName, partOwner } from '../../../core/TeamParts';
-import { glowMat, mat } from '../../human/WorldKit';
+import { glowMat, mat, textSprite } from '../../human/WorldKit';
 
 /**
  * What every team-trial puzzle is built from. A puzzle lives on the arena's floor (a disc of
@@ -33,6 +33,8 @@ export interface Puzzle {
   part(): string;
   /** Extra keys for the controls strip (touch buttons are made from it). */
   controls?: string;
+  /** How you move, for the controls strip ('' when \`controls\` already says it, e.g. a point or a line). */
+  walk?: string;
   /** Moves the player itself (ice, lines, jumps…); true when it did. */
   move?(dt: number, input: InputState, me: THREE.Vector3): boolean;
   /** Where a new player stands when the puzzle begins. */
@@ -204,4 +206,118 @@ export function partsOf(rank: number, n: number, team: TeamInfo): number[] {
   const out: number[] = [];
   for (let i = 0; i < n; i++) if (partOwner(i, team) === rank) out.push(i);
   return out;
+}
+
+// ───────────── helpers for the station-style trials ─────────────
+
+/** `n` spots evenly round a circle of radius `r` (one per part). */
+export function stations(n = 3, r = 7, a0 = -Math.PI / 2): [number, number][] {
+  const out: [number, number][] = [];
+  for (let k = 0; k < n; k++) out.push(polar(r, a0 + (k / n) * Math.PI * 2));
+  return out;
+}
+
+/** One finished-flag per part, shared with the team (once done, done for everyone). */
+export function doneFlags(kit: PuzzleKit, n = 3, name = 'done'): boolean[] {
+  const done: boolean[] = new Array(n).fill(false);
+  kit.field(name, 'max', () => done.slice(), (v) => bools(v, done, true));
+  return done;
+}
+
+/** A shared number per part (its dial, its count…). */
+export function partNumbers(kit: PuzzleKit, init: number[], name: string): number[] {
+  const v = init.slice();
+  for (let k = 0; k < v.length; k++) kit.field(`${name}${k}`, 'any', () => v[k], (x) => (v[k] = num(x, v[k])));
+  return v;
+}
+
+/** Q / E tapped this frame: −1, +1 or 0. */
+export function qe(input: InputState): number {
+  return (tapped(input, 'KeyE') ? 1 : 0) - (tapped(input, 'KeyQ') ? 1 : 0);
+}
+
+/** A floating label (skipped outside the browser, where there is no canvas to draw it on). */
+export function label(g: THREE.Group, text: string, x: number, y: number, z: number, colour = '#ffffff', width = 3, sub?: string): THREE.Sprite | null {
+  if (typeof document === 'undefined') return null;
+  const s = textSprite(text, colour, width, sub);
+  s.position.set(x, y, z);
+  g.add(s);
+  return s;
+}
+
+/** A row of small orbs that shows a whole number (re-coloured / counted with `showPips`). */
+export function pipRow(g: THREE.Group, count: number, x: number, y: number, z: number, colour = WHITE, gap = 0.36, r = 0.12): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  for (let i = 0; i < count; i++) {
+    const m = orb(g, r, colour);
+    m.position.set(x + (i - (count - 1) / 2) * gap, y, z);
+    out.push(m);
+  }
+  return out;
+}
+
+export function showPips(pips: THREE.Mesh[], n: number, colour: number): void {
+  for (let i = 0; i < pips.length; i++) {
+    pips[i].visible = i < n;
+    setColour(pips[i], colour);
+  }
+}
+
+/** Bot helper: walk to a spot, then (once there) tap a key. */
+export function goTap(me: THREE.Vector3, spot: [number, number], key: string | null, r = 0.9): BotStep {
+  if (!near(me, spot[0], spot[1], r)) return { to: spot };
+  return key ? { to: spot, tap: key } : { to: spot };
+}
+
+/** Bot helper: tap Q / E at a spot until `value` reaches `want`. */
+export function dialTo(me: THREE.Vector3, spot: [number, number], value: number, want: number): BotStep {
+  if (!near(me, spot[0], spot[1], 0.9)) return { to: spot };
+  if (value === want) return { to: spot };
+  return { to: spot, tap: value < want ? 'KeyE' : 'KeyQ' };
+}
+
+/**
+ * 0D: a point cannot move. You stand on one of your spots; A / D hop to your next one
+ * (alone, all three are yours).
+ */
+export function pointMove(kit: PuzzleKit, spots: [number, number][]) {
+  return (_dt: number, input: InputState, me: THREE.Vector3): boolean => {
+    const mine = partsOf(kit.team().rank, spots.length, kit.team());
+    if (mine.length === 0) return true;
+    let cur = mine.reduce((b, k) => (dist(me.x, me.z, { x: spots[k][0], z: spots[k][1] }) < dist(me.x, me.z, { x: spots[b][0], z: spots[b][1] }) ? k : b), mine[0]);
+    const i = mine.indexOf(cur);
+    if (tapped(input, 'KeyD') || tapped(input, 'ArrowRight')) cur = mine[(i + 1) % mine.length];
+    if (tapped(input, 'KeyA') || tapped(input, 'ArrowLeft')) cur = mine[(i - 1 + mine.length) % mine.length];
+    me.x = spots[cur][0];
+    me.z = spots[cur][1];
+    return true;
+  };
+}
+
+/** 1D: you live on a thread. A / D move along it; W / S hop to your other threads (alone). */
+export function lineMove(kit: PuzzleKit, rows: number[], halfLength: number, speed = 7) {
+  return (dt: number, input: InputState, me: THREE.Vector3): boolean => {
+    const mine = partsOf(kit.team().rank, rows.length, kit.team());
+    const [sx] = stick(input);
+    me.x = clamp(me.x + sx * speed * dt, -halfLength, halfLength);
+    if (mine.length === 0) return true;
+    let cur = mine.reduce((b, r) => (Math.abs(rows[r] - me.z) < Math.abs(rows[b] - me.z) ? r : b), mine[0]);
+    const i = mine.indexOf(cur);
+    if (tapped(input, 'KeyW') || tapped(input, 'ArrowUp')) cur = mine[Math.max(0, i - 1)];
+    if (tapped(input, 'KeyS') || tapped(input, 'ArrowDown')) cur = mine[Math.min(mine.length - 1, i + 1)];
+    me.z = rows[cur];
+    return true;
+  };
+}
+
+/**
+ * Shuffle with the puzzle's own seeded numbers (Fisher–Yates). Never `sort(() => rand)`: browsers
+ * sort differently, so friends on different browsers would build different puzzles.
+ */
+export function shuffle<T>(kit: PuzzleKit, list: T[]): T[] {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(kit.rand() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
 }

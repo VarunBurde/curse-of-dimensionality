@@ -27,6 +27,7 @@ import {
   RED,
   WHITE,
 } from './kit';
+import { goTap, partNumbers, qe } from './kit';
 
 // ─────────────────────────── 5D · time ───────────────────────────
 
@@ -145,77 +146,6 @@ const footprints: PuzzleFactory = (kit) => {
       for (const k of partsOf(rank, 3, kit.team())) {
         if (done[k]) continue;
         return { to: trails[k][Math.min(progress[k], trails[k].length - 1)] };
-      }
-      return null;
-    },
-  };
-};
-
-/** Hold SPACE to fast-forward your mango tree; let go while the fruit is gold. */
-const mangoTree: PuzzleFactory = (kit) => {
-  const grow = [0, 0, 0];
-  const done = [false, false, false];
-  for (let k = 0; k < 3; k++) kit.field(`g${k}`, 'any', () => grow[k], (v) => (grow[k] = num(v)));
-  kit.field('done', 'max', () => done.slice(), (v) => bools(v, done, true));
-  const pos: [number, number][] = [0, 1, 2].map((k) => polar(6.5, (k / 3) * Math.PI * 2 + 0.4));
-  const trunks: THREE.Mesh[] = [];
-  const crowns: THREE.Mesh[] = [];
-  const fruit: THREE.Mesh[][] = [];
-  pos.forEach(([x, z]) => {
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.3, 1, 8), mat(0x7a5232));
-    const cr = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), mat(0x3f8f4a));
-    kit.group.add(tr, cr);
-    trunks.push(tr);
-    crowns.push(cr);
-    fruit.push([0, 1, 2, 3].map(() => orb(kit.group, 0.2, GOLD)));
-    void x;
-    void z;
-  });
-  const RIPE = [1.0, 1.15];
-  const wasHeld = [false, false, false];
-  return {
-    controls: '<strong>HOLD SPACE</strong> Fast-forward your tree',
-    update(dt, _t, input, me) {
-      for (let k = 0; k < 3; k++) {
-        const [x, z] = pos[k];
-        if (!done[k] && kit.mine(k)) {
-          const holding = held(input) && near(me, x, z, 2.2);
-          if (holding) {
-            grow[k] += dt * 0.3;
-            if (grow[k] > 1.35) {
-              grow[k] = 0; // the fruit rotted and fell: from a seed again
-              kit.audio.playErrorThud();
-            }
-          } else if (wasHeld[k] && grow[k] >= RIPE[0] && grow[k] <= RIPE[1]) {
-            done[k] = true;
-            kit.audio.playPulse(880, 0.14, 'sine');
-          }
-          wasHeld[k] = holding;
-        }
-        const g = Math.min(1.35, grow[k]);
-        const h = 0.3 + Math.min(1, g) * 3;
-        trunks[k].scale.set(1, h, 1);
-        trunks[k].position.set(x, h / 2, z);
-        crowns[k].scale.setScalar(0.2 + Math.min(1, g) * 1.4);
-        crowns[k].position.set(x, h + 0.5, z);
-        const ripe = g >= RIPE[0] && g <= RIPE[1];
-        fruit[k].forEach((f, i) => {
-          f.visible = g > 0.7;
-          const [fx, fz] = polar(1.1, (i / 4) * Math.PI * 2);
-          f.position.set(x + fx, h + 0.2 - (g > RIPE[1] ? (g - RIPE[1]) * 10 : 0), z + fz);
-          setColour(f, g < RIPE[0] ? 0x7cc24a : ripe ? GOLD : 0x6b4a2a);
-        });
-      }
-      return done.every(Boolean);
-    },
-    prompt: () => 'Hold SPACE at your tree · let go while the mangoes are gold',
-    metric: () => `RIPE ${done.filter(Boolean).length}/3`,
-    part: () => `grow ${kit.your()} tree`,
-    bot(rank, me) {
-      for (const k of partsOf(rank, 3, kit.team())) {
-        if (done[k]) continue;
-        if (!near(me, pos[k][0], pos[k][1], 1.2)) return { to: pos[k] };
-        return grow[k] < 1.05 ? { to: pos[k], keys: ['Space'] } : { to: pos[k] };
       }
       return null;
     },
@@ -369,75 +299,6 @@ const upstream: PuzzleFactory = (kit) => {
 };
 
 // ─────────────────────────── 6D · branches ───────────────────────────
-
-/** Three branches overlaid; Q / E step between them. Fetch each key from its branch to its door. */
-const threeWorlds: PuzzleFactory = (kit) => {
-  let myB = 0;
-  const keyB = [0, 1, 2].map((k) => (k + 1) % 3);
-  const doorB = [0, 1, 2].map((k) => (k + 2) % 3);
-  const keyPos: [number, number][] = [0, 1, 2].map(() => polar(4 + kit.rand() * 7, kit.rand() * Math.PI * 2));
-  const doorPos: [number, number][] = [0, 1, 2].map((k) => polar(10, (k / 3) * Math.PI * 2 + 1));
-  const state = [0, 0, 0]; // 0 lying, 1 carried, 2 used
-  for (let k = 0; k < 3; k++) kit.field(`s${k}`, 'any', () => state[k], (v) => (state[k] = num(v)));
-  const BR = [0x9b7bff, 0x4dd4ff, 0xffc14d];
-  const keys = keyPos.map(([x, z]) => {
-    const m = box(kit.group, 0.3, 0.3, 1, WHITE, true);
-    m.position.set(x, 0.8, z);
-    return m;
-  });
-  const doors = doorPos.map(([x, z]) => {
-    const m = box(kit.group, 1.6, 2.6, 0.3, WHITE, true);
-    m.position.set(x, 1.3, z);
-    m.lookAt(0, 1.3, 0);
-    return m;
-  });
-  const tint = ring(kit.group, 0, 0, ARENA_R - 0.3, WHITE, 0.5, 0.2);
-  return {
-    controls: '<strong>Q / E</strong> Step between branches · <strong>SPACE</strong> Key / door',
-    update(_dt, _t, input, me) {
-      if (tapped(input, 'KeyQ')) myB = (myB + 2) % 3;
-      if (tapped(input, 'KeyE')) myB = (myB + 1) % 3;
-      if (tapped(input)) {
-        for (let k = 0; k < 3; k++) {
-          if (!kit.mine(k)) continue;
-          if (state[k] === 0 && myB === keyB[k] && near(me, keyPos[k][0], keyPos[k][1], 1.3)) {
-            state[k] = 1;
-            kit.audio.playPulse(600, 0.1, 'sine');
-            break;
-          }
-          if (state[k] === 1 && myB === doorB[k] && near(me, doorPos[k][0], doorPos[k][1], 1.8)) {
-            state[k] = 2;
-            kit.audio.playPulse(800, 0.14, 'sine');
-            break;
-          }
-        }
-      }
-      setColour(tint, BR[myB], 0.5);
-      for (let k = 0; k < 3; k++) {
-        keys[k].visible = state[k] === 0;
-        setColour(keys[k], kit.colour(k), myB === keyB[k] ? 1 : 0.15);
-        if (state[k] === 1 && kit.mine(k)) {
-          keys[k].visible = true;
-          keys[k].position.set(me.x, 2, me.z);
-        }
-        setColour(doors[k], state[k] === 2 ? GREEN : kit.colour(k), myB === doorB[k] || state[k] === 2 ? 0.95 : 0.15);
-      }
-      return state.every((s) => s === 2);
-    },
-    prompt: () => `You are in branch ${'ABC'[myB]} · Q / E step between branches`,
-    metric: () => `DOORS ${state.filter((s) => s === 2).length}/3`,
-    part: () => `carry ${kit.your()} key to its door`,
-    bot(rank, me) {
-      for (const k of partsOf(rank, 3, kit.team())) {
-        if (state[k] === 2) continue;
-        const [b, p] = state[k] === 0 ? [keyB[k], keyPos[k]] : [doorB[k], doorPos[k]];
-        if (myB !== b) return { to: p, tap: 'KeyE' };
-        return near(me, p[0], p[1], 0.8) ? { to: p, tap: 'Space' } : { to: p };
-      }
-      return null;
-    },
-  };
-};
 
 /** Logic gates: set the switches so the lamp lights. Square = AND, round = OR, triangle = NOT. */
 const forkGates: PuzzleFactory = (kit) => {
@@ -694,186 +555,355 @@ const signposts: PuzzleFactory = (kit) => {
   };
 };
 
-/** Balance the scale: carry weighted stones onto the right pan. */
-const weighChoices: PuzzleFactory = (kit) => {
-  const W = [1, 2, 3, 4, 5, 6];
-  const IRON = 7 + Math.floor(kit.rand() * 5); // 7..11
-  const home: [number, number][] = W.map((_, i) => polar(10, (i / 6) * Math.PI * 2 + 0.2));
-  const loc = W.map(() => 0); // 0 home, 1 left pan, 2 right pan, 3 carried
-  for (let i = 0; i < W.length; i++) kit.field(`l${i}`, 'any', () => loc[i], (v) => (loc[i] = num(v)));
-  const LP: [number, number] = [-4, 0];
-  const RP: [number, number] = [4, 0];
-  const beamM = box(kit.group, 9, 0.2, 0.3, 0xb8902e);
-  beamM.position.set(0, 3, 0);
-  pillar(kit.group, 0, 0, 3, 0x7a5232, 0.2);
-  const pans = [LP, RP].map(([x, z]) => pad(kit.group, x, z, 1.5, WHITE, 0.5));
-  const iron = box(kit.group, 1, 1, 1, 0x444a55);
-  const stones = W.map((w) => {
-    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3 + w * 0.06, 0), glowMat(WHITE));
-    kit.group.add(m);
-    const pips = Array.from({ length: w }, () => orb(kit.group, 0.07, 0x111122));
-    return { m, pips };
+/**
+ * 5D · the light cone. The floor is a map of space (across) and time (up the floor). Time
+ * carries you forward on its own; you can move sideways, but never faster than light, so only
+ * the stars inside your cone can be reached.
+ */
+const lightCone: PuzzleFactory = (kit) => {
+  const C = 2.5;
+  const TOP = -10;
+  const BOTTOM = 10;
+  const lanes = [-5, 0, 5];
+  type Star = { x: number; z: number; reach: boolean };
+  const stars: Star[][] = lanes.map((x0) => {
+    const list: Star[] = [];
+    const zs = [-6 + kit.rand() * 3, -2 + kit.rand() * 3, 1 + kit.rand() * 2];
+    const good = Math.floor(kit.rand() * 3);
+    zs.forEach((z, i) => {
+      const room = BOTTOM - z; // how far sideways you can get by then
+      const side = kit.rand() < 0.5 ? -1 : 1;
+      let x = i === good ? x0 + side * room * (0.25 + kit.rand() * 0.4) : x0 + side * room * (1.3 + kit.rand() * 0.4);
+      if (i !== good && Math.abs(x) > 10) x = x0 - side * room * 1.3; // other side, still outside
+      list.push({ x: clamp(x, -10, 10), z, reach: i === good });
+    });
+    // anything clamped back inside the cone is reachable too
+    for (const s of list) s.reach = Math.abs(s.x - x0) <= BOTTOM - s.z - 0.4;
+    return list;
   });
-  const owner = (i: number) => i % 3;
-  const sum = (where: number) => W.reduce((s, w, i) => s + (loc[i] === where ? w : 0), 0);
-  const tilt = () => clamp((sum(2) - sum(1) - IRON) * 0.05, -0.35, 0.35);
-  const balanced = () => sum(2) - sum(1) === IRON && !loc.includes(3);
-  // the bot's answer: a set of stones adding up to IRON
-  const answer = (() => {
-    for (let m = 1; m < 64; m++) {
-      let s = 0;
-      for (let i = 0; i < 6; i++) if (m & (1 << i)) s += W[i];
-      if (s === IRON && [0, 1, 2].every((p) => [0, 1, 2, 3, 4, 5].some((i) => m & (1 << i) && owner(i) === p))) return m;
-    }
-    for (let m = 1; m < 64; m++) {
-      let s = 0;
-      for (let i = 0; i < 6; i++) if (m & (1 << i)) s += W[i];
-      if (s === IRON) return m;
-    }
-    return 0;
-  })();
+  const done: boolean[] = [false, false, false];
+  kit.field('done', 'max', () => done.slice(), (v) => bools(v, done, true));
+  let cur = -1;
+  const starMeshes = stars.map((list) =>
+    list.map((s) => {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), glowMat(WHITE));
+      m.position.set(s.x, 0.8, s.z);
+      kit.group.add(m);
+      return m;
+    })
+  );
+  const coneL = beam(kit.group, 0xfff2b0, 0.8, 0.05);
+  const coneR = beam(kit.group, 0xfff2b0, 0.8, 0.05);
+  const nowLine = beam(kit.group, WHITE, 0.25, 0.03);
+  for (let i = -2; i <= 2; i++) {
+    const g = beam(kit.group, WHITE, 0.08, 0.02);
+    aimBeam(g, i * 5, 0.05, BOTTOM, i * 5, 0.05, TOP);
+  }
+  const nextPart = (): number => {
+    const mine = partsOf(kit.team().rank, 3, kit.team()).filter((k) => !done[k]);
+    if (mine.length === 0) return partsOf(kit.team().rank, 3, kit.team())[0] ?? 0;
+    return mine[(mine.indexOf(cur) + 1) % mine.length] ?? mine[0];
+  };
   return {
-    update(_dt, _t, input, me) {
-      if (tapped(input)) {
-        const carrying = loc.findIndex((l, i) => l === 3 && kit.mine(owner(i)));
-        if (carrying >= 0) {
-          loc[carrying] = near(me, ...LP, 1.8) ? 1 : near(me, ...RP, 1.8) ? 2 : 0;
-          kit.audio.playPulse(400, 0.08, 'triangle');
-        } else {
-          for (let i = 0; i < W.length; i++) {
-            if (!kit.mine(owner(i)) || loc[i] === 3) continue;
-            const p = loc[i] === 0 ? home[i] : loc[i] === 1 ? LP : RP;
-            if (near(me, p[0], p[1], 1.4)) {
-              loc[i] = 3;
-              kit.audio.playPulse(600, 0.08, 'triangle');
-              break;
-            }
-          }
-        }
+    controls: '<strong>A / D</strong> Sideways (never faster than light)',
+    start: [0, BOTTOM],
+    move(dt, input, me) {
+      if (cur < 0) {
+        cur = nextPart();
+        me.x = lanes[cur];
+        me.z = BOTTOM;
       }
-      const tl = tilt();
-      beamM.rotation.z = -tl;
-      pans[0].position.y = 0.23 + Math.sin(tl) * 4.5 * 0.2;
-      pans[1].position.y = 0.23 - Math.sin(tl) * 4.5 * 0.2;
-      iron.position.set(LP[0], pans[0].position.y + 0.6, LP[1]);
-      const counts = [0, 0, 0];
-      W.forEach((w, i) => {
-        let x = home[i][0];
-        let z = home[i][1];
-        let y = 0.5;
-        if (loc[i] === 1 || loc[i] === 2) {
-          const c = loc[i];
-          const p = c === 1 ? LP : RP;
-          x = p[0] - 0.9 + counts[c] * 0.6;
-          z = p[1] + 0.5;
-          y = pans[c - 1].position.y + 0.5;
-          counts[c] += 1;
-        } else if (loc[i] === 3) {
-          if (kit.mine(owner(i))) {
-            x = me.x;
-            z = me.z;
-            y = 2;
-          } else y = -10;
-        }
-        stones[i].m.position.set(x, y, z);
-        setColour(stones[i].m, kit.colour(owner(i)));
-        stones[i].pips.forEach((pp, j) => pp.position.set(x - 0.25 + j * 0.1, y + 0.45, z));
-      });
-      return balanced();
+      const [sx] = stick(input);
+      me.x = clamp(me.x + Math.sign(sx) * C * dt, -10, 10);
+      me.z -= C * dt;
+      if (me.z < TOP) {
+        cur = nextPart();
+        me.x = lanes[cur];
+        me.z = BOTTOM;
+      }
+      return true;
     },
-    prompt: () => `Left pan: ${IRON + sum(1)} · right pan: ${sum(2)} · carry stones (SPACE) until they match`,
-    metric: () => `${IRON + sum(1)} : ${sum(2)}`,
-    part: () => `carry ${kit.your()} stones`,
+    update(_dt, t, _input, me) {
+      for (let k = 0; k < 3; k++) {
+        stars[k].forEach((s, i) => {
+          const m = starMeshes[k][i];
+          m.rotation.y = t * 1.5 + i;
+          setColour(m, done[k] && s.reach ? GREEN : kit.colour(k));
+          if (!done[k] && k === cur && kit.mine(k) && Math.abs(me.x - s.x) < 0.6 && Math.abs(me.z - s.z) < 0.6) {
+            done[k] = true;
+            kit.audio.playPulse(880, 0.14, 'sine');
+          }
+        });
+      }
+      const up = me.z - TOP;
+      aimBeam(coneL, me.x, 0.1, me.z, me.x - up, 0.1, TOP);
+      aimBeam(coneR, me.x, 0.1, me.z, me.x + up, 0.1, TOP);
+      aimBeam(nowLine, -10, 0.06, me.z, 10, 0.06, me.z);
+      return done.every(Boolean);
+    },
+    prompt: () => 'Time carries you up the floor · reach a star of your colour inside the two light lines',
+    metric: () => `REACHED ${done.filter(Boolean).length}/3`,
+    part: () => `reach ${kit.your()} star`,
     bot(rank, me) {
-      const carrying = loc.findIndex((l, i) => l === 3 && kit.owner(owner(i)) === rank);
-      const target = (i: number) => (answer & (1 << i) ? 2 : 0);
-      if (carrying >= 0) {
-        const p = target(carrying) === 2 ? RP : home[carrying];
-        return near(me, p[0], p[1], 0.6) ? { to: p, tap: 'Space' } : { to: p };
-      }
-      for (let i = 0; i < W.length; i++) {
-        if (kit.owner(owner(i)) !== rank || loc[i] === target(i) || loc[i] === 3) continue;
-        const p = loc[i] === 0 ? home[i] : loc[i] === 1 ? LP : RP;
-        // (stones on a pan are picked up from the pan)
-        return near(me, p[0], p[1], 0.6) ? { to: p, tap: 'Space' } : { to: p };
-      }
-      return null;
+      if (cur < 0 || done[cur] || !partsOf(rank, 3, kit.team()).includes(cur)) return null;
+      const s = stars[cur].find((x) => x.reach)!;
+      if (Math.abs(me.x - s.x) < 0.1) return null;
+      return { keys: [me.x < s.x ? 'KeyD' : 'KeyA'] };
     },
   };
 };
 
-/** Lamps and garlands to the stall of their colour; each thing is carried by the player after its colour. */
-const rainFestival: PuzzleFactory = (kit) => {
-  const n = 6;
-  const pos: [number, number][] = [];
-  for (let i = 0; i < n; i++) pos.push(polar(4 + kit.rand() * 7, kit.rand() * Math.PI * 2));
-  const colourOf = (i: number) => i % 3;
-  const carrier = (i: number) => (i + 1) % 3; // the part that may carry it
-  const state = new Array(n).fill(0); // 0 lying, 1 carried, 2 delivered
-  for (let i = 0; i < n; i++) kit.field(`s${i}`, 'any', () => state[i], (v) => (state[i] = num(v)));
-  const stalls: [number, number][] = [0, 1, 2].map((k) => polar(11, (k / 3) * Math.PI * 2 + Math.PI / 2));
-  const stallMeshes = stalls.map(([x, z]) => {
-    const m = box(kit.group, 2.4, 1.6, 1.4, WHITE, true);
-    m.position.set(x, 0.8, z);
-    return m;
+/** 6D · eight worlds, and each yes-or-no question splits them in half. */
+const twentyQ: PuzzleFactory = (kit) => {
+  const seed = Math.floor(kit.rand() * 8);
+  // (each part remembers the round it asked in: merging by "larger wins" never loses an answer)
+  let round = 0;
+  const askedIn = [-1, -1, -1];
+  let solved = false;
+  kit.field('round', 'max', () => round, (v) => (round = Math.max(round, num(v, round))));
+  kit.field('asked', 'max', () => askedIn.slice(), (v) => {
+    if (Array.isArray(v)) v.forEach((x, k) => k < 3 && typeof x === 'number' && (askedIn[k] = Math.max(askedIn[k], x)));
   });
-  const things = pos.map((_, i) => {
-    const m = i < 3 ? orb(kit.group, 0.35, WHITE) : new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.12, 8, 20), glowMat(WHITE));
-    if (i >= 3) kit.group.add(m);
-    return m;
-  });
-  const ring1 = pos.map(([x, z]) => ring(kit.group, x, z, 0.7, WHITE, 0.6, 0.05));
+  const isAsked = (k: number) => askedIn[k] === round;
+  const askedMask = () => (isAsked(0) ? 1 : 0) | (isAsked(1) ? 2 : 0) | (isAsked(2) ? 4 : 0);
+  kit.field('solved', 'max', () => solved, (v) => (solved = solved || v === true));
+  const hidden = () => (seed + round * 5) % 8;
+  const WX = (i: number) => -7 + 2 * i;
+  const WZ = -3;
+  const Q: [number, number][] = [[-6, 6], [0, 6], [6, 6]];
+  const worlds = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => pad(kit.group, WX(i), WZ, 0.8, WHITE, 0.35));
+  const answers = [0, 1, 2, 3, 4, 5, 6, 7].map((i) =>
+    [0, 1, 2].map((k) => {
+      const m = orb(kit.group, 0.17, WHITE);
+      m.position.set(WX(i) + (k - 1) * 0.45, 1.2, WZ);
+      return m;
+    })
+  );
+  const qpads = Q.map(([x, z]) => pad(kit.group, x, z, 1.0, WHITE, 0.5));
   return {
+    controls: '<strong>SPACE</strong> Ask your question / choose a world',
     update(_dt, t, input, me) {
-      if (tapped(input)) {
-        const carrying = state.findIndex((s, i) => s === 1 && kit.mine(carrier(i)));
-        if (carrying >= 0) {
-          const c = colourOf(carrying);
-          if (near(me, stalls[c][0], stalls[c][1], 2.2)) {
-            state[carrying] = 2;
-            kit.audio.playPulse(760, 0.12, 'sine');
-          } else {
-            pos[carrying] = [me.x, me.z];
-            state[carrying] = 0;
+      if (!solved && tapped(input)) {
+        for (let k = 0; k < 3; k++) {
+          if (kit.mine(k) && near(me, Q[k][0], Q[k][1], 1.3) && !isAsked(k)) {
+            askedIn[k] = round;
+            kit.audio.playPulse((hidden() >> k) & 1 ? 660 : 440, 0.1, 'sine');
           }
-        } else {
-          const i = pos.findIndex(([x, z], j) => state[j] === 0 && kit.mine(carrier(j)) && near(me, x, z, 1.2));
-          if (i >= 0) state[i] = 1;
+        }
+        for (let i = 0; i < 8; i++) {
+          if (!near(me, WX(i), WZ, 0.9)) continue;
+          if (i === hidden()) {
+            solved = true;
+            kit.audio.playPulse(880, 0.16, 'sine');
+          } else {
+            round += 1;
+            kit.toast('Not that world. The hidden world has moved: ask again.');
+            kit.audio.playErrorThud();
+          }
         }
       }
-      for (let i = 0; i < n; i++) {
-        const m = things[i];
-        setColour(m, kit.colour(colourOf(i)));
-        setColour(ring1[i], kit.colour(carrier(i)), 0.7);
-        ring1[i].visible = state[i] === 0;
-        ring1[i].position.set(pos[i][0], 0.04, pos[i][1]);
-        if (state[i] === 0) m.position.set(pos[i][0], 0.7 + Math.sin(t * 2 + i) * 0.1, pos[i][1]);
-        else if (state[i] === 1) m.position.set(kit.mine(carrier(i)) ? me.x : 0, kit.mine(carrier(i)) ? 2 : -10, kit.mine(carrier(i)) ? me.z : 0);
-        else {
-          const [sx, sz] = stalls[colourOf(i)];
-          m.position.set(sx - 0.6 + (i >= 3 ? 1.2 : 0), 1.9, sz);
+      // each answer lights, in its colour, every world that agrees with it
+      const asked = askedMask();
+      for (let i = 0; i < 8; i++) {
+        let agree = 0;
+        for (let k = 0; k < 3; k++) {
+          const on = !!(asked & (1 << k)) && ((i >> k) & 1) === ((hidden() >> k) & 1);
+          answers[i][k].visible = on;
+          setColour(answers[i][k], kit.colour(k));
+          if (on) agree++;
         }
+        setColour(worlds[i], solved && i === hidden() ? GREEN : agree === 3 ? GOLD : WHITE, 0.2 + agree * 0.15);
       }
-      stallMeshes.forEach((m, k) => setColour(m, kit.colour(k), 0.8));
-      return state.every((s) => s === 2);
+      qpads.forEach((q, k) => setColour(q, asked & (1 << k) ? DIM : kit.colour(k), 0.5 + 0.2 * Math.sin(t * 3)));
+      return solved;
     },
-    prompt: () => 'Pick up a thing ringed in your colour (SPACE) and take it to the stall of ITS colour',
-    metric: () => `DELIVERED ${state.filter((s) => s === 2).length}/${n}`,
-    part: () => `carry the things ringed in ${kit.your() === 'your' ? 'your colour' : kit.your()}`,
+    prompt: () => 'SPACE on your pad asks your question · then choose the world every answer agrees with',
+    metric: () => `ASKED ${[0, 1, 2].filter(isAsked).length}/3`,
+    part: () => `ask ${kit.your()} question`,
     bot(rank, me) {
-      const carrying = state.findIndex((s, i) => s === 1 && kit.owner(carrier(i)) === rank);
-      if (carrying >= 0) {
-        const p = stalls[colourOf(carrying)];
-        return near(me, p[0], p[1], 1.5) ? { to: p, tap: 'Space' } : { to: p };
+      for (const k of partsOf(rank, 3, kit.team())) if (!isAsked(k)) return goTap(me, Q[k], 'Space');
+      if (askedMask() === 7 && rank === 0) return goTap(me, [WX(hidden()), WZ], 'Space');
+      return null;
+    },
+  };
+};
+
+/** 6D · the Galton board: every peg is a fork; many seeds draw the shape of all the choices. */
+const galton: PuzzleFactory = (kit) => {
+  const rowsZ = [-5, -2, 1];
+  const S: [number, number][] = rowsZ.map((z) => [-8.5, z]);
+  let want = [0, 0, 0];
+  while (want.every((x) => x === 0)) want = [0, 1, 2].map(() => Math.floor(kit.rand() * 3) - 1);
+  const tilt = partNumbers(kit, [0, 0, 0], 'tilt');
+  let solved = false;
+  kit.field('solved', 'max', () => solved, (v) => (solved = solved || v === true));
+  const dist = (ts: number[]) => {
+    let d = [1];
+    for (const tv of ts) {
+      const p = 0.5 + 0.3 * tv;
+      const nd = new Array(d.length + 1).fill(0);
+      d.forEach((x, i) => {
+        nd[i] += x * (1 - p);
+        nd[i + 1] += x * p;
+      });
+      d = nd;
+    }
+    return d;
+  };
+  const goal = dist(want);
+  const BIN = (i: number) => -3 + 2 * i;
+  const bars = [0, 1, 2, 3].map(() => box(kit.group, 1.2, 1, 1.2, WHITE, true));
+  const marks = goal.map((g, i) => {
+    const m = box(kit.group, 1.6, 0.12, 1.6, GOLD, true);
+    m.position.set(BIN(i), 0.2 + g * 7, 7);
+    return m;
+  });
+  const pegs = rowsZ.map((z, k) =>
+    [-1, 0, 1].map((dx) => {
+      const p = box(kit.group, 0.9, 0.25, 0.25, WHITE, true);
+      p.position.set(dx * 2.5 + k * 0.6 - 0.6, 0.6, z);
+      return p;
+    })
+  );
+  S.forEach(([x, z]) => pad(kit.group, x, z, 1.0));
+  const seeds = Array.from({ length: 14 }, () => ({ m: orb(kit.group, 0.15, WHITE), t: Math.random() * 3, path: [0, 0, 0] }));
+  return {
+    controls: '<strong>Q / E</strong> Tilt your row’s pegs left / right',
+    update(dt, t, input, me) {
+      for (let k = 0; k < 3; k++) {
+        if (!solved && kit.mine(k) && near(me, S[k][0], S[k][1], 1.4)) {
+          const d = qe(input);
+          if (d !== 0) {
+            tilt[k] = clamp(tilt[k] + d, -1, 1);
+            kit.audio.playPulse(400 + tilt[k] * 80, 0.06, 'triangle');
+          }
+        }
+        pegs[k].forEach((p) => {
+          p.rotation.y = -tilt[k] * 0.5;
+          setColour(p, kit.colour(k));
+        });
       }
-      for (let i = 0; i < n; i++) {
-        if (state[i] !== 0 || kit.owner(carrier(i)) !== rank) continue;
-        return near(me, pos[i][0], pos[i][1], 0.6) ? { to: pos[i], tap: 'Space' } : { to: pos[i] };
+      const now = dist(tilt);
+      now.forEach((p, i) => {
+        const h = Math.max(0.05, p * 7);
+        bars[i].scale.y = h;
+        bars[i].position.set(BIN(i), h / 2, 7);
+        setColour(bars[i], solved ? GREEN : WHITE, 0.6);
+      });
+      if (!solved && now.every((p, i) => Math.abs(p - goal[i]) < 1e-9)) {
+        solved = true;
+        kit.audio.playPulse(880, 0.16, 'sine');
+      }
+      marks.forEach((m) => setColour(m, solved ? GREEN : GOLD));
+      // seeds fall row by row, each taking a branch at every row
+      for (const s of seeds) {
+        s.t += dt;
+        if (s.t > 3) {
+          s.t = 0;
+          s.path = tilt.map((tv) => (Math.random() < 0.5 + 0.3 * tv ? 1 : 0));
+        }
+        const row = Math.min(3, Math.floor(s.t));
+        let x = 0;
+        for (let r = 0; r < row; r++) x += s.path[r] ? 1 : -1;
+        const z = -7 + s.t * 4.5;
+        s.m.position.set(x, 0.7, Math.min(6, z));
+      }
+      return solved;
+    },
+    prompt: () => 'Q / E tilts your row of pegs · make the pile match the gold marks',
+    metric: () => `PILE ${dist(tilt).map((p) => Math.round(p * 100)).join(' · ')}`,
+    part: () => `tilt ${kit.your()} row`,
+    bot(rank, me) {
+      for (const k of partsOf(rank, 3, kit.team())) {
+        if (tilt[k] === want[k]) continue;
+        if (!near(me, S[k][0], S[k][1], 0.9)) return { to: S[k] };
+        return { to: S[k], tap: tilt[k] < want[k] ? 'KeyE' : 'KeyQ' };
       }
       return null;
     },
   };
 };
 
-export const D5: Record<string, PuzzleFactory> = { noonClocks, footprints, mangoTree, fallingBridge, upstream };
-export const D6: Record<string, PuzzleFactory> = { threeWorlds, forkGates, dominoes, signposts, weighChoices, rainFestival };
+/** 6D · both ways at once: the light through every open slit adds up on the wall. */
+const doubleSlit: PuzzleFactory = (kit) => {
+  const SLIT = [-2.4, -0.6, 2.0];
+  const PAIRS = [[0, 1], [1, 2], [0, 2]];
+  const pair = PAIRS[Math.floor(kit.rand() * 3)];
+  const want = [0, 1, 2].map((k) => pair.includes(k));
+  const open: boolean[] = [true, true, true];
+  for (let k = 0; k < 3; k++) kit.field(`o${k}`, 'any', () => open[k], (v) => (open[k] = v === true));
+  let solved = false;
+  kit.field('solved', 'max', () => solved, (v) => (solved = solved || v === true));
+  const WALL_Z = -1;
+  const SCREEN_Z = -9;
+  const S: [number, number][] = SLIT.map((s) => [s * 1.6, 2.5]);
+  const N = 48;
+  const ys = Array.from({ length: N }, (_, i) => -9 + (18 * i) / (N - 1));
+  const K = 1.5;
+  const intensity = (set: boolean[], y: number) => {
+    let re = 0;
+    let im = 0;
+    set.forEach((o, j) => {
+      if (!o) return;
+      re += Math.cos(K * SLIT[j] * y * 0.35);
+      im += Math.sin(K * SLIT[j] * y * 0.35);
+    });
+    return (re * re + im * im) / 9;
+  };
+  const bars = ys.map((y) => {
+    const m = box(kit.group, 0.3, 1, 0.3, WHITE, true);
+    m.position.set(y, 0.5, SCREEN_Z);
+    return m;
+  });
+  const goalDots = ys.map((y) => {
+    const m = orb(kit.group, 0.1, GOLD);
+    m.position.set(y, 0.3 + intensity(want, y) * 5, SCREEN_Z + 0.4);
+    return m;
+  });
+  const shutters = SLIT.map((s) => {
+    const m = box(kit.group, 0.9, 2, 0.3, 0x3a4266);
+    m.position.set(s * 1.6, 1, WALL_Z);
+    return m;
+  });
+  // the wall, with gaps where the slits are
+  for (let x = -10; x <= 10; x += 1) if (SLIT.every((s) => Math.abs(x - s * 1.6) > 0.7)) box(kit.group, 1, 2, 0.25, 0x262c48).position.set(x, 1, WALL_Z);
+  const source = orb(kit.group, 0.5, 0xfff2b0);
+  source.position.set(0, 1.2, 9);
+  S.forEach(([x, z]) => pad(kit.group, x, z, 0.9));
+  return {
+    controls: '<strong>SPACE</strong> Open / close your slit',
+    update(_dt, t, input, me) {
+      for (let k = 0; k < 3; k++) {
+        if (!solved && kit.mine(k) && tapped(input) && near(me, S[k][0], S[k][1], 1.2)) {
+          open[k] = !open[k];
+          kit.audio.playPulse(open[k] ? 520 : 300, 0.08, 'triangle');
+        }
+        shutters[k].visible = !open[k];
+        setColour(shutters[k] as THREE.Mesh, kit.colour(k));
+      }
+      bars.forEach((b, i) => {
+        const h = Math.max(0.04, intensity(open, ys[i]) * 5);
+        b.scale.y = h;
+        b.position.y = h / 2;
+        setColour(b, solved ? GREEN : 0xfff2b0, 0.75);
+      });
+      if (!solved && open.every((o, k) => o === want[k])) {
+        solved = true;
+        kit.audio.playPulse(880, 0.16, 'sine');
+      }
+      source.scale.setScalar(1 + 0.1 * Math.sin(t * 6));
+      goalDots.forEach((d) => setColour(d, solved ? GREEN : GOLD));
+      return solved;
+    },
+    prompt: () => 'SPACE opens or closes your slit · match the gold pattern on the wall',
+    metric: () => `OPEN ${open.map((o) => (o ? '▮' : '▯')).join(' ')}`,
+    part: () => `work ${kit.your()} slit`,
+    bot(rank, me) {
+      for (const k of partsOf(rank, 3, kit.team())) if (open[k] !== want[k]) return goTap(me, S[k], 'Space');
+      return null;
+    },
+  };
+};
+
+export const D5: Record<string, PuzzleFactory> = { noonClocks, footprints, lightCone, fallingBridge, upstream };
+export const D6: Record<string, PuzzleFactory> = { twentyQ, forkGates, dominoes, signposts, galton, doubleSlit };

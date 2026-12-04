@@ -14,6 +14,13 @@ describe('team-trial puzzles', () => {
     expect(Object.keys(PUZZLES).sort()).toEqual(ids.slice().sort());
   });
 
+  // Standing still for half a minute must never finish a puzzle (no trial solves itself)
+  for (const { id, stage, i } of all) {
+    it(`${stage}D · ${id} does not solve itself`, () => {
+      expect(play(id, stage, i, 1, 30, undefined, true), id).toBe(-1);
+    });
+  }
+
   for (const { id, stage, i } of [...all, { id: 'tesseract', stage: 4, i: 6 }]) {
     for (const size of [1, 2, 3]) {
       it(`${stage}D · ${id} can be finished by ${size} player${size > 1 ? 's' : ''}`, () => {

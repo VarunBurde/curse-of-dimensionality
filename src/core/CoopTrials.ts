@@ -11,6 +11,7 @@
 
 import type { Goal } from './Goals';
 import { TESSERACT_WORDS, TRIAL_CATALOG, TrialWords } from './TrialCatalog';
+import { dimensionRule } from './DimensionGrammar';
 
 export const STAGES_PER_DIMENSION = 10;
 export const TESSERACT_STAGE = 4;
@@ -24,6 +25,9 @@ export interface TrialSpec {
   goal: Goal;
   intro: string;
   hint: string;
+  /** The kind of puzzle (unique in the game) and the real science behind it. */
+  pattern: string;
+  science: string;
 }
 
 export interface TrialPlan {
@@ -37,9 +41,21 @@ export interface TrialPlan {
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
-function spec(words: TrialWords, number: number): TrialSpec {
+function spec(words: TrialWords, number: number, stage: number): TrialSpec {
   const title = words.id === 'tesseract' ? 'FINALE · THE TESSERACT (4D → 5D)' : `TRIAL ${ROMAN[number] ?? number + 1} · ${words.name}`;
-  return { id: words.id, title, name: words.name, goal: { goal: words.id === 'tesseract' ? words.goal : `${words.name}: ${words.goal}`, how: words.how }, intro: words.intro, hint: words.hint };
+  // The first trial of a world says the rule they all share; every trial ends with its real science
+  const rule = number === 0 ? dimensionRule(stage) : null;
+  const intro = `${rule ? `${rule.intro} ` : ''}${words.intro} Real science: ${words.science}`;
+  return {
+    id: words.id,
+    title,
+    name: words.name,
+    goal: { goal: words.id === 'tesseract' ? words.goal : `${words.name}: ${words.goal}`, how: words.how },
+    intro,
+    hint: words.hint,
+    pattern: words.pattern,
+    science: words.science,
+  };
 }
 
 /**
@@ -54,8 +70,8 @@ export function planFor(stage: number, innerCount: number): TrialPlan | null {
   if (regular === 0 && !tesseract) return null;
   const own = TRIAL_CATALOG[stage] ?? [];
   // (Every world's catalogue holds enough unique puzzles for its form with the fewest of its own)
-  const trials: TrialSpec[] = own.slice(0, regular).map((words, i) => spec(words, i));
-  if (tesseract) trials.push(spec(TESSERACT_WORDS, trials.length));
+  const trials: TrialSpec[] = own.slice(0, regular).map((words, i) => spec(words, i, stage));
+  if (tesseract) trials.push(spec(TESSERACT_WORDS, trials.length, stage));
   return { stage, innerCount, trials, tesseract };
 }
 

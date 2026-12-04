@@ -229,20 +229,41 @@ has ten.)
 
 **Every trial is a different puzzle: 65 of them, and none is used twice** (`src/core/TrialCatalog.ts` has their
 names and words; `src/chambers/coop/puzzles/` has their mechanics, one file per dimension). Each dimension has up
-to six, enough for whichever of its two forms has the fewest puzzles of its own, and each fits its world:
+to six, enough for whichever of its two forms has the fewest puzzles of its own.
 
-- **0D:** gather the notes, call and answer on bells, count the pulses, the silent centre (stand still), tune out the wobble (beats), hush the drones
-- **1D:** beads on your thread (you can only move along it), the echo round (ping to find hidden stones), the knotted line (push beads that can't pass), the worm's relay (hand a baton on), hold the three knots, turn the sonar horns
-- **2D:** ink the page, flip the squares (lights out), shadow puppets, join the ink lines (pipes), slide the torn page (the 8-puzzle), what passed through? (name a 3D shape from its slices)
-- **3D:** Hanumān's tower (Tower of Hanoi)
-- **4D:** shards at their own W, folded doors (paired portals), the knot in W (lift a ring through W past its post), turn the hypercube (quarter turns in the XW, YW and ZW planes), many moments at once (record yourself and press two buttons with your past self), the eight-cell cage (a path through the tesseract's net)
-- **5D:** stop the clocks at noon, footprints of yesterday (walk a trail without straying), the mango tree (fast-forward, let go when ripe), the falling bridge (slow time to cross), against the current
-- **6D:** step between branches, the forking gates (logic gates), the butterfly's dominoes, turn the signposts, weigh both choices (a balance), the rain festival (deliveries)
-- **7D:** drops of Gaṅgā, channel the river, the rainbow prisms (mixing light), the frozen lake (ice sliding), the ferry at the ghat (tiger, goat and grass), the night ghat
-- **8D:** three forges (keep the heat in a band), Śiva's drum (rhythm), aim the star-fire (throw with power), matter meets antimatter, the big crunch, fuse the stars
-- **9D:** low gravity (jump with your own gravity dial), bend the light (gravitational lensing), the magnet law, the slow star (gravitational time dilation), soften the fall
-- **10D:** three curled knots (untangle a graph), the veena's harmonics, up the lotus stem (jumping on circling leaves), the donut world (a world that wraps round), draw the constellation (one stroke, an Euler path), the rope is a tube (shrink onto it)
-- **11D:** ride the breath, send your light down (prisms), sort the universes (by their clocks), remember the climb, the last breath, two sheets touch
+**The worlds' own puzzles explore their dimension too.** Every world puzzle is about what its
+dimension is like, not a mini-game dressed in its colours. The ones that weren't were rebuilt:
+0D begins with *Nowhere to Go* (try every direction; a point has none, and the only thing it can
+change is its own note); Flatland's pages 4, 7 and 9 are *The Flatlander's Eye* (count a citizen's
+sides from how light falls along your one-line eye, as in Abbott's *Flatland*), *The Longest Thread*
+(the same thread holds the most as a circle: Dido's problem) and *The Page with One Side* (a Möbius
+strip: walk off one edge and you are on the back); the temple's courts are *The Square–Cube Law*
+(Galileo 1638: weight grows as size³, strength as size²; the tiny, normal and giant sizes each pass
+one test) and *Only Five Perfect Solids* (faces whose corner angles add to less than 360° fold into a
+solid; Euclid, *Elements* XIII); 10D's lotus is *Too Small to See* (each curl shows only to a probe
+with enough energy, smaller curls need more, and the probes share one budget); and 11D opens with
+*The Eleventh Dimension Grows* (raise the string coupling and a hidden 11th dimension widens until
+the string is a membrane-tube you can walk on: Witten 1995). Both forms of 10D and 11D changed.
+
+**One rule per dimension, real science in every trial.** All the trials of a dimension are played by the same
+rule, the thing that dimension lets you do (`src/core/DimensionGrammar.ts`, with the papers it comes from), and
+each trial explores a different consequence of it. Nārada says the rule before a world's first trial, and every
+trial ends its introduction with "Real science: …", a sentence on the physics it plays with and where it comes
+from. No trial repeats one of its own world's puzzles, and no two trials anywhere are the same kind of puzzle
+(each has a `pattern`; `tests/dimensionGrammar.test.ts` checks all of this).
+
+- **0D · a point cannot move, it can only vibrate** (you stay on your spot): count the pulses, push at the right moment (resonance), fall into step (phase, Huygens' clocks), the perfect chord (frequency ratios), the atom's ladder (Bohr's quantum jumps), spin without size (Stern–Gerlach)
+- **1D · only forward and back, nothing passes anything** (you live on a thread): beads on your thread, the knotted line (order never changes), the worm's relay, where the waves meet (superposition), the line that closes (a circle is still one-dimensional), keep the singer's note (the Doppler effect)
+- **2D · flat: things slide and turn, nothing goes over anything:** shadow puppets (projection), slide the torn page, ink that never crosses (planar routing, Kuratowski), tile the corner (360° round a point, 3.4.6.4), light on a page (1/r in 2D, 1/r² in 3D), bank the ball (reflection)
+- **3D · up and down:** Hanumān's tower (stacking)
+- **4D · a fourth direction, W:** shards at their own W, folded doors, the knot in W (knots come undone in 4D), turn the hypercube (rotation in a plane), hide along W (a 3D searchlight only sees W = 0), the eight-cell cage (the tesseract's net)
+- **5D · time is a road:** stop the clocks at noon, footprints of yesterday (your worldline), inside the light cone (Minkowski), the falling bridge (slowed time), against the current (time's arrow)
+- **6D · every choice splits the world:** twenty questions (a bit halves the branches, Shannon), the forking gates (logic), the butterfly's dominoes (chaos), turn the signposts (a tree of choices), the pegs of chance (the Galton board), both ways at once (the double slit, Young, Feynman)
+- **7D · same laws, different beginnings** (choose the start, then let the world run): the first throw (Laplace's determinism), the double pendulum (chaos, Lorenz), Newton's cannon (orbital speed), seeds of life (Conway's Game of Life), ripples become galaxies (the early universe), which way time runs (entropy)
+- **8D · matter from smaller pieces:** three forges (the first three minutes), three quarks make a proton (colour and charge), matter meets antimatter, the big crunch, fuse the stars (Bethe), build the atom (shells, Pauli)
+- **9D · the laws are dials** (live, while the world runs): the magnet law, how fast is light? (Rømer), the strength of light (the fine-structure constant), a world without grip (friction), how many dimensions? (Ehrenfest: no stable orbits above three)
+- **10D · tiny curled-up dimensions:** smaller is heavier (Kaluza–Klein masses), the veena's harmonics, wound round the curl (winding number), the donut world (a torus), big is small (T-duality), holes make families (Calabi–Yau topology)
+- **11D · universes are sheets in a bigger space:** stuck to the sheet (D-branes: open strings end on branes, gravity leaks), the warped gap (Randall–Sundrum, Hořava–Witten), sort the universes, remember the climb, five theories, one (Witten's M-theory), bubble universes (Coleman–De Luccia, the landscape)
 
 Every puzzle gives each player a part in their colour, and only they can work it. Alone, every part is yours.
 Each puzzle carries a small autoplayer, and `tests/coopPuzzles.test.ts` uses it to finish every puzzle with

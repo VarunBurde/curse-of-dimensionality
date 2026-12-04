@@ -10,9 +10,11 @@ import { createCalabiYauMaterial } from '../../shaders/manifoldShaders';
  * 10D as a BEING · THE LOTUS OF HIDDEN DIMENSIONS. Six tiny dimensions are curled up inside every
  * point, like the folded petals of a lotus bud, and a 10D being can tune them.
  *
- *  I    The six curled petals: three pairs of petals around the Calabi–Yau bud. Choose a pair
- *       (A / D) and tune it (hold Q / E) until its bar sits on the gold mark. All three gold: the
- *       lotus opens.
+ *  I    Too small to see: three pairs of curled petals in the Calabi–Yau bud, each a different
+ *       size, too small to see until probed with a short enough wave (more energy). Choose a pair
+ *       (A / D) and give its probe energy (hold Q / E). The three share one budget that is only
+ *       just enough: smaller curls need more, so find the least each one needs.
+ *       All three seen within the budget: the lotus opens.
  *  II   Walk around the hose: a thin line with a knot on top. Shrink (Z) and the line is a wide
  *       tube; walk AROUND it (A / D) away from the knot, ALONG it (W / S) to the far end, and grow
  *       back there (Z).
@@ -24,14 +26,14 @@ import { createCalabiYauMaterial } from '../../shaders/manifoldShaders';
 const LOTUS = new THREE.Vector3(1.2, 0.1, 0);
 const PETAL_BASE = 1.0;
 const PETAL_LEN = 1.9;
-const TARGET = 0.55;
-const TOL = 0.06;
+/** Probe energy each pair needs before it shows (smaller curl → more), and the shared budget. */
+const NEED = [0.5, 0.25, 0.75];
+const BUDGET = 1.62;
 const TUNE_SPEED = 0.32;
 const START_TUNES = [0.18, 0.85, 0.24];
 const PAIR_COLORS = [0x0e7490, 0xbe185d, 0x6d28d9];
 const PAIR_CSS = ['#67e8f9', '#f9a8d4', '#c4b5fd'];
 const GOLD = 0xca8a04;
-const GOLD_BAR = 0xfbbf24;
 const ROMAN = ['I', 'II', 'III'];
 const GAUGE_X = 7.8;
 const GAUGE_W = 2.8;
@@ -298,8 +300,6 @@ export class Being10D_Lotus extends BeingStage {
       const gg = new THREE.Group();
       gg.position.set(GAUGE_X, GAUGE_Y[i], 0.2);
       const back = new THREE.Mesh(new THREE.BoxGeometry(GAUGE_W, 0.34, 0.04), glowMat(0x1e293b));
-      const zone = new THREE.Mesh(new THREE.BoxGeometry(2 * TOL * GAUGE_W, 0.56, 0.05), glowMat(GOLD_BAR, 0.55));
-      zone.position.set(-GAUGE_W / 2 + TARGET * GAUGE_W, 0, 0.01);
       const fillGeo = new THREE.BoxGeometry(1, 0.24, 0.06);
       fillGeo.translate(0.5, 0, 0);
       const fill = new THREE.Mesh(fillGeo, glowMat(PAIR_COLORS[i]));
@@ -310,11 +310,11 @@ export class Being10D_Lotus extends BeingStage {
       frame.position.y = 0.2;
       const label = textSprite(`PAIR ${ROMAN[i]}`, PAIR_CSS[i], 2.7);
       label.position.set(-GAUGE_W / 2 + 1.2, 0.66, 0);
-      gg.add(back, zone, fill, knob, frame, label);
+      gg.add(back, fill, knob, frame, label);
       if (i === 0) {
-        const goldMark = textSprite('GOLD MARK ▼', '#fcd34d', 2.6);
-        goldMark.position.set(-GAUGE_W / 2 + TARGET * GAUGE_W + 0.2, 1.4, 0);
-        gg.add(goldMark);
+        const note = textSprite('PROBE ENERGY ▼', '#fcd34d', 2.6);
+        note.position.set(-GAUGE_W / 2 + 1.4, 1.4, 0);
+        gg.add(note);
       }
       this.gaugeGroup.add(gg);
       this.gauges.push({ fill, knob, frame });
@@ -571,7 +571,7 @@ export class Being10D_Lotus extends BeingStage {
 
   protected hints(): string[] {
     return [
-      'The six petals come in three pairs. Press A or D to choose a pair (its bar gets a white frame). Hold E to tune it up or Q to tune it down until its bar reaches the gold mark and its petals turn gold. Do all three pairs.',
+      'Each pair of curls is too small to see until its probe has enough energy (a short enough wave). A / D choose a pair; hold E for more energy, Q for less. Smaller curls need more. The three probes share one budget that is only just enough: if a pair shows, try a little less to see if it still does.',
       'Press Z to shrink: the thin line becomes a wide tube. The knot only covers the TOP of the tube, so hold D (or A) to walk around to the side, then hold W to walk along, past the knot, to the far end. Press Z there to grow back.',
       'Press A or D to choose a shape and SPACE to look inside it. Look into all three. The one that makes ATOMS, STARS AND PLANETS is the right one: hold SPACE on it.',
       'Hold D to go to the open lotus, then hold SPACE.',
@@ -618,7 +618,9 @@ export class Being10D_Lotus extends BeingStage {
         this.focusGlow = 0.8;
       }
     }
-    const inTune = this.tunes.map((v) => Math.abs(v - TARGET) <= TOL);
+    const used = this.tunes[0] + this.tunes[1] + this.tunes[2];
+    const over = used > BUDGET;
+    const inTune = this.tunes.map((v, i) => v >= NEED[i] && !over);
     inTune.forEach((ok, i) => {
       if (ok && !this.wasInTune[i] && !this.opening) this.ctx.audio.playPulse(523 + i * 131, 0.2, 'triangle');
       this.wasInTune[i] = ok;
@@ -627,7 +629,7 @@ export class Being10D_Lotus extends BeingStage {
     if (nGold === 3 && !this.opening) {
       this.opening = true;
       this.ctx.audio.playTwoTones(523.25, 784, 1.4, 0.18);
-      this.ctx.notifyCenterToast('ALL SIX PETALS IN TUNE · THE LOTUS OPENS!', 2.2);
+      this.ctx.notifyCenterToast('ALL THREE CURLS SEEN, ON ONE BUDGET · THE LOTUS OPENS!', 2.2);
     }
     if (this.opening) {
       this.openT = Math.min(1, this.openT + dt / 1.8);
@@ -652,16 +654,15 @@ export class Being10D_Lotus extends BeingStage {
     const v = this.tunes[this.sel];
     const name = `PAIR ${ROMAN[this.sel]}`;
     const metric =
-      `PETAL PAIRS IN TUNE (GOLD): ${nGold} / 3\n` +
-      this.tunes.map((x, i) => `${i === this.sel ? '▶' : ' '} ${ROMAN[i]}: ${Math.round(x * 100)}%${inTune[i] ? ' ✓' : ''}`).join('   ') +
-      `\nGOLD MARK: ABOUT ${Math.round(TARGET * 100)}%`;
+      `CURLS SEEN: ${nGold} / 3 · ENERGY ${used.toFixed(2)} OF ${BUDGET}${over ? ' · OVER BUDGET!' : ''}\n` +
+      this.tunes.map((x, i) => `${i === this.sel ? '▶' : ' '} ${ROMAN[i]}: ${x.toFixed(2)}${inTune[i] ? ' ✓' : ''}`).join('   ');
     const prompt = this.opening
       ? 'THE LOTUS IS OPENING…'
-      : inTune[this.sel]
-        ? `${name} IS GOLD! · A / D · CHOOSE A PAIR THAT IS NOT GOLD YET`
-        : v < TARGET
-          ? `${name}: TOO LOW · HOLD E TO TUNE IT UP`
-          : `${name}: TOO HIGH · HOLD Q TO TUNE IT DOWN`;
+      : over
+        ? `OVER BUDGET (${used.toFixed(2)} OF ${BUDGET}): EVERY PROBE GOES DARK · TAKE ENERGY FROM SOMEWHERE (Q)`
+        : inTune[this.sel]
+          ? `${name} IS SEEN! · COULD IT BE SEEN WITH LESS? (Q) · A / D FOR ANOTHER PAIR`
+          : `${name}: ITS WAVE IS STILL TOO LONG TO SEE IT · HOLD E FOR MORE ENERGY`;
     return { metricText: metric, centerPrompt: prompt, warpPulse: this.opening ? smooth(this.openT) * 0.25 : 0, strainLevel: 0.1 + (nGold / 3) * 0.1 };
   }
 
@@ -670,7 +671,8 @@ export class Being10D_Lotus extends BeingStage {
     const open = smooth(this.openT);
     this.cyMat.uniforms.uTime.value = t;
     let harmony = 0;
-    for (const v of this.tunes) harmony += Math.max(0, 1 - Math.abs(v - TARGET) * 3.2) / 3;
+    const budgetOk = this.tunes[0] + this.tunes[1] + this.tunes[2] <= BUDGET;
+    this.tunes.forEach((v, i) => (harmony += v >= NEED[i] && budgetOk ? 1 / 3 : 0));
     if (lock === 3 || this.opening) harmony = 1;
     this.cyMat.uniforms.uHarmony.value = harmony;
     this.bud.rotation.y = t * 0.32;
@@ -679,10 +681,12 @@ export class Being10D_Lotus extends BeingStage {
     this.lotusGroup.scale.setScalar(bloom);
     for (const p of this.petals) {
       const v = this.tunes[p.pair];
-      const err = Math.abs(v - TARGET);
-      const gold = err <= TOL || this.opening || lock === 3;
+      const seen = v >= NEED[p.pair] && budgetOk;
+      const err = seen ? 0 : NEED[p.pair] - v;
+      const gold = seen || this.opening || lock === 3;
       const selected = lock === 0 && p.pair === this.sel && !this.opening;
-      const len = lerp(0.6 + v * 0.75, 1.3, open);
+      // unseen, a curl is just a speck; seen, it opens out (smaller curls make smaller petals)
+      const len = lerp(gold ? 1.5 - NEED[p.pair] * 0.8 : 0.12, 1.3, open);
       const wide = selected ? 1.08 + Math.sin(t * 6) * 0.06 : 1;
       p.body.scale.set(wide, len, 1);
       p.outline.scale.set(wide * 1.16, len * 1.05 + 0.03, 1);

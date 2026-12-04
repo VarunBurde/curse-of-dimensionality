@@ -16,8 +16,12 @@ import { DONUT_H, DONUT_L, DONUT_SPARKS, DONUT_WALLS, DonutWorld } from './human
  *       on it. Shrink (Z) and it becomes a huge tube; A / D now walk you AROUND it (a curled
  *       direction: keep going and you come back where you began). Go round underneath the knot,
  *       on to the far end, and grow back (Z).
- *  II   Tune the hidden lotus: three petals around the Calabi–Yau "bud" (the shape of the six
- *       curled dimensions). Hold Q / E at each until its bead sits on the green mark.
+ *  II   Too small to see: three curled dimensions of different sizes hide in the lotus bud. To see
+ *       something small you need a short wave, and a short wave costs energy (that is why we build
+ *       ever bigger colliders, and why no curled dimension has been seen yet). Each pedestal is a
+ *       probe (hold Q / E for less / more energy): its curl shows up only once the probe's wave is
+ *       shorter than it. The three probes share one energy budget, just enough for all three if each
+ *       uses the least that works: smaller curls need more.
  *  III  Choose a universe: three bubbles, three different shapes of the hidden dimensions. Look
  *       inside each (SPACE) and choose the one that can hold stars, rivers and life.
  *  IV   The donut world: shrink (Z on the glowing tile) into a tiny square world whose opposite
@@ -49,8 +53,10 @@ const TUBE_END = -24;
 const KNOT_Z0 = -12.4;
 const KNOT_Z1 = -9.0;
 const KNOT_HALF = 1.95; // the knot covers |θ| < this (the top and both sides)
-const PETAL_TARGET = 0.55;
-const PETAL_TOL = 0.06;
+const PETAL_TARGET = 0.55; // (only shapes the bud's look)
+/** Probe energy each curl needs before it shows (smaller curl → more), and the shared budget. */
+const CURL_NEED = [0.5, 0.25, 0.75];
+const ENERGY_BUDGET = 1.62;
 const STEPS = 26;
 const HELIX_R = 3.4;
 const TOP_Y = 12.7;
@@ -534,17 +540,13 @@ export class Chamber10D_Lotus extends HumanStage {
       petal.position.set(p.x, LEAF_Y + 1.9, p.z);
       this.petalMeshes.push(petal);
       this.big.add(petal);
-      // A half-ring gauge facing the centre: a bead shows the petal's tuning, a green mark the target
+      // A half-ring gauge facing the centre: the bead shows the probe's energy (no mark: finding it is the puzzle)
       const g = new THREE.Group();
       g.position.set(p.x, LEAF_Y + 3.4, p.z);
       g.lookAt(C.x, LEAF_Y + 3.4, C.z);
       g.rotateY(Math.PI);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.05, 8, 40, Math.PI), glowMat(0xe9d5ff, 0.7));
       g.add(ring);
-      const ta = Math.PI * (1 - PETAL_TARGET);
-      const mark = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.11, 8, 12, PETAL_TOL * 2 * Math.PI), glowMat(0x4ade80, 0.95));
-      mark.rotation.z = ta - PETAL_TOL * Math.PI;
-      g.add(mark);
       const bead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), glowMat(0xffffff));
       g.add(bead);
       this.beads.push(bead);
@@ -681,7 +683,7 @@ export class Chamber10D_Lotus extends HumanStage {
       this.setCheckpoint(new THREE.Vector3(0, LEAF_Y, -15), 0);
       this.ctx.narrate([
         'String theory says every point of space hides six tiny curled-up dimensions, like the “around” of that rope, only far smaller. The shape they curl into is the hidden lotus ahead.',
-        'Its shape decides the laws of a universe. Tune its three petals: stand at each and hold Q or E until the bead sits on the green mark.',
+        'Three of them hide in its bud, each a different size. To see something small you need a short wave, and short waves cost energy. Hold E at a probe for more energy, Q for less: a curl appears once its probe is strong enough. But the three probes share one budget, and it is only just enough.',
       ]);
     } else if (lock === 2) {
       this.setCheckpoint(new THREE.Vector3(0, LEAF_Y, -29), 0);
@@ -853,11 +855,9 @@ export class Chamber10D_Lotus extends HumanStage {
     }
 
     if (this.lockIndex === 1 && !this.tiny) {
-      let inRange = 0;
       let at = -1;
       this.pedestals.forEach((p, i) => {
         if (this.near(p, 2.5)) at = i;
-        if (Math.abs(this.petals[i] - PETAL_TARGET) < PETAL_TOL) inRange += 1;
       });
       if (at >= 0) {
         const dir = (this.held(input, 'KeyE') ? 1 : 0) - (this.held(input, 'KeyQ') ? 1 : 0);
@@ -865,13 +865,20 @@ export class Chamber10D_Lotus extends HumanStage {
           this.petals[at] = clamp01(this.petals[at] + dir * 0.26 * dt);
           if (Math.random() < dt * 8) this.ctx.audio.playPulse(300 + this.petals[at] * 500, 0.05, 'sine');
         }
-        const name = PART_NAMES[partColour(at, this.team)] ?? 'GOLD';
-        const v = this.petals[at];
-        const ok = Math.abs(v - PETAL_TARGET) < PETAL_TOL;
-        prompt = ok ? `THE ${name} PETAL IS TUNED! ✓` : `HOLD ${v < PETAL_TARGET ? 'E' : 'Q'} · TUNE THE ${name} PETAL TO THE GREEN MARK`;
       }
-      metric = `HIDDEN LOTUS · PETALS TUNED ${inRange} / 3\n${this.petals.map((v, i) => `${PART_NAMES[partColour(i, this.team)] ?? 'GOLD'} ${Math.round(v * 100)}%`).join(' · ')}  (green mark: ${Math.round(PETAL_TARGET * 100)}%)`;
-      if (inRange === 3) {
+      const used = this.energyUsed();
+      const over = used > ENERGY_BUDGET;
+      const seen = [0, 1, 2].filter((i) => this.curlSeen(i)).length;
+      if (at >= 0) {
+        const name = PART_NAMES[partColour(at, this.team)] ?? 'GOLD';
+        prompt = over
+          ? `OVER BUDGET: ${used.toFixed(2)} OF ${ENERGY_BUDGET} · THE PROBES GO DARK · USE LESS SOMEWHERE (Q)`
+          : this.curlSeen(at)
+            ? `THE ${name} CURL IS SEEN! COULD IT BE SEEN WITH LESS ENERGY? (Q)`
+            : `THE ${name} PROBE'S WAVE IS STILL TOO LONG TO SEE ITS CURL · MORE ENERGY (HOLD E)`;
+      }
+      metric = `TOO SMALL TO SEE · CURLS SEEN ${seen} / 3 · ENERGY ${used.toFixed(2)} OF ${ENERGY_BUDGET}${over ? ' · OVER BUDGET!' : ''}\n${this.petals.map((v, i) => `${PART_NAMES[partColour(i, this.team)] ?? 'GOLD'} PROBE ${v.toFixed(2)}${this.curlSeen(i) ? ' ✓' : ''}`).join(' · ')}`;
+      if (seen === 3) {
         this.ctx.audio.playBreakoutRiser(10);
         this.solve(1);
       }
@@ -1247,7 +1254,7 @@ export class Chamber10D_Lotus extends HumanStage {
       this.cyKey = key;
       this.updateCY();
     }
-    const harmony = this.petals.reduce((s, v) => s + Math.max(0, 1 - Math.abs(v - PETAL_TARGET) * 3), 0) / 3;
+    const harmony = [0, 1, 2].filter((i) => this.curlSeen(i)).length / 3;
     const tuned = this.lockIndex >= 2;
     this.cyMat.uniforms.uHarmony.value = tuned ? 1 : harmony;
     this.bloom = Math.min(1, Math.max(this.bloom, tuned ? this.bloom + dt * 0.5 : 0));
@@ -1273,12 +1280,14 @@ export class Chamber10D_Lotus extends HumanStage {
     // Petal pedestals: tilt with the value; turn gold when tuned
     this.petals.forEach((v, i) => {
       const p = this.petalMeshes[i];
-      const ok = Math.abs(v - PETAL_TARGET) < PETAL_TOL || tuned;
+      const ok = this.curlSeen(i) || tuned;
       const m = p.material as THREE.MeshStandardMaterial;
       m.color.setHex(ok ? 0xfde68a : partColourHex(i, this.team));
       m.emissive.setHex(ok ? 0xf59e0b : partColourHex(i, this.team));
       p.rotation.z = (v - 0.5) * 2.2;
       p.position.y = LEAF_Y + 1.9 + Math.sin(t * 2 + i) * 0.06;
+      // unseen, a curl is just a point; seen, it opens into a petal (smaller curls make smaller petals)
+      p.scale.set(0.7, 1.6, 0.25).multiplyScalar(ok ? 1.25 - CURL_NEED[i] * 0.6 : 0.12);
       const a = Math.PI * (1 - v);
       this.beads[i].position.set(Math.cos(a) * 1.0, Math.sin(a) * 1.0, 0);
       (this.beads[i].material as THREE.MeshBasicMaterial).color.setHex(ok ? 0x4ade80 : 0xffffff);
@@ -1299,6 +1308,16 @@ export class Chamber10D_Lotus extends HumanStage {
         u.group.position.set(u.pos.x * (1 - k), u.pos.y + (TOP_Y + 4.5 - u.pos.y) * k, u.pos.z + (C.z - u.pos.z) * k);
       }
     });
+  }
+
+  /** Energy the three probes use together. */
+  private energyUsed(): number {
+    return this.petals[0] + this.petals[1] + this.petals[2];
+  }
+
+  /** A curl shows once its probe's wave is short enough, and only while the budget holds. */
+  private curlSeen(i: number): boolean {
+    return this.petals[i] >= CURL_NEED[i] && this.energyUsed() <= ENERGY_BUDGET;
   }
 
   private updateCY(): void {
@@ -1338,7 +1357,7 @@ export class Chamber10D_Lotus extends HumanStage {
       case 0:
         return this.pos.z < 0 ? SHRINK_B.clone() : SHRINK_A.clone();
       case 1: {
-        const i = this.petals.findIndex((v) => Math.abs(v - PETAL_TARGET) >= PETAL_TOL);
+        const i = [0, 1, 2].findIndex((k) => !this.curlSeen(k));
         const p = this.pedestals[Math.max(0, i)];
         return new THREE.Vector3(p.x + (C.x - p.x) * 0.28, LEAF_Y, p.z + (C.z - p.z) * 0.28);
       }
@@ -1595,19 +1614,13 @@ export class Chamber10D_Lotus extends HumanStage {
         c.beginPath();
         c.arc(cx, cy, 30, Math.PI, 0);
         c.stroke();
-        c.strokeStyle = '#4ade80';
-        c.lineWidth = 7;
-        const ta = Math.PI + PETAL_TARGET * Math.PI;
-        c.beginPath();
-        c.arc(cx, cy, 30, ta - PETAL_TOL * Math.PI, ta + PETAL_TOL * Math.PI);
-        c.stroke();
         const a = Math.PI + v * Math.PI;
         c.fillStyle = partColour(i, this.team);
         c.beginPath();
         c.arc(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30, 5.5, 0, Math.PI * 2);
         c.fill();
-        c.fillStyle = '#cbd5e1';
-        c.fillText(`${Math.round(v * 100)}%`, cx - 12, cy + 16);
+        c.fillStyle = this.curlSeen(i) ? '#4ade80' : '#cbd5e1';
+        c.fillText(this.curlSeen(i) ? 'SEEN' : `${v.toFixed(2)}`, cx - 14, cy + 16);
       });
       c.fillStyle = '#e9d5ff';
       c.fillText('3 PETALS = THE CURLED SHAPE', 10, 20);

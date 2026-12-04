@@ -22,7 +22,8 @@ export class Chamber0D_Singularity implements ChamberController {
 
   private lockIndex = 0;
   private harmonicHits = 0;
-  private lastPeakSoundTime = -10;
+  /** Lock I: the directions tried so far (FORWARD, BACK, LEFT, RIGHT; shared, so a team tries them together). */
+  private tried = [false, false, false, false];
   private pulseFlash = 0;
 
   private coldCharge = 0;
@@ -152,7 +153,10 @@ export class Chamber0D_Singularity implements ChamberController {
   }
 
   resetCurrentLock(): void {
-    if (this.lockIndex === 0) this.harmonicHits = 0;
+    if (this.lockIndex === 0) {
+      this.harmonicHits = 0;
+      this.tried = [false, false, false, false];
+    }
     if (this.lockIndex === 1) {
       this.coldCharge = 0;
       this.warmCharge = 0;
@@ -226,39 +230,43 @@ export class Chamber0D_Singularity implements ChamberController {
     let warp = 0;
 
     if (this.lockIndex === 0) {
-      // Lock 1: Tap Space in sync with constructive 1D interference peaks
-      const isPeak = combinedWave > 0.56;
-      const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
-      const ringScale = 0.72 + (combinedWave + 1) * 0.42;
-      this.ringMesh.scale.setScalar(ringScale);
-      ringMat.color.setHex(isPeak ? 0xffe082 : 0x4cc9f0);
-      ringMat.opacity = isPeak ? 0.95 : 0.25;
-
-      if (isPeak && elapsed - this.lastPeakSoundTime > 0.85) {
-        this.lastPeakSoundTime = elapsed;
-        this.ctx.audio.playPulse(330, 0.12, 'sine');
+      // Lock I · nowhere to go. A 0-dimensional space is one single point: there is no direction
+      // in it at all. Try every way; the spark never moves. The one thing a point CAN change is
+      // what is inside it: its own vibration (each pulse raises its note).
+      const NAMES = ['FORWARD', 'BACK', 'LEFT', 'RIGHT'];
+      const DIRS: [string, number][] = [['KeyW', 0], ['ArrowUp', 0], ['KeyS', 1], ['ArrowDown', 1], ['KeyA', 2], ['ArrowLeft', 2], ['KeyD', 3], ['ArrowRight', 3]];
+      for (const [code, d] of DIRS) {
+        if (!input.justPressed.has(code)) continue;
+        const name = NAMES[d];
+        const fresh = !this.tried[d];
+        this.tried[d] = true;
+        this.pulseFlash = Math.max(this.pulseFlash, 0.35);
+        this.ctx.audio.playPulse(196, 0.08, 'sine');
+        this.ctx.notifyCenterToast(fresh ? `${name}? THERE IS NO ${name} HERE · YOU ARE STILL EXACTLY WHERE YOU WERE` : 'STILL HERE. A POINT HAS NO ROOM TO MOVE IN', 1.6);
       }
-
-      if (input.justPressed.has('Space')) {
+      const allTried = this.tried.every(Boolean);
+      const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
+      const note = this.harmonicHits;
+      this.ringMesh.scale.setScalar(0.72 + (combinedWave + 1) * 0.42 * (1 + note * 0.15));
+      ringMat.color.setHex(allTried ? 0xffe082 : 0x4cc9f0);
+      ringMat.opacity = 0.25 + note * 0.22;
+      if (allTried && input.justPressed.has('Space')) {
         this.pulseFlash = 1.0;
-        if (isPeak) {
-          this.harmonicHits += 1;
-          this.ctx.audio.playPulse(440 + this.harmonicHits * 110, 0.24, 'triangle');
-          this.ctx.notifyCenterToast(`HARMONIC SYNC ${this.harmonicHits} / 3`, 1.1);
-          if (this.harmonicHits >= 3) {
-            this.lockIndex = 1;
-            this.ctx.audio.playLockChime(1);
-            this.ctx.notifyLockSolved(0);
-          }
-        } else {
-          this.ctx.audio.playErrorThud();
-          this.ctx.notifyCenterToast('OFF-PHASE · WAIT FOR GOLDEN PEAK', 0.9);
+        this.harmonicHits += 1;
+        // the only change a point can make: its note rises, and it goes nowhere
+        this.ctx.audio.playPulse(330 * Math.pow(2, this.harmonicHits / 4), 0.24, 'triangle');
+        this.ctx.notifyCenterToast(`YOUR NOTE RISES · ${this.harmonicHits} / 3 · AND YOU HAVEN'T MOVED AT ALL`, 1.3);
+        if (this.harmonicHits >= 3) {
+          this.lockIndex = 1;
+          this.ctx.audio.playLockChime(1);
+          this.ctx.notifyLockSolved(0);
         }
       }
-
-      metricText = `SCALAR INTENSITY: ${(combinedWave * 100).toFixed(0)}%\nHARMONIC LOCKS: ${this.harmonicHits} / 3`;
-      centerPrompt = isPeak ? 'PEAK CONVERGENCE · TAP [SPACE]' : '';
-      strain = isPeak ? 0.25 : 0.05;
+      metricText = `DIRECTIONS TRIED: ${this.tried.filter(Boolean).length} / 4 (${NAMES.filter((_, i) => this.tried[i]).join(' · ') || 'none yet'})\nYOUR NOTE: ${this.harmonicHits} / 3 STEPS UP`;
+      centerPrompt = allTried
+        ? 'NO DIRECTION AT ALL · BUT A POINT CAN STILL CHANGE ITSELF · PULSE [SPACE]'
+        : 'TRY TO MOVE: W, A, S, D';
+      strain = 0.05 + note * 0.06;
     } else if (this.lockIndex === 1) {
       // Lock 2: Trap Cold (-X, A) during negative phase & Warm (+X, D) during positive phase
       const phase = Math.sin(elapsed * 1.45);
@@ -537,6 +545,7 @@ export class Chamber0D_Singularity implements ChamberController {
     return [
       { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
       { key: 'harmonicHits', kind: 'max', get: () => this.harmonicHits, set: (v) => (this.harmonicHits = v as number) },
+      { key: 'triedDirs', kind: 'max', get: () => [...this.tried], set: (v) => Array.isArray(v) && v.forEach((b, i) => i < 4 && (this.tried[i] = this.tried[i] || b === true)) },
       { key: 'coldCharge', kind: 'max', get: () => this.coldCharge, set: (v) => (this.coldCharge = v as number) },
       { key: 'warmCharge', kind: 'max', get: () => this.warmCharge, set: (v) => (this.warmCharge = v as number) },
       { key: 'cancelRound', kind: 'max', get: () => this.cancelRound, set: (v) => (this.cancelRound = Math.max(this.cancelRound, v as number)) },

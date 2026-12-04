@@ -19,8 +19,11 @@ import { drawTaraScene } from '../../ui/TaraArt';
  *       climbing. Choose a window (A / D) and send it your light (SPACE). All four. The 3D window
  *       shows Tārā, old now, on her porch: your light rings her bell in your rhythm. The 0D window
  *       shows a spark hearing a song for the first time: the SAME rhythm. It was you, all along.
- *  III  Ride the breath: six bubble-universes rise and sink between the near shore and the far
- *       shore. Hop on (D) only when the next one is level with yours (it glows green). A hops back.
+ *  III  The eleventh dimension grows: the thin string to the far shore is a membrane wrapped round
+ *       the 11th dimension. Turn the string coupling up (E) and that hidden circle grows until the
+ *       string is a tube you can glide along (D); too strong and it swells into the other universes
+ *       (Witten 1995: strongly coupled string theory grows an 11th dimension and becomes M-theory).
+ *       (The bubble-universes still rise and sink round it with the breath.)
  *  FINALE  Hold SPACE: everything (bubbles, sheets, windows, stars) folds back into one bright
  *       point, smaller than the smallest. You are home.
  */
@@ -73,6 +76,10 @@ const LEVEL = 0.6; // "level" when the heights differ by less than this
 const PHASES = [0.0, 1.3, 2.5, 3.9, 5.1, 6.4];
 const BUB_COLORS = [0x9ad7ff, 0xf9a8d4, 0xa7f3d0, 0xfde68a, 0xc4b5fd, 0xfbcfe8];
 const HOP_S = 0.42;
+/** Lock III: the 11th dimension's radius grows with the string coupling (Witten 1995). */
+const tubeRadius = (g: number) => 0.04 + 1.1 * g;
+const TUBE_MIN = 0.42;
+const TUBE_MAX = 0.8;
 
 // The finale: where each part waits while everything folds home
 // (each part's middle, then where that middle goes and how small it gets: three bands round you)
@@ -326,7 +333,11 @@ export class Being11D_Breath extends BeingStage {
   private camWantPos = new THREE.Vector3();
   private camWantLook = new THREE.Vector3();
   // Lock III
-  private on = -1; // −1 near shore, 0..5 a bubble, 6 the far shore
+  private on = -1; // (the bubbles no longer carry you: they float by)
+  private walkX = SHORE_A;
+  private coupling = 0.1;
+  private tube!: THREE.Mesh;
+  private thinString!: THREE.Line;
   private hopFrom = -1;
   private hopT = 1;
   private lastLevelAt = -99;
@@ -555,6 +566,16 @@ export class Being11D_Breath extends BeingStage {
     );
     this.levelLine.computeLineDistances();
     g.add(this.levelLine);
+    // The string between the shores, and the membrane it really is (a tube round the 11th dimension)
+    const tubeGeo = new THREE.CylinderGeometry(1, 1, SHORE_B - SHORE_A, 40, 1, true);
+    tubeGeo.rotateZ(Math.PI / 2);
+    this.tube = new THREE.Mesh(tubeGeo, new THREE.MeshBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+    this.tube.position.set((SHORE_A + SHORE_B) / 2, 0, 0.9);
+    this.thinString = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(SHORE_A, 0, 0.9), new THREE.Vector3(SHORE_B, 0, 0.9)]),
+      new THREE.LineBasicMaterial({ color: 0xfef3c7 })
+    );
+    g.add(this.tube, this.thinString);
     this.breathGlow = radiance(0x93c5fd, 24, 0.12);
     this.breathGlow.position.set(P.x, 0.5, -10);
     g.add(this.breathGlow);
@@ -605,6 +626,8 @@ export class Being11D_Breath extends BeingStage {
       this.on = -1;
       this.hopFrom = -1;
       this.hopT = 1;
+      this.walkX = SHORE_A;
+      this.coupling = 0.1;
     } else if (lock === 3) {
       this.finIn = 0;
     }
@@ -632,6 +655,8 @@ export class Being11D_Breath extends BeingStage {
       this.on = -1;
       this.hopFrom = -1;
       this.hopT = 1;
+      this.walkX = SHORE_A;
+      this.coupling = 0.1;
     }
   }
 
@@ -647,7 +672,7 @@ export class Being11D_Breath extends BeingStage {
     return [
       'Hold E to push the two glowing sheets together along the 11th dimension (Q pulls them apart). Keep holding E until the gap is zero and they touch.',
       'Press A or D to choose a window (0D, 1D, 2D or 3D) and press SPACE to send your light down into it. Do all four windows. Watch and listen at the 3D window (Tārā’s) and at the 0D one.',
-      'Watch the next bubble rise and sink. When it is level with you it glows GREEN: press D right then to hop on. Keep going to the far shore. (A hops back.)',
+      'The thin string is a membrane wrapped round the 11th dimension, which is too small to see while the coupling is weak. Hold E to turn the coupling up until the string swells into a green tube (not red: too wide), then hold D to glide across to the far shore.',
       'Hold SPACE and keep holding it: everything folds back into one point, and you are home.',
     ];
   }
@@ -914,91 +939,70 @@ export class Being11D_Breath extends BeingStage {
     return out.set(this.standX(i), this.height(i, t) + 0.42, 0.25);
   }
 
+  /**
+   * Lock III · the eleventh dimension grows (Witten 1995). The thin string between the shores is
+   * really a membrane wrapped round the 11th dimension, a circle too small to see while the string
+   * coupling is weak. Turn the coupling up (E) and the circle grows (its radius ∝ coupling): the
+   * string swells into a tube you can glide along (hold D). Too strong, and the tube swells into
+   * the floating universes and you are pushed back.
+   */
   private tickBubbles(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
-    const next = this.on + 1;
-    const dy = this.height(next, t) - this.height(this.on, t);
-    const level = Math.abs(dy) < LEVEL;
-    if (level) this.lastLevelAt = t;
-    const hopping = this.hopT < 1;
-    if (!hopping && this.on < N_BUB) {
-      if (this.pressed(input, 'KeyD') || this.pressed(input, 'ArrowRight')) {
-        if (level || t - this.lastLevelAt < 0.2) {
-          this.hopFrom = this.on;
-          this.on = next;
-          this.hopT = 0;
-          this.ctx.audio.playPulse(523 + next * 40, 0.16, 'triangle');
-        } else {
-          this.ctx.audio.playErrorThud();
-          if (this.toastCd <= 0) {
-            this.toastCd = 1.2;
-            this.ctx.notifyCenterToast('WAIT UNTIL IT IS LEVEL (GREEN)', 1.6);
-          }
-        }
-      } else if ((this.pressed(input, 'KeyA') || this.pressed(input, 'ArrowLeft')) && this.on > -1) {
-        this.hopFrom = this.on;
-        this.on -= 1;
-        this.hopT = 0;
-        this.ctx.audio.playPulse(392, 0.14, 'triangle');
+    const turn = this.axis(input, ['KeyQ'], ['KeyE']);
+    if (turn !== 0) {
+      this.coupling = clamp01(this.coupling + turn * 0.35 * dt);
+      this.focusGlow = 0.8;
+    }
+    const r = tubeRadius(this.coupling);
+    const ok = r >= TUBE_MIN && r <= TUBE_MAX;
+    const go = this.axis(input, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+    const onTube = this.walkX > SHORE_A + 0.4 && this.walkX < SHORE_B - 0.4;
+    if (go !== 0 && (ok || !onTube)) this.walkX = Math.max(SHORE_A, Math.min(SHORE_B, this.walkX + go * 2.6 * dt));
+    if (!ok && onTube) {
+      // the tube can't hold you: back to the near shore
+      this.walkX = SHORE_A;
+      this.ctx.audio.playErrorThud();
+      if (this.toastCd <= 0) {
+        this.toastCd = 1.4;
+        this.ctx.notifyCenterToast(r < TUBE_MIN ? 'TOO THIN: THE 11TH DIMENSION SHRANK BACK' : 'TOO WIDE: IT SWELLED INTO THE OTHER UNIVERSES', 1.8);
       }
     }
-    if (this.hopT < 1) this.hopT = Math.min(1, this.hopT + dt / HOP_S);
-    if (this.on >= N_BUB && this.hopT >= 1) this.solve(2);
+    if (this.walkX >= SHORE_B - 0.05) this.solve(2);
 
     this.drawBubbles(t);
-    // You, on your bubble (or mid-hop)
-    this.standPos(this.on, t, this.tmpB);
-    if (this.hopT < 1) {
-      this.standPos(this.hopFrom, t, this.tmpA);
-      const k = smooth(this.hopT);
-      this.tmpV.lerpVectors(this.tmpA, this.tmpB, k);
-      this.tmpV.y += Math.sin(Math.PI * this.hopT) * 0.9;
-      this.beingAt.copy(this.tmpV);
-    } else this.beingAt.lerp(this.tmpB, Math.min(1, dt * 14));
+    this.drawTube(t, r, ok);
+    this.tmpB.set(this.walkX, Math.max(0, r) + 0.42, 0.9);
+    this.beingAt.lerp(this.tmpB, Math.min(1, dt * 10));
 
-    // A dashed line from you to the next stand: green when it is level with you
-    const nowNext = this.on + 1;
-    if (this.on < N_BUB && this.hopT >= 1) {
-      const yMe = this.height(this.on, t);
-      const yNext = this.height(nowNext, t);
-      const lv = Math.abs(yNext - yMe) < LEVEL;
-      this.tmpA.set(this.standX(this.on) + 0.35, yMe, 0.95);
-      this.tmpB.set(this.standX(nowNext) + 0.45, yMe, 0.95);
-      this.setLine(this.levelLine, [this.tmpA, this.tmpB]);
-      const ld = this.levelLine.geometry.getAttribute('lineDistance') as THREE.BufferAttribute;
-      ld.setX(1, this.tmpA.distanceTo(this.tmpB));
-      ld.needsUpdate = true;
-      (this.levelLine.material as THREE.LineDashedMaterial).color.setHex(lv ? 0x34d399 : 0xf8fafc);
-      (this.levelLine.material as THREE.LineDashedMaterial).opacity = lv ? 1 : 0.45;
-      this.levelLine.visible = true;
-    } else this.levelLine.visible = false;
-
-    const rising = Math.cos((2 * Math.PI * t) / BREATH) > 0;
-    const where = this.on < 0 ? 'THE NEAR SHORE' : this.on >= N_BUB ? 'THE FAR SHORE' : `BUBBLE ${this.on + 1} OF ${N_BUB}`;
-    const metric = `YOU ARE ON: ${where}\nTHE GREAT BREATH: ${rising ? 'BREATHING OUT · universes rise' : 'BREATHING IN · universes sink'}`;
+    const metric = `STRING COUPLING ${this.coupling.toFixed(2)} · THE 11TH DIMENSION IS ${(r * 2).toFixed(2)} ACROSS\n${r < TUBE_MIN ? 'TOO SMALL TO SEE: IT LOOKS LIKE A STRING' : r > TUBE_MAX ? 'SO WIDE IT TOUCHES THE OTHER UNIVERSES' : 'A MEMBRANE WRAPPED ROUND IT: A TUBE YOU CAN CROSS'}`;
     let prompt: string;
-    if (this.on >= N_BUB) prompt = 'YOU REACHED THE FAR SHORE!';
-    else if (this.hopT < 1) prompt = 'HOP!';
-    else if (level) prompt = this.on === N_BUB - 1 ? 'THE SHORE IS LEVEL (GREEN)! · PRESS D TO HOP ACROSS' : 'IT IS LEVEL (GREEN)! · PRESS D TO HOP';
-    else prompt = 'WAIT… HOP (D) WHEN THE NEXT ONE IS LEVEL WITH YOU (GREEN)';
+    if (this.walkX >= SHORE_B - 0.05) prompt = 'YOU REACHED THE FAR SHORE!';
+    else if (r < TUBE_MIN) prompt = 'ONLY A THIN STRING · HOLD E: TURN THE COUPLING UP AND WATCH THE 11TH DIMENSION GROW';
+    else if (r > TUBE_MAX) prompt = 'TOO WIDE · HOLD Q TO TURN THE COUPLING DOWN';
+    else prompt = 'A MEMBRANE, WRAPPED ROUND THE 11TH DIMENSION! · HOLD D TO GLIDE ACROSS';
     return { metricText: metric, centerPrompt: prompt };
+  }
+
+  private drawTube(t: number, r: number, ok: boolean): void {
+    this.tube.scale.set(1, Math.max(0.01, r), Math.max(0.01, r));
+    this.tube.visible = r > 0.08;
+    const m = this.tube.material as THREE.MeshBasicMaterial;
+    m.color.setHex(ok ? 0x34d399 : r > TUBE_MAX ? 0xf87171 : 0x93c5fd);
+    m.opacity = 0.25 + 0.15 * Math.sin(t * 2);
+    this.thinString.visible = true;
   }
 
   private drawBubbles(t: number): void {
     const lock = this.lockIndex;
-    const next = this.on + 1;
-    const levelNext = Math.abs(this.height(next, t) - this.height(this.on, t)) < LEVEL;
     this.bubs.forEach((b, i) => {
       b.group.position.set(b.x, this.height(i, t) - BUB_R, 0);
       b.group.rotation.y = t * 0.15 + i;
       b.mat.uniforms.uTime.value = t;
-      const mine = lock === 2 && i === this.on;
-      const isNext = lock === 2 && i === next && this.hopT >= 1;
-      b.ring.visible = mine || isNext;
-      (b.ring.material as THREE.MeshBasicMaterial).color.setHex(mine ? 0xfcd34d : levelNext ? 0x34d399 : 0x64748b);
+      b.ring.visible = false;
       b.ring.rotation.set(0, -b.group.rotation.y, 0);
-      b.ring.scale.setScalar(isNext && levelNext ? 1.08 + Math.sin(t * 8) * 0.04 : 1);
     });
-    this.levelLine.visible = this.levelLine.visible && lock === 2;
+    this.levelLine.visible = false;
+    this.tube.visible = this.tube.visible && lock === 2;
+    this.thinString.visible = lock === 2;
     this.shoreGoal.visible = lock === 2;
     this.shoreGoal.rotation.y = t * 2;
     const breathe = 0.5 + 0.5 * Math.sin((2 * Math.PI * t) / BREATH);
@@ -1067,6 +1071,7 @@ export class Being11D_Breath extends BeingStage {
   protected stageShared(): SharedField[] {
     return [
       { key: 'gap', kind: 'any', get: () => this.gap, set: (v) => (this.gap = Math.max(0, Math.min(GAP_MAX, Number(v)))) },
+      { key: 'coupling', kind: 'any', get: () => Math.round(this.coupling * 400) / 400, set: (v) => (this.coupling = clamp01(Number(v))) },
       { key: 'touched', kind: 'max', get: () => this.touched, set: (v) => (this.touched = this.touched || Boolean(v)) },
       {
         key: 'sent',

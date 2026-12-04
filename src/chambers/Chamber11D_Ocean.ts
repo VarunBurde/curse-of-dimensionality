@@ -12,8 +12,11 @@ import { drawTaraScene } from '../ui/TaraArt';
 /**
  * 11D · THE OCEAN OF UNIVERSES. You stand outside every universe, on the Causal Ocean.
  *
- *  I    Ride the breath: universes rise and sink like bubbles with a great slow breath. Cross the
- *       ocean by stepping from bubble to bubble when the next one is level with you.
+ *  I    The eleventh dimension grows (Witten 1995): a hair-thin string runs from the shore to the
+ *       island. At the coupling stone, hold E to make the string coupling stronger: the 11th
+ *       dimension, a circle too small to see, grows with it (radius ∝ coupling), and the string turns
+ *       out to be a membrane wrapped round it: a tube wide enough to walk on. Too strong, and the
+ *       tube jams against the arches over the ocean. (Bubble-universes rise and fall all round.)
  *  II   Two sheets touch: two sheet-shaped universes ("branes") float apart along the 11th
  *       dimension. Push them together at the control stone (E) and a new universe is born.
  *  III  Send your light down: four windows look into 0D, 1D, 2D and 3D, where little sparks are
@@ -45,6 +48,14 @@ const N_BUBBLES = 8;
 const BUBBLE_FLOOR_R = 1.7;
 const BUBBLE_R = 2.0;
 const STONE = new THREE.Vector3(0, DECK_Y, -27.8);
+// Lock I: the string, the coupling stone, and the 11th dimension's size (radius ∝ coupling)
+const COUPLE_STONE = new THREE.Vector3(2.8, DECK_Y, 9.4);
+const TUBE_Z0 = SHORE.z - SHORE_R + 0.4;
+const TUBE_Z1 = ISLAND.z + ISLAND_R - 0.4;
+const tubeR = (g: number) => 0.04 + 2.2 * g;
+const TUBE_MIN = 0.9;
+const TUBE_MAX = 1.6;
+const ARCH_Z = [3, -4, -10];
 const SHEETS_Z = -37;
 const GAP0 = 8;
 // Lock V: three bubble universes on the island's near side, and Nārada's stone between them and the centre
@@ -279,6 +290,10 @@ export class Chamber11D_Ocean extends HumanStage {
   private world = new THREE.Group();
   private water!: CosmicWater;
   private breath = 0;
+  /** Lock I: the string coupling (0..1); the 11th dimension's size follows it. */
+  private coupling = 0.05;
+  private tube!: THREE.Mesh;
+  private thinString!: THREE.Mesh;
   private breathGlow!: THREE.Sprite;
   private decor!: THREE.InstancedMesh;
   private decorBase: { a: number; r: number; y: number; s: number; k: number }[] = [];
@@ -390,13 +405,13 @@ export class Chamber11D_Ocean extends HumanStage {
       s.position.set(c.x + r * 0.75, 3.4, c.z - r * 0.55);
       this.world.add(s);
     }
-    const crossSign = textSprite('EVERY BUBBLE IS A UNIVERSE', '#f5d0fe', 4.2, 'step on when the next one is level');
+    const crossSign = textSprite('A STRING TO THE ISLAND', '#f5d0fe', 4.2, 'far too thin to walk… for now');
     crossSign.position.set(-3.2, 3.4, 6.5);
     this.world.add(crossSign);
 
     // The bubbles you can ride
     for (let i = 0; i < N_BUBBLES; i++) {
-      const x = i % 2 ? 0.5 : -0.5;
+      const x = i % 2 ? 4.6 : -4.6; // (they float beside the string now)
       const z = 5.2 - i * 2.9;
       const group = new THREE.Group();
       const skin = new THREE.Mesh(new THREE.SphereGeometry(BUBBLE_R, 32, 20), bubbleMaterial(new THREE.Color().setHSL(i / N_BUBBLES, 0.7, 0.7).getHex(), 1.15));
@@ -413,8 +428,9 @@ export class Chamber11D_Ocean extends HumanStage {
       this.world.add(group);
       const ride: Ride = { x, z, phase: i * 0.85, group, skin, ring };
       this.rides.push(ride);
-      this.floors.push({ disc: [x, z, BUBBLE_FLOOR_R], y: () => this.rideY(ride) });
+      ring.visible = false;
     }
+    this.buildString();
 
     this.buildSheets();
     this.buildWindows();
@@ -608,6 +624,40 @@ export class Chamber11D_Ocean extends HumanStage {
     this.ctx.notifyCenterToast(`✦ ${i}D REMEMBERED · ${n} / 11`, 1.6);
   }
 
+  /** The string to the island: a membrane wrapped round the 11th dimension, sized by the coupling. */
+  private buildString(): void {
+    const len = TUBE_Z0 - TUBE_Z1;
+    const geo = new THREE.CylinderGeometry(1, 1, len, 48, 1, true);
+    geo.rotateX(Math.PI / 2);
+    this.tube = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x93c5fd, emissive: 0x1e3a8a, emissiveIntensity: 0.6, transparent: true, opacity: 0.6, side: THREE.DoubleSide, roughness: 0.4 }));
+    this.tube.position.set(0, DECK_Y, (TUBE_Z0 + TUBE_Z1) / 2);
+    this.thinString = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, len, 6), glowMat(0xfef3c7));
+    this.thinString.rotation.x = Math.PI / 2;
+    this.thinString.position.set(0, DECK_Y, (TUBE_Z0 + TUBE_Z1) / 2);
+    this.world.add(this.tube, this.thinString);
+    // Arches over the ocean: a tube wider than this jams against them
+    for (const z of ARCH_Z) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(TUBE_MAX + 0.15, 0.12, 10, 48, Math.PI), mat(0xe9d5ff, { emissive: 0x6d28d9, emissiveIntensity: 0.4 }));
+      arch.position.set(0, DECK_Y - (TUBE_MAX + 0.15), z);
+      arch.scale.y = 1.3;
+      this.world.add(arch);
+    }
+    // You walk on top of the tube, while the 11th dimension is the right size
+    this.floors.push({ rect: [-0.75, 0.75, TUBE_Z1, TUBE_Z0], y: DECK_Y, on: () => this.lockIndex > 0 || this.tubeOk() });
+    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, 1.1, 8), mat(0xa78bfa, { emissive: 0x4c1d95, emissiveIntensity: 0.5 }));
+    stone.position.set(COUPLE_STONE.x, DECK_Y + 0.55, COUPLE_STONE.z);
+    this.world.add(stone);
+    this.walls.push({ rect: [COUPLE_STONE.x - 0.5, COUPLE_STONE.x + 0.5, COUPLE_STONE.z - 0.5, COUPLE_STONE.z + 0.5] });
+    const sign = textSprite('COUPLING STONE', '#ddd6fe', 2.6, 'Q weaker · E stronger');
+    sign.position.set(COUPLE_STONE.x + 1.6, 2.6, COUPLE_STONE.z);
+    this.world.add(sign);
+  }
+
+  private tubeOk(): boolean {
+    const r = tubeR(this.coupling);
+    return r >= TUBE_MIN && r <= TUBE_MAX;
+  }
+
   private rideY(r: Ride): number {
     return DECK_Y + 1.15 * Math.sin((this.elapsed * Math.PI * 2) / BREATH + r.phase);
   }
@@ -766,7 +816,7 @@ export class Chamber11D_Ocean extends HumanStage {
       this.setCheckpoint(new THREE.Vector3(0, DECK_Y, 13), 0);
       this.tellOnce([
         'This is the Causal Ocean, outside every universe. Each bubble you see is a whole universe, with its own stars, its own worms, its own little sparks.',
-        'They rise and sink with a great slow breath. Cross on them: step onto the next bubble when it’s level with you (its ring turns green).',
+        'A string runs to the island, thinner than a hair. But Edward Witten found in 1995 that when strings pull hard on each other (a strong “coupling”), an eleventh dimension, curled too small to see, grows wide. Then a string turns out to be a membrane wrapped round it. Turn the coupling up at the stone.',
       ]);
     } else if (lock === 1) {
       this.setCheckpoint(new THREE.Vector3(0, DECK_Y, -18), 0);
@@ -908,6 +958,7 @@ export class Chamber11D_Ocean extends HumanStage {
     this.breath = Math.sin((t * Math.PI * 2) / BREATH);
     this.water.update(t, this.breath * 0.5 + 0.5);
     this.animateOcean(t);
+    this.drawString(t);
 
     let metric = '';
     let prompt: string | undefined;
@@ -917,16 +968,28 @@ export class Chamber11D_Ocean extends HumanStage {
     const active: PowerId[] = [];
 
     if (this.lockIndex === 0) {
-      controls = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · step onto a bubble when it is level with you';
+      controls = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · at the coupling stone: <strong>Q / E</strong> (hold) weaker / stronger';
       const onIsland = Math.hypot(this.pos.x - ISLAND.x, this.pos.z - ISLAND.z) < ISLAND_R - 0.6 && Math.abs(this.pos.y - DECK_Y) < 0.2;
       if (onIsland) this.solve(0);
-      const breathing = Math.cos((t * Math.PI * 2) / BREATH) > 0 ? 'BREATHING OUT · UNIVERSES RISE' : 'BREATHING IN · UNIVERSES SINK';
-      metric = `THE GREAT BREATH · ${breathing}`;
-      const next = this.nextRide();
-      if (next) {
-        const dy = this.rideY(next) - this.pos.y;
-        if (Math.hypot(next.x - this.pos.x, next.z - this.pos.z) < 3.6) prompt = dy > 0.6 ? 'WAIT… THE NEXT UNIVERSE IS TOO HIGH. LET IT SINK' : 'NOW! STEP ONTO THE NEXT BUBBLE';
+      const atStone = this.near(COUPLE_STONE, 2.4);
+      if (atStone) {
+        const dir = (this.held(input, 'KeyE') ? 1 : 0) - (this.held(input, 'KeyQ') ? 1 : 0);
+        if (dir !== 0) {
+          this.coupling = clamp01(this.coupling + dir * 0.3 * dt);
+          if (Math.random() < dt * 8) this.ctx.audio.playPulse(220 + this.coupling * 500, 0.05, 'sine');
+        }
       }
+      const r = tubeR(this.coupling);
+      metric = `STRING COUPLING ${this.coupling.toFixed(2)} · THE 11TH DIMENSION IS ${(2 * r).toFixed(2)} ACROSS\n${r < TUBE_MIN ? 'too small to see: it looks like a string' : r > TUBE_MAX ? 'too wide: it jams against the arches' : 'a membrane wrapped round it: a tube you can walk on'}`;
+      prompt = atStone
+        ? r < TUBE_MIN
+          ? 'HOLD E · STRONGER COUPLING · WATCH THE HIDDEN DIMENSION GROW'
+          : r > TUBE_MAX
+            ? 'TOO WIDE FOR THE ARCHES · HOLD Q'
+            : 'THE STRING IS A TUBE NOW! WALK ACROSS ON IT'
+        : this.tubeOk()
+          ? 'WALK ALONG THE TUBE TO THE ISLAND'
+          : 'GO TO THE COUPLING STONE ON THE SHORE';
     } else if (this.lockIndex === 1) {
       const atStone = this.near(STONE, 2.4);
       if (atStone) {
@@ -1014,10 +1077,17 @@ export class Chamber11D_Ocean extends HumanStage {
     if (this.mangoHeld) this.carried.position.set(this.pos.x, this.pos.y + 2.35 + Math.sin(t * 4) * 0.06, this.pos.z);
   }
 
-  private nextRide(): Ride | null {
-    // The first bubble ahead of you (towards the island)
-    for (const r of this.rides) if (r.z < this.pos.z - 1.4) return r;
-    return null;
+  /** The string swells into a tube as the 11th dimension grows; its top stays level with the decks. */
+  private drawString(t: number): void {
+    const r = this.lockIndex > 0 ? Math.max(tubeR(this.coupling), (TUBE_MIN + TUBE_MAX) / 2) : tubeR(this.coupling);
+    this.tube.scale.set(r, r, 1);
+    this.tube.position.y = DECK_Y - r;
+    this.tube.visible = r > 0.12 && this.collapse < 0.5;
+    this.thinString.visible = this.collapse < 0.5;
+    const ok = r >= TUBE_MIN && r <= TUBE_MAX;
+    const m = this.tube.material as THREE.MeshStandardMaterial;
+    m.color.setHex(ok ? 0x6ee7b7 : r > TUBE_MAX ? 0xf87171 : 0x93c5fd);
+    m.opacity = 0.5 + 0.1 * Math.sin(t * 2);
   }
 
   private bigBang(): void {
@@ -1150,7 +1220,7 @@ export class Chamber11D_Ocean extends HumanStage {
   protected objective(): THREE.Vector3 | null {
     switch (this.lockIndex) {
       case 0:
-        return ISLAND.clone().setZ(ISLAND.z + 3);
+        return this.tubeOk() || this.pos.z < TUBE_Z0 ? ISLAND.clone().setZ(ISLAND.z + 3) : COUPLE_STONE.clone().setX(COUPLE_STONE.x - 1.3);
       case 1:
         return STONE.clone().setZ(STONE.z + 1.3);
       case 2: {
@@ -1179,7 +1249,7 @@ export class Chamber11D_Ocean extends HumanStage {
 
   protected hints(): string[] {
     return [
-      'Watch the ring on the next bubble. When it turns green the bubble is level with you (or lower): walk onto it. Then wait for the next one. They rise and sink with the breath.',
+      'At the coupling stone on the shore, hold E: the string swells into a tube as the 11th dimension grows. Stop when the tube is green (wide enough to walk, small enough for the arches), then walk along it to the island. Too far? Hold Q.',
       'Walk up to the purple control stone at the far edge of the island and HOLD E until the two glowing sheets touch.',
       'Walk up to each of the four windows (the big one is Tārā’s, in 3D) and press SPACE. Your light flies in. Watch and listen at the 3D and the 0D windows.',
       'Step from the west edge of the island onto the glowing coil and walk along its back. Stop beside each lamp and press SPACE. Light all eleven, 0D to 10D.',
@@ -1195,6 +1265,7 @@ export class Chamber11D_Ocean extends HumanStage {
   protected stageShared(): SharedField[] {
     return [
       { key: 'gap', kind: 'any', get: () => Math.round(this.gap * 100) / 100, set: (v) => (this.gap = Number(v)) },
+      { key: 'coupling', kind: 'any', get: () => Math.round(this.coupling * 400) / 400, set: (v) => (this.coupling = clamp01(Number(v))) },
       {
         key: 'bang',
         kind: 'max',
@@ -1257,7 +1328,7 @@ export class Chamber11D_Ocean extends HumanStage {
   }
 
   teamPart(): string | null {
-    if (this.lockIndex === 0) return 'Ride the bubbles across: step on when the next ring is green.';
+    if (this.lockIndex === 0) return 'One of you turns the coupling at the stone; everyone crosses on the tube.';
     if (this.lockIndex === 1) return this.team.rank === 0 ? 'At the control stone, hold E to push the sheets together.' : 'Watch the sheets and tell your friend when they are close (you can hold E too).';
     if (this.lockIndex === 2) {
       const mine = this.windows.map((w, i) => (isMyPart(i, this.team) ? w.label.split(' · ')[0] : null)).filter(Boolean);
@@ -1275,36 +1346,31 @@ export class Chamber11D_Ocean extends HumanStage {
   drawHigherView(c: CanvasRenderingContext2D, w: number, h: number, t: number): HigherView {
     c.font = '10px "JetBrains Mono", monospace';
     if (this.lockIndex === 0) {
-      // The breath as a wave, and the row of bubbles you are crossing
-      c.strokeStyle = 'rgba(240,171,252,0.7)';
-      c.lineWidth = 2;
+      // The string seen end-on: the 11th dimension is the circle round it, sized by the coupling
+      const cx = w / 2;
+      const cy = 80;
+      const k = 26;
+      const r = tubeR(this.coupling);
+      c.strokeStyle = 'rgba(167,139,250,0.5)';
+      c.setLineDash([4, 4]);
       c.beginPath();
-      for (let x = 0; x <= w; x += 4) {
-        const y = 28 - Math.sin(((t - (w - x) / 40) * Math.PI * 2) / BREATH) * 12;
-        if (x === 0) c.moveTo(x, y);
-        else c.lineTo(x, y);
-      }
+      c.arc(cx, cy, TUBE_MIN * k, 0, Math.PI * 2);
       c.stroke();
-      c.fillStyle = '#f5d0fe';
-      // Rising or sinking right now (the same words as the line under your goal)
-      c.fillText(Math.cos((t * Math.PI * 2) / BREATH) > 0 ? 'BREATHING OUT · RISING' : 'BREATHING IN · SINKING', 8, 54);
-      const x0 = 26;
-      const step = (w - 52) / (N_BUBBLES + 1);
-      this.rides.forEach((r, i) => {
-        const y = 120 - (this.rideY(r) - DECK_Y) * 20;
-        c.strokeStyle = `hsl(${(i / N_BUBBLES) * 360},70%,72%)`;
-        c.beginPath();
-        c.arc(x0 + step * (i + 1), y, 9, 0, Math.PI * 2);
-        c.stroke();
-      });
-      c.fillStyle = '#94a3b8';
-      c.fillRect(4, 120, 18, 3);
-      c.fillRect(w - 22, 120, 18, 3);
-      const prog = clamp01((SHORE.z - this.pos.z) / (SHORE.z - ISLAND.z));
-      c.fillStyle = '#fde68a';
       c.beginPath();
-      c.arc(13 + prog * (w - 26), 120 - (this.pos.y - DECK_Y) * 20 - 12, 4.5, 0, Math.PI * 2);
-      c.fill();
+      c.arc(cx, cy, TUBE_MAX * k, 0, Math.PI * 2);
+      c.stroke();
+      c.setLineDash([]);
+      c.strokeStyle = this.tubeOk() ? '#6ee7b7' : r > TUBE_MAX ? '#f87171' : '#93c5fd';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(cx, cy, Math.max(1.5, r * k), 0, Math.PI * 2);
+      c.stroke();
+      c.lineWidth = 1;
+      c.fillStyle = '#f5d0fe';
+      c.fillText('THE STRING, END-ON: ITS 11TH DIMENSION', 8, 16);
+      c.fillText(`coupling ${this.coupling.toFixed(2)} → circle ${(2 * r).toFixed(2)} across`, 8, 30);
+      c.fillStyle = '#94a3b8';
+      c.fillText('dashed: wide enough to walk · small enough for the arches', 8, h - 10);
     } else if (this.lockIndex === 1) {
       const yLow = 120;
       const yHigh = yLow - 10 - this.gap * 10;

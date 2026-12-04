@@ -290,19 +290,19 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     pitch: 'Tune the tiny curled-up dimensions that decide a universe’s laws.',
     intro: 'So small that nobody can ever see them: six dimensions curled up in every point, like a lotus bud. Their shape decides the laws. A 10D being can tune them.',
     lockTitles: [
-      'LOCK I · THE SIX CURLED PETALS',
+      'LOCK I · TOO SMALL TO SEE (PROBE THE CURLS)',
       'LOCK II · WALK AROUND THE HOSE',
       'LOCK III · THE SHAPE DECIDES THE LAWS',
       'BREAKOUT · THE OCEAN BEYOND (10D → 11D)',
     ],
-    controlsHint: '<strong>A / D</strong> Choose / walk around · <strong>Q / E</strong> Tune · <strong>Z</strong> Shrink / grow · <strong>W / S</strong> Along · <strong>SPACE</strong> Use',
+    controlsHint: '<strong>A / D</strong> Choose / walk around · <strong>Q / E</strong> Less / more probe energy · <strong>Z</strong> Shrink / grow · <strong>W / S</strong> Along · <strong>SPACE</strong> Use',
     youAre: 'A 10D BEING · six tiny dimensions are curled up inside every point',
     creature: {
       name: 'THE LOTUS-TUNER',
       kidLine: 'Inside every point there are tiny curled-up dimensions, like the folded petals of a lotus bud, and I can tune them!',
       subtitle: 'it tunes the curled-up dimensions',
       can: [
-        'Tune the curled dimensions, like strings on a veena (A / D choose, Q / E tune)',
+        'Probe the curled dimensions with short waves of energy (A / D choose, Q / E energy)',
         'Shrink until a thin line becomes a wide tube (Z)',
         'Choose the shape that decides a universe’s laws (SPACE)',
       ],
@@ -315,19 +315,19 @@ export const BEING_FORMS: Record<number, BeingForm> = {
       emblem: 'lotus',
     },
     goals: [
-      { goal: 'Open the lotus by tuning its six curled petals.', how: 'The petals come in three pairs. Choose a pair with A / D and tune it with Q / E until it glows gold. Do all three.' },
+      { goal: 'See all three pairs of curled petals, on one energy budget.', how: 'Each pair is too small to see until its probe has enough energy. Choose a pair with A / D, hold E for more energy, Q for less. Smaller curls need more, and the budget is only just enough: find the least each one needs.' },
       { goal: 'Get past the knot on the thin line.', how: 'From far away the line is thin and the knot blocks it. Press Z to shrink: the line becomes a wide tube. Walk AROUND it (A / D) to get past the knot, then along it (W) to the end. Press Z to grow back.' },
       { goal: 'Choose the curled shape that lets atoms form.', how: 'Each of the three shapes makes a different universe. Look into each one (choose with A / D, SPACE to look). Then choose the one where atoms and stars can form (hold SPACE).' },
       { goal: 'Step out into the ocean beyond.', how: 'Go to the open lotus and hold SPACE.' },
     ],
     lockIntros: [
-      'String theory says six tiny dimensions are curled up inside every point, like the folded petals of a lotus bud. Tune them, and the lotus opens.',
+      'String theory says six tiny dimensions are curled up inside every point, like the folded petals of a lotus bud. To see something that small you need a very short wave, and short waves cost energy. Probe each pair, and spend wisely.',
       'That thin line ahead is really a tube, too thin to see. Shrink down and an ant-sized you can walk around it.',
       'The way those tiny dimensions are curled decides the laws of the universe. Three shapes, three universes. Look into each.',
       'The lotus opens wide… and beyond it, an ocean. Hold SPACE to step out.',
     ],
     naradaLocks: [
-      'All six petals in tune: the lotus hums like Nārada’s veena. (Almost as well.)',
+      'All three seen, and the smallest cost the most! That is why no one has seen a curled dimension yet: we would need far more energy than any collider has.',
       'A whole direction was hiding in a thin line, and you walked around it.',
       'That shape gives atoms, stars and planets. A universe someone could live in!',
       'Out of the lotus, into the ocean where whole universes float. Welcome to 11D.',
@@ -341,10 +341,10 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     lockTitles: [
       'LOCK I · TWO SHEETS TOUCH',
       'LOCK II · SEND YOUR LIGHT DOWN',
-      'LOCK III · RIDE THE BREATH',
+      'LOCK III · THE ELEVENTH DIMENSION GROWS',
       'FINALE · SMALLER THAN THE SMALLEST (11D → 0D)',
     ],
-    controlsHint: '<strong>A / D</strong> Choose / move · <strong>Q / E</strong> Pull apart / push together · <strong>SPACE</strong> Use · <strong>HOLD SPACE</strong> Go home',
+    controlsHint: '<strong>A / D</strong> Choose / move · <strong>Q / E</strong> Pull apart / push together · weaker / stronger coupling · <strong>SPACE</strong> Use · <strong>HOLD SPACE</strong> Go home',
     youAre: 'AN 11D BEING · whole universes float around you like bubbles',
     creature: {
       name: 'THE VISITOR',
@@ -353,7 +353,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
       can: [
         'Move whole sheet-shaped universes along the 11th dimension (Q / E)',
         'Reach down into every lower world at once (A / D, SPACE)',
-        'Ride universes as they rise and sink with the great breath (A / D)',
+        'Turn the string coupling, and watch a hidden 11th dimension grow (Q / E)',
       ],
       cannot: [
         'Find an “outside”: there is no further up',
@@ -366,19 +366,19 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     goals: [
       { goal: 'Make two sheet-worlds touch.', how: 'Hold E to push the two glowing sheets together along the 11th dimension until they touch.' },
       { goal: 'Send your light down to all four worlds below.', how: 'Choose a window with A / D (0D, 1D, 2D, 3D) and press SPACE to send your light to the spark still climbing there. Do all four. Look closely at the 3D window, and at the 0D one…' },
-      { goal: 'Ride the bubbles across the ocean.', how: 'The bubble-universes rise and sink with a slow breath. Press D to hop onto the next one when it is level with yours (it glows green). Reach the far shore.' },
+      { goal: 'Cross to the far shore on the string.', how: 'The thin string is a membrane wrapped round a hidden 11th dimension. Hold E to turn the string coupling up: the 11th dimension grows and the string swells into a tube. When it is green (not red: too wide), hold D to glide across.' },
       { goal: 'Go home to where you began.', how: 'Hold SPACE: everything folds back into one point.' },
     ],
     lockIntros: [
       'Two universes float here like thin glowing sheets, apart along the 11th dimension. Some scientists think a Big Bang happens when two sheets touch (it’s only an idea).',
       'Below you, four windows look into 0D, 1D, 2D and 3D, where little sparks are still climbing, just as you once did. Send each one your light.',
-      'Whole universes rise and sink like bubbles with a great slow breath. Hop from bubble to bubble when the next one is level.',
+      'A thin string runs to the far shore, far too thin to cross. But in M-theory a string is really a membrane wrapped round an eleventh dimension, curled too small to see. Make the coupling stronger, and watch.',
       'You have climbed every dimension. Now hold SPACE, and go home.',
     ],
     naradaLocks: [
       'Flash! Two sheets touched, and a whole new universe began. You just made a Big Bang. Nārada is clapping.',
       'Wait… that rhythm. The song that woke the little spark at the very beginning… was YOU, all along, sending your light back down. And who taught it to you? Tārā.',
-      'Across the ocean of universes, riding the breath. Mahā-Viṣṇu breathes out: universes rise. Breathes in: they sink.',
+      'The string was a membrane all along, wrapped round an eleventh dimension! Witten found it in 1995: make string theory strong enough and an eleventh dimension grows out of it. That is M-theory.',
       'Smaller than the smallest, greater than the greatest. You are home.',
     ],
   },

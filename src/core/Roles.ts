@@ -17,7 +17,7 @@ const JOBS: [Job, Job, Job][] = [
   // 0D
   [
     { title: 'COLD TIDE', what: 'Hold A when the light turns blue.', keys: ['KeyA', 'ArrowLeft'] },
-    { title: 'PULSE KEEPER', what: 'Tap SPACE when the ring glows gold.', keys: ['Space'] },
+    { title: 'PULSE KEEPER', what: 'SPACE pulses the spark and answers Nārada’s rhythm.', keys: ['Space'] },
     { title: 'WARM TIDE', what: 'Hold D when the light turns gold.', keys: ['KeyD', 'ArrowRight'] },
   ],
   // 1D
@@ -76,7 +76,7 @@ const JOBS: [Job, Job, Job][] = [
   ],
   // 10D: the hidden lotus
   [
-    { title: 'PETAL TUNER', what: 'Q / E tunes the petal you stand at.', keys: [] },
+    { title: 'PROBE HOLDER', what: 'Q / E: less / more energy for the probe you stand at.', keys: [] },
     { title: 'TINY WALKER', what: 'Z shrinks you to walk around the curled dimension.', keys: [] },
     { title: 'CHOOSER', what: 'Look inside the universe bubbles and choose (SPACE).', keys: [] },
   ],
@@ -84,7 +84,7 @@ const JOBS: [Job, Job, Job][] = [
   [
     { title: 'SHEET MOVER', what: 'Q / E moves the sheet-worlds along the 11th dimension.', keys: [] },
     { title: 'LIGHT SENDER', what: 'SPACE at a window sends light down to that world.', keys: [] },
-    { title: 'BUBBLE RIDER', what: 'Ride the universe bubbles across the ocean.', keys: [] },
+    { title: 'COUPLER', what: 'Q / E at the coupling stone: grow the 11th dimension until the string is a road.', keys: [] },
   ],
 ];
 
