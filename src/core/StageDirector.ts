@@ -1,5 +1,5 @@
 import { STAGE_CATALOG, StageMetadata } from './types';
-import { playMeta } from './StageMeta';
+import { stageMeta } from './StageMeta';
 import { HintSystem } from './HintSystem';
 
 export interface SplitRecord {
@@ -60,7 +60,7 @@ export class StageDirector {
   }
 
   setLockIndex(lockIndex: number): void {
-    const last = playMeta(this.currentStageIndex).lockTitles.length - 1;
+    const last = stageMeta(this.currentStageIndex).lockTitles.length - 1;
     const clamped = Math.max(0, Math.min(last, lockIndex));
     if (clamped !== this.currentLockIndex) {
       this.currentLockIndex = clamped;
@@ -114,7 +114,7 @@ export class StageDirector {
   }
 
   getCurrentStage(): StageMetadata {
-    return playMeta(this.currentStageIndex);
+    return stageMeta(this.currentStageIndex);
   }
 
   getCurrentStageIndex(): number {

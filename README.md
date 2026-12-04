@@ -48,15 +48,8 @@ in the middle of a game), create a room, and send your friends the invite link. 
 gives each player a part, and keys **1–4** send quick messages (👋 Hi, 👉 Over here, 🆘 Help,
 🎉 Yay) that pop up over your head on your friends' screens. Players connect directly to each other (WebRTC); there is no server.
 
-Every dimension has **ten stages**, alone or in co-op: after a world's own puzzles, you (and your team) are
-lifted into an arena between worlds for trials before the world's breakout. Alone, every part of a trial is yours. There are 65 trial puzzles and none is used twice.
-All the trials of a dimension share one rule, the thing that dimension lets you do (in 0D you cannot move, only
-vibrate; in 1D nothing can pass anything; in 7D you choose how a world begins; in 9D the laws are dials), and each
-explores a different piece of real science, which Nārada names: Bohr's atom, the Doppler effect, the light cone,
-the double slit, Conway's Game of Life, quarks, Ehrenfest's proof that orbits need three dimensions, T-duality,
-D-branes, M-theory. The rules and the papers behind them are in `src/core/DimensionGrammar.ts`. 4D ends with **the Tesseract**, a glowing four-dimensional cube you
-charge (together, in co-op) until it opens a portal into 5D. Every stage gives a **siddhi**: ten per dimension, 120 in
-all. They are listed in the Story Book.
+Every world also gives **siddhis**: ten per dimension, 120 in all, shared out over its puzzles as you solve
+them. They are listed in the Story Book.
 
 On strict networks (mobile data, many school/office Wi-Fi) a direct connection is impossible and
 players need a TURN relay. Get free TURN credentials (e.g. Metered.ca's free tier) and set them as

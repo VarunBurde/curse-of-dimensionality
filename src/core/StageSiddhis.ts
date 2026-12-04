@@ -1,15 +1,14 @@
 import type { StorageLike } from './ProgressStore';
 
 /**
- * One siddhi for every stage of every dimension: 12 dimensions × 10 stages = 120 siddhis, each
- * named once. Each dimension's ten are drawn from the old lists (Bhāgavata Purāṇa 11.15, Yoga
+ * Ten siddhis for every dimension: 12 dimensions × 10 = 120 siddhis, each named once. Each dimension's ten are drawn from the old lists (Bhāgavata Purāṇa 11.15, Yoga
  * Sūtra 3, the abhiññā, Nāropa, the Jain labdhis, Taoist, Sufi and Christian lore; see the Codex)
  * and chosen to fit what that dimension is about: sound and stillness at the point, speed along the
  * line, form on the page, the body in 3D, many selves along W, time, choice, possible worlds,
  * matter, law, the hidden and the subtle, and freedom itself at 11D.
  *
- * Every dimension has ten stages (alone or in co-op), and each stage gives its siddhi. (Should a
- * world ever have fewer, its ten are shared out over the stages it has, all ten by the end.)
+ * A world's ten are shared out over the stages it has (2D's ten pages give one each), all ten by
+ * the time you break out.
  * Told as the traditions tell them, not as proven fact.
  */
 
@@ -199,8 +198,8 @@ export function stageSiddhi(dimension: number, stage: number): StageSiddhi | nul
 }
 
 /**
- * How many of a dimension's ten siddhis are yours after `solved` of its `total` stages
- * (co-op: total is 10, so one per stage; alone: shared out evenly). Breaking out gives them all.
+ * How many of a dimension's ten siddhis are yours after `solved` of its `total` stages (shared out
+ * evenly). Breaking out gives them all.
  */
 export function siddhisEarned(solved: number, total: number, completed: boolean): number {
   if (completed) return SIDDHIS_PER_DIMENSION;

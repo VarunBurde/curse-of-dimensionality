@@ -1,7 +1,6 @@
 import { formFor } from './Form';
 import { beingForm } from './BeingForms';
 import { humanForm } from './HumanForms';
-import { activeSlot, activeTrial } from './CoopTrials';
 
 /**
  * "YOUR GOAL": who you are in this world and what you're trying to do right now, in words a
@@ -158,12 +157,7 @@ export function youAre(stage: number): string {
   return b?.youAre ?? YOU_ARE[stage] ?? '';
 }
 
-export function goalFor(stage: number, combinedLock: number): Goal | null {
-  // Co-op: the team trials slotted in before the breakout have goals of their own
-  const trial = activeTrial(stage, combinedLock);
-  if (trial) return trial.goal;
-  const slot = activeSlot(stage, combinedLock);
-  const lock = slot.kind === 'inner' ? slot.lock : combinedLock;
+export function goalFor(stage: number, lock: number): Goal | null {
   const b = formFor(stage) === 'being' ? beingForm(stage) : humanForm(stage);
   const g = b ? b.goals : GOALS[stage];
   if (!g) return null;

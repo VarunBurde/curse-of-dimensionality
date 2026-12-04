@@ -8,7 +8,7 @@ import { emblemSvg } from './emblems';
 import { youAre, goalFor } from '../core/Goals';
 import { DIMENSIONS } from '../core/DimensionGuide';
 import { POWERS } from '../core/Powers';
-import { SIDDHIS_PER_DIMENSION, STAGE_SIDDHI_COUNT } from '../core/StageSiddhis';
+import { STAGE_SIDDHI_COUNT } from '../core/StageSiddhis';
 
 export interface HUDCallbacks {
   onBeginRun: () => void;
@@ -143,7 +143,7 @@ export class GameHUD {
     // The numbers on the title screen come from the game itself, so they never go stale
     const metaEl = document.getElementById('title-meta-counts');
     if (metaEl) {
-      metaEl.textContent = `${STAGE_CATALOG.length} Dimensions · ${STAGE_CATALOG.length * SIDDHIS_PER_DIMENSION} Stages · ${STAGE_SIDDHI_COUNT} Siddhis · 1 Island · 12 Villagers · a secret 12D`;
+      metaEl.textContent = `${STAGE_CATALOG.length} Dimensions · ${STAGE_CATALOG.reduce((n, m) => n + m.lockTitles.length, 0)} Puzzles · ${STAGE_SIDDHI_COUNT} Siddhis · 1 Island · 12 Villagers · a secret 12D`;
     }
     document.getElementById('complete-badge')!.textContent = EPILOGUE.badge;
     document.getElementById('complete-title')!.textContent = EPILOGUE.title;
