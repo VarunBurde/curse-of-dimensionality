@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { villageTrim } from '../../render/Ornament';
+import { meadow, peaks } from '../../render/Landscape';
+import { loadPBRSet } from '../../render/Environment';
 
 /**
  * Small, cheap, stylised props for the human-scale worlds (5D and up): skies, ground, water,
@@ -33,10 +36,26 @@ export function skyDome(top: number, horizon: number, bottom: number, radius = 1
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uBottom;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(173.3, 211.7))) * 43758.53); }
+      float mist(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+      }
       varying vec3 vDir;
       void main() {
         float h = vDir.y;
         vec3 c = h > 0.0 ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(uHorizon, uBottom, pow(clamp(-h, 0.0, 1.0), 0.6));
+        vec3 ray = normalize(vDir);
+        if (h > 0.) {
+          float day = smoothstep(.11,.65,uHorizon.r + uHorizon.g);
+          vec2 uv = ray.xz / (.13 + h) * 1.5;
+          float cloud = mist(uv) * .53 + mist(uv*2.2) * .28 + mist(uv*5.2) * .13 + mist(uv*11.) * .06;
+          float amount = smoothstep(.43,.8,cloud) * smoothstep(.0,.1,h);
+          c = mix(c, uHorizon * 1.65 + uTop * .15, amount * .67);
+          float sun = max(0.,dot(ray,normalize(vec3(-.48,.22,-1.))));
+          c += vec3(1.0,.66,.31) * day * (.46*pow(sun,12.) + 2.3*pow(sun,120.) + 4.*pow(sun,1500.));
+        }
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -67,8 +86,32 @@ export function starField(count: number, radius: number, color = 0xffffff, size 
 }
 
 /** A flat slab of ground: top surface at y = top. */
-export function slab(w: number, d: number, color: number, top = 0, thick = 0.6): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, thick, d), mat(color));
+export function slab(w: number, d: number, color: number, top = 0, thick = 0.6, path?: (x: number, z: number) => number): THREE.Mesh {
+  const grass = color === 0x7da35a || color === 0x86a85e || color === 0x7fa35a;
+  const set = color ? loadPBRSet(grass ? 'concrete_wall_008' : 'marble_01', w / 6, d / 6) : {};
+  const surface = mat(grass ? 0xffffff : color, set);
+  surface.normalScale.setScalar(grass ? .58 : .4);
+  const grain = grass ? Math.min(2, 144 / Math.max(w, d)) : 0;
+  const geo = new THREE.BoxGeometry(w, thick, d, Math.max(1,w*grain), 1, Math.max(1,d*grain));
+  const m = new THREE.Mesh(geo, surface);
+  if (grass) {
+    // The same path mask colours the earth and keeps the blades off the path.
+    surface.vertexColors = true;
+    const pos = geo.attributes.position;
+    const colours = new Float32Array(pos.count*3);
+    const grassTone = new THREE.Color(0x839952), light = new THREE.Color(0xb2c567);
+    const dry = new THREE.Color(0xf3cd97), tone = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      const patch = .45 + .23*Math.cos(x*.44+z*.21) + .19*Math.sin(z*.76-x*.13) + .12*Math.sin(17*x+41*z);
+      tone.copy(grassTone).lerp(light,patch).lerp(dry,path?.(x,z) ?? 0);
+      tone.toArray(colours, i*3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colours,3));
+    const blades = meadow(w,d,path);
+    blades.position.y = thick / 2;
+    m.add(blades);
+  }
   m.position.y = top - thick / 2;
   m.receiveShadow = true;
   return m;
@@ -125,15 +168,19 @@ export function tree(height = 4, canopy = 0x3f8f4a, trunk = 0x7a5232, kind: 'rou
       g.add(leaf);
     }
   } else {
-    const n = kind === 'tall' ? 3 : 2;
+    const n = kind === 'tall' ? 3 : 7;
     for (let i = 0; i < n; i++) {
-      const r = height * (kind === 'tall' ? 0.28 - i * 0.06 : 0.34 - i * 0.1);
+      const r = height * (kind === 'tall' ? 0.28 - i * 0.06 : 0.21 - i * 0.008);
       const c = new THREE.Mesh(
-        kind === 'tall' ? new THREE.ConeGeometry(r, height * 0.4, 7) : new THREE.IcosahedronGeometry(r, 0),
+        kind === 'tall' ? new THREE.ConeGeometry(r, height * 0.4, 7) : new THREE.IcosahedronGeometry(r, 1),
         mat(canopy)
       );
       c.position.y = height * (0.62 + i * 0.18);
       c.position.x = (i % 2 ? 1 : -1) * r * 0.25;
+      if (kind === 'round') {
+        c.position.set(Math.cos(i * 2.4) * r, height * (.54 + .049 * i), Math.sin(i * 2.4) * r);
+        c.material.color.multiplyScalar(.68 + i * .1);
+      }
       c.castShadow = true;
       g.add(c);
     }
@@ -158,13 +205,15 @@ export function hut(w = 3, d = 3, h = 2.2, wall = 0xd9b98a, roof = 0x9c4a2e): TH
   body.position.y = h / 2;
   body.castShadow = true;
   body.receiveShadow = true;
-  const top = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.8, h * 0.8, 4), mat(roof));
+  const roofGeo = new THREE.ConeGeometry(Math.SQRT1_2, h*.8, 4);
+  roofGeo.rotateY(Math.PI/4);
+  roofGeo.scale(w+.68,1,d+.68);
+  const top = new THREE.Mesh(roofGeo, mat(roof));
   top.position.y = h + h * 0.4;
-  top.rotation.y = Math.PI / 4;
   top.castShadow = true;
   const door = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.3, h * 0.6), mat(0x4a2f1c));
   door.position.set(0, h * 0.3, d / 2 + 0.01);
-  g.add(body, top, door);
+  g.add(body, top, door, villageTrim(w,d,h));
   return g;
 }
 
@@ -196,15 +245,39 @@ export class Plate {
 /** A tall soft column of light that says "go here". */
 export class Beacon {
   readonly group = new THREE.Group();
-  private beam: THREE.Mesh;
+  private beam: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private ring: THREE.Mesh;
   constructor(color = 0x7cf5c8, height = 7) {
     this.beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.5, 0.9, height, 18, 1, true),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.PlaneGeometry(2.65, height),
+      new THREE.ShaderMaterial({
+        uniforms: { tint: { value: new THREE.Color(color) }, time: { value: 0 } },
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 p = modelViewMatrix * vec4(0., position.y, 0., 1.);
+            p.x += position.x;
+            gl_Position = projectionMatrix * p;
+          }`,
+        fragmentShader: `
+          varying vec2 vUv;
+          uniform vec3 tint;
+          uniform float time;
+          void main() {
+            float x = abs(vUv.x*2.-1.);
+            float y = vUv.y;
+            float fade = pow(1.-y,2.);
+            float veil = pow(1.-x,2.)*(.22 + .04*sin(35.*x - time + y*2.));
+            float ray = .31*exp(-65.*x);
+            float base = .36*exp(-13.*y-3.*x*x);
+            gl_FragColor = vec4(tint, (veil+ray)*fade + base);
+          }`,
+      })
     );
     this.beam.position.y = height / 2;
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 8, 40), glowMat(color, 0.9));
+    this.ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.034, 8, 56), glowMat(color, 0.9));
     this.ring.rotation.x = Math.PI / 2;
     this.ring.position.y = 0.08;
     this.group.add(this.beam, this.ring);
@@ -212,7 +285,7 @@ export class Beacon {
   update(t: number): void {
     const s = 1 + Math.sin(t * 2.6) * 0.08;
     this.ring.scale.set(s, s, s);
-    (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.13 + Math.sin(t * 2) * 0.05;
+    this.beam.material.uniforms.time.value = t;
   }
 }
 
@@ -224,10 +297,10 @@ export function textSprite(text: string, color = '#ffffff', width = 4, sub?: str
   const c = canvas.getContext('2d')!;
   c.fillStyle = 'rgba(6,10,20,0.78)';
   c.beginPath();
-  c.roundRect(6, 6, 500, canvas.height - 12, 26);
+  c.roundRect(6, 6, 500, canvas.height - 12, 6);
   c.fill();
   c.strokeStyle = color;
-  c.lineWidth = 4;
+  c.lineWidth = 2;
   c.stroke();
   c.fillStyle = color;
   c.textAlign = 'center';
@@ -253,7 +326,8 @@ export function textSprite(text: string, color = '#ffffff', width = 4, sub?: str
     s.getWorldPosition(here);
     const d = camPos.distanceTo(here);
     // Gone when closer than ~1.3 sign-widths, fully shown from ~2.4 widths away
-    smat.opacity = Math.max(0, Math.min(1, (d - width * 1.3) / (width * 1.1)));
+    smat.opacity = THREE.MathUtils.smoothstep(d / width, 1.3, 2.4) *
+      (1 - THREE.MathUtils.smoothstep(d / width, 4.2, 7));
   };
   return s;
 }
@@ -262,6 +336,7 @@ export function textSprite(text: string, color = '#ffffff', width = 4, sub?: str
 export function disposeTree(root: THREE.Object3D): void {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
+    if (m instanceof THREE.InstancedMesh) m.dispose();
     if (m.geometry) m.geometry.dispose();
     const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
     for (const mm of mats) {
@@ -325,14 +400,6 @@ export function well(r = 0.9): THREE.Group {
 /** Distant snowy mountains on a ring around the world. */
 export function mountains(count = 14, radius = 95, color = 0x6b7a8f): THREE.Group {
   const g = new THREE.Group();
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + Math.random() * 0.2;
-    const h = 18 + Math.random() * 22;
-    const m = new THREE.Mesh(new THREE.ConeGeometry(h * 0.8, h, 6), mat(color));
-    m.position.set(Math.cos(a) * radius, h / 2 - 2, Math.sin(a) * radius);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(h * 0.27, h * 0.34, 6), mat(0xf1f5f9));
-    cap.position.set(m.position.x, h - 2 - h * 0.17, m.position.z);
-    g.add(m, cap);
-  }
+  g.add(peaks(count, radius, color));
   return g;
 }

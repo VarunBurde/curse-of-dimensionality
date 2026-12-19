@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WindSash } from './WindSash';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -165,6 +166,7 @@ export function loadHumanAssets(): Promise<HumanAssets> {
 export class HumanCharacter {
   readonly group = new THREE.Group();
   private mixer: THREE.AnimationMixer;
+  private sash?: WindSash;
   private actions: Record<HumanMotion, THREE.AnimationAction>;
   private current: HumanMotion = 'idle';
   private head: THREE.Object3D | null = null;
@@ -180,6 +182,8 @@ export class HumanCharacter {
       if (o.name === 'mixamorigHead') this.head = o;
     });
 
+    const neck = body.getObjectByName('mixamorigNeck');
+    if (neck) this.sash = new WindSash(this.group, neck, height);
     this.mixer = new THREE.AnimationMixer(body);
     this.actions = {
       idle: this.mixer.clipAction(assets.clips.idle),
@@ -210,6 +214,7 @@ export class HumanCharacter {
     if (this.current === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 6.0, 0.7, 1.3);
     if (this.current === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 2.4, 0.7, 1.4);
     this.mixer.update(dt);
+    this.sash?.update(dt, speed);
   }
 
   /** World-space position between the eyes (falls back to an estimate before the first frame). */
@@ -222,6 +227,7 @@ export class HumanCharacter {
   }
 
   dispose(): void {
+    this.sash?.dispose();
     this.mixer.stopAllAction();
   }
 }

@@ -3,18 +3,19 @@ import type { TaraMoment } from '../core/TaraStory';
 import { drawTaraScene } from './TaraArt';
 import { formFor } from '../core/Form';
 import { SplitRecord, StageDirector } from '../core/StageDirector';
-import { EPILOGUE, PROLOGUE, STAGE_STORIES, getStageStory } from '../core/characters';
+import { EPILOGUE, STAGE_STORIES, getStageStory } from '../core/characters';
 import { emblemSvg } from './emblems';
 import { youAre, goalFor } from '../core/Goals';
 import { DIMENSIONS } from '../core/DimensionGuide';
 import { POWERS } from '../core/Powers';
-import { TRIAL_COUNT } from '../core/trials/Library';
-import { STAGE_SIDDHI_COUNT } from '../core/StageSiddhis';
+import { CHAPTERS, actOf, chapterLabel } from '../core/Chapters';
 
 export interface HUDCallbacks {
   onBeginRun: () => void;
   onContinueRun: () => void;
   onWalkEarth: () => void;
+  onPreviewStage: (stageIndex: number) => void;
+  onCloseMap: () => void;
   onSelectStage: (stageIndex: number) => void;
   onTriggerHint: () => void;
   onResetLock: () => void;
@@ -124,28 +125,6 @@ export class GameHUD {
   }
 
   private fillStoryText(): void {
-    document.getElementById('title-tagline')!.textContent = PROLOGUE;
-    // The ladder of twelve dimensions, so the whole journey is clear before it starts
-    const ladder = document.getElementById('title-ladder');
-    if (ladder) {
-      ladder.replaceChildren(
-        ...STAGE_CATALOG.map((m, i) => {
-          const chip = document.createElement('button');
-          chip.className = 'ladder-chip';
-          chip.style.setProperty('--rung', m.accentHex);
-          chip.style.setProperty('--i', String(i));
-          chip.title = `${m.dimTag} · ${DIMENSIONS[i].name}: adds ${DIMENSIONS[i].adds}`;
-          chip.innerHTML = `<span class="ladder-dim">${m.dimTag}</span><span class="ladder-name">${DIMENSIONS[i].name.toLowerCase()}</span>`;
-          chip.addEventListener('click', () => this.callbacks.onSelectStage(i));
-          return chip;
-        })
-      );
-    }
-    // The numbers on the title screen come from the game itself, so they never go stale
-    const metaEl = document.getElementById('title-meta-counts');
-    if (metaEl) {
-      metaEl.textContent = `${STAGE_CATALOG.length} Dimensions · ${STAGE_CATALOG.reduce((n, m) => n + m.lockTitles.length, 0)} Puzzles · ${TRIAL_COUNT} Shadow Trials · ${STAGE_SIDDHI_COUNT} Siddhis · 1 Island · 12 Villagers · a secret 12D`;
-    }
     document.getElementById('complete-badge')!.textContent = EPILOGUE.badge;
     document.getElementById('complete-title')!.textContent = EPILOGUE.title;
     const tagline = document.getElementById('complete-tagline')!;
@@ -160,36 +139,79 @@ export class GameHUD {
     );
   }
 
+  private previewIndex = 0;
+  private mapStart = 0;
+
   private buildChapterAtlas(): void {
-    this.chapterGridEl.innerHTML = '';
+    const go = document.getElementById('map-go')!;
+    go.addEventListener('click', () => {
+      this.closeChapterModal();
+      this.callbacks.onSelectStage(this.previewIndex);
+    });
+    document.getElementById('btn-codex')!.addEventListener('click', () => {
+      this.showCodex(this.codexGridEl.classList.contains('hidden'));
+    });
     for (const stage of STAGE_CATALOG) {
       const tile = document.createElement('button');
-      tile.className = 'chapter-tile';
       tile.dataset.stageIndex = String(stage.index);
-      tile.style.setProperty('--tile-accent', stage.accentHex);
-
-      const parStr = StageDirector.formatTime(stage.parSeconds);
-      tile.innerHTML = `
-        <div class="tile-dim">${stage.dimTag}</div>
-        <div class="tile-name">${stage.title}</div>
-        <div class="tile-desc">${stage.shortDesc}</div>
-        <div class="tile-par">SPEEDRUN PAR ${parStr} · ~${stage.casualMinutes}m CASUAL</div>
-      `;
-      tile.addEventListener('click', () => {
-        this.closeChapterModal();
-        this.callbacks.onSelectStage(stage.index);
-      });
+      tile.innerHTML = `<span>${stage.dimTag}</span><small>${CHAPTERS[stage.index].key}</small>`;
+      tile.addEventListener('click', () => this.previewChapter(stage.index));
       this.chapterGridEl.appendChild(tile);
     }
   }
 
+  private showCodex(show: boolean): void {
+    this.codexGridEl.classList.toggle('hidden', !show);
+    this.chapterModal.querySelector('.map-content')!.classList.toggle('hidden', show);
+    document.getElementById('btn-codex')!.textContent = show ? 'Chapters' : 'Watchers';
+  }
+
+  private previewChapter(index: number): void {
+    const stage = STAGE_CATALOG[index], beat = CHAPTERS[index];
+    this.previewIndex = index;
+    this.callbacks.onPreviewStage(index);
+    this.chapterModal.dataset.act = String(actOf(index));
+    document.getElementById('map-act')!.textContent = chapterLabel(index);
+    document.getElementById('map-name')!.textContent = beat.name;
+    document.getElementById('map-story')!.textContent = beat.preview;
+    document.getElementById('map-stats')!.textContent = `${stage.lockTitles.length} puzzles   ·   ~${stage.casualMinutes} min   ·   ${index === 3 ? 'Human' : 'Two forms'}`;
+    document.getElementById('map-go')!.textContent = `Enter ${stage.dimTag}`;
+    const seen = this.callbacks.getStoriesSeen();
+    for (const el of this.chapterGridEl.querySelectorAll('button')) {
+      const i = Number(el.dataset.stageIndex);
+      el.setAttribute('aria-pressed', String(i === index));
+      el.classList.toggle('visited', seen.has(i));
+      el.title = CHAPTERS[i].name + (seen.has(i) ? ' · Visited' : '');
+    }
+  }
+
+  selectedChapter(): number { return this.previewIndex; }
+
+  isMapOpen(): boolean {
+    return !this.chapterModal.classList.contains('hidden');
+  }
+
+  mapKeys(keys: Set<string>): void {
+    if (keys.has('Escape') || keys.has('KeyM')) this.closeChapterModal();
+    else if (this.codexGridEl.classList.contains('hidden')) {
+      const dir = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'));
+      if (dir) {
+        this.previewChapter((this.previewIndex + dir + CHAPTERS.length) % CHAPTERS.length);
+        document.getElementById('map-go')!.focus({ preventScroll: true });
+      }
+      if (keys.has('Enter') || keys.has('Space')) document.getElementById('map-go')!.click();
+    }
+    keys.clear();
+  }
+
   /** Shows a CONTINUE button on the title screen for the furthest chamber reached, or hides it. */
   setContinueTarget(meta: StageMetadata | null): void {
+    this.mapStart = meta?.index ?? 0;
     if (!meta || meta.index === 0) {
       this.continueBtnEl.classList.add('hidden');
       return;
     }
-    this.continueBtnEl.textContent = `CONTINUE · ${meta.dimTag} ${meta.title}`;
+    this.continueBtnEl.innerHTML = `Continue <small>${meta.dimTag}</small>`;
     this.continueBtnEl.classList.remove('hidden');
   }
 
@@ -249,6 +271,8 @@ export class GameHUD {
 
   /** Back to the title screen. */
   showTitleScreen(): void {
+    this.completeModal.classList.add('hidden');
+    this.closeChapterModal();
     this.titleScreen.classList.remove('hidden');
     this.splitsPanel.classList.add('hidden');
     this.hudRoot.classList.add('hidden');
@@ -262,10 +286,14 @@ export class GameHUD {
 
   openChapterModal(): void {
     this.renderCodex();
+    this.showCodex(false);
+    this.previewChapter(this.mapStart);
     this.chapterModal.classList.remove('hidden');
+    document.getElementById('map-go')!.focus({ preventScroll: true });
   }
 
   closeChapterModal(): void {
+    if (this.isMapOpen()) this.callbacks.onCloseMap();
     this.chapterModal.classList.add('hidden');
   }
 
@@ -296,7 +324,9 @@ export class GameHUD {
   applyStageMetadata(meta: StageMetadata): void {
     document.documentElement.style.setProperty('--accent', meta.accentHex);
     this.dimTagEl.textContent = meta.dimTag;
-    this.stageNameEl.textContent = meta.title;
+    this.stageNameEl.textContent = CHAPTERS[meta.index].name;
+    this.hudRoot.dataset.stage = String(meta.index);
+    this.hudRoot.dataset.form = formFor(meta.index);
     this.axesListEl.textContent = meta.axesLabel;
     this.scriptEl.textContent = `“${meta.poeticScript}”`;
     this.scriptEl.classList.remove('faded');
@@ -311,12 +341,7 @@ export class GameHUD {
     this.hintBannerEl.classList.add('hidden');
     this.centerPromptEl.classList.add('hidden');
 
-    // Highlight active stage in chapter atlas
-    this.chapterGridEl.querySelectorAll('.chapter-tile').forEach((el) => {
-      const idx = Number((el as HTMLElement).dataset.stageIndex);
-      el.classList.toggle('active', idx === meta.index);
-    });
-
+    this.mapStart = meta.index;
     this.setLockProgress(meta, 0);
   }
 
@@ -324,9 +349,7 @@ export class GameHUD {
 
   /** "You are … · Your goal: … · How: …" for the lock you're on (pulses when it changes). */
   private renderGoal(stage: number, lock: number): void {
-    const key = `${stage}:${formFor(stage)}:${lock}`; // (5D–11D: the being's goals differ)
-    if (key === this.goalKey) return;
-    this.goalKey = key;
+    this.hudRoot.dataset.lock = String(lock);
     const goal = goalFor(stage, lock);
     const card = document.getElementById('hud-goal')!;
     card.classList.toggle('hidden', !goal);
@@ -334,13 +357,16 @@ export class GameHUD {
     document.getElementById('hud-goal-icon')!.innerHTML = emblemSvg(getStageStory(stage).creature.emblem, 34);
     document.getElementById('hud-goal-who')!.textContent = `YOU ARE ${youAre(stage)}`;
     document.getElementById('hud-goal-text')!.textContent = goal.goal;
-    document.getElementById('hud-goal-how')!.textContent = `HOW: ${goal.how}`;
+    document.getElementById('hud-goal-how')!.textContent = goal.how;
     card.classList.remove('goal-new');
     void card.offsetWidth; // restart the animation
     card.classList.add('goal-new');
   }
 
   setLockProgress(meta: StageMetadata, lockIndex: number): void {
+    const key = `${meta.index}:${formFor(meta.index)}:${lockIndex}`;
+    if (this.goalKey === key) return;
+    this.goalKey = key;
     this.renderGoal(meta.index, lockIndex);
     if (this.lockPipCount !== meta.lockTitles.length) {
       this.lockPipCount = meta.lockTitles.length;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
+import { shrineTrim } from '../render/Ornament';
 import { HumanStage } from './human/HumanStage';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { Plate, Water, clamp01, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, villager, well } from './human/WorldKit';
@@ -173,7 +174,14 @@ export class Chamber5D_Time extends HumanStage {
   protected build(): void {
     const r = this.root;
     // Ground: south bank (village), north bank (temple), and the terrace
-    r.add(slab(80, 34, 0x7da35a, 0).translateZ(15));
+    // The footpath turns by the broken pot, then curves back to the bridge.
+    const path = (x: number, z: number) => {
+      const bend = -3.6 * Math.exp(-((z + 7.3) ** 2) / 24);
+      const lane = Math.abs(x - bend) - 1.25;
+      const clearing = Math.hypot(x + 4.8,z + 7.6) - 2.1;
+      return 1 - THREE.MathUtils.smoothstep(Math.min(lane,clearing) + .18*Math.sin(5*z+x), -.27, .67);
+    };
+    r.add(slab(80, 34, 0x7da35a, 0, .6, path).translateZ(15));
     r.add(slab(80, 40, 0x86a85e, 0).translateZ(-26));
     this.floors.push({ rect: [-40, 40, STREAM[1], 32], y: 0 });
     this.floors.push({ rect: [-40, 40, -46, STREAM[0]], y: 0 });
@@ -793,6 +801,7 @@ export class Chamber5D_Time extends HumanStage {
       this.root.add(m);
       this.walls.push({ rect: [x0, x1, za, zb] });
     }
+    this.root.add(shrineTrim(TERRACE_Y, z1, z1-z0));
     // Shikhara: stacked tiers above the sanctum
     for (let i = 0; i < 5; i++) {
       const w = 8 - i * 1.3;

@@ -153,7 +153,7 @@ export const STAGE_STORIES: StageStory[] = [
       intro:
         'Nārāyaṇa, Nārāyaṇa! A worm swims a thousand miles and its little shadow goes nowhere. Can you hear my string, little spark?',
       locks: [
-        'No forward, no back, no left, no right: a point is all “here”. And yet your note rose three times. A point cannot go anywhere, but it can change inside: that is all 0D is. Now feel which way the tide leans.',
+        'Three places on the thread. One place in the dark. You heard every note, and you never moved an inch.',
         'Cold on one side, warm on the other. You, a point, have just discovered “sides”.',
         'You kept the rhythm! A point has no size at all, yet it knows “before” and “after”. And that last one, clap · clap-clap · pause · clap… I didn’t make it up. It came from far, far away. I wonder who sent it.',
         'Perfectly in tune! When two notes are nearly the same they wobble; when they are exactly the same, the wobble disappears. Musicians tune their instruments this very way.',

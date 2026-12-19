@@ -223,11 +223,11 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#FFFFFF',
     parSeconds: 45,
     casualMinutes: 4,
-    shortDesc: 'Feel Nārada’s veena string through a point with no size, find the cold and warm tides, answer his rhythm, tune your note to his until the wobble stops, and be stretched into a line.',
+    shortDesc: 'Guide a worm to three bells on a line. As the spark in its shadow, hear every note in one place. Feel the tides and match Nārada’s rhythm to stretch into a line.',
     poeticScript:
       'Before distance, there is only sound. A string you cannot see is singing through you—hold both of its notes, and become its length.',
     lockTitles: [
-      'LOCK I · NOWHERE TO GO',
+      'LOCK I · THE DISTANT BELL',
       'LOCK II · COLD AND WARM TIDES',
       'LOCK III · NĀRADA’S RHYTHM (LISTEN, THEN ANSWER)',
       'LOCK IV · TUNE TO NĀRADA’S NOTE (THE WOBBLE)',

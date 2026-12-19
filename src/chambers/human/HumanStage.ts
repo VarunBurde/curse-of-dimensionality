@@ -75,7 +75,7 @@ export abstract class HumanStage implements ChamberController {
   protected heading = 0;
   protected camYaw = 0;
   protected camPitch = 0.32;
-  protected camDist = 8.5;
+  protected camDist = 7.0;
   protected checkpoint = new THREE.Vector3();
   protected checkpointYaw = 0;
   protected team: TeamInfo = SOLO;
@@ -94,6 +94,13 @@ export abstract class HumanStage implements ChamberController {
 
   private human: HumanCharacter | null = null;
   private stand: THREE.Group;
+  private cameraAim = new THREE.Vector3();
+  private cameraGoal = new THREE.Vector3();
+  private direction = new THREE.Group();
+  private pointer = new THREE.Mesh(
+    new THREE.ConeGeometry(.105, .30, 4),
+    new THREE.MeshBasicMaterial({ color: 0xffd17a })
+  );
   private myRing: THREE.Mesh;
   private lastPos = new THREE.Vector3();
   protected disposed = false;
@@ -175,7 +182,14 @@ export abstract class HumanStage implements ChamberController {
 
     this.build();
 
-    this.root.add(this.stand, this.myRing, this.beacon.group);
+    // A compass at the feet still points to the objective behind the camera.
+    this.pointer.rotation.x = Math.PI / 2;
+    this.pointer.position.set(0, .115, .9);
+    this.direction.add(this.pointer);
+    this.root.add(this.stand, this.myRing, this.beacon.group, this.direction);
+    const rim = new THREE.DirectionalLight(0xb5d9ff, .78);
+    rim.position.set(-8, 7, -14);
+    this.root.add(rim);
     void loadHumanAssets()
       .then((assets) => {
         if (this.disposed) return;
@@ -227,7 +241,13 @@ export abstract class HumanStage implements ChamberController {
     // Beacon, avatar, ring, sun follow
     const goal = this.completed ? null : this.objective();
     this.beacon.group.visible = !!goal;
-    if (goal) this.beacon.group.position.copy(goal);
+    this.direction.visible = !!goal && this.pos.distanceToSquared(goal) > 3.24;
+    if (goal) {
+      this.beacon.group.position.copy(goal);
+      this.direction.position.copy(this.pos);
+      this.direction.rotation.y = Math.atan2(goal.x - this.pos.x, goal.z - this.pos.z);
+      this.pointer.position.z = .98 + .09 * Math.sin(elapsed * 3.6);
+    }
     this.beacon.update(elapsed);
     this.animateAvatar(dt);
     this.sun.position.set(this.pos.x + 18, this.pos.y + 30, this.pos.z + 12);
@@ -582,8 +602,8 @@ export abstract class HumanStage implements ChamberController {
     // Pull in fast, ease back out slowly
     this.camShrink = fit < this.camShrink ? fit : this.camShrink + (fit - this.camShrink) * Math.min(1, (dt >= 1 ? 1 : dt) * 2.5);
     d *= this.camShrink;
-    const target = new THREE.Vector3(this.pos.x, this.pos.y + 1.5, this.pos.z);
-    const want = new THREE.Vector3(
+    const target = this.cameraAim.set(this.pos.x, this.pos.y + 1.5, this.pos.z);
+    const want = this.cameraGoal.set(
       this.pos.x + Math.sin(this.camYaw) * d * Math.cos(this.camPitch),
       this.pos.y + 1.5 + d * Math.sin(this.camPitch),
       this.pos.z + Math.cos(this.camYaw) * d * Math.cos(this.camPitch)

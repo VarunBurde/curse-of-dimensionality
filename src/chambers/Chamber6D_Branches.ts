@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
+import { loadPBRSet } from '../render/Environment';
 import { HumanStage } from './human/HumanStage';
 import { roundDot } from './human/fold/roundDot';
 import { glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, villager } from './human/WorldKit';
@@ -207,15 +208,23 @@ export class Chamber6D_Branches extends HumanStage {
 
   protected build(): void {
     const r = this.root;
-    r.add(slab(120, 120, 0x7fa35a, 0).translateZ(-10));
+    const lanes = [...AREAS, [-1.5,1.5,...RIVER6]];
+    const road = (x: number, z: number) => Number(lanes.some(([l,r,s,n]) =>
+      x >= l && x <= r && z-10 >= s && z-10 <= n));
+    r.add(slab(120, 120, 0x7fa35a, 0, .6, road).translateZ(-10));
     r.add(mountains(16, 115));
     for (const a of AREAS) this.floors.push({ rect: a, y: 0 });
     // The north path across the stream: plain ground until the storm (lock IV) makes it a river
     this.floors.push({ rect: [-1.5, 1.5, RIVER6[0], RIVER6[1]], y: 0, on: () => this.lockIndex < 3 });
     // Dirt paths on the walkable ground
-    const dirt = mat(0xc9a877);
+    const dirt = mat(0xf5cf9d, loadPBRSet('concrete_wall_008', 1));
+    dirt.normalScale.setScalar(.38);
     for (const [x0, x1, z0, z1] of AREAS) {
       const p = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), dirt);
+      const uv = p.geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, (x0+uv.getX(i)*(x1-x0))/5, (uv.getY(i)*(z1-z0)-z1)/5);
+      }
       p.rotation.x = -Math.PI / 2;
       p.position.set((x0 + x1) / 2, 0.012, (z0 + z1) / 2);
       p.receiveShadow = true;

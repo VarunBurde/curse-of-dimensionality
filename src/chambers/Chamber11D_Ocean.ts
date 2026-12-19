@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AudioHooks, ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
+import { lotusInlay } from '../render/Ornament';
 import { HumanStage } from './human/HumanStage';
 import { clamp01, glowMat, mat, smooth, starField, textSprite } from './human/WorldKit';
 import { bubbleMaterial, coilArcs, cosmicWater, CosmicWater, miniGalaxy, radiance } from './human/ocean/Cosmic';
@@ -400,7 +401,9 @@ export class Chamber11D_Ocean extends HumanStage {
       const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.08, 8, 64), glowMat(0xf0abfc, 0.9));
       rim.rotation.x = Math.PI / 2;
       rim.position.set(c.x, DECK_Y + 0.02, c.z);
-      this.world.add(deck, rim);
+      const inlay = lotusInlay(r);
+      inlay.position.copy(c);
+      this.world.add(deck, rim, inlay);
       this.floors.push({ disc: [c.x, c.z, r - 0.1], y: DECK_Y });
       const s = textSprite(label, '#f5d0fe', 3.2);
       s.position.set(c.x + r * 0.75, 3.4, c.z - r * 0.55);

@@ -11,7 +11,8 @@ const DimensionalLensShader = {
     uTime: { value: 0 },
     uChromatic: { value: 0.0018 },
     uWarp: { value: 0.0 },
-    uVignette: { value: 0.32 },
+    uVignette: { value: 0.40 },
+    uGrade: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -26,6 +27,7 @@ const DimensionalLensShader = {
     uniform float uTime;
     uniform float uChromatic;
     uniform float uWarp;
+    uniform float uGrade;
     uniform float uVignette;
     varying vec2 vUv;
 
@@ -42,14 +44,23 @@ const DimensionalLensShader = {
       vec2 uv = vUv - dir * sin(dist * 9.0 - uTime * 8.0) * uWarp * 0.06;
 
       // Radial chromatic aberration driven by dimensional strain
-      float ca = uChromatic * (0.4 + dist * 2.2) + uWarp * 0.014;
+      float ca = uChromatic * (0.4 + dist * 2.2) + uWarp * 0.006;
       float r = texture2D(tDiffuse, clamp(uv + dir * ca, 0.001, 0.999)).r;
       float g = texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).g;
       float b = texture2D(tDiffuse, clamp(uv - dir * ca, 0.001, 0.999)).b;
       vec3 col = vec3(r, g, b);
 
+      // In physical scenes, separate cold skylight in the shadows
+      // from warm key light. Keep puzzle pigments and dark detail.
+      float luma = dot(col, vec3(.2126,.7152,.0722));
+      vec3 cool = vec3(.82, .98, 1.14);
+      vec3 warm = vec3(1.065,1.0,.93);
+      vec3 graded = col * mix(cool, warm, smoothstep(.05,.62,luma));
+      graded = mix(vec3(luma),graded,1.08);
+      col = mix(col, graded, uGrade);
+
       // Subtle cinematic grain & OLED vignette
-      float grain = (rand(vUv + fract(uTime)) - 0.5) * 0.018;
+      float grain = (rand(vUv + fract(uTime)) - 0.5) * 0.007 * min(1., luma * 9.);
       col += grain;
       float vig = 1.0 - dist * dist * uVignette * 1.9;
       col *= clamp(vig, 0.38, 1.0);
@@ -115,7 +126,8 @@ export class PostPipeline {
 
   setRealisticOutput(enabled: boolean): void {
     this.outputPass.enabled = enabled;
-    this.bloomPass.threshold = enabled ? 1.2 : 0.28;
+    this.lensPass.uniforms.uGrade.value = enabled ? 1 : 0;
+    this.bloomPass.threshold = enabled ? 1.2 : 0.5;
     this.renderer.toneMappingExposure = enabled ? 0.82 : 1.15;
   }
 
@@ -127,9 +139,9 @@ export class PostPipeline {
 
   render(elapsed: number, strainLevel: number, warpPulse: number): void {
     this.lensPass.uniforms.uTime.value = elapsed;
-    this.lensPass.uniforms.uChromatic.value = this.cleanLens || this.calm ? 0 : 0.0014 + strainLevel * 0.0085;
+    this.lensPass.uniforms.uChromatic.value = this.cleanLens || this.calm ? 0 : 0.00015 + strainLevel * 0.0016;
     this.lensPass.uniforms.uWarp.value = warpPulse;
-    const bloomBase = this.outputPass.enabled ? 0.18 : 0.78;
+    const bloomBase = this.outputPass.enabled ? 0.17 : 0.47;
     this.bloomPass.strength = bloomBase + strainLevel * 0.45 + warpPulse * 0.7;
     this.composer.render();
   }

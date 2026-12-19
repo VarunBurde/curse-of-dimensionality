@@ -1,7 +1,9 @@
+import { actOf, chapterLabel, CHAPTERS } from '../core/Chapters';
 import { getStageStory } from '../core/characters';
 import { dimensionInfo } from '../core/DimensionGuide';
 import { STAGE_CATALOG, StageMetadata } from '../core/types';
-import { StageForm } from '../core/Form';
+import { POWERS } from '../core/Powers';
+import { StageForm, formFor } from '../core/Form';
 import { beingForm } from '../core/BeingForms';
 import { BEING_PITCH, humanForm } from '../core/HumanForms';
 import { taraAt } from '../core/TaraStory';
@@ -66,7 +68,7 @@ export class CreatureCard {
   private formsEl: HTMLElement = (() => {
     const el = document.createElement('div');
     el.className = 'cc-forms hidden';
-    const you = document.querySelector('.cc-you');
+    const you = document.getElementById('cc-choices');
     you?.insertBefore(el, you.firstChild);
     return el;
   })();
@@ -78,6 +80,8 @@ export class CreatureCard {
     private onTrials: () => void
   ) {
     document.getElementById('btn-cc-begin')?.addEventListener('click', onBegin);
+    document.getElementById('cc-lore')!.onclick = () => this.setDetails(true);
+    document.getElementById('cc-back')!.onclick = () => this.setDetails(false);
     this.naradaEmblemEl.innerHTML = emblemSvg('veena', 30);
   }
 
@@ -109,8 +113,8 @@ export class CreatureCard {
     this.formsEl.innerHTML = `
       <div class="cc-forms-label">HOW DO YOU WANT TO PLAY ${dim}? <span>(1 / 2)</span></div>
       <div class="cc-forms-row">
-        <button class="cc-form${current === 'human' ? ' on' : ''}" data-form="human" ${canChoose ? '' : 'disabled'}>🧍 AS A HUMAN</button>
-        <button class="cc-form${current === 'being' ? ' on' : ''}" data-form="being" ${canChoose ? '' : 'disabled'}>✦ AS A ${dim} BEING</button>
+        <button class="cc-form${current === 'human' ? ' on' : ''}" data-form="human" aria-pressed="${current === 'human'}" ${canChoose ? '' : 'disabled'}>Human</button>
+        <button class="cc-form${current === 'being' ? ' on' : ''}" data-form="being" aria-pressed="${current === 'being'}" ${canChoose ? '' : 'disabled'}>${dim} being</button>
       </div>
       <div class="cc-forms-pitch"></div>`;
     // (Plain text: the host's name comes from another player)
@@ -134,6 +138,17 @@ export class CreatureCard {
     const story = getStageStory(meta.index);
     const { creature, watcher, narada } = story;
 
+    this.root.dataset.stage = String(meta.index);
+    this.root.dataset.act = String(actOf(meta.index));
+    document.getElementById('cc-name')!.textContent = CHAPTERS[meta.index].name;
+    document.getElementById('cc-hook')!.textContent = CHAPTERS[meta.index].hook;
+    document.getElementById('cc-act')!.textContent = chapterLabel(meta.index);
+    const firstPower = formFor(meta.index) === 'human' && meta.index >= 5
+      ? Object.values(POWERS).find((entry) => entry.stage === meta.index)
+      : undefined;
+    document.getElementById('cc-mission')!.textContent = firstPower
+      ? `${firstPower.key}   ·   ${firstPower.chip}`
+      : meta.index === 3 ? creature.kidLine : '';
     this.root.style.setProperty('--card-accent', meta.accentHex);
     this.badgeEl.textContent = `ENTERING ${meta.dimTag}`;
     this.titleEl.textContent = meta.title;
@@ -192,15 +207,31 @@ export class CreatureCard {
       : `“${narada.intro}”`;
 
     this.root.classList.remove('hidden');
-    this.root.scrollTop = 0;
+    this.setDetails(false);
+  }
+
+  detailsOpen(): boolean {
+    return this.root.classList.contains('in-lore');
+  }
+
+  setDetails(show: boolean): void {
+    this.root.classList.toggle('in-lore', show);
+    this.root.querySelector('.chapter-intro')!.classList.toggle('hidden', show);
+    this.root.querySelector('.cc-details')!.classList.toggle('hidden', !show);
+    this.root.querySelector('.creature-card')!.scrollTop = 0;
+    this.senseDiagram.stop();
+    this.portrait.stop();
+    if (!show) return;
+    const stage = Number(this.root.dataset.stage);
     // Start the live pictures after the card is laid out (canvases need their size)
     requestAnimationFrame(() => {
-      this.senseDiagram.show(meta.index);
-      const art = WATCHER_ART[meta.index] ?? null;
+      if (!this.isOpen() || !this.detailsOpen()) return;
+      this.senseDiagram.show(stage);
+      const art = WATCHER_ART[stage] ?? null;
       this.portraitCanvas.classList.toggle('hidden', !art);
       this.portraitEmblem.classList.toggle('hidden', !!art);
       if (art) this.portrait.show(art);
-      else this.portraitEmblem.innerHTML = emblemSvg(watcher.emblem, 150);
+      else this.portraitEmblem.innerHTML = emblemSvg(getStageStory(stage).watcher.emblem, 150);
     });
   }
 

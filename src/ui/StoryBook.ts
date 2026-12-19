@@ -173,6 +173,7 @@ export class StoryBook {
         </figure>
         <div>
           <div class="book-name gold">One being, many shadows</div>
+          <p>Ajita wakes as a spark to the sound of his sister’s bell. To find his way home, he must become the creature casting his shadow, again and again.</p>
           <p>Turn Ajita sideways. The gold shadow gets narrower. Its width becomes the purple line. The whole line falls on a single spark.</p>
           <div class="book-sub">AJITA IN ${meta.dimTag}</div>
           <p class="book-human">${esc(info.projection)}</p>

@@ -1,6 +1,9 @@
 # Ajita: The Spark that Forgot
 
-The story outline for *Curse of Dimensionality*. Everything the characters say is in
+The story unfolds in four acts, *The Shadow*, *The Promise*, *The Distance* and *The Return*.
+The chapter introductions live in `src/core/Chapters.ts`. In each chapter an optional
+constellation puzzle reveals a letter from Tārā, written as time passes at home. The
+letters and their shapes live in `src/core/Keepsakes.ts`. Nārada’s dialogue is in
 `src/core/characters.ts`. The explanations of each dimension are in `src/core/DimensionGuide.ts`
 and `src/core/LockStory.ts`. The goal shown on each puzzle is in `src/core/Goals.ts`.
 
@@ -246,8 +249,9 @@ Bhāgavatam.
 
 **The worlds' own puzzles explore their dimension too.** Every world puzzle is about what its
 dimension is like, not a mini-game dressed in its colours. The ones that weren't were rebuilt:
-0D begins with *Nowhere to Go* (try every direction; a point has none, and the only thing it can
-change is its own note); Flatland's pages 4, 7 and 9 are *The Flatlander's Eye* (count a citizen's
+0D begins with *The Distant Bell*. The worm swims to three bells at different positions on a
+line. Each note falls on the same motionless point below. That point is Ajita.
+Flatland's pages 4, 7 and 9 are *The Flatlander's Eye* (count a citizen's
 sides from how light falls along your one-line eye, as in Abbott's *Flatland*), *The Longest Thread*
 (the same thread holds the most as a circle: Dido's problem) and *The Page with One Side* (a Möbius
 strip: walk off one edge and you are on the back); the temple's courts are *The Square–Cube Law*

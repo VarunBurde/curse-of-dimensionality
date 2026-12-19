@@ -8,7 +8,7 @@ import { defaultForm, formFor } from './Form';
 export const LOCK_INTROS: (string | null)[][] = [
   // 0D · the spark
   [
-    'Try A and D. Watch the worm swim while you stay still. Now try W and S. How can a point answer my song without moving?',
+    'Look down. Wherever the worm swims, its shadow lands on the same point. That little light is you, Ajita.',
     'Even a point can feel two different sides: a cold tide from one way, a warm tide from the other. Two sides are the first hint of a direction.',
     'A point can’t move, but it can remember. Nārada plays a little rhythm on his veena; play it back to him, with the same gaps between the beats. Rhythm is order in time.',
     'Now you sing a note together with Nārada. If your note is a little too high or too low, the two notes wobble: wah-wah-wah. Slide yours until the wobble stops. That is how musicians tune a veena.',

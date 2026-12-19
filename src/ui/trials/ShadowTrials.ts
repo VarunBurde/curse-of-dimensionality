@@ -131,7 +131,7 @@ export class ShadowTrials {
   }
   private updateLabels() {
     const el = document.getElementById('title-trial-count');
-    if (el) el.textContent = this.progress.count ? `${this.progress.count} / ${TRIAL_COUNT}` : `${TRIAL_COUNT} NEW`;
+    if (el) el.textContent = this.progress.count ? `${this.progress.count} / ${TRIAL_COUNT}` : `${TRIAL_COUNT}`;
     this.find('[data-do="sound"]').textContent = this.audio.isMuted() ? 'Sound off' : 'Sound on';
   }
   private show(inStage: boolean) {

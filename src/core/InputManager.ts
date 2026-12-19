@@ -67,13 +67,13 @@ export class InputManager {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     // Typing in a text box (e.g. your co-op name or a room code) is not a game input
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.code !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
     const code = e.code;
     // Keep Tab for splits in play. On a menu, let the browser reach and
     // activate buttons without also starting the stage underneath.
-    if (code === 'Tab' && document.querySelector('.overlay:not(.hidden)')) return;
+    if (code === 'Tab' && document.querySelector('.overlay:not(.hidden),dialog[open]')) return;
     if ((code === 'Enter' || code === 'Space') && e.target instanceof HTMLButtonElement &&
-        e.target.matches(':focus-visible') && e.target.closest('.overlay:not(.hidden)')) return;
+        e.target.matches(':focus-visible') && e.target.closest('.overlay:not(.hidden),dialog[open]')) return;
     if (
       code === 'Space' ||
       code === 'ArrowUp' ||

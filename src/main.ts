@@ -1,13 +1,17 @@
 import './style.css';
+import './ascent.css';
 import * as THREE from 'three';
 import { ChamberContext, ChamberController, InputState, SenseView, STAGE_CATALOG, StereoView } from './core/types';
 import { StageDirector } from './core/StageDirector';
 import { InputManager } from './core/InputManager';
 import { ProgressStore, getBrowserStorage } from './core/ProgressStore';
+import { Horizon } from './render/Landscape';
 import { PostPipeline } from './render/PostPipeline';
 import { AudioEngine } from './audio/AudioEngine';
 import { ShadowTrials } from './ui/trials/ShadowTrials';
-import { ShadowChain } from './ui/ShadowChain';
+import { Letters } from './ui/Letters';
+import { FrontMenu } from './ui/FrontMenu';
+import { CHAPTERS } from './core/Chapters';
 import { GameHUD } from './ui/GameHUD';
 import { CartesianObserver } from './ui/CartesianObserver';
 import { BeingEyePanel } from './ui/BeingEyePanel';
@@ -203,6 +207,7 @@ class CurseOfDimensionalityApp {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private post: PostPipeline;
+  private horizon: Horizon | null = null;
   private audio: AudioEngine;
   private input: InputManager;
   private director: StageDirector;
@@ -255,8 +260,8 @@ class CurseOfDimensionalityApp {
   private lastPovLabel = '';
   /** The player's own Cartesian on/off choice for stages without a Two-Eyes view. */
   private cartesianPreferred = false;
-  /** …and for the human-scale worlds' "view from one dimension up" (on unless turned off). */
-  private higherViewPreferred = true;
+  /** …and for the human-scale worlds' "view from one dimension up" (V to toggle). */
+  private higherViewPreferred = false;
 
   private activeChamber: ChamberController | null = null;
   private stageSiddhis = new StageSiddhiStore(getBrowserStorage());
@@ -276,9 +281,13 @@ class CurseOfDimensionalityApp {
   private narration: NarrationBar;
   /** B: what this dimension means, your powers, the Watcher, the story so far. */
   private book: StoryBook;
+  private letters: Letters;
   private trials: ShadowTrials;
   private trialsVisited = false;
-  private titleChain = new ShadowChain(document.getElementById('title-chain') as HTMLCanvasElement);
+  private front = new FrontMenu();
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private menu = document.getElementById('pause-menu')!;
+  private menuOpen = false;
   private attractMode = true;
   /** The puzzle Nārada last offered to help with ("stage:lock"). */
   private helpOfferedFor = '';
@@ -313,6 +322,10 @@ class CurseOfDimensionalityApp {
     this.input = new InputManager(this.canvas);
     this.director = new StageDirector(240);
     this.progress = new ProgressStore(getBrowserStorage(), STAGE_CATALOG.length);
+    this.letters = new Letters(this.audio, () => {
+      this.swallowInputFrame = true;
+      if (!this.hud.isMapOpen()) this.letters.refresh(this.director.getCurrentStageIndex());
+    });
     this.trials = new ShadowTrials(this.audio, () => {
       this.swallowInputFrame = true;
       this.hud.setAudioMuted(this.audio.isMuted());
@@ -381,6 +394,8 @@ class CurseOfDimensionalityApp {
       },
       onContinueRun: () => this.continueJourney(),
       onWalkEarth: () => this.openEarth(),
+      onPreviewStage: (idx) => this.letters.refresh(idx),
+      onCloseMap: () => this.letters.refresh(this.director.getCurrentStageIndex()),
       onSelectStage: (idx) => this.jumpToStage(idx),
       onTriggerHint: () => this.fireGhostHint(),
       onResetLock: () => {
@@ -400,6 +415,8 @@ class CurseOfDimensionalityApp {
     document.getElementById('btn-earth-home')?.addEventListener('click', () => this.closeEarth());
     this.hud.setContinueTarget(stageMeta(furthest, formAvailable(furthest) ? preferredForm(furthest) : defaultForm(furthest)));
 
+    this.front.reset();
+    this.wireMenus();
     this.companions = new CoopCompanions(this.scene);
     this.lobby = new CoopLobby({
       onHost: (name) => this.hostRoom(name),
@@ -756,30 +773,98 @@ class CurseOfDimensionalityApp {
 
   // ───────────── The journey: the island, the gates, and Patra ─────────────
 
-  /** BEGIN: alone you wake on the island; in a co-op room the team goes straight to 0D. */
+  /** Play through the story directly. The island route is available on the chapter map. */
   private beginJourney(): void {
-    if (this.coop) {
-      this.startNewRun(0);
-      return;
-    }
-    this.journeyMode = true;
-    this.cleared = 0;
-    this.director.startNewRun(0);
-    this.powers.reset();
-    this.narration.clearLog();
-    resetTara();
-    this.openOverworld({ prologue: true });
+    this.journeyMode = false;
+    this.startNewRun(0);
   }
 
   private continueJourney(): void {
-    if (this.coop) {
-      this.startNewRun(this.progress.getFurthestStage());
-      return;
+    this.journeyMode = false;
+    this.startNewRun(this.progress.getFurthestStage());
+  }
+
+  private wireMenus(): void {
+    const button = (id: string) => document.getElementById(id)!;
+    button('btn-shadows').onclick = () => this.book.open('shadows');
+    button('cc-map').onclick = () => this.hud.openChapterModal();
+    button('btn-island').onclick = () => {
+      if (this.coop) return;
+      this.disposeEarth();
+      this.hud.closeChapterModal();
+      this.journeyMode = true;
+      this.cleared = gateOfStage(this.progress.getFurthestStage());
+      this.director.startNewRun(GATE_STAGES[this.cleared][0]);
+      this.openOverworld({ prologue: this.cleared === 0, welcome: this.cleared > 0 });
+    };
+    for (const id of ['btn-pause', 'island-menu']) button(id).onclick = () => this.setMenu(true);
+    button('pause-resume').onclick = () => this.setMenu(false);
+    button('btn-letter').onclick = () => this.letters.open(this.hud.selectedChapter());
+    button('hud-letter').onclick = button('pause-letter').onclick = () => {
+      this.setMenu(false);
+      this.letters.open(this.director.getCurrentStageIndex());
+    };
+    button('pause-trials').onclick = () => {
+      this.setMenu(false);
+      this.playTrials();
+    };
+    for (const item of this.menu.querySelectorAll<HTMLButtonElement>('[data-target]')) {
+      item.onclick = () => {
+        this.setMenu(false);
+        button(item.dataset.target!).click();
+      };
     }
-    this.journeyMode = true;
-    this.cleared = gateOfStage(this.progress.getFurthestStage());
-    this.director.startNewRun(GATE_STAGES[this.cleared][0]);
-    this.openOverworld({ welcome: true });
+    button('pause-home').onclick = () => this.goHome();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && !this.coop && (this.activeChamber || this.overworld)) this.setMenu(true);
+    });
+  }
+
+  private setMenu(open: boolean): void {
+    if (open && (this.hud.isModalOpen() || this.guide.isOpen() || this.taraMeeting.isOpen() ||
+      this.trials.isOpen() || this.letters.isOpen() || this.settings.isOpen() || this.book.isOpen())) return;
+    this.menuOpen = open;
+    this.menu.classList.toggle('hidden', !open);
+    this.swallowInputFrame = true;
+    if (!open) return;
+    this.touch?.setVisible(false);
+    this.narration.stopSpeaking();
+    const stage = this.director.getCurrentStageIndex();
+    const lock = this.director.getCurrentLockIndex();
+    this.letters.refresh(stage);
+    document.getElementById('pause-status')!.textContent = this.coop ? 'Online  ·  Your team is still playing' : 'Paused';
+    document.getElementById('pause-name')!.textContent = this.overworld ? 'The Island' : CHAPTERS[stage].name;
+    document.getElementById('pause-goal')!.textContent = this.overworld ? 'Find the next shrine.' : goalFor(stage, lock)?.how ?? '';
+    document.getElementById('pause-note')!.textContent = this.coop
+      ? 'Returning to the main menu leaves the room.'
+      : 'Progress saves between chapters. Leaving now resets this chapter.';
+    for (const selector of ['#pause-letter', '#pause-trials', '#pause-friends', '[data-target="btn-reset-lock"]', '[data-target="btn-book"]']) {
+      this.menu.querySelector(selector)!.classList.toggle('hidden', !!this.overworld);
+    }
+    document.getElementById('pause-resume')!.focus();
+  }
+
+  private goHome(): void {
+    this.setMenu(false);
+    this.leaveRoom();
+    this.closeOverworld();
+    this.clearStage();
+    this.director.endRun();
+    this.guide.setChipVisible(false);
+    this.guide.close();
+    this.narration.discardQueued();
+    this.eyePanel.render(null);
+    this.senseView = null;
+    this.cartesian.setVisible(false);
+    this.powerCard.setBar([], []);
+    this.touch?.setVisible(false);
+    this.journeyMode = false;
+    this.attractMode = true;
+    this.juice.clear();
+    this.hud.showTitleScreen();
+    this.hud.setContinueTarget(STAGE_CATALOG[this.progress.getFurthestStage()]);
+    this.front.reset();
+    this.refreshEarthButtons();
   }
 
   /** `returnedFrom`: the gate just walked. */
@@ -807,6 +892,7 @@ class CurseOfDimensionalityApp {
     });
     ow.enter(this.cleared, opts.returnedFrom ?? null, false);
     this.overworld = ow;
+    document.getElementById('island-menu')!.classList.remove('hidden');
     this.guide.setSpeaker(GUIDE_NAME);
     this.post.setRealisticOutput(ow.realisticOutput);
     this.post.cleanLens = true;
@@ -834,10 +920,12 @@ class CurseOfDimensionalityApp {
     this.post.cleanLens = false;
     this.overworld.dispose();
     this.overworld = null;
+    document.getElementById('island-menu')!.classList.add('hidden');
   }
 
   /** WALK ON EARTH shows only once finished, and never in a co-op room (Earth is solo). */
   private refreshEarthButtons(): void {
+    document.getElementById('btn-island')!.classList.toggle('hidden', !!this.coop);
     this.hud.setEarthVisible(!this.coop && isEarthUnlocked(getBrowserStorage()));
   }
 
@@ -881,6 +969,7 @@ class CurseOfDimensionalityApp {
     this.disposeEarth();
     this.director.endRun(); // the finale never completes a stage, so the run would stay "active" behind the title
     this.attractMode = true;
+    this.juice.clear();
     this.hud.showTitleScreen();
     this.refreshEarthButtons();
     this.worldChanged(0.8);
@@ -889,7 +978,10 @@ class CurseOfDimensionalityApp {
   /** Take the current stage (and its sky statue, Watcher and Earth) out of the scene. */
   private clearStage(): void {
     this.trials.close();
+    this.letters.close();
     this.trials.progress.clearParty();
+    this.horizon?.dispose();
+    this.horizon = null;
     if (this.activeChamber) {
       this.activeChamber.dispose();
       this.activeChamber = null;
@@ -1080,6 +1172,7 @@ class CurseOfDimensionalityApp {
     );
     this.creatureCard.show(stageMeta(stageIndex), previousBreakoutLine);
     this.progress.recordStorySeen(stageIndex);
+    this.narration.remember(CHAPTERS[stageIndex].hook);
     this.narration.remember(getStageStory(stageIndex).narada.intro);
   }
 
@@ -1142,19 +1235,26 @@ class CurseOfDimensionalityApp {
 
   private mountStage(stageIndex: number, form?: StageForm): void {
     this.trials.close();
+    this.letters.close();
     this.trialsVisited = false;
+    if (this.menuOpen) this.setMenu(false);
+    this.hud.closeChapterModal();
+    this.letters.refresh(stageIndex);
     this.closeOverworld();
     this.disposeEarth(); // every way into a stage (M atlas, etc.) leaves Earth
     setActiveForm(this.formToMount(stageIndex, form));
     this.guide.close();
     this.narration.setStage(stageIndex, STAGE_CATALOG[stageIndex].dimTag);
     this.touch?.setStage(stageIndex);
+    this.horizon?.dispose();
+    this.horizon = null;
     if (this.activeChamber) {
       this.activeChamber.dispose();
       this.activeChamber = null;
     }
 
     const chamber = createChamber(stageIndex, formFor(stageIndex));
+    let entering = true;
     const ctx: ChamberContext = {
       scene: this.scene,
       camera: this.camera,
@@ -1179,7 +1279,9 @@ class CurseOfDimensionalityApp {
       notifyHintText: (msg, dur = 4.2) => this.hud.showHintBanner(msg, dur),
       hasPower: (id) => this.powers.has(id),
       grantPower: (id) => {
-        if (this.powers.grant(id)) {
+        // The chapter introduction teaches starting powers. Only an
+        // ability discovered during play needs a second interruption.
+        if (this.powers.grant(id) && !entering) {
           this.powerCard.show(id);
           this.audio.playBreakoutRiser(Math.max(0, stageIndex - 1));
         }
@@ -1188,7 +1290,14 @@ class CurseOfDimensionalityApp {
     this.powers.enterStage(stageIndex);
 
     chamber.enter(ctx);
+    entering = false;
     this.activeChamber = chamber;
+    if (!chamber.realisticOutput && stageIndex !== 0) {
+      this.horizon = new Horizon(stageIndex);
+      this.horizon.add(this.scene);
+    }
+    this.eyePanel.render(null);
+    this.senseView = null;
     this.siddhiKey = '';
     this.companions.setStage(stageIndex, formFor(stageIndex));
     this.myReadyStage = -1;
@@ -1266,7 +1375,7 @@ class CurseOfDimensionalityApp {
     this.scene.add(this.skyWatcher.mesh);
     }
     // Two-Eyes stages already show the missing axis as a full Watcher view
-    // Human-scale worlds always open with their "view from one dimension up"
+    // V reveals the alternate view in human-scale worlds.
     // A being already sees its whole dimension from outside: no side panel for it
     const being = chamber instanceof BeingStage;
     this.cartesian.setVisible(chamber.getSenseView || being ? false : chamber.drawHigherView ? this.higherViewPreferred : this.cartesianPreferred);
@@ -1600,6 +1709,7 @@ class CurseOfDimensionalityApp {
   }
 
   private onResize = (): void => {
+    this.horizon?.resize();
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
     this.camera.aspect = w / h;
@@ -1624,7 +1734,24 @@ class CurseOfDimensionalityApp {
     if (this.awaitingHost) this.keepGuestInSync(now);
     // Pause the chamber entirely, including its clocks and camera. In a
     // room, partners can each solve one trial or keep walking the stage.
-    if (this.trials.isOpen()) {
+    if (this.menuOpen) {
+      const keys = this.input.getSnapshot().justPressed;
+      if (keys.has('Escape')) this.setMenu(false);
+      else if (keys.has('KeyM') || (keys.has('KeyB') && this.activeChamber)) {
+        this.setMenu(false);
+        if (keys.has('KeyM')) this.hud.openChapterModal();
+        else this.book.open();
+      } else if (keys.has('ArrowUp') || keys.has('ArrowDown')) {
+        const options = [...this.menu.querySelectorAll<HTMLButtonElement>('nav button:not(.hidden)')];
+        const i = options.findIndex((b) => b === document.activeElement);
+        options[(i + (keys.has('ArrowDown') ? 1 : -1) + options.length) % options.length].focus();
+      }
+      if (!this.coop || !this.menuOpen) {
+        this.input.endFrame();
+        return;
+      }
+    }
+    if (this.trials.isOpen() || this.letters.isOpen() || this.menuOpen) {
       if (this.coop && !this.awaitingHost) {
         this.elapsed += dt;
         if (this.activeChamber) {
@@ -1637,7 +1764,22 @@ class CurseOfDimensionalityApp {
         );
         this.keepGuestInSync(now);
       }
+      if (this.letters.isOpen()) this.letters.update(dt, this.input.getSnapshot(), this.settings.prefs.calm || this.reducedMotion.matches);
       if (this.trials.isOpen()) this.trials.update(dt, this.settings.prefs.calm);
+      this.input.endFrame();
+      return;
+    }
+    // Freeze local simulation clocks as well as input while browsing.
+    if (!this.coop && (this.hud.isMapOpen() || this.settings.isOpen() || this.book.isOpen() || this.lobby.isOpen())) {
+      const keys = this.input.getSnapshot().justPressed;
+      if (this.settings.isOpen()) {
+        if (keys.has('Escape')) this.settings.close();
+      } else if (this.book.isOpen()) {
+        this.book.handleKeys(keys);
+        this.book.updateShadow(now / 1000, dt, this.input.getSnapshot(), this.settings.prefs.calm);
+        if (keys.has('KeyB') || keys.has('Escape')) this.book.close();
+      } else if (this.hud.isMapOpen()) this.hud.mapKeys(keys);
+      else if (keys.has('Escape')) this.lobby.close();
       this.input.endFrame();
       return;
     }
@@ -1678,10 +1820,25 @@ class CurseOfDimensionalityApp {
       snapshot.justPressed.clear();
     }
 
+    if (this.hud.isMapOpen()) {
+      this.hud.mapKeys(snapshot.justPressed);
+      snapshot.keys.clear();
+    } else if (this.attractMode && !this.lobby.isOpen() && !this.book.isOpen() && !this.settings.isOpen()) {
+      this.front.keys(snapshot.justPressed);
+    }
+
     // The creature card is dismissed here (not in a DOM handler) so the same key press can be
     // swallowed instead of also counting as a puzzle input.
     if (this.creatureCard.isOpen()) {
       const jp = snapshot.justPressed;
+      if (jp.has('Escape') && this.creatureCard.detailsOpen()) {
+        this.creatureCard.setDetails(false);
+        jp.clear();
+      }
+      if (jp.has('KeyM')) {
+        this.hud.openChapterModal();
+        jp.clear();
+      }
       if (jp.has('KeyB')) {
         // The Story Book opens over the card (the card waits underneath)
         this.book.open();
@@ -1704,13 +1861,30 @@ class CurseOfDimensionalityApp {
       snapshot.justPressed.clear();
     }
 
+    // A full-screen introduction hides the chamber. No render or
+    // puzzle ticks are needed until the solo player enters.
+    if (!this.coop && this.creatureCard.isOpen()) {
+      this.input.endFrame();
+      return;
+    }
+
     // Global hotkeys
     if (snapshot.justPressed.has('Escape')) {
+      if (!this.hud.isModalOpen() && (this.activeChamber || this.overworld)) {
+        this.setMenu(true);
+        this.input.endFrame();
+        return;
+      }
       if (this.earthWorld && this.hud.isModalOpen()) snapshot.justPressed.delete('Escape'); // Esc closes the modal; stay on Earth
       this.hud.closeChapterModal();
       this.lobby.close();
     }
     if (!this.hud.isModalOpen()) {
+      if (snapshot.justPressed.has('KeyL') && this.activeChamber) {
+        this.letters.open(this.director.getCurrentStageIndex());
+        this.input.endFrame();
+        return;
+      }
       if (snapshot.justPressed.has('KeyM')) this.hud.toggleChapterModal();
       if (snapshot.justPressed.has('Tab')) this.hud.toggleSplitsPanel();
       if (snapshot.justPressed.has('KeyH')) {
@@ -1841,14 +2015,15 @@ class CurseOfDimensionalityApp {
           this.activeChamber
         );
 
-        // The three side stages follow the opening lock in either form.
-        // Never cover a gift, a story choice or an unfinished breakout.
+        // Mention the optional trials once, without interrupting the journey.
         if (
           result.lockIndex === 1 && !result.completed && !this.trialsVisited &&
           !this.hud.isModalOpen() && !this.guide.isOpen()
         ) {
           this.trialsVisited = true;
-          if (this.trials.progress.next(this.director.getCurrentStageIndex()) >= 0) this.playTrials();
+          if (this.trials.progress.next(this.director.getCurrentStageIndex()) >= 0) {
+            this.narration.say(['Three shadow trials hold a note of Tārā’s bell. Find them in the menu whenever you like.']);
+          }
         }
         if (result.completed) {
           if (!this.coop || this.awaitingHost) {
@@ -1913,7 +2088,7 @@ class CurseOfDimensionalityApp {
       warp *= 0.25;
     }
     if (this.attractMode) {
-      this.titleChain.render(this.elapsed, dt, snapshot, this.settings.prefs.calm);
+      this.front.draw(this.elapsed, this.settings.prefs.calm || this.reducedMotion.matches);
     } else {
       this.post.render(this.elapsed, strain, warp);
     }

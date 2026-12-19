@@ -1,31 +1,43 @@
-# Curse of Dimensionality: Ajita, the Spark that Forgot
+# Ajita · Curse of Dimensionality
 
-A browser game about climbing from 0D to 11D, with 12 story worlds and 36 optional Shadow Trials. In the first
+Answer your sister’s bell and find a way home. This browser adventure spans four acts,
+12 story worlds from 0D to 11D, 12 Letters from home and 36 optional Shadow Trials. In the first
 worlds you are a creature whose senses match its dimension (sonar on a line, one eye on a flat
 sheet, two eyes in 3D). From 5D up you stay human, and each dimension gives you a new power
 over the world: time (5D), choices (6D), possibility (7D), matter (8D), the laws of nature (9D),
 the hidden curled dimensions (10D) and whole universes (11D). A divine Watcher from one
 dimension higher looks down on every world, and Nārada narrates.
 
-**One being, many shadows.** Drag Ajita on the title screen or hold ← / →. Watch the
-flat silhouette change width, the line shorten and the spark stay still. Reopen this view
-in a stage with **B**, then **7**. To try the opening puzzles directly, select a dimension
-on the title screen and use its default form.
+**Begin journey** starts in 0D. **Continue** returns to the furthest chapter reached in
+the story. Press **Esc** for the journey menu or **M** for chapter select. From there,
+choose any dimension or **Visit the island** to explore the shrine route in solo play.
+
+**One being, many shadows.** Choose **The story** on the title screen. Drag Ajita or
+hold ← / → to watch the flat silhouette change width, the line shorten and the spark stay
+still. Reopen this view in a stage with **B**, then **7**. Try these experiments in the
+default form for each chapter.
 
 | Stage | Experiment |
 | --- | --- |
-| 0D | Steer the worm with **A / D**. Its spark stays fixed. Try **W / S** too, then press **Space** three times. |
+| 0D | Steer the worm with **A / D**. Ring each gold diamond with **Space**. All three notes reach the same stationary spark. |
 | 1D | **W / S** moves just the flatworm. **A / D** moves both creatures along the wire. |
 | 2D | Raise or lower Ajita with **Q / E**. Your place on the page stays the same. Compare this with the changing slice of the visiting toy. |
 | 3D | Stay on the star. Hold **Q** to aim your shadow at the ring, then press **Space**. Hold **E** to reach the socket and press **Space** again. In co-op, one player aims and another lifts. |
 | 4D | Pick up the core and walk to the middle. Slide through W with **Q / E**. Watch the human below change size. |
 | 11D | At the four windows, walk across the island and then toward the windows. See which movements reach each lower world. |
 
+## Letters from home
+
+Press **L** during play or choose **Find letter** in chapter select. Turn a constellation
+until its shadow fits the blue outline. Drag, tap the rotation buttons or use the arrow
+keys. The last three puzzles add a twist with **Q / E**. Press **H** for a hint.
+Each solution reveals a letter from Tārā. Find all twelve to read her last message.
+Letters are saved independently on your device, even in a shared room.
+
 ## Shadow trials
 
 Choose **Shadow trials** on the title screen to play any dimension. Each world has three
-trials, marked **I**, **II** and **III**. In the journey they open after the first puzzle
-if you have lights left to collect. You can also enter from the opening card or ask
+trials, marked **I**, **II** and **III**. Open them from the journey menu or ask
 Nārada with **G**. Use **Return** or **Esc** to leave the trials and resume the story.
 
 Tap the buttons or use the arrow keys and **Space**. In the ember vault, use **X**, **Y**,
@@ -82,14 +94,13 @@ a computer).
 
 Press **B** for the Story Book (what each dimension means, with examples and the real science,
 your powers, and the story so far, which is kept between visits) and **G** to ask Nārada.
-Nārada's running narration can be read aloud: press **READ ALOUD** in his panel. The **⚙ Settings**
-button (in the game and on the title screen) also offers bigger text and calm visuals (much less
-flashing and warping). The outline is in
+**Settings** on the main and journey menus offers read-aloud narration, bigger text and
+calm visuals with less flashing and warping. The outline is in
 `docs/STORY.md`.
 
 **Play:** https://varunburde.github.io/curse-of-dimensionality/
 
-**Play together with up to three players.** Choose **Play together** on the title screen
+**Play together with up to three players.** Choose **Online co-op** on the title screen
 or **+ Friends** during a stage. Create a room and share the invite link. Friends can open
 the link or paste it into the room code box. The host chooses the dimension and form.
 Guests who arrive later start with the team's current puzzle progress. Press **1–4** to

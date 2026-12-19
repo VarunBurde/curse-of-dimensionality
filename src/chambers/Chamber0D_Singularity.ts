@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { Bacterium1D } from '../entities/DimensionalBeings';
 import { ProjectionBeam } from '../entities/ProjectionBeam';
-import { textSprite } from './human/WorldKit';
-import { TARA_RHYTHM } from '../core/TaraStory';
+import { aligned, CHIMES, swim } from '../core/Resonance';
+import { TARA_RHYTHM, playBellTap } from '../core/TaraStory';
 import {
   ChamberContext,
   ChamberController,
@@ -12,10 +12,6 @@ import {
   SharedField,
 } from '../core/types';
 import { createSingularityBackdropMaterial } from '../shaders/singularityShaders';
-
-const DIRECTIONS = [
-  ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown'], ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight'],
-];
 
 export class Chamber0D_Singularity implements ChamberController {
   readonly meta = STAGE_CATALOG[0];
@@ -30,12 +26,12 @@ export class Chamber0D_Singularity implements ChamberController {
   private worm = new Bacterium1D(0.87);
   private beam = new ProjectionBeam();
   private sourceX = 0;
-  private steered = false;
+  private chime = new THREE.Group();
+  private halo = new THREE.MeshBasicMaterial({ color: 0xffbf57, transparent: true, depthWrite: false });
+  private beatMarks: THREE.Mesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>[] = [];
 
   private lockIndex = 0;
   private harmonicHits = 0;
-  /** Lock I: the directions tried so far (FORWARD, BACK, LEFT, RIGHT; shared, so a team tries them together). */
-  private tried = [false, false, false, false];
   private pulseFlash = 0;
 
   private coldCharge = 0;
@@ -74,9 +70,7 @@ export class Chamber0D_Singularity implements ChamberController {
     this.ctx = ctx;
     this.root = new THREE.Group();
     this.lockIndex = 0;
-    this.tried.fill(false);
     this.sourceX = 0;
-    this.steered = false;
     this.harmonicHits = 0;
     this.coldCharge = 0;
     this.warmCharge = 0;
@@ -100,7 +94,7 @@ export class Chamber0D_Singularity implements ChamberController {
     ctx.camera.position.set(0, 0, 8);
     ctx.camera.lookAt(0, 0, 0);
 
-    // Full-screen OLED Singularity plasma shader quad
+    // The well, its water and the standing waves around the point.
     this.backdropMat = createSingularityBackdropMaterial();
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.backdropMat);
     quad.frustumCulled = false;
@@ -108,7 +102,7 @@ export class Chamber0D_Singularity implements ChamberController {
     this.root.add(quad);
 
     // Volumetric floating cosmic dust particles disturbed by scalar ripples
-    const count = 420;
+    const count = 540;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -120,15 +114,15 @@ export class Chamber0D_Singularity implements ChamberController {
       positions[i * 3 + 2] = z;
 
       const tint = 0.65 + Math.random() * 0.35;
-      colors[i * 3] = tint * 0.85;
-      colors[i * 3 + 1] = tint * 0.92;
-      colors[i * 3 + 2] = tint;
+      colors[i * 3] = tint;
+      colors[i * 3 + 1] = tint * 0.63;
+      colors[i * 3 + 2] = tint * 0.23;
     }
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     dustGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const dustMat = new THREE.PointsMaterial({
-      size: 0.028,
+      size: 0.022,
       vertexColors: true,
       transparent: true,
       opacity: 0.48,
@@ -169,11 +163,20 @@ export class Chamber0D_Singularity implements ChamberController {
       new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-2.8, 2.36, 0), new THREE.Vector3(2.8, 2.36, 0)]),
       new THREE.LineBasicMaterial({ color: 0x42bfb7 })
     );
-    const top = textSprite('1D  ·  THE WORM', '#86ffeb', 2.05);
-    top.position.y = 3.06;
-    const bottom = textSprite('0D  ·  ITS SHADOW', '#ffe59c', 2.15);
-    bottom.position.y = -1.15;
-    this.source.add(this.worm.group, thread, this.beam.group, top, bottom);
+    // The brass gate hangs across the moving creature's path. The inner
+    // diamond spins out of plane so alignment is visible without colour.
+    const outer = new THREE.Mesh(new THREE.RingGeometry(0.405, 0.425, 64), this.halo);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), this.halo);
+    gem.scale.y = 1.55;
+    const diamond = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.535, 4), this.halo);
+    diamond.scale.y = 1.12;
+    this.chime.add(outer, gem, diamond);
+    this.source.add(this.worm.group, thread, this.beam.group, this.chime);
+    for (let i = 0; i < 4; i++) {
+      const mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), new THREE.MeshBasicMaterial());
+      this.root.add(mark);
+      this.beatMarks.push(mark);
+    }
     this.root.add(this.source);
     ctx.scene.add(this.root);
     ctx.audio.setDimensionAmbience(0);
@@ -182,8 +185,6 @@ export class Chamber0D_Singularity implements ChamberController {
   resetCurrentLock(): void {
     if (this.lockIndex === 0) {
       this.harmonicHits = 0;
-      this.tried.fill(false);
-      this.steered = false;
       this.sourceX = 0;
     }
     if (this.lockIndex === 1) {
@@ -213,7 +214,7 @@ export class Chamber0D_Singularity implements ChamberController {
   triggerGhostHint(): string {
     this.hintIntensity = 1.0;
     if (this.lockIndex === 0) {
-      return 'Try W, A, S and D in any order. A and D move the worm above. Its shadow stays in one spot. Once you’ve tried all four keys, tap SPACE three times.';
+      return 'Swim along the thread with A or D. Stop inside the gold diamond and tap SPACE. Watch where each note lands.';
     }
     if (this.lockIndex === 1) {
       return 'INTUITION: Hold A during Cold Cyan troughs (−X) and D during Warm Gold crests (+X).';
@@ -263,50 +264,46 @@ export class Chamber0D_Singularity implements ChamberController {
       const left = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
       const right = input.keys.has('KeyD') || input.keys.has('ArrowRight');
       const previous = this.sourceX;
-      // Give a quick tap a visible displacement, too.
       const tap = Number(input.justPressed.has('KeyD') || input.justPressed.has('ArrowRight')) -
         Number(input.justPressed.has('KeyA') || input.justPressed.has('ArrowLeft'));
-      if (tap || left || right) this.steered = true;
-      const limit = Math.min(2.32, this.ctx.camera.aspect * 3.2);
-      this.sourceX = this.steered
-        ? THREE.MathUtils.clamp(previous + tap * 0.3 + (Number(right) - Number(left)) * dt * 2.7, -limit, limit)
-        : limit * 0.76 * Math.sin(elapsed * 0.92);
-      this.worm.group.position.set(this.sourceX, 2.36, 0);
-      this.worm.update(dt, elapsed, THREE.MathUtils.clamp((this.sourceX - previous) / Math.max(dt, 0.001), -3, 3), this.pulseFlash);
-      this.beam.update(this.worm.group.position, this.ringMesh.position, elapsed, 0.38, 0, this.pulseFlash > 0.2);
-      // Lock I · nowhere to go. A 0-dimensional space is one single point: there is no direction
-      // in it at all. Try every way; the spark never moves. The one thing a point CAN change is
-      // what is inside it: its own vibration (each pulse raises its note).
-      for (let d = 0; d < DIRECTIONS.length; d++) {
-        const [key, arrow] = DIRECTIONS[d];
-        if (!input.justPressed.has(key) && !input.justPressed.has(arrow)) continue;
-        this.tried[d] = true;
-        this.pulseFlash = Math.max(this.pulseFlash, 0.35);
-        this.ctx.audio.playPulse(196, 0.08, 'sine');
-      }
-      const allTried = this.tried.every(Boolean);
+      const limit = Math.min(2.58, this.ctx.camera.aspect * 3.05);
+      const note = Math.min(CHIMES.length - 1, this.harmonicHits);
+      this.sourceX = swim(previous, Number(right) - Number(left), tap, note, dt);
+      const hit = aligned(this.sourceX, note);
+      const target = CHIMES[note];
+      this.worm.group.position.set(this.sourceX * limit, 2.36, 0);
+      this.worm.update(dt, elapsed, THREE.MathUtils.clamp((this.sourceX - previous) * limit / dt, -3, 3), this.pulseFlash);
+      this.chime.position.set(target * limit, 2.36, 0.06);
+      this.chime.children[1].visible = !hit;
+      this.chime.children[1].rotation.y = elapsed * 2;
+      this.chime.scale.setScalar(hit ? 1.16 : 1 + Math.sin(elapsed * 3.5) * 0.065);
+      this.halo.color.setHex(hit ? 0x9dffe6 : 0xffcf68);
+      this.halo.opacity = hit ? 1 : 0.84;
+      this.beam.update(this.worm.group.position, this.ringMesh.position, elapsed, 0.38, 0, hit || this.pulseFlash > 0.2);
       const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
-      const note = this.harmonicHits;
-      this.ringMesh.scale.setScalar(0.72 + (combinedWave + 1) * 0.42 * (1 + note * 0.15));
-      ringMat.color.setHex(allTried ? 0xffe082 : 0x4cc9f0);
-      ringMat.opacity = 0.25 + note * 0.22;
-      if (allTried && input.justPressed.has('Space')) {
-        this.pulseFlash = 1.0;
-        this.harmonicHits += 1;
-        // the only change a point can make: its note rises, and it goes nowhere
-        this.ctx.audio.playPulse(330 * Math.pow(2, this.harmonicHits / 4), 0.24, 'triangle');
-        this.ctx.notifyCenterToast(`YOUR NOTE RISES · ${this.harmonicHits} / 3 · AND YOU HAVEN'T MOVED AT ALL`, 1.3);
-        if (this.harmonicHits >= 3) {
-          this.lockIndex = 1;
-          this.ctx.audio.playLockChime(1);
-          this.ctx.notifyLockSolved(0);
+      this.ringMesh.scale.setScalar(0.73 + note * 0.09 + this.pulseFlash * 0.6);
+      ringMat.color.setHex(hit ? 0xffdb90 : 0x59b9c5);
+      ringMat.opacity = hit ? 0.85 : 0.42;
+      if (input.justPressed.has('Space')) {
+        if (hit) {
+          this.pulseFlash = 1;
+          this.harmonicHits++;
+          playBellTap(this.ctx.audio, [392, 494, 587][note]);
+          if (this.harmonicHits >= CHIMES.length) {
+            this.lockIndex = 1;
+            this.ctx.audio.playLockChime(1);
+            this.ctx.notifyLockSolved(0);
+            this.ctx.notifyCenterToast('THREE NOTES  ·  ONE SHADOW', 1.6);
+          }
+        } else {
+          this.pulseFlash = 0.16;
+          this.ctx.audio.playPulse(118, 0.08);
+          this.ctx.notifyCenterToast(target < this.sourceX ? 'SWIM LEFT TO THE DIAMOND' : 'SWIM RIGHT TO THE DIAMOND', 0.65);
         }
       }
-      metricText = `1D POSITION  ${this.sourceX.toFixed(1)}    0D POSITION  FIXED\n${DIRECTIONS.map(([code], i) => code.slice(-1) + (this.tried[i] ? ' ✓' : ' ·')).join('   ')}    PULSES  ${this.harmonicHits} / 3`;
-      centerPrompt = allTried
-        ? 'THE POINT STAYS STILL · PULSE WITH [SPACE]'
-        : 'TRY EACH DIRECTION  ·  W   A   S   D';
-      strain = 0.05 + note * 0.06;
+      metricText = `BELL NOTES   ${this.harmonicHits} / 3`;
+      centerPrompt = hit ? '[SPACE]  RING THE BELL' : target < this.sourceX ? '←  [A]  SWIM LEFT' : 'SWIM RIGHT  [D]  →';
+      strain = 0.03 + note * 0.03;
     } else if (this.lockIndex === 1) {
       // Lock 2: Trap Cold (-X, A) during negative phase & Warm (+X, D) during positive phase
       const phase = Math.sin(elapsed * 1.45);
@@ -557,6 +554,21 @@ export class Chamber0D_Singularity implements ChamberController {
       centerPrompt = this.breakoutTimer > 0 ? 'TEARING INTO 1D...' : 'HOLD [A] + [D] SIMULTANEOUSLY';
     }
 
+    // Spatial score for the call-and-response. Long and short gaps use
+    // the same scale during playback and when the player answers.
+    const score = Chamber0D_Singularity.PATTERNS[Math.min(2, this.rhythmRound)];
+    for (let i = 0; i < this.beatMarks.length; i++) {
+      const mark = this.beatMarks[i];
+      const echo = this.lockIndex === 2;
+      mark.visible = echo ? i < score.length : this.lockIndex === 0 && i < CHIMES.length;
+      if (!mark.visible) continue;
+      const lit = echo ? i < (this.rhythmPhase === 'listen' ? this.rhythmPlayed : this.rhythmTaps.length) : i < this.harmonicHits;
+      const x = echo ? (score[i] - score[score.length - 1] / 2) * 2.6 : (i - 1) * 0.34;
+      mark.position.set(x, echo ? 2.05 : -1.32, 0);
+      mark.material.color.setHex(lit ? (echo && this.rhythmPhase === 'answer' ? 0x48efaf : 0xffc558) : 0x889fae);
+      mark.scale.setScalar(lit ? 1.08 : 0.63);
+      mark.rotation.y = elapsed;
+    }
     this.backdropMat.uniforms.uPulseWave.value = this.pulseFlash;
 
     return {
@@ -564,8 +576,12 @@ export class Chamber0D_Singularity implements ChamberController {
       metricText,
       centerPrompt,
       controlsOverride: this.lockIndex === 0
-        ? '<strong>A / D</strong> Swim left / right · <strong>W / S</strong> Try up / down · <strong>SPACE</strong> Pulse'
-        : undefined,
+        ? '<strong>A / D</strong> Swim left / right · <strong>SPACE</strong> Ring bell'
+        : this.lockIndex === 1 ? '<strong>A</strong> Cold · <strong>D</strong> Warm'
+        : this.lockIndex === 2 ? '<strong>SPACE</strong> Answer the rhythm'
+        : this.lockIndex === 3 ? '<strong>A</strong> Lower · <strong>D</strong> Higher'
+        : this.lockIndex === 4 ? '<strong>A</strong> Earlier · <strong>D</strong> Later'
+        : '<strong>A+D</strong> Stretch the point',
       strainLevel: strain,
       warpPulse: warp,
     };
@@ -588,7 +604,9 @@ export class Chamber0D_Singularity implements ChamberController {
     return [
       { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
       { key: 'harmonicHits', kind: 'max', get: () => this.harmonicHits, set: (v) => (this.harmonicHits = v as number) },
-      { key: 'triedDirs', kind: 'max', get: () => [...this.tried], set: (v) => Array.isArray(v) && v.forEach((b, i) => i < 4 && (this.tried[i] = this.tried[i] || b === true)) },
+      { key: 'threadPosition', kind: 'any', get: () => this.sourceX, set: (v) => {
+        if (typeof v === 'number' && Number.isFinite(v)) this.sourceX = THREE.MathUtils.clamp(v, -1, 1);
+      } },
       { key: 'coldCharge', kind: 'max', get: () => this.coldCharge, set: (v) => (this.coldCharge = v as number) },
       { key: 'warmCharge', kind: 'max', get: () => this.warmCharge, set: (v) => (this.warmCharge = v as number) },
       { key: 'cancelRound', kind: 'max', get: () => this.cancelRound, set: (v) => (this.cancelRound = Math.max(this.cancelRound, v as number)) },
@@ -601,6 +619,7 @@ export class Chamber0D_Singularity implements ChamberController {
 
   dispose(): void {
     this.ctx.scene.remove(this.root);
+    this.backdropMat.uniforms.uLake.value.dispose();
     this.root.traverse((obj) => {
       if (obj instanceof THREE.Sprite) obj.material.map?.dispose();
       else if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();

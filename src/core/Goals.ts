@@ -34,7 +34,7 @@ export const YOU_ARE: string[] = [
 export const GOALS: Goal[][] = [
   // 0D
   [
-    { goal: 'Can you move a shadow in 0D?', how: 'Steer the worm with A and D. Try W and S too. Then press SPACE three times to pulse.' },
+    { goal: 'Answer the distant bell.', how: 'Swim into each gold diamond with A or D. Press SPACE inside it to send a note to the spark.' },
     { goal: 'Find which way the tide leans.', how: 'Hold A when the light turns blue (cold). Hold D when it turns gold (warm). Fill both bars.' },
     { goal: 'Answer Nārada’s rhythm (3 rounds).', how: 'Listen while the ring flashes gold. When it turns green, tap SPACE with the same rhythm: the same gaps between the beats.' },
     { goal: 'Make your note match Nārada’s (2 times).', how: 'Two notes that are nearly the same wobble: wah-wah-wah. Hold A to slide your note lower, D to slide it higher. When the wobble stops and the ring turns green, hold still.' },

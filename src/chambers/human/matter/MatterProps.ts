@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { lotusInlay } from '../../../render/Ornament';
+import { loadPBRSet } from '../../../render/Environment';
 import { mat } from '../WorldKit';
 import { softDot } from '../laws/softDot';
 
@@ -10,11 +12,11 @@ import { softDot } from '../laws/softDot';
 /** A flat stone top (surface at y = 0) with a rough rocky cone hanging beneath it. */
 export function floatingIsland(w: number, d: number, top = 0x8a7f9a, under = 0x5b4d6b): THREE.Group {
   const g = new THREE.Group();
-  const slabMesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), mat(top));
+  const slabMesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), mat(top, loadPBRSet('marble_01',w/6,d/6)));
   slabMesh.position.y = -0.4;
   slabMesh.receiveShadow = true;
   slabMesh.castShadow = true;
-  g.add(slabMesh);
+  g.add(slabMesh, lotusInlay(Math.min(w,d)*.49));
   const cone = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.55, Math.max(w, d) * 0.7, 7), mat(under));
   cone.rotation.x = Math.PI;
   cone.position.y = -0.8 - Math.max(w, d) * 0.35;

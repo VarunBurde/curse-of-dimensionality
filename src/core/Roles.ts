@@ -16,9 +16,9 @@ export interface Job {
 const JOBS: [Job, Job, Job][] = [
   // 0D
   [
-    { title: 'COLD TIDE', what: 'Hold A when the light turns blue.', keys: ['KeyA', 'ArrowLeft'] },
-    { title: 'PULSE KEEPER', what: 'SPACE pulses the spark and answers Nārada’s rhythm.', keys: ['Space'] },
-    { title: 'WARM TIDE', what: 'Hold D when the light turns gold.', keys: ['KeyD', 'ArrowRight'] },
+    { title: 'COLD TIDE', what: 'A swims left and catches the blue tide.', keys: ['KeyA', 'ArrowLeft'] },
+    { title: 'PULSE KEEPER', what: 'SPACE rings the bell and answers Nārada’s rhythm.', keys: ['Space'] },
+    { title: 'WARM TIDE', what: 'D swims right and catches the gold tide.', keys: ['KeyD', 'ArrowRight'] },
   ],
   // 1D
   [
