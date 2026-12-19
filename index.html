@@ -32,6 +32,7 @@
             <button id="btn-begin">Begin journey</button>
             <button id="btn-earth" class="hidden">Walk on Earth</button>
             <button id="btn-chapters-title">Chapter select</button>
+            <button id="btn-temple">Temple combat <small>3D</small></button>
             <button id="btn-trials">Shadow trials <small id="title-trial-count"></small></button>
             <button id="btn-coop">Online co-op</button>
             <button id="btn-settings-title">Settings</button>
@@ -85,37 +86,61 @@
         </div>
 
         <!-- Top-Right Action Icons & Compact Timer -->
-        <div class="hud-top-right">
-          <button id="btn-pause" class="hud-btn" title="Journey menu [Esc]"><span class="keycap">Esc</span> Menu</button>
-          <div id="hud-mini-timer" class="mini-timer" title="Press Tab for Speedrun Splits">
-            <span class="timer-label">RUN</span>
-            <span id="hud-timer-value">00:00.0</span>
+        <div class="hud-tools">
+          <div class="hud-top-right">
+            <button id="btn-pause" class="hud-btn" title="Journey menu [Esc]"><span class="keycap">Esc</span> Menu</button>
+            <button id="hud-mini-timer" class="hud-btn" aria-controls="splits-panel" aria-expanded="false" title="Speedrun times [Tab]">
+              <span class="keycap">Tab</span> Times <span id="hud-timer-value" hidden>00:00.0</span>
+            </button>
+            <button id="btn-pov" class="hud-btn hidden" title="Cycle 3D Perspective: Human POV / 3rd-Person / 4D Being Gaze [C]">
+              <span class="keycap">C</span> HUMAN 1ST-POV
+            </button>
+            <button id="btn-invite" class="hud-btn hud-btn-invite" title="Play this together: invite up to 2 friends">
+              + FRIENDS
+            </button>
+            <button id="btn-book" class="hud-btn hud-btn-book" title="The Story Book: what this dimension means, your powers, the story so far [B]">
+              <span class="keycap">B</span> STORY BOOK
+            </button>
+            <button id="btn-cartesian" class="hud-btn" aria-controls="cartesian-panel" title="The view from one dimension up [V]">
+              <span class="keycap">V</span> Hide view
+            </button>
+            <button id="btn-hint" class="hud-btn" title="A hint for this puzzle [H]">
+              <span class="keycap">H</span> HINT
+            </button>
+            <button id="btn-reset-lock" class="hud-btn" title="Reset Current Lock [R]">
+              <span class="keycap">R</span> RESET
+            </button>
+            <button id="btn-chapters" class="hud-btn" title="Dimension Selector [M]">
+              <span class="keycap">M</span> MAP
+            </button>
+            <button id="btn-audio" class="hud-btn" title="Toggle Audio [N]">
+              AUDIO ON
+            </button>
+            <button id="btn-settings" class="hud-btn" title="Settings: bigger text, calm visuals, read aloud">⚙</button>
           </div>
-          <button id="btn-pov" class="hud-btn hidden" title="Cycle 3D Perspective: Human POV / 3rd-Person / 4D Being Gaze [C]">
-            <span class="keycap">C</span> HUMAN 1ST-POV
-          </button>
-          <button id="btn-invite" class="hud-btn hud-btn-invite" title="Play this together: invite up to 2 friends">
-            + FRIENDS
-          </button>
-          <button id="btn-book" class="hud-btn hud-btn-book" title="The Story Book: what this dimension means, your powers, the story so far [B]">
-            <span class="keycap">B</span> STORY BOOK
-          </button>
-          <button id="btn-cartesian" class="hud-btn" title="The view from one dimension up [V]">
-            <span class="keycap">V</span> VIEW ON
-          </button>
-          <button id="btn-hint" class="hud-btn" title="A hint for this puzzle [H]">
-            <span class="keycap">H</span> HINT
-          </button>
-          <button id="btn-reset-lock" class="hud-btn" title="Reset Current Lock [R]">
-            <span class="keycap">R</span> RESET
-          </button>
-          <button id="btn-chapters" class="hud-btn" title="Dimension Selector [M]">
-            <span class="keycap">M</span> MAP
-          </button>
-          <button id="btn-audio" class="hud-btn" title="Toggle Audio [N]">
-            AUDIO ON
-          </button>
-          <button id="btn-settings" class="hud-btn" title="Settings: bigger text, calm visuals, read aloud">⚙</button>
+
+          <!-- Live Higher-Dimensional Cartesian Plane Observer (Toggle with V) -->
+          <aside id="cartesian-panel" class="cartesian-panel">
+            <div class="cartesian-header">
+              <span class="cartesian-title">CARTESIAN VIEW</span>
+              <span id="cartesian-missing-tag" class="cartesian-missing">MISSING: X</span>
+            </div>
+            <canvas id="cartesian-canvas"></canvas>
+            <div id="cartesian-caption" class="cartesian-caption"></div>
+          </aside>
+
+          <!-- Speedrun Splits Overlay (Toggle with Tab) -->
+          <div id="splits-panel" class="splits-panel hidden">
+            <div class="splits-header">
+              <span>SPEEDRUN SPLITS</span>
+              <button type="button" id="close-splits" aria-label="Close speedrun times">×</button>
+            </div>
+            <div id="splits-rows" class="splits-rows"></div>
+            <div class="splits-footer">
+              <span>TOTAL</span>
+              <span id="splits-total">00:00.0</span>
+            </div>
+          </div>
         </div>
 
         <!-- Ghost Echo Indicator -->
@@ -123,16 +148,6 @@
           <span class="hint-pulse-dot"></span>
           <span id="hud-hint-text">HIGHER-DIMENSIONAL ECHO DETECTED</span>
         </div>
-
-        <!-- Live Higher-Dimensional Cartesian Plane Observer (Toggle with V) -->
-        <aside id="cartesian-panel" class="cartesian-panel">
-          <div class="cartesian-header">
-            <span class="cartesian-title">CARTESIAN VIEW</span>
-            <span id="cartesian-missing-tag" class="cartesian-missing">MISSING: X</span>
-          </div>
-          <canvas id="cartesian-canvas"></canvas>
-          <div id="cartesian-caption" class="cartesian-caption"></div>
-        </aside>
 
         <!-- Co-op quick messages -->
         <div id="emote-bar" class="emote-bar hidden" title="Quick messages for your friends (keys 1–4)">
@@ -167,6 +182,57 @@
           <div id="hud-controls" class="controls-strip"></div>
         </div>
       </div>
+
+      <section id="roads" class="hidden" aria-label="The Bell Roads">
+        <div class="road-info">
+          <div id="road-small"></div><h2 id="road-name"></h2>
+          <div id="road-job"></div><div id="road-status"></div>
+        </div>
+        <div class="road-tools">
+          <button id="road-help"><kbd>H</kbd> Hint</button>
+          <button id="road-menu"><kbd>Esc</kbd> Menu</button>
+        </div>
+        <button id="road-chart" aria-label="Toggle overhead view">
+          <canvas id="road-mini" width="348" height="228"></canvas>
+          <span><kbd>V</kbd> Overview</span>
+        </button>
+        <div id="road-message" role="status"></div>
+        <div id="road-pad" aria-label="Move">
+          <button data-press="KeyW" aria-label="Up">↑</button>
+          <button data-press="KeyA" aria-label="Left">←</button>
+          <button data-press="KeyS" aria-label="Down">↓</button>
+          <button data-press="KeyD" aria-label="Right">→</button>
+        </div>
+        <div id="road-buttons">
+          <span class="road-walk"><kbd>W A S D</kbd> Move</span>
+          <button data-press="Backspace"><kbd>⌫</kbd> Undo</button>
+          <button data-press="KeyR"><kbd>R</kbd> Recall</button>
+          <button data-press="KeyE"><kbd>E</kbd> Waypoint</button>
+          <button data-press="ShiftLeft"><kbd>Shift</kbd> Dodge</button>
+          <button data-press="KeyQ"><kbd>Q</kbd> <span></span></button>
+          <button data-press="Space"><kbd>Space</kbd> <span></span></button>
+          <button data-press="KeyF"><kbd>F</kbd> <span></span></button>
+        </div>
+        <div id="road-slate" class="hidden">
+          <div class="road-copy">
+            <div id="road-chapter" class="overline"></div>
+            <h2 id="road-title"></h2>
+            <p id="road-story"></p>
+            <div id="road-power"></div><p id="road-rule"></p>
+            <p id="road-mission"></p>
+            <div id="spell-choice">
+              <button id="spell-prev" aria-label="Previous spell">‹</button>
+              <div><strong id="spell-name"></strong><p id="spell-desc"></p></div>
+              <button id="spell-next" aria-label="Next spell">›</button>
+            </div>
+            <div class="road-actions">
+              <button id="road-play" class="gold-action"></button>
+              <button id="road-pass" class="text-action"></button>
+              <button id="road-pause" class="text-action">Menu</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- The island between shrines: hearts, petals, powers -->
       <div id="ow-hud" class="ow-hud hidden">
@@ -213,19 +279,6 @@
         <div id="guide-text" class="guide-text"></div>
         <div id="guide-options" class="guide-options"></div>
         <div id="guide-more" class="guide-more hidden">▼</div>
-      </div>
-
-      <!-- Speedrun Splits Overlay (Toggle with Tab) -->
-      <div id="splits-panel" class="splits-panel hidden">
-        <div class="splits-header">
-          <span>SPEEDRUN SPLITS</span>
-          <span class="splits-par">PAR 14:45</span>
-        </div>
-        <div id="splits-rows" class="splits-rows"></div>
-        <div class="splits-footer">
-          <span>TOTAL</span>
-          <span id="splits-total">00:00.0</span>
-        </div>
       </div>
 
       <!-- Co-op lobby: create a room or join one (up to 3 players) -->
@@ -408,6 +461,10 @@
               <div id="map-stats"></div>
               <div class="map-actions"><button id="map-go" class="gold-action">Enter chapter</button>
                 <button class="text-action" id="btn-letter"></button></div>
+            </div>
+            <div id="map-roads">
+              <div class="overline" id="road-label"></div>
+              <nav id="road-list" aria-label="Extra stages"></nav>
             </div>
             <div id="chapter-grid" class="map-rail" aria-label="Dimensions"></div>
           </div>

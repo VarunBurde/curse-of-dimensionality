@@ -8,9 +8,13 @@ import { emblemSvg } from './emblems';
 import { youAre, goalFor } from '../core/Goals';
 import { DIMENSIONS } from '../core/DimensionGuide';
 import { POWERS } from '../core/Powers';
+import { ROADS } from '../core/roads/Atlas';
+import type { RoadJournal } from '../core/roads/RoadJournal';
 import { CHAPTERS, actOf, chapterLabel } from '../core/Chapters';
 
 export interface HUDCallbacks {
+  journal: RoadJournal;
+  onRoad: (dim: number, leg: number) => void;
   onBeginRun: () => void;
   onContinueRun: () => void;
   onWalkEarth: () => void;
@@ -19,6 +23,7 @@ export interface HUDCallbacks {
   onSelectStage: (stageIndex: number) => void;
   onTriggerHint: () => void;
   onResetLock: () => void;
+  onToggleTimes: () => void;
   onToggleAudio: () => boolean;
   /** Stages whose Watcher story the player has met. */
   getStoriesSeen: () => Set<number>;
@@ -108,9 +113,9 @@ export class GameHUD {
       const muted = this.callbacks.onToggleAudio();
       this.setAudioMuted(muted);
     });
-    document.getElementById('hud-mini-timer')?.addEventListener('click', () => {
-      this.toggleSplitsPanel();
-    });
+    for (const id of ['hud-mini-timer', 'close-splits']) {
+      document.getElementById(id)!.onclick = this.callbacks.onToggleTimes;
+    }
     document.getElementById('btn-play-again')?.addEventListener('click', () => {
       this.completeModal.classList.add('hidden');
       this.callbacks.onBeginRun();
@@ -174,8 +179,23 @@ export class GameHUD {
     document.getElementById('map-act')!.textContent = chapterLabel(index);
     document.getElementById('map-name')!.textContent = beat.name;
     document.getElementById('map-story')!.textContent = beat.preview;
-    document.getElementById('map-stats')!.textContent = `${stage.lockTitles.length} puzzles   ·   ~${stage.casualMinutes} min   ·   ${index === 3 ? 'Human' : 'Two forms'}`;
+    document.getElementById('map-stats')!.textContent = `${stage.lockTitles.length} puzzles   ·   3 stages   ·   ${index === 3 ? 'Human' : 'Two forms'}`;
     document.getElementById('map-go')!.textContent = `Enter ${stage.dimTag}`;
+    const journal = this.callbacks.journal;
+    const road = ROADS[index];
+    document.getElementById('road-label')!.textContent = index === 3 ? 'Temple combat' : 'The Bell Roads  ·  ' + road.power;
+    document.getElementById('road-list')!.replaceChildren(...road.names.map((name, leg) => {
+      const button = document.createElement('button');
+      button.dataset.road = String(leg);
+      const badge = document.createElement('small');
+      badge.textContent = journal.read(index, leg) ? 'Resume' : journal.done(index, leg) ? '✓' : ['I', 'II', 'III'][leg];
+      button.append(badge, name);
+      button.onclick = () => {
+        this.closeChapterModal();
+        this.callbacks.onRoad(index, leg);
+      };
+      return button;
+    }));
     const seen = this.callbacks.getStoriesSeen();
     for (const el of this.chapterGridEl.querySelectorAll('button')) {
       const i = Number(el.dataset.stageIndex);
@@ -206,7 +226,13 @@ export class GameHUD {
 
   /** Shows a CONTINUE button on the title screen for the furthest chamber reached, or hides it. */
   setContinueTarget(meta: StageMetadata | null): void {
-    this.mapStart = meta?.index ?? 0;
+    const road = this.callbacks.journal.latest;
+    this.mapStart = road?.dim ?? meta?.index ?? 0;
+    if (road) {
+      this.continueBtnEl.innerHTML = `Continue <small>${road.dim}D · Stage ${road.leg + 1}</small>`;
+      this.continueBtnEl.classList.remove('hidden');
+      return;
+    }
     if (!meta || meta.index === 0) {
       this.continueBtnEl.classList.add('hidden');
       return;
@@ -260,7 +286,7 @@ export class GameHUD {
     this.titleScreen.classList.add('hidden');
     this.completeModal.classList.add('hidden');
     this.chapterModal.classList.add('hidden');
-    this.splitsPanel.classList.add('hidden');
+    this.setTimes(false);
     this.hudRoot.classList.add('hidden');
   }
 
@@ -274,7 +300,7 @@ export class GameHUD {
     this.completeModal.classList.add('hidden');
     this.closeChapterModal();
     this.titleScreen.classList.remove('hidden');
-    this.splitsPanel.classList.add('hidden');
+    this.setTimes(false);
     this.hudRoot.classList.add('hidden');
   }
 
@@ -313,8 +339,13 @@ export class GameHUD {
     );
   }
 
-  toggleSplitsPanel(): void {
-    this.splitsPanel.classList.toggle('hidden');
+  showingTimes(): boolean {
+    return !this.splitsPanel.classList.contains('hidden');
+  }
+
+  setTimes(open: boolean): void {
+    this.splitsPanel.classList.toggle('hidden', !open);
+    document.getElementById('hud-mini-timer')!.setAttribute('aria-expanded', String(open));
   }
 
   setAudioMuted(muted: boolean): void {
@@ -341,6 +372,7 @@ export class GameHUD {
     this.hintBannerEl.classList.add('hidden');
     this.centerPromptEl.classList.add('hidden');
 
+    this.setTimes(false);
     this.mapStart = meta.index;
     this.setLockProgress(meta, 0);
   }
@@ -474,7 +506,7 @@ export class GameHUD {
           s.completedSeconds !== null
             ? StageDirector.formatTime(s.completedSeconds)
             : `par ${StageDirector.formatTime(s.parSeconds)}`;
-        return `<div class="${cls}"><span>${s.dimTag} · ${s.title}</span><span>${val}</span></div>`;
+        return `<div class="${cls}"><span>${s.dimTag} · ${CHAPTERS[s.stageIndex].key}</span><span>${val}</span></div>`;
       })
       .join('');
     this.splitsTotalEl.textContent = StageDirector.formatTime(totalSeconds);

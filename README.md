@@ -1,15 +1,14 @@
 # Ajita · Curse of Dimensionality
 
 Answer your sister’s bell and find a way home. This browser adventure spans four acts,
-12 story worlds from 0D to 11D, 12 Letters from home and 36 optional Shadow Trials. In the first
+12 story worlds from 0D to 11D, 36 additional stages, 12 Letters from home and 36 optional Shadow Trials. In the first
 worlds you are a creature whose senses match its dimension (sonar on a line, one eye on a flat
 sheet, two eyes in 3D). From 5D up you stay human, and each dimension gives you a new power
 over the world: time (5D), choices (6D), possibility (7D), matter (8D), the laws of nature (9D),
 the hidden curled dimensions (10D) and whole universes (11D). A divine Watcher from one
 dimension higher looks down on every world, and Nārada narrates.
 
-**Begin journey** starts in 0D. **Continue** returns to the furthest chapter reached in
-the story. Press **Esc** for the journey menu or **M** for chapter select. From there,
+**Begin journey** starts in 0D. **Continue** resumes a saved crossing or the furthest story chapter reached. Press **Esc** for the journey menu or **M** for chapter select. From there,
 choose any dimension or **Visit the island** to explore the shrine route in solo play.
 
 **One being, many shadows.** Choose **The story** on the title screen. Drag Ajita or
@@ -30,6 +29,56 @@ On larger landscape screens, press **Esc** during play to inspect the three form
 in the menu. Use **← / →** to switch between them, drag to turn one and press **F**
 or tap it to see it move. The solo puzzle stays paused. In co-op, use the colour of
 the scarf and the ring at each traveller’s feet to tell players apart.
+
+## The Bell Roads
+
+After each dimension’s last puzzle, the journey opens into three connected stages.
+Select **Chapter select** to enter any one directly. **Continue story only** moves
+straight to the next dimension. The **Times** panel measures the original chamber
+puzzles. It shares a slot with the higher view. **Tab** shows or closes Times and
+**V** switches to the view.
+
+In the eleven exploration worlds, search for four lights, ferry three passengers
+home, then follow a five-light procession. The white gate opens after each mission.
+Your first light leaves a violet waypoint at the same compass point on the later
+islands. Press **E** to travel there, even with a passenger.
+
+Use **WASD** or the arrows to move, **Space** for the local power, **V** to see the
+whole route, **H** for a path from wherever you stand, **Backspace** to undo and
+**R** twice to return to the start. Recall keeps deliveries and puts an undelivered
+passenger back on its island. Touch controls appear on phones. Continue restores
+your position or the start of the current combat wave. An unfinished road is also
+marked in chapter select.
+
+### Temple combat in 3D
+
+Choose **Temple combat** on the title screen or any fight on the 3D chapter page.
+Fight five waves in the Court of Ash, defend the Last Lamp through five more, then
+face the Hollow King and his guard. Red circles show where a hit will land.
+Dodge across the lancers’ parallel lines and close in on archers between volleys.
+
+- Hold **Space** for a three-hit combo. Ajita’s shadow strikes on the opposite side
+  of the arena. Catch a foe in both attacks for bonus damage.
+- Use **Shift** to dodge. **F** casts a spell. Choose a spell before the battle or
+  press **Q** to switch during it. All spells share a ten-second cooldown.
+- Twin Suns is available from the start. Clear a road to earn its dimension’s spell.
+  In co-op the team can split up to find lights. The host leads transitions, and
+  fallen allies return at the next wave.
+
+| Dimension | Power on the road | Spell in the temple |
+| --- | --- | --- |
+| 0D | Ring in place to match the next bridge’s note | First Sound knocks enemies back |
+| 1D | Jump down a strand at a blue knot, or up with **Q** | Silk Snare interrupts attacks |
+| 2D | Open paper wings and move across a missing tile | Paper Blades hits every enemy |
+| 3D | Strike together with your reflected self | Twin Suns deals damage at both positions |
+| 4D | Shift W to cross bridges in three slices | Out of Reach prevents damage |
+| 5D | Place an echo to support bridges along both axes | Borrowed Time heals and clears shots |
+| 6D | Swap with the twin who collects blue lights | Second Life draws fire with a decoy |
+| 7D | Fold across the map horizontally or vertically with **Q** | River Bend pulls foes together |
+| 8D | Turn up to three steps over water into stone | Iron Skin absorbs four hits |
+| 9D | Arm the brake to stop a fall at a junction | Heavy Sky slows foes and shots |
+| 10D | Shrink to wrap around the world, grow to cross rose petals | Lotus Bloom heals you and the lamp |
+| 11D | Fold east to west and leave echoes with **Q** | Return to Zero collapses ordinary foes |
 
 ## Letters from home
 

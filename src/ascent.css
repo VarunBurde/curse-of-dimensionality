@@ -480,3 +480,24 @@ body.calm :is(.front-stage,.front-nav button) { animation: none; transition: non
 @media (min-height:591px) and (min-width:881px) and (orientation:landscape) {
   .pause-sheet { width:min(39vw,510px); }
 }
+
+/* Keep the active readout in flow below the last row of controls, even on narrow screens. */
+#hud .hud-tools {
+  position: absolute; top: 3.5vh; right: 2.7vw; width: min(66vw, 980px);
+  display: flex; flex-direction: column; align-items: end; gap: 12px;
+  max-height: 82dvh; pointer-events: none;
+}
+#hud .hud-tools .hud-top-right { position: static; max-width: 100%; }
+#hud .hud-tools :is(.cartesian-panel, .splits-panel) { position: static; margin: 0; }
+#hud .hud-tools [aria-expanded=true] { color: var(--gold); border-color: var(--gold-line); }
+#hud .splits-panel {
+  width: min(285px,100%); overflow: auto; pointer-events: auto; background: #030d1aee;
+  border: 1px solid var(--gold-line); border-radius: 4px; color: var(--ivory);
+}
+#hud .splits-header { color: var(--gold); font: 600 12px var(--ui); }
+#hud .split-row { gap: 12px; line-height: 1.6; }
+#close-splits { border: 0; background: none; font: 22px var(--ui); color: inherit; cursor: pointer; }
+@media (max-width: 940px), (max-height: 560px) {
+  #hud .hud-tools { top: 8px; right: 8px; width: 55vw; gap: 6px; }
+  #hud .cartesian-panel { transform: scale(.62); transform-origin: top right; }
+}
