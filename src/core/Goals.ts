@@ -34,7 +34,7 @@ export const YOU_ARE: string[] = [
 export const GOALS: Goal[][] = [
   // 0D
   [
-    { goal: 'Find out what a point can do.', how: 'Try to move every way: W, A, S and D. Then find the one thing that still changes: press SPACE 3 times.' },
+    { goal: 'Can you move a shadow in 0D?', how: 'Steer the worm with A and D. Try W and S too. Then press SPACE three times to pulse.' },
     { goal: 'Find which way the tide leans.', how: 'Hold A when the light turns blue (cold). Hold D when it turns gold (warm). Fill both bars.' },
     { goal: 'Answer Nārada’s rhythm (3 rounds).', how: 'Listen while the ring flashes gold. When it turns green, tap SPACE with the same rhythm: the same gaps between the beats.' },
     { goal: 'Make your note match Nārada’s (2 times).', how: 'Two notes that are nearly the same wobble: wah-wah-wah. Hold A to slide your note lower, D to slide it higher. When the wobble stops and the ring turns green, hold still.' },
@@ -43,7 +43,7 @@ export const GOALS: Goal[][] = [
   ],
   // 1D
   [
-    { goal: 'Swim past the golden wall.', how: 'The wall is a slice of a disk passing by. Wait until it shrinks away, then swim through (A / D).' },
+    { goal: 'Swim past the golden wall.', how: 'W / S moves the flatworm above you. A / D moves both of you. Wait for the golden slice to disappear, then swim right.' },
     { goal: 'Hide inside the hollow ring, then get out the other side.', how: 'Slip in when its left wall opens, wait while the red bead passes, and leave when the right wall opens.' },
     { goal: 'Name the 3 flat shapes passing through your line.', how: 'Watch the golden slice: a square pops in and out, a circle swells smoothly, a triangle shrinks steadily. Swim under the matching outline (A / D) and press SPACE.' },
     { goal: 'Swim through the dark to the green beacon.', how: 'The doors are invisible now. Watch the sonar strip at the bottom: a grey echo just ahead means a door is shut. When that echo vanishes, swim (D) through. Three doors.' },
@@ -52,7 +52,7 @@ export const GOALS: Goal[][] = [
   ],
   // 2D: the storybook
   [
-    { goal: 'Guess which 3D toy is visiting your page (3 visitors).', how: 'Watch the golden slice grow and shrink, then stand on the picture of the toy it is.' },
+    { goal: 'Guess which 3D toy is visiting your page (3 visitors).', how: 'Q / E raises or lowers Ajita. Watch the golden slice of the visiting toy. Move onto the matching picture with WASD.' },
     { goal: 'Cross the gap to the green hexagon.', how: 'The donut above can make a bridge. Hold Q or E until its two circles join, then slither across.' },
     { goal: 'Open all three doors and reach the green hexagon.', how: 'Turn each toy (Q / E) until its shadow matches the shape drawn on its door. Together: each of you turns the toy over your own coloured door.' },
     { goal: 'Find the Priest: the citizen with the most sides.', how: 'From above it is all fog. Slither round each citizen and watch your eye strip: every change in shading is a corner. Press SPACE beside the one with the most sides.' },
@@ -65,7 +65,7 @@ export const GOALS: Goal[][] = [
   ],
   // 3D: the temple
   [
-    { goal: 'Lift the ring out of Flatland and put it in the socket.', how: 'Walk over the golden ring under the glass floor, press SPACE to lift it, carry it over the little wall, SPACE at the green socket.' },
+    { goal: 'Move the ring with your 2D shadow.', how: 'Stay on the star. Hold Q to aim the flatworm at the ring. SPACE lifts it over the wall. Hold E to reach the green socket, then SPACE to drop it.' },
     { goal: 'Push the magic block through all three holes.', how: 'Pick it up with SPACE and carry it to the wall. Q / E turns it to show its circle, square or triangle side (watch its shadow on the wall). Stand at the matching hole and press SPACE to push it through.' },
     { goal: 'Bring Rāma’s ring to the high altar.', how: 'Press Z to become tiny, walk through the mouse door and pick up the ring (SPACE). Walk out, press Z again, then X to become a giant and put the ring on the tall altar (SPACE).' },
     { goal: 'Find the hidden picture.', how: 'There are three pairs of golden footprints. Stand on one (you will look through your own eyes) and turn slowly with ← → or by dragging. Only one spot makes the pieces join into a picture. Then hold still!' },
@@ -77,7 +77,7 @@ export const GOALS: Goal[][] = [
   ],
   // 4D
   [
-    { goal: 'Carry the glowing core to the pink ring.', how: 'SPACE picks up the core. Halfway across, slide along W (Q / E) so the next bridge appears under you. F blinks you ahead.' },
+    { goal: 'Carry the glowing core to the pink ring.', how: 'SPACE picks up the core. At the middle, use Q / E to slide through W. Watch the human below change size as the next bridge appears.' },
     { goal: 'Trap the core so it can’t escape along W.', how: 'A box only has walls in 3D. Slide to W −1.5 (Q) and press SPACE, then to W +1.5 (E) and press SPACE.' },
     { goal: 'Take the golden key out of a sealed chest without opening it.', how: 'At W = 0 the chests are solid. Slide along W (Q / E) until you can see inside them, stand at the chest with the key and press SPACE to reach in. Put the key on the glowing pedestal (SPACE).' },
     { goal: 'Untie the knotted thread without cutting it.', how: 'Stand in the pink ring under the knot. Slide along W with E until the rope glows pink, then press SPACE: one strand slips past the other along W.' },

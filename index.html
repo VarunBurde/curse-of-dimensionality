@@ -21,28 +21,33 @@
       <!-- Title Overlay -->
       <div id="title-screen" class="overlay visible">
         <div class="title-card">
-          <div class="dimension-badge">0D &longrightarrow; 11D &longrightarrow; 0D</div>
-          <h1 class="game-title">CURSE OF DIMENSIONALITY</h1>
-          <div class="game-subtitle">AJITA · THE SPARK THAT FORGOT</div>
-          <p id="title-tagline" class="game-tagline"></p>
-          <div class="title-how">
-            <span><b>1</b> In every dimension you become someone who lives there.</span>
-            <span><b>2</b> A Watcher from one dimension up gives you a gift.</span>
-            <span><b>3</b> Solve its puzzles to break out into the next. From 5D on you stay human and gain a new power each world.</span>
+          <div class="title-stage">
+            <div class="title-copy">
+              <div class="game-subtitle">AJITA · THE SPARK THAT FORGOT</div>
+              <h1 class="game-title"><span>CURSE OF</span> DIMENSIONALITY</h1>
+              <p id="title-tagline" class="game-tagline"></p>
+              <div class="title-actions">
+                <button id="btn-begin" class="btn-primary">BEGIN THE JOURNEY</button>
+                <button id="btn-continue" class="btn-ghost hidden">CONTINUE</button>
+                <button id="btn-earth" class="btn-ghost hidden">WALK ON EARTH</button>
+                <button id="btn-coop" class="btn-ghost btn-coop">PLAY TOGETHER</button>
+              </div>
+              <div class="title-utility">
+                <button id="btn-trials" class="trial-link">✦ Shadow trials <span id="title-trial-count"></span></button>
+                <button id="btn-chapters-title" class="btn-link">Dimension select</button>
+                <button id="btn-settings-title" class="btn-link">Settings</button>
+              </div>
+            </div>
+            <figure class="title-shadow">
+              <canvas id="title-chain" width="540" height="536" aria-label="Ajita casts a flat shadow, then a line, then a point. Drag or use the left and right arrow keys to turn the body."></canvas>
+              <figcaption>↔ &nbsp; Drag or use the arrow keys to turn Ajita</figcaption>
+            </figure>
           </div>
-          <div class="title-actions">
-            <button id="btn-begin" class="btn-primary">BEGIN THE JOURNEY</button>
-            <button id="btn-continue" class="btn-ghost hidden">CONTINUE</button>
-            <button id="btn-earth" class="btn-ghost hidden">WALK ON EARTH</button>
-            <button id="btn-chapters-title" class="btn-ghost">DIMENSION SELECT</button>
-            <button id="btn-coop" class="btn-ghost btn-coop">PLAY TOGETHER · UP TO 3 PLAYERS</button>
-          </div>
+          <div class="title-rule">ENTER ANY DIMENSION</div>
           <div id="title-ladder" class="title-ladder" aria-label="The twelve dimensions"></div>
-          <button id="btn-settings-title" class="btn-link">⚙ Settings: bigger text · calm visuals · read aloud</button>
           <div class="title-meta">
-            <span id="title-meta-counts">12 Dimensions · 81 Puzzles · 120 Siddhis · 1 Island · 12 Villagers · a secret 12D</span>
-            <span>·</span>
-            <span>About two hours of discovery · Play alone or with up to 3 friends</span>
+            <span id="title-meta-counts"></span>
+            <span>1–3 players · About two hours</span>
           </div>
           <details class="title-credits">
             <summary>CREDITS · 3D SCANS OF SACRED SCULPTURE</summary>
@@ -82,6 +87,8 @@
               <div id="hud-goal-how" class="goal-how"></div>
             </div>
           </div>
+          <div id="job-chip" class="job-chip hidden"></div>
+          <div id="coop-chip" class="coop-chip hidden"></div>
           <div id="hud-metric-bar" class="metric-readout"></div>
         </div>
 
@@ -134,9 +141,7 @@
           <div id="cartesian-caption" class="cartesian-caption"></div>
         </aside>
 
-        <!-- Co-op: who is playing with you -->
-        <div id="coop-chip" class="coop-chip hidden"></div>
-        <div id="job-chip" class="job-chip hidden"></div>
+        <!-- Co-op quick messages -->
         <div id="emote-bar" class="emote-bar hidden" title="Quick messages for your friends (keys 1–4)">
           <button data-emote="0"><kbd>1</kbd> 👋<span class="em-t"> Hi!</span></button>
           <button data-emote="1"><kbd>2</kbd> 👉<span class="em-t"> Over here!</span></button>
@@ -234,15 +239,23 @@
       <div id="coop-modal" class="overlay hidden">
         <div class="title-card coop-card">
           <div class="dimension-badge">PLAY TOGETHER · UP TO 3 PLAYERS</div>
-          <h2 class="cc-title">CO-OP</h2>
+          <h2 class="cc-title">Co-op</h2>
           <label class="coop-label">YOUR NAME
             <input id="coop-name" maxlength="16" autocomplete="nickname" />
           </label>
+          <!-- Opened from an invite link: joining is the only big button (creating a room here would
+               put the friend in a room of their own, and nobody would ever find anybody) -->
+          <div id="coop-invite" class="coop-section hidden">
+            <div class="coop-code-label">YOU'RE INVITED TO ROOM</div>
+            <div id="coop-invite-code" class="coop-code-big"></div>
+            <button id="btn-coop-join-invite" class="btn-primary">JOIN YOUR FRIEND</button>
+            <button id="btn-coop-own-room" class="btn-link">or make your own room instead</button>
+          </div>
           <div id="coop-start" class="coop-section">
             <button id="btn-coop-host" class="btn-primary">CREATE A ROOM</button>
             <div class="coop-or">or join a friend's room</div>
             <div class="coop-row">
-              <input id="coop-code" placeholder="ROOM CODE, e.g. LOTUS-4821" autocomplete="off" />
+              <input id="coop-code" placeholder="Room code or invite link" aria-label="Room code or invite link" autocomplete="off" autocapitalize="characters" spellcheck="false" />
               <button id="btn-coop-join" class="btn-ghost">JOIN</button>
             </div>
           </div>
@@ -250,17 +263,17 @@
             <div class="coop-code-label">ROOM CODE</div>
             <div id="coop-room-code" class="coop-code-big"></div>
             <div class="coop-row">
-              <input id="coop-link" readonly />
+              <input id="coop-link" aria-label="Invite link" readonly />
               <button id="btn-coop-copy" class="btn-ghost">COPY INVITE LINK</button>
             </div>
             <a id="coop-whatsapp" class="coop-share" target="_blank" rel="noopener noreferrer">Share the invite on WhatsApp</a>
             <ul id="coop-players" class="coop-players"></ul>
-            <div id="coop-status" class="coop-status"></div>
             <div class="title-actions">
               <button id="btn-coop-begin" class="btn-primary">START THE JOURNEY</button>
               <button id="btn-coop-leave" class="btn-ghost">LEAVE ROOM</button>
             </div>
           </div>
+          <div id="coop-status" class="coop-status" role="status"></div>
           <button id="btn-coop-close" class="hud-btn coop-close">ESC · CLOSE</button>
         </div>
       </div>

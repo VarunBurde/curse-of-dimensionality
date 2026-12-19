@@ -34,6 +34,35 @@ describe('SharedWorld (one world for every player)', () => {
     expect(mergeForward([1, 0, 0] as SharedValue, [0, 0, 1] as SharedValue)).toEqual([1, 0, 1]);
   });
 
+  it('drops a queued dial position when a newer value wins before the next send', () => {
+    const a = world({ dial: 'any' });
+    a.state.dial = 1;
+    a.w.collectLocal(false, 1000);
+    a.state.dial = 2;
+    expect(a.w.collectLocal(false, 1010)).toBeNull();
+    a.w.applyRemote({ dial: 3 }, true, false, 1020, { dial: 4 });
+    expect(a.state.dial).toBe(3);
+    expect(a.w.collectLocal(false, 1100)).toBeNull();
+  });
+
+  it('keeps a local light when a host snapshot lands between the click and the next frame', () => {
+    const a = world({ bLight: 'max' });
+    a.state.bLight = true;
+    a.w.applyRemote({ bLight: false }, true, false, 1000);
+    expect(a.w.collectLocal(false, 1010)).toEqual({ bLight: true });
+    expect(a.w.collectLocal(false, 1100)).toBeNull();
+  });
+
+  it('sends both players’ contributions if an array grows during rate limiting', () => {
+    const a = world({ flags: 'max' });
+    a.state.flags = [true, false, false];
+    a.w.collectLocal(false, 1000);
+    a.state.flags = [true, true, false];
+    expect(a.w.collectLocal(false, 1010)).toBeNull();
+    a.w.applyRemote({ flags: [true, false, true] }, false, false, 1020);
+    expect(a.w.collectLocal(false, 1100)).toEqual({ flags: [true, true, true] });
+  });
+
   it("only the host's copy of self-moving things counts", () => {
     const guest = world({ sweeperX: 'host' });
     guest.w.applyRemote({ sweeperX: 4 }, false, false, 0); // from another guest: ignored

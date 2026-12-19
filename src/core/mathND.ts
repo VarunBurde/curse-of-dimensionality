@@ -172,9 +172,12 @@ export function rotate4D(v: Vec4, plane: Plane4D, angle: number): Vec4 {
 /**
  * Perspective projection from 4D (XYZW) into 3D (XYZ) for wireframe hyper-shadows.
  */
+export function perspectiveScale4D(w: number, cameraW = 3.4): number {
+  return cameraW / Math.max(0.35, cameraW - w);
+}
+
 export function project4DTo3D(v: Vec4, cameraW = 3.4): Vec3 {
-  const denom = Math.max(0.35, cameraW - v.w);
-  const scale = cameraW / denom;
+  const scale = perspectiveScale4D(v.w, cameraW);
   return {
     x: v.x * scale,
     y: v.y * scale,

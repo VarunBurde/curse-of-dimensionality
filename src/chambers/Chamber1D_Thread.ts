@@ -15,6 +15,8 @@ const SONAR_RANGE = 16;
 const PING_INTERVAL = 0.9;
 const BODY_HALF = 0.36;
 import { slice2DWithLine } from '../core/mathND';
+import { ProjectionBeam } from '../entities/ProjectionBeam';
+import { PaperPal } from '../entities/FriendlyCreatures';
 import { Bacterium1D } from '../entities/DimensionalBeings';
 import { createEnergySliceMaterial } from '../shaders/organismShaders';
 
@@ -32,6 +34,14 @@ export class Chamber1D_Thread implements ChamberController {
 
   // Bioluminescent 1D Bacterium-Worm Hero!
   private bacterium!: Bacterium1D;
+  private page = new THREE.Group();
+  private flat = new PaperPal(0.87, -7.5, -2.8);
+  private beam = new ProjectionBeam();
+  private source = new THREE.Vector3();
+  private pageY = 2.8;
+  private framedWidth = 0;
+  private framedAspect = 0;
+  private framedHud = 0;
   private goalGroup!: THREE.Group;
 
   // 1D Cross-section segment bars (rendered strictly along y = 0!)
@@ -127,8 +137,13 @@ export class Chamber1D_Thread implements ChamberController {
     this.shapeClock = 0;
     this.shapeReveal = 0;
 
-    ctx.camera.position.set(0, 0.55, 13.0);
-    ctx.camera.lookAt(0, 0, 0);
+    this.framedWidth = 0;
+    this.frameThread();
+    this.pageY = 2.8;
+    this.page.rotation.x = Math.PI / 2;
+    this.page.add(this.flat.group);
+    this.root.add(this.page, this.beam.group);
+    this.root.add(new THREE.HemisphereLight(0xffffff, 0xffeed5, 1.25));
 
     // Rich dark-field microscopy / cosmic bioluminescence lighting
     this.root.add(new THREE.AmbientLight(0x8aa8ff, 0.65));
@@ -502,8 +517,10 @@ export class Chamber1D_Thread implements ChamberController {
   }
 
   resetCurrentLock(): void {
+    this.framedWidth = 0;
     this.playerX = -7.5;
     this.prevPlayerX = -7.5;
+    this.pageY = 2.8;
     this.placeForLock(this.lockIndex);
     this.sweeperX = 8.8;
     this.sweeperDir = -1;
@@ -586,6 +603,23 @@ export class Chamber1D_Thread implements ChamberController {
     listen(this.echoes.behind, 'behind');
   }
 
+  /** Frame the entire playable wire to the right of the goal and narration.
+   * In portrait the compact HUD sits above it instead. */
+  private frameThread(): void {
+    const camera = this.ctx.camera;
+    const width = window.innerWidth;
+    const hud = width > 760 ? Math.min(width * 0.4, document.body.classList.contains('large-text') ? 450 : 390) : 0;
+    if (this.framedWidth === width && this.framedAspect === camera.aspect && this.framedHud === hud) return;
+    this.framedWidth = width;
+    this.framedAspect = camera.aspect;
+    this.framedHud = hud;
+    const span = 22.5 * width / (width - hud);
+    const x = -(span - 22.5) / 2;
+    const z = Math.max(12.9, span / (2 * camera.aspect * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
+    camera.position.set(x, 0, z);
+    camera.lookAt(x, 0, 0);
+  }
+
   getFocusPoint(): THREE.Vector3 {
     return new THREE.Vector3(this.playerX, 0, 0);
   }
@@ -593,9 +627,10 @@ export class Chamber1D_Thread implements ChamberController {
   getSenseView(): SonarView {
     return {
       kind: 'sonar',
-      title: 'WHAT THE 1D CREATURE SENSES · SONAR',
-      caption:
-        'On a line there is no picture to see, only ahead and behind. It pings and listens: nearer things echo sooner and louder, and nothing can be heard past a solid wall.',
+      title: this.lockIndex === 0 ? 'YOUR 1D SHADOW · SONAR' : 'WHAT THE 1D CREATURE SENSES · SONAR',
+      caption: this.lockIndex === 0
+        ? 'Move the flatworm up or down with W or S. Its shadow stays put. Move along the wire with A or D and both swim together.'
+        : 'On a line there is only ahead and behind. Near things echo sooner and louder. Nothing can be heard past a solid wall.',
       watcherLabel: 'ANANTA’S VIEW, FROM 2D',
       ahead: this.echoes.ahead,
       behind: this.echoes.behind,
@@ -656,7 +691,10 @@ export class Chamber1D_Thread implements ChamberController {
     this.ghostCrescentFillMat.opacity = fillAlpha;
     this.ghostCrescentWireMat.opacity = rimAlpha * 0.85;
 
+    const up = input.keys.has('KeyW') || input.keys.has('ArrowUp');
+    const down = input.keys.has('KeyS') || input.keys.has('ArrowDown');
     if (this.lockIndex === 0) {
+      this.pageY = THREE.MathUtils.clamp(this.pageY + (Number(up) - Number(down)) * dt * 3.8, 1.2, 4.7);
       // Lock 1: 2D Oscillating Disk slicing y = 0 at x = 0
       this.sweeperGroup.visible = false;
       this.prismBlockGroup.visible = false;
@@ -687,7 +725,7 @@ export class Chamber1D_Thread implements ChamberController {
       ];
 
       const width = slice.solids[0] ? slice.solids[0].max - slice.solids[0].min : 0;
-      metricText = `1D BACTERIUM X: ${this.playerX.toFixed(2)}\nSLICE WIDTH AT X=0: ${width.toFixed(2)} (READ THE CURVATURE)`;
+      metricText = `2D  (${this.playerX.toFixed(1)}, ${this.pageY.toFixed(1)})  →  1D  ${this.playerX.toFixed(1)}\nWALL WIDTH  ${width.toFixed(2)}`;
       centerPrompt = width < 0.05 ? 'SLICE CLEARED · SWIM EAST TO THE BEACON' : '';
 
       if (Math.abs(this.playerX - 7.8) < 0.75) {
@@ -1040,8 +1078,20 @@ export class Chamber1D_Thread implements ChamberController {
       this.bacterium.group.rotation.z = Math.atan(slope);
     }
 
+    if (this.breakoutTimer <= 0) this.frameThread();
+    this.page.visible = this.beam.group.visible = this.lockIndex === 0;
+    if (this.page.visible) {
+      // Only x survives when we cast the flatworm onto the thread.
+      this.flat.update(dt, elapsed, this.playerX, -this.pageY, 0.08);
+      this.source.set(this.playerX, this.pageY, 0.08);
+      this.beam.update(this.source, this.bacterium.group.position, elapsed, 0.49, 0.49, up || down);
+    }
+
     return {
       lockIndex: this.lockIndex,
+      controlsOverride: this.lockIndex === 0
+        ? '<strong>A / D</strong> Swim left / right · <strong>W / S</strong> 2D up / down' + (this.teamSize > 1 ? ' · <strong>Q / E</strong> Lift disk' : '')
+        : undefined,
       metricText,
       centerPrompt,
       strainLevel: strain,
@@ -1104,6 +1154,7 @@ export class Chamber1D_Thread implements ChamberController {
   }
 
   dispose(): void {
+    this.flat.dispose();
     this.ctx.scene.remove(this.root);
     this.root.traverse((obj) => {
       if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();

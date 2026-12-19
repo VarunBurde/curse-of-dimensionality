@@ -480,9 +480,9 @@ export class Human3DAvatar {
 
   private walkPhase = 0;
 
-  constructor(scale = 1.0, rimHex = 0x6ee7b7) {
+  constructor(scale = 1.0, rimHex = 0x6ee7b7, baseHex = 0x13222b) {
     this.group.scale.setScalar(scale);
-    this.auraMat = createHumanAuraMaterial(0x13222b, rimHex, 0.92);
+    this.auraMat = createHumanAuraMaterial(baseHex, rimHex, 0.92);
 
     // ---- Head & Luminous Visor Eyes ----
     this.headGroup.position.set(0, 1.72, 0);

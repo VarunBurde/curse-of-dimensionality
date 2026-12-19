@@ -15,6 +15,8 @@ import {
   slice3DSphereWithPlane,
 } from '../core/mathND';
 import { createBlueprintFloorMaterial } from '../shaders/blueprintShaders';
+import { ProjectionBeam } from '../entities/ProjectionBeam';
+import { Human3DAvatar } from '../entities/DimensionalBeings';
 import { PaperPal } from '../entities/FriendlyCreatures';
 import {
   createBeachBall,
@@ -75,6 +77,9 @@ export class Chamber2D_Flatland implements ChamberController {
   // Articulated Bioluminescent 2D Planarian Flatworm Hero!
   /** The one-eyed paper creature you play (same interface the old flatworm had). */
   private flatworm!: PaperPal;
+  private higherSelf = new Human3DAvatar(1.42, 0x34f4d5, 0x326677);
+  private beam = new ProjectionBeam(0x0b7884);
+  private hoverHeight = 2.8;
   private studio!: DeskStudio;
   /** The paper world: whole sheet, or (Lock I) two halves with a cut between them. */
   private paperWhole!: THREE.Mesh;
@@ -205,7 +210,7 @@ export class Chamber2D_Flatland implements ChamberController {
 
     // ---- Articulated Bioluminescent 2D Planarian Flatworm Hero ----
     this.flatworm = new PaperPal(1.55, this.playerPos.x, this.playerPos.y);
-    this.root.add(this.flatworm.group);
+    this.root.add(this.flatworm.group, this.higherSelf.group, this.beam.group);
 
     // Soft floating bioluminescent blueprint motes just above the plane
     const motePts: number[] = [];
@@ -607,6 +612,7 @@ export class Chamber2D_Flatland implements ChamberController {
     }
     if (page === 'sphere') this.latchProgress = 0;
     this.playerPos.set(start[0], start[1]);
+    this.higherSelf.group.rotation.y = Math.PI + 0.3;
     this.flatworm.resetPosition(start[0], start[1], 0);
     this.hopping = false;
     this.setActiveLockVisibility();
@@ -727,6 +733,7 @@ export class Chamber2D_Flatland implements ChamberController {
 
   resetCurrentLock(): void {
     if (this.trial) {
+      this.hoverHeight = 2.8;
       this.showPage();
       this.ctx.audio.playPulse(210, 0.14);
       return;
@@ -773,6 +780,7 @@ export class Chamber2D_Flatland implements ChamberController {
     for (const toy of [this.torusHolo, this.archHolo, this.sphereHolo]) toy.setGlow(this.hintIntensity * 0.8);
     this.floorMat.uniforms.uVoidHalfX.value = this.page === 'torus' ? this.chasmHalfWidth : 0;
 
+    this.higherSelf.group.visible = this.beam.group.visible = false;
     // Turning to the next page: the world waits until the new sheet has landed
     if (this.updatePageTurn(dt) || this.shownPage !== this.lockIndex) {
       if (this.pageTurnT <= 0 && this.shownPage !== this.lockIndex) this.pageTurnT = 0.001;
@@ -801,7 +809,7 @@ export class Chamber2D_Flatland implements ChamberController {
     const qe =
       (input.keys.has('KeyE') ? 1 : 0) -
       (input.keys.has('KeyQ') ? 1 : 0) +
-      input.wheelDelta * 0.25;
+      (this.page === 'visit' && this.team.size > 1 ? 0 : input.wheelDelta * 0.25);
 
     let metricText = '';
     let centerPrompt = '';
@@ -816,6 +824,17 @@ export class Chamber2D_Flatland implements ChamberController {
       const step = trial.update(dt, elapsed, input, this.host);
       const hopY = this.hopping ? Math.sin(this.hopT * Math.PI) * 1.5 : 0;
       this.flatworm.update(dt, elapsed, this.playerPos.x, this.playerPos.y, 0.09 + hopY, this.hopping ? 0.25 : 0);
+      // The player on the sheet is the orthogonal projection of the
+      // higher body. The retina still sees only things *in* the paper.
+      if (this.page === 'visit') {
+        this.hoverHeight = THREE.MathUtils.clamp(this.hoverHeight + qe * dt * 2.7, 1.45, 4.4);
+        const body = this.higherSelf.group;
+        body.visible = this.beam.group.visible = true;
+        body.position.set(this.playerPos.x, this.hoverHeight, this.playerPos.y);
+        if (move.lengthSq()) body.rotation.y = -Math.PI / 2 - this.flatworm.getHeading();
+        this.higherSelf.update(dt, elapsed, move.length() > 0 ? 4.5 : 0);
+        this.beam.update(body.position, this.flatworm.group.position, elapsed, 0.4, 0.4, qe !== 0);
+      }
       this.updateEye();
       if (step.solved) {
         const next = PAGES[this.lockIndex + 1];
@@ -1108,10 +1127,11 @@ export class Chamber2D_Flatland implements ChamberController {
   private applyWatcherCamera(): void {
     const target = new THREE.Vector3(0, 0, 2.0);
     const cp = Math.cos(this.camPitch);
+    const distance = Math.max(this.camDist, 23.5 / this.ctx.camera.aspect);
     this.ctx.camera.position.set(
-      target.x + Math.sin(this.camYaw) * cp * this.camDist,
-      target.y + Math.sin(this.camPitch) * this.camDist,
-      target.z + Math.cos(this.camYaw) * cp * this.camDist
+      target.x + Math.sin(this.camYaw) * cp * distance,
+      target.y + Math.sin(this.camPitch) * distance,
+      target.z + Math.cos(this.camYaw) * cp * distance
     );
     this.ctx.camera.lookAt(target);
   }
@@ -1276,9 +1296,10 @@ export class Chamber2D_Flatland implements ChamberController {
   getSenseView(): EyeStripView {
     return {
       kind: 'strip',
-      title: 'WHAT THE FLATWORM SEES · ONE EYE',
-      caption:
-        'In a flat world one eye is enough, and its whole picture is a single line of colour. With one eye there is no true depth: only dimmer = farther. It never sees the 3D shape, only the slice cutting its world.',
+      title: this.page === 'visit' ? 'YOUR 2D SHADOW · ONE EYE' : 'WHAT THE FLATWORM SEES · ONE EYE',
+      caption: this.page === 'visit'
+        ? 'Q and E move Ajita up and down. The flatworm keeps the same place on the page. The toy is different. You see only the slice where it cuts the paper.'
+        : 'One eye sees a single line of colour. A dimmer colour means a more distant object. Only things that touch the page reach this eye.',
       watcherLabel: 'TRIVIKRAMA’S VIEW, FROM 3D · DRAG TO ORBIT',
       colors: this.eyeResult.colors,
       count: EYE_RAYS,
@@ -1306,6 +1327,9 @@ export class Chamber2D_Flatland implements ChamberController {
       // The Seer's H lights up the hidden shape on everyone's screen
       { key: 'hintIntensity', kind: 'max', get: () => this.hintIntensity, set: (v) => (this.hintIntensity = v as number) },
       { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      { key: 'hoverHeight', kind: 'any', get: () => this.hoverHeight, set: (v) => {
+        if (typeof v === 'number' && Number.isFinite(v)) this.hoverHeight = THREE.MathUtils.clamp(v, 1.45, 4.4);
+      } },
       { key: 'torusZ', kind: 'any', get: () => this.torusZ, set: (v) => (this.torusZ = v as number) },
       { key: 'archAngle', kind: 'any', get: () => this.archAngle, set: (v) => (this.archAngle = v as number) },
       { key: 'keyExtracted', kind: 'max', get: () => this.keyExtracted, set: (v) => (this.keyExtracted = v as boolean) },
@@ -1314,6 +1338,7 @@ export class Chamber2D_Flatland implements ChamberController {
   }
 
   dispose(): void {
+    this.flatworm.dispose();
     this.studio.dispose();
     this.ctx.scene.remove(this.root);
     this.root.traverse((obj) => {

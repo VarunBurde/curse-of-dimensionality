@@ -34,7 +34,7 @@ const JOBS: [Job, Job, Job][] = [
   ],
   // 3D
   [
-    { title: "HANUMĀN'S HAND", what: 'Q/E turns things: the magic block, the crystal through W, the tesseract.', keys: ['KeyQ', 'KeyE'] },
+    { title: "HANUMĀN'S HAND", what: 'Q/E aims the light for the carrier, then turns the magic block, crystal and tesseract.', keys: ['KeyQ', 'KeyE'] },
     { title: 'CARRIER', what: 'SPACE picks up and places: the rings, the block, the crystal, the lamps.', keys: ['Space'] },
     { title: 'SEER', what: 'Press H to show everyone the hint.', keys: ['KeyH'] },
   ],

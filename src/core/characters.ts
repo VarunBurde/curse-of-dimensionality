@@ -94,7 +94,7 @@ export interface StageStory {
 export const HERO_NAME = 'AJITA';
 
 export const PROLOGUE =
-  'A spark smaller than a point hears a song. To remember who is hidden inside it, it must climb every dimension: a point, a line, a page, a human body, and beyond, all the way to the ocean of universes.';
+  'Your shadow lives on a page. Its shadow swims along a line. The line casts a single spark. Climb from 0D to 11D to discover whose shadow you are.';
 
 /** The ending, after 11D: the spark is back at 0D, and knows who was inside it all along. */
 export const EPILOGUE = {
@@ -102,7 +102,7 @@ export const EPILOGUE = {
   title: 'HE WAS WITHIN YOU',
   lines: [
     'aṇor aṇīyān mahato mahīyān: smaller than the smallest, greater than the greatest. (Kaṭha Upaniṣad 1.2.20)',
-    'You were a point, a line, a page, a person, and then a person who could hold time, choice, matter, law and whole universes. At the very top, you found the One who rests beneath all the worlds, and He was the same One who was inside you at the very bottom.',
+    'The worm, the flatworm, the human. Each cast a shadow into the world below. At the very top you found the One who rests beneath all the worlds. He was there in the smallest spark, too.',
     'Sources: Kaṭha Upaniṣad 1.2.20; Brahma Saṁhitā 5.48; Śrīmad Bhāgavatam.',
   ],
 };
@@ -151,7 +151,7 @@ export const STAGE_STORIES: StageStory[] = [
     },
     narada: {
       intro:
-        'Nārāyaṇa, Nārāyaṇa! A spark with no size, no road and no eyes. Don’t worry, little one, you still have ears. Listen to my string.',
+        'Nārāyaṇa, Nārāyaṇa! A worm swims a thousand miles and its little shadow goes nowhere. Can you hear my string, little spark?',
       locks: [
         'No forward, no back, no left, no right: a point is all “here”. And yet your note rose three times. A point cannot go anywhere, but it can change inside: that is all 0D is. Now feel which way the tide leans.',
         'Cold on one side, warm on the other. You, a point, have just discovered “sides”.',
@@ -207,7 +207,7 @@ export const STAGE_STORIES: StageStory[] = [
     },
     narada: {
       intro:
-        'A worm that only knows “ahead” and “behind”! I have met kings like that. Little one, your road is longer, and far more alive, than you think.',
+        'Remember the worm that swam above you? Wiggle your tail, little one. It’s yours!',
       locks: [
         'A wall appeared and vanished? It was never a wall, only a slice of something round passing through.',
         'You slipped inside the ring! It was hollow all along; you just couldn’t see around it.',
@@ -264,7 +264,7 @@ export const STAGE_STORIES: StageStory[] = [
     },
     narada: {
       intro:
-        'A flat little worm in a flat little world, with an eye like a ruler. Watch the circles, child. Circles are never just circles.',
+        'A whole page to swim in! Look up if you can, little worm. Who is walking just above your head?',
       locks: [
         'A ball, a block and a hat, and you knew each one from its slice alone! That is how every flat creature meets our world.',
         'The two islands became one bridge! Something round and upright slid through your floor; you only ever met its slices.',
@@ -322,9 +322,9 @@ export const STAGE_STORIES: StageStory[] = [
     },
     narada: {
       intro:
-        'Ah, a human! Tall enough to look down on a worm, small enough to be stuck in a box. Look up, friend. Someone is watching, and He is smiling.',
+        'There you are, Ajita! Look through the glass. I think you’ll recognise the little fellow at your feet.',
       locks: [
-        'You lifted the ring out of Flatland like a god. Now you know how the worm felt.',
+        'To the flatworm, the ring vanished and came back on the other side of a solid wall. All you did was lift it!',
         'One block, three shadows! From each side it shows a different face. A 3D thing is always more than what one side shows.',
         'Tiny as a mouse, tall as a tower, just like Hanumān slipping into Laṅkā! To a flatworm you would look like a circle that grows and shrinks.',
         'Only from one place does the jumble become a lotus. Your two eyes found the one view that makes it whole. Nārāyaṇa!',
@@ -778,7 +778,7 @@ export const STAGE_STORIES: StageStory[] = [
         'You walked across on a string, because it was never only a string! Make strings pull hard enough on each other and an eleventh dimension opens up: that was Witten’s great surprise in 1995, and its name is M-theory.',
         'Two worlds touched, and a new universe flashed into being! Some scientists think our own Big Bang began just like that.',
         'Wait… that rhythm. The song that woke the little spark at the very beginning… was YOU, all along, sending your light back down. And who taught it to you? Tārā.',
-        'A spark, a worm, a flatworm, a person… you remembered every one of them. The coil you walked on was the same endless Ananta you once swam along as a worm.',
+        'Every little shadow moved when you moved. Even that first spark was you, Ajita. You’ve been here all along.',
         'A ripe mango, from a universe where time runs fast! Mmm. In Brahmā’s world a song lasts an age; in that bubble, a summer lasts a minute.',
         'Smaller than the smallest, greater than the greatest. Go back to the beginning, little spark. This time you know who is inside.',
       ],

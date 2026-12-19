@@ -8,6 +8,7 @@ import { emblemSvg } from './emblems';
 import { youAre, goalFor } from '../core/Goals';
 import { DIMENSIONS } from '../core/DimensionGuide';
 import { POWERS } from '../core/Powers';
+import { TRIAL_COUNT } from '../core/trials/Library';
 import { STAGE_SIDDHI_COUNT } from '../core/StageSiddhis';
 
 export interface HUDCallbacks {
@@ -143,7 +144,7 @@ export class GameHUD {
     // The numbers on the title screen come from the game itself, so they never go stale
     const metaEl = document.getElementById('title-meta-counts');
     if (metaEl) {
-      metaEl.textContent = `${STAGE_CATALOG.length} Dimensions · ${STAGE_CATALOG.reduce((n, m) => n + m.lockTitles.length, 0)} Puzzles · ${STAGE_SIDDHI_COUNT} Siddhis · 1 Island · 12 Villagers · a secret 12D`;
+      metaEl.textContent = `${STAGE_CATALOG.length} Dimensions · ${STAGE_CATALOG.reduce((n, m) => n + m.lockTitles.length, 0)} Puzzles · ${TRIAL_COUNT} Shadow Trials · ${STAGE_SIDDHI_COUNT} Siddhis · 1 Island · 12 Villagers · a secret 12D`;
     }
     document.getElementById('complete-badge')!.textContent = EPILOGUE.badge;
     document.getElementById('complete-title')!.textContent = EPILOGUE.title;
@@ -246,7 +247,7 @@ export class GameHUD {
     for (const id of ['btn-earth', 'btn-earth-complete']) document.getElementById(id)?.classList.toggle('hidden', !on);
   }
 
-  /** Back to the title screen (the quiet first world is mounted behind it by the caller). */
+  /** Back to the title screen. */
   showTitleScreen(): void {
     this.titleScreen.classList.remove('hidden');
     this.splitsPanel.classList.add('hidden');

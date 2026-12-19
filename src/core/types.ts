@@ -293,11 +293,11 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#10B981',
     parSeconds: 365,
     casualMinutes: 25,
-    shortDesc: 'Explore Hanumān’s temple: lift the flatworm’s ring, turn one block into three shapes, go tiny and giant, find the hidden lotus, feel how weight outgrows strength, flip a crystal through W, W-Blink into sealed boxes, and raise the only five perfect solids.',
+    shortDesc: 'Explore Hanumān’s temple: steer your own shadow to lift a ring, turn one block into three shapes, go tiny and giant, find the hidden lotus, feel how weight outgrows strength, flip a crystal through W, W-Blink into sealed boxes, and raise the only five perfect solids.',
     poeticScript:
       'You tower like a god above a flat worm’s cage—yet six walls hold you. One who grows and shrinks at will is watching. Turn your hand through W, and leap after Him.',
     lockTitles: [
-      'LOCK I · HUMAN OVER FLATLAND (+Z LIFT)',
+      'LOCK I · THE WORM IN YOUR SHADOW',
       'LOCK II · ONE BLOCK, THREE HOLES',
       'LOCK III · RĀMA’S RING (TINY & GIANT)',
       'LOCK IV · THE HIDDEN PICTURE',

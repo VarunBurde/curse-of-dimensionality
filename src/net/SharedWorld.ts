@@ -82,10 +82,20 @@ export class SharedWorld {
         }
       }
       const current = field.get();
-      const next = field.kind === 'max' || field.kind === 'lock' ? mergeForward(current, remote) : remote;
-      const encoded = encodeShared(next);
-      if (encoded !== encodeShared(current)) field.set(next);
-      this.known.set(key, encodeShared(field.get()));
+      const forwardOnly = field.kind === 'max' || field.kind === 'lock';
+      const next = forwardOnly ? mergeForward(current, remote) : remote;
+      const before = encodeShared(current);
+      if (encodeShared(next) !== before) field.set(next);
+      const after = encodeShared(field.get());
+      // Input can arrive between frames, or while a change is queued under
+      // the send limit. Preserve our contribution to a combined set of flags.
+      // A superseded dial value must never be sent with the newer version.
+      if (forwardOnly && (key in this.pending || before !== this.known.get(key)) && after !== encodeShared(remote)) {
+        this.pending[key] = JSON.parse(after) as SharedValue;
+      } else {
+        delete this.pending[key];
+      }
+      this.known.set(key, after);
     }
   }
 

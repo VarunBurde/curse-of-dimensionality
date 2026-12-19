@@ -175,6 +175,7 @@ export class PaperPal {
   readonly group = new THREE.Group();
   private body = new THREE.Group();
   private heading = 0;
+  private texture: THREE.CanvasTexture;
   private prev = new THREE.Vector2();
   private wobble = 0;
 
@@ -194,6 +195,7 @@ export class PaperPal {
     geo.rotateX(-Math.PI / 2);
 
     const { texture, bounds } = paperPalTexture();
+    this.texture = texture;
     const size = bounds.getSize(new THREE.Vector2());
     texture.repeat.set(1 / size.x, 1 / size.y);
     texture.offset.set(-bounds.min.x / size.x, -bounds.min.y / size.y);
@@ -233,6 +235,11 @@ export class PaperPal {
     this.group.rotation.set(lift * 0.9, -this.heading + Math.sin(this.wobble) * 0.12 * Math.min(1, speed / 3), 0, 'YXZ');
     const squash = 1 + Math.sin(this.wobble * 2) * 0.04 * Math.min(1, speed / 3);
     this.body.children[0].scale.set(squash, 1, 2 - squash);
+  }
+
+  /** Geometry and materials are disposed by the enclosing scene. */
+  dispose(): void {
+    this.texture.dispose();
   }
 
   getHeading(): number {

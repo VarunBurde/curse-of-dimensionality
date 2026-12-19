@@ -1,8 +1,7 @@
-import { STAGE_CATALOG } from '../core/types';
+import { InputState, PowerId, STAGE_CATALOG } from '../core/types';
 import { getStageStory } from '../core/characters';
 import { DIMENSIONS, dimensionInfo } from '../core/DimensionGuide';
 import { POWERS } from '../core/Powers';
-import { PowerId } from '../core/types';
 import { emblemSvg } from './emblems';
 import { NarrationEntry } from './NarrationBar';
 import { goalFor, youAre } from '../core/Goals';
@@ -12,8 +11,9 @@ import { getBrowserStorage } from '../core/ProgressStore';
 import { SenseDiagram, senseCaption } from './SenseDiagram';
 import { KAKUDMI_LINES, RHYTHM_WORDS, TARA_SOURCES, TIME_SCIENCE, loopRevealed, taraAt, taraChoice, taraExtraYears } from '../core/TaraStory';
 import { drawTaraScene } from './TaraArt';
+import { ShadowChain } from './ShadowChain';
 
-type Tab = 'world' | 'ladder' | 'you' | 'watcher' | 'tara' | 'story';
+type Tab = 'world' | 'ladder' | 'you' | 'watcher' | 'tara' | 'story' | 'shadows';
 
 const TABS: [Tab, string][] = [
   ['world', 'THIS DIMENSION'],
@@ -22,6 +22,7 @@ const TABS: [Tab, string][] = [
   ['watcher', 'THE WATCHER'],
   ['tara', 'TĀRĀ'],
   ['story', 'THE STORY SO FAR'],
+  ['shadows', 'YOUR SHADOWS'],
 ];
 
 export interface StoryBookSource {
@@ -42,6 +43,7 @@ export class StoryBook {
   private body: HTMLElement;
   private tabsEl: HTMLElement;
   private tab: Tab = 'world';
+  private chain: ShadowChain | null = null;
   private diagram: SenseDiagram | null = null;
 
   constructor(private src: StoryBookSource) {
@@ -89,6 +91,7 @@ export class StoryBook {
 
   close(): void {
     this.root.classList.add('hidden');
+    this.chain = null;
     this.diagram?.stop();
     this.diagram = null;
   }
@@ -98,7 +101,11 @@ export class StoryBook {
     else this.open();
   }
 
-  /** Number keys 1–6 switch tabs while open. */
+  updateShadow(time: number, dt: number, input: InputState, calm: boolean): void {
+    this.chain?.render(time, dt, input, calm);
+  }
+
+  /** Number keys 1–7 switch tabs. Arrows turn the figure on the shadows page. */
   handleKeys(justPressed: Set<string>): void {
     TABS.forEach(([id], i) => {
       if (justPressed.has(`Digit${i + 1}`)) {
@@ -106,7 +113,7 @@ export class StoryBook {
         this.render();
       }
     });
-    if (justPressed.has('ArrowRight') || justPressed.has('ArrowLeft')) {
+    if (!this.chain && (justPressed.has('ArrowRight') || justPressed.has('ArrowLeft'))) {
       const i = TABS.findIndex(([id]) => id === this.tab);
       const step = justPressed.has('ArrowRight') ? 1 : -1;
       this.tab = TABS[(i + step + TABS.length) % TABS.length][0];
@@ -123,6 +130,8 @@ export class StoryBook {
     this.diagram?.stop();
     this.diagram = null;
     this.body.replaceChildren(this.renderTab(stage));
+    const chain = this.body.querySelector<HTMLCanvasElement>('.book-shadow canvas');
+    this.chain = chain ? new ShadowChain(chain) : null;
     // The little moving picture of this dimension (the same one as on the opening card)
     const cv = this.body.querySelector('canvas.book-diagram') as HTMLCanvasElement | null;
     if (cv) {
@@ -156,7 +165,23 @@ export class StoryBook {
     const story = getStageStory(stage);
     const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
-    if (this.tab === 'world') {
+    if (this.tab === 'shadows') {
+      el.innerHTML = `
+        <figure class="book-shadow">
+          <canvas width="540" height="536" aria-label="Ajita’s body casts a flat shadow. Its width becomes a line. The whole line projects to a single point."></canvas>
+          <figcaption>Drag or hold ← → to turn Ajita</figcaption>
+        </figure>
+        <div>
+          <div class="book-name gold">One being, many shadows</div>
+          <p>Turn Ajita sideways. The gold shadow gets narrower. Its width becomes the purple line. The whole line falls on a single spark.</p>
+          <div class="book-sub">AJITA IN ${meta.dimTag}</div>
+          <p class="book-human">${esc(info.projection)}</p>
+          <div class="book-sub">A SHADOW OR A SLICE?</div>
+          <p>A shadow is a <b>projection</b>. Light from the whole body lands on the page, even when the body floats above it.</p>
+          <p>A <b>slice</b> shows only the part touching the page. Lift a ball clear of the page and its slice vanishes. Its shadow stays.</p>
+          <p class="book-science">From 5D on, Ajita’s journey uses this idea to imagine time, choices and other worlds.</p>
+        </div>`;
+    } else if (this.tab === 'world') {
       const goal = goalFor(stage, this.src.lock());
       el.innerHTML = `
         <div class="book-hero">

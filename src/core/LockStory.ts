@@ -8,7 +8,7 @@ import { defaultForm, formFor } from './Form';
 export const LOCK_INTROS: (string | null)[][] = [
   // 0D · the spark
   [
-    'You are a point: a place with no size at all. Is there anywhere to go? Try every way you can think of.',
+    'Try A and D. Watch the worm swim while you stay still. Now try W and S. How can a point answer my song without moving?',
     'Even a point can feel two different sides: a cold tide from one way, a warm tide from the other. Two sides are the first hint of a direction.',
     'A point can’t move, but it can remember. Nārada plays a little rhythm on his veena; play it back to him, with the same gaps between the beats. Rhythm is order in time.',
     'Now you sing a note together with Nārada. If your note is a little too high or too low, the two notes wobble: wah-wah-wah. Slide yours until the wobble stops. That is how musicians tune a veena.',
@@ -17,7 +17,7 @@ export const LOCK_INTROS: (string | null)[][] = [
   ],
   // 1D · the thread
   [
-    'On a line you can never see around anything. A round disk sliding across your line looks like a wall that grows, shrinks and vanishes. Wait until it’s gone.',
+    'Try W and S. The flatworm moves, but your shadow stays put. Watch for a slice of the golden disk to clear, then swim right with D.',
     'Now a ring passes through. To you it is two walls with a little room between them. It’s hollow because it’s round, but you only ever meet its slice.',
     'Flat shapes are drifting through your line. You can only feel the slice where each one crosses. Watch how that slice grows and shrinks: that tells you its shape.',
     'Now the lights go out. This is how a worm on a line really lives: it pings and listens. Three doors open and shut ahead of you; only their echoes on the sonar strip tell you when.',
@@ -26,7 +26,7 @@ export const LOCK_INTROS: (string | null)[][] = [
   ],
   // 2D · the storybook
   [
-    'A 3D toy passing through your page only shows you its slice: a ball is a circle that grows and then shrinks; a block is a square that stays the same size.',
+    'Try Q and E. Ajita floats higher or lower and the flatworm stays put. Now look at the gold shape. It shows just the part of a toy that touches your page.',
     'A donut hangs above your page. Where it cuts the paper you see two circles. Lower it, and they join into one ring you can cross.',
     'Hold a toy in front of a lamp: its shadow is a flat picture of it. Turn the toy, and the shadow changes shape. Make each shadow match its door.',
     'In Flatland everyone is a polygon, and the more sides, the higher the rank. But your eye is a line: every citizen looks like one stroke. Go round them and count the corners in the shading.',
@@ -39,7 +39,7 @@ export const LOCK_INTROS: (string | null)[][] = [
   ],
   // 3D · the temple
   [
-    'Now YOU are the one above the page. Look down at the flatworm’s world under the glass: you can lift things out of it, the way the foot lifted you.',
+    'Stay on the star. Tilt the light with Q and E. Your flatworm can touch the ring. Your hands can lift it right out of the page.',
     'A 3D object shows a different shadow from each side. One block can be a circle, a square and a triangle, depending on how you turn it.',
     'Hanumān can become tiny or huge. To us that looks like magic; to a 4D being it’s just moving along W, like a ball passing through Flatland that grows and shrinks.',
     'Scattered pieces line up into one picture from only one spot. Your two eyes find the place where the jumble becomes whole.',
@@ -51,7 +51,7 @@ export const LOCK_INTROS: (string | null)[][] = [
   ],
   // 4D · the tesseract
   [
-    'You live in four dimensions now. Each bridge here exists only at certain values of W, the way each floor of a building exists at a certain height. Slide along W as you cross.',
+    'Watch what a step through W does to the human below. Each bridge also has its own place in W. Change bridges where they meet.',
     'A 3D box has 6 walls, but here the core can escape along W, the way a flatworm’s square can’t stop a ball from above. A tesseract has 8 cells: cap both W-ends.',
     'Three locked chests. To any 3D eye their insides are hidden. But you can see inside a square drawn on paper, from above; from W, you can see inside a closed box. Slide along W and look.',
     null,

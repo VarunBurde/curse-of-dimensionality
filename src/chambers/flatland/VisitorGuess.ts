@@ -154,9 +154,9 @@ function buildToy(kind: ToyKind): THREE.Object3D {
 
 export class VisitorGuess implements FlatPage {
   readonly group = new THREE.Group();
-  readonly start: [number, number] = [-7.6, -3.2];
+  readonly start: [number, number] = [-5.1, -2.6];
   readonly controls =
-    '<strong>WASD</strong> Slither · <strong>Stand on a picture</strong> to answer · <strong>H</strong> Hint · <strong>Drag</strong> Look around';
+    '<strong>WASD</strong> Slither · <strong>Q / E</strong> Move Ajita down / up · <strong>Drag</strong> Orbit';
 
   private round = 0;
   private revealT = 0; // >0 while the guessed toy rises out of the page
@@ -339,7 +339,7 @@ export class VisitorGuess implements FlatPage {
     });
 
     // Standing on a picture for a moment chooses it
-    let prompt = 'A VISITOR FROM 3D IS PASSING THROUGH YOUR PAGE · WATCH ITS SLICE, THEN STAND ON THE TOY IT IS';
+    let prompt = 'WATCH THE GOLD SLICE · STAND ON THE MATCHING TOY';
     PADS.forEach((pad, i) => {
       const on = !host.hopping && host.player.distanceTo(new THREE.Vector2(pad.x, pad.z)) < 1.15;
       if (!on) this.padLocked[i] = false;

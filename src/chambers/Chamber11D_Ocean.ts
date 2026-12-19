@@ -3,7 +3,8 @@ import { AudioHooks, ChamberUpdateResult, HigherView, InputState, PowerId, STAGE
 import { HumanStage } from './human/HumanStage';
 import { clamp01, glowMat, mat, smooth, starField, textSprite } from './human/WorldKit';
 import { bubbleMaterial, coilArcs, cosmicWater, CosmicWater, miniGalaxy, radiance } from './human/ocean/Cosmic';
-import { Bacterium1D, Flatworm2D } from '../entities/DimensionalBeings';
+import { PaperPal } from '../entities/FriendlyCreatures';
+import { Bacterium1D } from '../entities/DimensionalBeings';
 import { isMyPart, partColour, PART_NAMES } from '../core/TeamParts';
 import { AnantaCoil, MEMORY_LINES, MEMORY_NAMES } from './human/ocean/AnantaCoil';
 import { playTaraRhythm, setLoopRevealed, TARA_RHYTHM, taraAt, TaraMoment } from '../core/TaraStory';
@@ -321,7 +322,7 @@ export class Chamber11D_Ocean extends HumanStage {
   private orbFrom = new THREE.Vector3();
   private orbFor = -1;
   private bacterium!: Bacterium1D;
-  private flatworm!: Flatworm2D;
+  private flatworm!: PaperPal;
   private tara!: TaraPicture;
   /** Tārā's picture and frame (they fade out when the camera comes too close). */
   private taraParts: THREE.Mesh[] = [];
@@ -725,8 +726,8 @@ export class Chamber11D_Ocean extends HumanStage {
         -4.0,
         -21.0,
       ],
-      ['1D · THE WORM ON A LINE', 'A little worm on a line pings, and this time the echo comes back warm. It swims on, braver.', -2.4, -25.6],
-      ['2D · THE FLATWORM', 'A flatworm sees a golden circle grow out of nowhere on its page. It isn’t afraid. Someone is helping.', 2.4, -25.6],
+      ['1D · THE WORM ON A LINE', 'The worm swims left when you go left. Walk toward it and it stays still. It can only keep one direction.', -2.4, -25.6],
+      ['2D · THE FLATWORM', 'The flatworm follows your steps across its page. Do you remember being that shadow?', 2.4, -25.6],
       [this.taraLabel(), '', 4.0, -21.0], // (her line is made when your light arrives: her age can change)
     ];
     specs.forEach(([label, line, x, z], i) => {
@@ -760,7 +761,7 @@ export class Chamber11D_Ocean extends HumanStage {
       } else if (i === 2) {
         const tilt = new THREE.Group();
         tilt.rotation.x = Math.PI / 2;
-        this.flatworm = new Flatworm2D(0.34, 0, 0);
+        this.flatworm = new PaperPal(0.38, 0, 0);
         tilt.add(this.flatworm.group);
         g.add(tilt);
       }
@@ -830,7 +831,7 @@ export class Chamber11D_Ocean extends HumanStage {
       this.refreshTara();
       this.ctx.narrate([
         'Four windows have opened on the island. Through them you can see the lowest worlds: a spark, a worm on a line, a flatworm… and in the 3D window, a porch you know. That is Tārā, old now, listening at dusk.',
-        'Walk to each window and press SPACE to send your light down, the way the Watchers once helped you.',
+        'Take a few steps. See the little ones move with you? They’re your shadows. Walk to each window and press SPACE to send your light down.',
       ]);
     } else if (lock === 3) {
       this.setCheckpoint(new THREE.Vector3(-4.2, DECK_Y, ISLAND.z), Math.PI / 2);
@@ -1170,9 +1171,13 @@ export class Chamber11D_Ocean extends HumanStage {
     if (this.windows[0].group.visible) {
       this.checkArrivals();
       const live = this.lockIndex === 2;
-      this.bacterium.group.position.x = Math.sin(t * 1.4) * 0.6;
-      this.bacterium.update(dt, t, Math.cos(t * 1.4) * 1.4, 0);
-      this.flatworm.update(dt, t, Math.cos(t * 1.6) * 0.5, Math.sin(t * 1.6) * 0.5, 0.04, 0);
+      // The windows replay one movement with fewer directions at each step.
+      const x = THREE.MathUtils.clamp((this.pos.x - ISLAND.x) / ISLAND_R, -1, 1) * 0.61;
+      const z = THREE.MathUtils.clamp((this.pos.z - ISLAND.z) / ISLAND_R, -1, 1) * 0.61;
+      const speed = (x - this.bacterium.group.position.x) / Math.max(dt, 0.001);
+      this.flatworm.update(dt, t, x, z, 0.04);
+      this.bacterium.group.position.x = x;
+      this.bacterium.update(dt, t, THREE.MathUtils.clamp(speed, -2, 2), 0);
       this.song.update(t, live, this.ctx.audio);
       this.tara.update(t, live);
     }
@@ -1394,18 +1399,32 @@ export class Chamber11D_Ocean extends HumanStage {
       c.fillStyle = '#fde68a';
       c.fillText(`11TH DIMENSION · GAP ${this.gap.toFixed(1)}`, w / 2 - 70, Math.min(yHigh - 8, 22));
     } else if (this.lockIndex === 2) {
+      const flat = this.flatworm.group.position;
       this.windows.forEach((win, i) => {
-        const x = 18 + i * ((w - 36) / 4);
-        const bw = (w - 36) / 4 - 10;
-        c.strokeStyle = win.sent ? '#facc15' : '#c4b5fd';
-        c.lineWidth = 2;
-        c.strokeRect(x, 60, bw, 48);
-        c.fillStyle = win.sent ? '#facc15' : '#e2e8f0';
-        c.fillText(`${i}D`, x + bw / 2 - 7, 88);
-        if (win.sent) c.fillText('✓', x + bw / 2 - 4, 125);
+        const cx = (i + 0.5) * w / 4;
+        const cy = h / 2;
+        const r = Math.min(w / 10, h / 5);
+        const colour = win.sent ? '#facc15' : '#c4b5fd';
+        c.strokeStyle = colour;
+        c.lineWidth = 1.5;
+        c.fillStyle = colour;
+        c.fillText(`${i}D${win.sent ? ' ✓' : ''}`, cx - 7, cy + r + 17);
+        if (i === 3) {
+          c.strokeRect(cx - r, cy - r * 0.7, 2 * r, r * 1.4);
+          c.fillText('TĀRĀ', cx - 12, cy + 4);
+          return;
+        }
+        // Keep the same coordinates as the windows, even when the camera
+        // faces away from them. The point loses x, the thread loses z.
+        if (i === 2) c.strokeRect(cx - r, cy - r, 2 * r, 2 * r);
+        if (i === 1) c.fillRect(cx - r, cy - 0.75, r * 2, 1.5);
+        c.fillStyle = '#83ffdf';
+        c.beginPath();
+        c.arc(cx + (i ? flat.x * r : 0), cy + (i === 2 ? flat.z * r : 0), 4, 0, Math.PI * 2);
+        c.fill();
       });
       c.fillStyle = '#e9d5ff';
-      c.fillText('YOUR LIGHT, SENT DOWN THROUGH EVERY WORLD', 8, 30);
+      c.fillText('ONE STEP · THREE SHADOWS', 8, 21);
     } else if (this.lockIndex === 4) {
       // Three clocks running at different speeds, and how far the same mango has grown in each
       this.mangoBubbles.forEach((mb, i) => {
@@ -1476,7 +1495,7 @@ export class Chamber11D_Ocean extends HumanStage {
     const captions = [
       'Seen from beyond all dimensions, every universe is a bubble on one great breath.',
       'Two sheet-universes, a gap between them along the 11th dimension. When they touch: a big bang (an unproven idea).',
-      'Below you, sparks are still climbing 0D, 1D, 2D, 3D. Give them what you were given.',
+      'Walk across the island. The flatworm keeps two directions, the worm keeps one, and the spark stays still.',
       'Every rung of the ladder you climbed, 0D to 10D, is a lamp on one endless coil.',
       'Time does not run at the same speed in every universe. A minute in one can be a whole summer in another.',
       'Everything folds back into a single point: the place you began, where He was all along.',

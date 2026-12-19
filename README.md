@@ -1,11 +1,57 @@
 # Curse of Dimensionality: Ajita, the Spark that Forgot
 
-A browser game about climbing from 0D to 11D, one stage per dimension (12 in all). In the first
+A browser game about climbing from 0D to 11D, with 12 story worlds and 36 optional Shadow Trials. In the first
 worlds you are a creature whose senses match its dimension (sonar on a line, one eye on a flat
 sheet, two eyes in 3D). From 5D up you stay human, and each dimension gives you a new power
 over the world: time (5D), choices (6D), possibility (7D), matter (8D), the laws of nature (9D),
 the hidden curled dimensions (10D) and whole universes (11D). A divine Watcher from one
 dimension higher looks down on every world, and Nārada narrates.
+
+**One being, many shadows.** Drag Ajita on the title screen or hold ← / →. Watch the
+flat silhouette change width, the line shorten and the spark stay still. Reopen this view
+in a stage with **B**, then **7**. To try the opening puzzles directly, select a dimension
+on the title screen and use its default form.
+
+| Stage | Experiment |
+| --- | --- |
+| 0D | Steer the worm with **A / D**. Its spark stays fixed. Try **W / S** too, then press **Space** three times. |
+| 1D | **W / S** moves just the flatworm. **A / D** moves both creatures along the wire. |
+| 2D | Raise or lower Ajita with **Q / E**. Your place on the page stays the same. Compare this with the changing slice of the visiting toy. |
+| 3D | Stay on the star. Hold **Q** to aim your shadow at the ring, then press **Space**. Hold **E** to reach the socket and press **Space** again. In co-op, one player aims and another lifts. |
+| 4D | Pick up the core and walk to the middle. Slide through W with **Q / E**. Watch the human below change size. |
+| 11D | At the four windows, walk across the island and then toward the windows. See which movements reach each lower world. |
+
+## Shadow trials
+
+Choose **Shadow trials** on the title screen to play any dimension. Each world has three
+trials, marked **I**, **II** and **III**. In the journey they open after the first puzzle
+if you have lights left to collect. You can also enter from the opening card or ask
+Nārada with **G**. Use **Return** or **Esc** to leave the trials and resume the story.
+
+Tap the buttons or use the arrow keys and **Space**. In the ember vault, use **X**, **Y**,
+**Z** and **W**. **Backspace** undoes a move, **R** restarts the trial and **H** gives a
+hint from your current position. Collect all 36 lights to hear Tārā’s song in the atlas.
+The game saves your best move counts separately from your journey.
+
+| World | What changes in its three trials |
+| --- | --- |
+| 0D · The silent bell | Turn the beats inside a spark and pulse one, two or three lights at once. |
+| 1D · The silk crossing | Leap between pearls, turn to swap your strides and rescue the fireflies. |
+| 2D · The mirror garden | Guide two spirits whose steps mirror across a different axis in each maze. |
+| 3D · The moon lantern | Turn one sculpture to cast two specific shadows at once. |
+| 4D · The ember vault | Cross a tesseract and collect embers before the route burns away. |
+| 5D · Yesterday’s duet | Play both parts of a duet with an echo of your own earlier moves. |
+| 6D · The wishing tree | Split at chosen forks so every blossom receives a spark. |
+| 7D · The folded river | Bring matching flowers together by folding the edges of a paper world. |
+| 8D · A forge for stars | Fuse equal stars into larger ones and guide the right mass into each nest. |
+| 9D · Upside-down rain | Change gravity to fall around corners and gather stars. |
+| 10D · The hidden spindle | Wind linked rings in opposite directions until the pearls line up. |
+| 11D · The ocean remembers | Switch between two sheets while keeping their shared shadow clear of seals. |
+
+In co-op, friends can divide the three trials between them. Everyone sees the team's
+lights in the current world. Each player's atlas records their own solutions.
+
+## The journey
 
 **Human or being?** On the opening card of every stage (all but 3D, where the human IS the being of
 the dimension) you choose how to play it (buttons, or keys **1** / **2**). In 0D, 1D, 2D and 4D:
@@ -43,17 +89,24 @@ flashing and warping). The outline is in
 
 **Play:** https://varunburde.github.io/curse-of-dimensionality/
 
-**Play together (up to 3):** on the title screen choose *Play together* (or press **+ FRIENDS**
-in the middle of a game), create a room, and send your friends the invite link. Every puzzle
-gives each player a part, and keys **1–4** send quick messages (👋 Hi, 👉 Over here, 🆘 Help,
-🎉 Yay) that pop up over your head on your friends' screens. Players connect directly to each other (WebRTC); there is no server.
+**Play together with up to three players.** Choose **Play together** on the title screen
+or **+ Friends** during a stage. Create a room and share the invite link. Friends can open
+the link or paste it into the room code box. The host chooses the dimension and form.
+Guests who arrive later start with the team's current puzzle progress. Press **1–4** to
+send a wave, point out a spot, ask for help or celebrate.
+
+Open **Room** during play to see the roster, copy the link or leave. Guests can refresh
+their tab to rejoin while the host keeps the room open. If the host leaves, everyone
+can keep playing solo. The browsers use WebRTC. The host shares the roster and passes
+each guest's moves to the other guest, so they can play without a direct link to each other.
 
 Every world also gives **siddhis**: ten per dimension, 120 in all, shared out over its puzzles as you solve
 them. They are listed in the Story Book.
 
-On strict networks (mobile data, many school/office Wi-Fi) a direct connection is impossible and
-players need a TURN relay. Get free TURN credentials (e.g. Metered.ca's free tier) and set them as
-repo secrets (used by the deploy workflow) or in a local `.env`:
+Some networks block direct WebRTC connections. A TURN relay can help when no player can
+reach a friend. The optional deployment settings below go in repository secrets or a local
+`.env`. Vite embeds these settings in the public browser bundle. Use credentials intended
+for browser clients and keep provider API keys out of the build.
 
 ```bash
 VITE_TURN_URLS="turn:example.metered.live:80,turns:example.metered.live:443?transport=tcp"

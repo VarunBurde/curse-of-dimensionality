@@ -6,6 +6,8 @@ import { InputManager } from './core/InputManager';
 import { ProgressStore, getBrowserStorage } from './core/ProgressStore';
 import { PostPipeline } from './render/PostPipeline';
 import { AudioEngine } from './audio/AudioEngine';
+import { ShadowTrials } from './ui/trials/ShadowTrials';
+import { ShadowChain } from './ui/ShadowChain';
 import { GameHUD } from './ui/GameHUD';
 import { CartesianObserver } from './ui/CartesianObserver';
 import { BeingEyePanel } from './ui/BeingEyePanel';
@@ -245,6 +247,8 @@ class CurseOfDimensionalityApp {
   private clockOffset = 0;
   /** Guest: when we first noticed being on a different stage from the host. */
   private outOfSyncSince = 0;
+  /** Do not share a guest's previous solo game with a room they just joined. */
+  private awaitingHost = false;
   private joinTimer: number | undefined;
   private cartesianBtnEl: HTMLElement | null;
   private povBtnEl: HTMLElement | null;
@@ -272,7 +276,9 @@ class CurseOfDimensionalityApp {
   private narration: NarrationBar;
   /** B: what this dimension means, your powers, the Watcher, the story so far. */
   private book: StoryBook;
-  /** The title screen shows the first world quietly behind it. */
+  private trials: ShadowTrials;
+  private trialsVisited = false;
+  private titleChain = new ShadowChain(document.getElementById('title-chain') as HTMLCanvasElement);
   private attractMode = true;
   /** The puzzle Nārada last offered to help with ("stage:lock"). */
   private helpOfferedFor = '';
@@ -307,9 +313,16 @@ class CurseOfDimensionalityApp {
     this.input = new InputManager(this.canvas);
     this.director = new StageDirector(240);
     this.progress = new ProgressStore(getBrowserStorage(), STAGE_CATALOG.length);
+    this.trials = new ShadowTrials(this.audio, () => {
+      this.swallowInputFrame = true;
+      this.hud.setAudioMuted(this.audio.isMuted());
+    });
+    document.getElementById('btn-trials')!.addEventListener('click', () => this.trials.openAtlas());
     this.creatureCard = new CreatureCard(
       () => this.beginStageFromCard(),
-      (form) => this.chooseForm(form)
+      (form) => this.chooseForm(form),
+      () => this.book.open('shadows'),
+      () => this.playTrials()
     );
     this.powerCard = new PowerCard(() => this.closePowerCard());
     this.cartesian = new CartesianObserver();
@@ -358,6 +371,7 @@ class CurseOfDimensionalityApp {
     document.getElementById('btn-invite')?.addEventListener('click', () => {
       this.lobby.open();
       this.lobby.setBeginLabel(this.director.isRunActive() ? 'PLAY THIS DIMENSION TOGETHER' : 'START THE JOURNEY');
+      if (this.coop) this.updateRoomStatus(this.coop);
     });
     this.hud = new GameHUD({
       onBeginRun: () => {
@@ -404,10 +418,7 @@ class CurseOfDimensionalityApp {
       onLeave: () => this.leaveRoom(),
     });
     const invited = new URLSearchParams(window.location.search).get('room');
-    if (invited) this.lobby.open(normaliseRoomCode(invited));
-
-    // The first world, quietly alive, behind the title screen
-    this.mountStage(0);
+    if (invited) this.lobby.openInvite(normaliseRoomCode(invited));
 
     window.addEventListener('resize', this.onResize);
     this.exposeDebugAPI();
@@ -504,10 +515,15 @@ class CurseOfDimensionalityApp {
 
   private joinRoom(code: string, name: string): void {
     this.leaveRoom();
+    this.awaitingHost = true;
     this.coop = CoopSession.join(code, name);
     this.wireCoop(this.coop);
     this.refreshEarthButtons();
     this.lobby.showRoom(this.coop.roomCode, false);
+    // Refreshing a guest tab should rejoin even when they typed the code.
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', this.coop.roomCode);
+    history.replaceState(history.state, '', url);
     this.renderRoster();
     const session = this.coop;
     this.joinTimer = window.setTimeout(() => {
@@ -519,24 +535,52 @@ class CurseOfDimensionalityApp {
     }, 20000);
   }
 
-  private leaveRoom(): void {
+  private leaveRoom(message = ''): void {
     window.clearTimeout(this.joinTimer);
     if (!this.coop) return;
     this.coop.leave();
     this.coop = null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    history.replaceState(history.state, '', url);
+    this.awaitingHost = false;
+    this.remotePatches = [];
+    this.outOfSyncSince = 0;
+    this.clockOffset = 0;
+    this.myReadyStage = -1;
+    this.teamJobs.clear();
+    this.trials.progress.clearParty();
     this.teamSize = 1;
     this.blockedKeys = new Set();
     this.jobChip.classList.add('hidden');
     this.lastJobHtml = '';
     this.creatureCard.setJob(null);
+    if (this.creatureCard.isOpen()) {
+      const stage = this.director.getCurrentStageIndex();
+      this.creatureCard.setForms(formAvailable(stage) ? stage : -1, formFor(stage), true, '');
+    }
     this.activeChamber?.setTeamSize?.(1);
     this.activeChamber?.setTeam?.(SOLO);
     document.body.classList.remove('coop-guest');
     document.getElementById('emote-bar')?.classList.add('hidden');
     this.companions.clear();
     this.refreshEarthButtons();
-    this.lobby.showStart();
+    this.lobby.showStart(message);
     this.renderRoster();
+  }
+
+  private updateRoomStatus(session: CoopSession): void {
+    if (session.isHost) {
+      const size = session.friends.length + 1;
+      this.lobby.setStatus(`${size} / 3 players here. ${size === 3 ? 'The room is full.' : 'Share the link to invite friends.'}`);
+    } else if (session.host) {
+      window.clearTimeout(this.joinTimer);
+      this.lobby.setStatus(session.host.running
+        ? `Playing with ${session.host.name} in ${session.host.stage}D.`
+        : `Connected to ${session.host.name}’s room. Waiting for them to start…`);
+    } else {
+      this.lobby.setStatus('Connecting to the host…');
+    }
   }
 
   private wireCoop(session: CoopSession): void {
@@ -544,28 +588,16 @@ class CurseOfDimensionalityApp {
     document.getElementById('emote-bar')?.classList.remove('hidden');
     session.onPlayersChanged = () => {
       this.renderRoster();
-      if (!session.isHost) {
-        const host = session.friends.find((p) => p.isHost);
-        const others = session.friends.map((p) => p.name).join(' and ');
-        this.lobby.setStatus(
-          host
-            ? `Connected to ${host.name}'s room. Waiting for them to start…`
-            : others
-              ? `Connected to ${others}, but not to the room's host yet. If this lasts, ask the host to check the room is still open (or make a new room).`
-              : 'Connecting…'
-        );
-      } else {
-        this.lobby.setStatus(`${session.friends.length + 1} / 3 players here. Start whenever you're ready.`);
-      }
+      this.updateRoomStatus(session);
     };
     session.onStageCommand = (cmd) => this.applyStageCommand(cmd);
-    session.onWorldPatch = (stage, patch, fromHost, versions) => this.remotePatches.push({ stage, patch, fromHost, versions });
-    session.onPeerJoined = (peerId) => {
-      if (this.director.isRunActive()) this.publishSnapshot(session, peerId);
+    session.onWorldPatch = (stage, patch, fromHost, versions) => {
+      if (!this.awaitingHost && this.activeChamber && stage === this.sharedWorld.stage) {
+        this.remotePatches.push({ stage, patch, fromHost, versions });
+      }
     };
-    session.onAdvanceRequest = (stage) => {
-      if (this.director.getCurrentStageIndex() === stage && this.director.isRunActive()) this.completeStage();
-      session.broadcastStage({ type: 'advance', stage, form: this.formToMount(stage + 1) });
+    session.onSnapshotRequest = (peerId, stage) => {
+      if (this.director.isRunActive() && stage === this.sharedWorld.stage) this.publishSnapshot(session, peerId);
     };
     session.onEmote = (peerId, e) => {
       const friend = session.friends.find((f) => f.id === peerId);
@@ -578,17 +610,18 @@ class CurseOfDimensionalityApp {
       this.audio.playPulse(990, 0.08, 'sine');
     };
     session.onRoomFull = () => {
-      this.lobby.setStatus('That room is full (3 players). Ask your friends to make another one.');
-      this.leaveRoom();
+      this.leaveRoom('That room already has three players. Try again when a seat opens or create your own room.');
+      this.lobby.open();
     };
     session.onConnectFailed = (message) => {
       if (this.coop !== session) return;
-      this.lobby.setStatus(message);
+      this.lobby.setStatus(message, true);
       if (this.director.isRunActive()) this.hud.showHintBanner(message, 8);
     };
     session.onHostLeft = () => {
-      this.hud.showHintBanner('The host left the room. You can keep playing on your own.', 6);
-      this.leaveRoom();
+      this.leaveRoom('The host disconnected. You can join another room or keep playing solo.');
+      if (this.director.isRunActive()) this.hud.showHintBanner('The host disconnected. You can keep playing solo.', 6);
+      else this.lobby.open();
     };
   }
 
@@ -652,6 +685,13 @@ class CurseOfDimensionalityApp {
     if (!coop || coop.isHost) return;
     const host = coop.host;
     const myStage = this.director.getCurrentStageIndex();
+    // A new guest might already be playing the same stage alone. Mount a
+    // clean copy before syncing, even when the stage and form already match.
+    if (this.awaitingHost && host?.running) {
+      this.lobby.close();
+      this.startNewRun(host.stage, true, host.form);
+      return;
+    }
     const outOfSync = !!host && host.running && (host.stage !== myStage || !this.director.isRunActive());
     // Same stage, other form (the host switched, and the message was lost): follow the host
     const otherForm = !!host && host.running && host.stage === myStage && formAvailable(myStage) && !!host.form && host.form !== formFor(myStage);
@@ -835,13 +875,12 @@ class CurseOfDimensionalityApp {
     this.post.cleanLens = false;
   }
 
-  /** Esc or GO HOME: back to the title, with the quiet first world behind it as at start-up. */
+  /** Esc or GO HOME returns to the interactive title. */
   private closeEarth(): void {
     if (!this.earthWorld) return;
     this.disposeEarth();
     this.director.endRun(); // the finale never completes a stage, so the run would stay "active" behind the title
     this.attractMode = true;
-    this.mountStage(0);
     this.hud.showTitleScreen();
     this.refreshEarthButtons();
     this.worldChanged(0.8);
@@ -849,6 +888,8 @@ class CurseOfDimensionalityApp {
 
   /** Take the current stage (and its sky statue, Watcher and Earth) out of the scene. */
   private clearStage(): void {
+    this.trials.close();
+    this.trials.progress.clearParty();
     if (this.activeChamber) {
       this.activeChamber.dispose();
       this.activeChamber = null;
@@ -1019,6 +1060,7 @@ class CurseOfDimensionalityApp {
       label: 'Who is watching me?',
       run: () => this.guide.say([`${story.watcher.name}, from one dimension up.`, story.watcher.kidLine, `Their gift: ${story.watcher.gift}.`]),
     });
+    options.push({ label: 'Play the shadow trials', run: () => this.playTrials() });
     options.push({ label: 'Open the Story Book', run: () => this.book.open() });
     if (this.journeyMode && !this.coop) {
       options.push({ label: 'Take me back to the island', run: () => this.openOverworld() });
@@ -1078,7 +1120,7 @@ class CurseOfDimensionalityApp {
     // Tārā, back home (4D up), and at 4D the story of Kakudmi: time runs differently up the ladder
     const tara = stage >= 4 ? taraAt(stage) : null;
     this.narration.prepend([
-      `${STAGE_CATALOG[stage].dimTag} adds ${info.adds}. ${info.examples[1] ?? info.examples[0]}`,
+      info.projection,
       ...(first ? [first] : []),
       ...(tara ? [`Meanwhile, back home: ${tara.line}`] : []),
       ...(stage === 4 ? KAKUDMI_LINES : []),
@@ -1099,6 +1141,8 @@ class CurseOfDimensionalityApp {
   }
 
   private mountStage(stageIndex: number, form?: StageForm): void {
+    this.trials.close();
+    this.trialsVisited = false;
     this.closeOverworld();
     this.disposeEarth(); // every way into a stage (M atlas, etc.) leaves Earth
     setActiveForm(this.formToMount(stageIndex, form));
@@ -1150,6 +1194,10 @@ class CurseOfDimensionalityApp {
     this.myReadyStage = -1;
     this.remotePatches = [];
     this.bindSharedWorld(stageIndex, chamber);
+    if (this.coop && !this.coop.isHost) {
+      this.awaitingHost = false;
+      this.coop.requestSnapshot(this.sharedWorld.stage);
+    }
 
     // The Watcher's vast cosmic form stands far behind this world, so the world stays in front.
     // (Off for now: the painted forms are being replaced by real 3D statues.)
@@ -1178,7 +1226,7 @@ class CurseOfDimensionalityApp {
       const dayLength = this.settings.prefs.calm ? Math.max(12, EARTH_DAY_SECONDS[k]) : EARTH_DAY_SECONDS[k];
       this.earth = new EarthFromSpace({ dayLength, label: tara ? `HOME · TĀRĀ IS ${tara.age}` : 'HOME', neon: !chamber.realisticOutput });
       // (In a being's world it stays up in the right corner, out of the puzzle's way)
-      const [ex, ey] = isBeing ? [0.8, 0.62] : stageIndex === 4 ? [0.62, 0.58] : [0.3, 0.62];
+      const [ex, ey] = isBeing ? [0.8, 0.62] : stageIndex === 4 ? [0.64, 0.73] : [0.3, 0.62];
       this.earth.place(this.camera, ex, ey, 115, EARTH_SIZE[k] * (isBeing ? 0.7 : 1));
       this.scene.add(this.earth.group);
     }
@@ -1224,7 +1272,7 @@ class CurseOfDimensionalityApp {
     this.cartesian.setVisible(chamber.getSenseView || being ? false : chamber.drawHigherView ? this.higherViewPreferred : this.cartesianPreferred);
     this.post.setRealisticOutput(Boolean(chamber.realisticOutput));
     // The human-scale worlds are clear daylight, and the beings' worlds are fine glowing lines: no lens fringing
-    this.post.cleanLens = Boolean(chamber.drawHigherView) || being;
+    this.post.cleanLens = Boolean(chamber.drawHigherView) || being || stageIndex <= 4;
     this.syncCartesianButton();
     this.hud.applyStageMetadata(stageMeta(stageIndex));
     this.syncPovButton();
@@ -1253,7 +1301,39 @@ class CurseOfDimensionalityApp {
   }
 
   private bindSharedWorld(stage: number, chamber: ChamberController): void {
-    this.sharedWorld.bind(worldKey(stage, formFor(stage)), chamber.sharedFields?.() ?? []);
+    this.sharedWorld.bind(worldKey(stage, formFor(stage)), [
+      ...(chamber.sharedFields?.() ?? []),
+      ...this.trials.progress.bind(stage),
+    ]);
+  }
+
+  private playTrials(): void {
+    if (!this.activeChamber || this.trials.isOpen()) return;
+    const rank = this.teamSize > 1 ? Math.max(0, [...this.teamJobs.keys()].indexOf('self')) : 0;
+    this.trialsVisited = true;
+    this.touch?.setVisible(false);
+    this.narration.setHeld(true);
+    this.trials.enter(this.director.getCurrentStageIndex(), rank, this.teamSize > 1);
+  }
+
+  private receiveWorldChanges(now: number): void {
+    if (!this.coop || this.awaitingHost) return;
+    for (const msg of this.remotePatches) {
+      if (msg.stage === this.sharedWorld.stage) {
+        this.sharedWorld.applyRemote(msg.patch, msg.fromHost, this.coop.isHost, now, msg.versions);
+      }
+    }
+    this.remotePatches = [];
+  }
+
+  private sendWorldChanges(now: number): void {
+    if (!this.coop || this.awaitingHost || !this.director.isRunActive()) return;
+    const patch = this.sharedWorld.collectLocal(this.coop.isHost, now);
+    if (patch) this.coop.publishWorld(this.sharedWorld.stage, patch, this.sharedWorld.versionsOf(patch));
+    if (this.coop.isHost && now - this.lastFullSnapshot > 3000) {
+      this.lastFullSnapshot = now;
+      this.publishSnapshot(this.coop);
+    }
   }
 
   /** A lock was solved. */
@@ -1541,6 +1621,26 @@ class CurseOfDimensionalityApp {
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    if (this.awaitingHost) this.keepGuestInSync(now);
+    // Pause the chamber entirely, including its clocks and camera. In a
+    // room, partners can each solve one trial or keep walking the stage.
+    if (this.trials.isOpen()) {
+      if (this.coop && !this.awaitingHost) {
+        this.elapsed += dt;
+        if (this.activeChamber) {
+          this.receiveWorldChanges(now);
+          this.sendWorldChanges(now);
+        }
+        const stage = this.director.getCurrentStageIndex();
+        this.coop.publishPresence(
+          stage, this.director.isRunActive(), this.worldTime(), this.myReadyStage, null, null, formFor(stage)
+        );
+        this.keepGuestInSync(now);
+      }
+      if (this.trials.isOpen()) this.trials.update(dt, this.settings.prefs.calm);
+      this.input.endFrame();
+      return;
+    }
     this.elapsed += dt;
     this.transitionWarp = Math.max(0, this.transitionWarp - dt * 1.4);
 
@@ -1562,6 +1662,7 @@ class CurseOfDimensionalityApp {
     this.narration.update(dt);
     if (this.book.isOpen()) {
       this.book.handleKeys(snapshot.justPressed);
+      this.book.updateShadow(this.elapsed, dt, snapshot, this.settings.prefs.calm);
       if (snapshot.justPressed.has('KeyB') || snapshot.justPressed.has('Escape')) this.book.close();
       snapshot.justPressed.clear();
       snapshot.keys.clear();
@@ -1657,7 +1758,7 @@ class CurseOfDimensionalityApp {
       strain = 0;
       if (!this.hud.isModalOpen()) this.earthWorld.update(dt, this.elapsed, snapshot);
     } else if (this.activeChamber) {
-      // Allow backdrop animation on title screen, but only process gameplay input & timer when playing
+      // Keep the scene alive behind a card, but pause the timer and gameplay input.
       const playing = !this.hud.isModalOpen() && !this.guide.isOpen() && !this.book.isOpen() && !this.settings.isOpen() && !this.taraMeeting.isOpen();
       this.touch?.setVisible(playing && !this.attractMode);
       const effectiveInput = playing
@@ -1693,13 +1794,7 @@ class CurseOfDimensionalityApp {
       }
 
       // Co-op: merge friends' changes to the shared world before the stage updates
-      if (this.coop) {
-        const iAmHost = this.coop.isHost;
-        for (const msg of this.remotePatches) {
-          if (msg.stage === this.sharedWorld.stage) this.sharedWorld.applyRemote(msg.patch, msg.fromHost, iAmHost, now, msg.versions);
-        }
-        this.remotePatches = [];
-      }
+      this.receiveWorldChanges(now);
       const worldTime = this.worldTime();
       const result = this.activeChamber.update(dt, worldTime, effectiveInput);
       const powerChamber: ChamberController = this.activeChamber;
@@ -1707,14 +1802,7 @@ class CurseOfDimensionalityApp {
         (powerChamber.usablePowers?.() ?? []).filter((p) => this.powers.has(p)),
         result.activePowers ?? []
       );
-      if (this.coop && this.director.isRunActive()) {
-        const patch = this.sharedWorld.collectLocal(this.coop.isHost, now);
-        if (patch) this.coop.publishWorld(this.sharedWorld.stage, patch, this.sharedWorld.versionsOf(patch));
-        if (this.coop.isHost && now - this.lastFullSnapshot > 3000) {
-          this.lastFullSnapshot = now;
-          this.publishSnapshot(this.coop);
-        }
-      }
+      this.sendWorldChanges(now);
       this.skyStatue?.update(this.elapsed);
       this.earth?.update(dt);
       if (this.skyWatcher) {
@@ -1753,8 +1841,17 @@ class CurseOfDimensionalityApp {
           this.activeChamber
         );
 
+        // The three side stages follow the opening lock in either form.
+        // Never cover a gift, a story choice or an unfinished breakout.
+        if (
+          result.lockIndex === 1 && !result.completed && !this.trialsVisited &&
+          !this.hud.isModalOpen() && !this.guide.isOpen()
+        ) {
+          this.trialsVisited = true;
+          if (this.trials.progress.next(this.director.getCurrentStageIndex()) >= 0) this.playTrials();
+        }
         if (result.completed) {
-          if (!this.coop) {
+          if (!this.coop || this.awaitingHost) {
             this.completeStage();
           } else {
             // Co-op: everyone must break out themselves; the team rises only when all have
@@ -1765,7 +1862,7 @@ class CurseOfDimensionalityApp {
     }
 
     // Co-op: share where you are; show your friends; let them help with team puzzles
-    if (this.coop && this.activeChamber) {
+    if (this.coop && !this.awaitingHost && this.activeChamber) {
       const coopChamber: ChamberController = this.activeChamber;
       const stage = this.director.getCurrentStageIndex();
       const focus = coopChamber.getFocusPoint?.() ?? null;
@@ -1815,7 +1912,11 @@ class CurseOfDimensionalityApp {
       strain *= 0.2;
       warp *= 0.25;
     }
-    this.post.render(this.elapsed, strain, warp);
+    if (this.attractMode) {
+      this.titleChain.render(this.elapsed, dt, snapshot, this.settings.prefs.calm);
+    } else {
+      this.post.render(this.elapsed, strain, warp);
+    }
     if (this.senseView?.kind === 'stereo' && !this.hud.isModalOpen()) this.renderStereoEyes(this.senseView);
     this.input.endFrame();
   };

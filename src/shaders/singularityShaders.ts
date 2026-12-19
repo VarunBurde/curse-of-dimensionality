@@ -71,31 +71,31 @@ export function createSingularityBackdropMaterial(): THREE.ShaderMaterial {
         dust += pow(noise(dustUv * 2.3 - uTime * 0.09), 6.0) * 0.35;
 
         // Scalar standing wave interference halo (1D wave observed from 0D!)
-        float waveRing = exp(-abs(d - (0.35 + 0.22 * uWaveSignal)) * 16.0);
-        float secondHarmonic = exp(-abs(d - (0.62 - 0.16 * uWaveSignal)) * 12.0) * 0.5;
+        float waveRing = exp(-abs(d - (0.35 + 0.16 * uWaveSignal)) * 76.0);
+        float secondHarmonic = exp(-abs(d - (0.62 - 0.16 * uWaveSignal)) * 52.0) * 0.5;
 
         // Plasma core glow
-        float core = exp(-d * (14.0 - uStretch * 5.0)) * 1.9;
-        float corona = exp(-d * 3.6) * (0.42 + 0.28 * abs(uWaveSignal) + 0.45 * uPulseWave);
+        float core = exp(-d * 87.0) * (2.0 + uPulseWave);
+        float corona = exp(-d * 9.0) * (0.34 + 0.11 * abs(uWaveSignal) + 0.24 * uPulseWave);
 
         vec3 col = vec3(0.01, 0.012, 0.022);
         col += vec3(0.35, 0.42, 0.65) * dust * (0.55 + uPulseWave * 0.9);
 
         // Cold Cyan (-X) and Warm Gold (+X) phase separation aura
-        float leftMask = smoothstep(0.15, -0.75, p.x);
+        float leftMask = 1.0 - smoothstep(-0.75, 0.15, p.x);
         float rightMask = smoothstep(-0.15, 0.75, p.x);
         vec3 coldCol = vec3(0.0, 0.92, 1.0);
         vec3 warmCol = vec3(1.0, 0.78, 0.28);
 
-        col += coldCol * (uColdCharge * 0.45 * exp(-d * 2.2) * (0.45 + 0.55 * leftMask));
-        col += warmCol * (uWarmCharge * 0.45 * exp(-d * 2.2) * (0.45 + 0.55 * rightMask));
+        col += coldCol * (uColdCharge * 0.16 * exp(-d * 3.0) * (0.45 + 0.55 * leftMask));
+        col += warmCol * (uWarmCharge * 0.16 * exp(-d * 3.0) * (0.45 + 0.55 * rightMask));
 
         // Standing wave concentric ring
         vec3 ringColor = mix(coldCol, warmCol, 0.5 + 0.5 * uWaveSignal);
-        col += ringColor * (waveRing * 0.65 + secondHarmonic * 0.35);
+        col += ringColor * (waveRing * 0.23 + secondHarmonic * 0.18);
 
         // Incandescent core
-        vec3 coreColor = mix(vec3(1.0), vec3(0.95, 0.98, 1.0), uStretch);
+        vec3 coreColor = mix(vec3(1.0, 0.78, 0.34), vec3(0.8, 0.98, 1.0), uStretch);
         col += coreColor * (core + corona * 0.7);
 
         // Ghost hint reveals the hidden 1D X-axis line running through the 0D point!
@@ -107,7 +107,7 @@ export function createSingularityBackdropMaterial(): THREE.ShaderMaterial {
 
         // Shockwave ring on Space pulse
         float shockR = fract(uTime * 0.8) * 1.8;
-        float shock = exp(-abs(d - shockR) * 20.0) * uPulseWave * 0.5;
+        float shock = exp(-abs(d - shockR) * 42.0) * uPulseWave * 0.27;
         col += vec3(0.85, 0.92, 1.0) * shock;
 
         gl_FragColor = vec4(col, 1.0);

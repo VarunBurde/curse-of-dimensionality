@@ -73,7 +73,9 @@ export class CreatureCard {
 
   constructor(
     onBegin: () => void,
-    private onForm: (form: StageForm) => void = () => {}
+    private onForm: (form: StageForm) => void,
+    private onShadows: () => void,
+    private onTrials: () => void
   ) {
     document.getElementById('btn-cc-begin')?.addEventListener('click', onBegin);
     this.naradaEmblemEl.innerHTML = emblemSvg('veena', 30);
@@ -145,11 +147,16 @@ export class CreatureCard {
     what.textContent = info.what;
     const eg = document.createElement('p');
     eg.className = 'cc-what-eg';
-    eg.textContent = `For example: ${info.examples[0]}`;
-    const more = document.createElement('div');
+    eg.textContent = info.projection;
+    const more = document.createElement('button');
     more.className = 'cc-what-more';
-    more.innerHTML = 'More examples, the real science, your powers and the story so far: press <kbd>B</kbd> for the Story Book, any time.';
-    this.whatEl.append(head, what, eg, more);
+    more.textContent = 'Turn Ajita and explore your shadows ↗';
+    more.addEventListener('click', this.onShadows);
+    const trials = document.createElement('button');
+    trials.className = 'cc-trial-link';
+    trials.textContent = `✦ Play the three ${meta.dimTag} shadow trials`;
+    trials.addEventListener('click', this.onTrials);
+    this.whatEl.append(head, what, eg, more, trials);
     this.showTara(meta.index);
 
     this.youEmblemEl.innerHTML = emblemSvg(creature.emblem, 40);

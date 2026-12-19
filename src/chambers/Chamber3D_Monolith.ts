@@ -14,6 +14,10 @@ import { loadPBRSet, loadStudioEnvironment } from '../render/Environment';
 import { WBlinkFx } from '../entities/WBlink';
 import { isMyPart, myPartsLabel, partColour, partColourHex, partName, SOLO, TeamInfo } from '../core/TeamParts';
 import { TempleHost } from './temple/TempleTrial';
+import { FLATLAND, castOnPage, tiltLight } from '../core/Projection';
+import { ProjectionBeam } from '../entities/ProjectionBeam';
+import { PaperPal } from '../entities/FriendlyCreatures';
+import { GlassShadow } from './temple/GlassShadow';
 import { SquareCube } from './temple/SquareCube';
 import { PlatonicSolids } from './temple/PlatonicSolids';
 
@@ -29,7 +33,6 @@ import {
 import { createHyperSliceMaterial } from '../shaders/hyperSliceShaders';
 import { HanumanPresence } from '../entities/DivinePresences';
 import {
-  Flatworm2D,
   Human3DAvatar,
   HumanFirstPersonRig,
   HumanHandPose,
@@ -274,7 +277,13 @@ export class Chamber3D_Monolith implements ChamberController {
   private fpRig!: HumanFirstPersonRig;
   /** Hanumān, watching from the 4th dimension (a luminous symbolic form). */
   private higherWatcher!: HanumanPresence;
-  private miniFlatworm!: Flatworm2D;
+  private miniFlatworm!: PaperPal;
+  private lightSlope = FLATLAND.initialSlope;
+  private shadow = new GlassShadow();
+  private beam = new ProjectionBeam();
+  private landing = { x: 0, z: 0, onPage: false };
+  private lightFrom = new THREE.Vector3();
+  private lightTo = new THREE.Vector3();
   private ambientMotes!: THREE.Points;
   private keyLight!: THREE.DirectionalLight;
 
@@ -314,7 +323,6 @@ export class Chamber3D_Monolith implements ChamberController {
   // Lock I: Miniature 2D Flatland visible directly beneath the glass floor!
   private flatRingMesh!: THREE.Mesh;
   private holdingFlatRing = false;
-  private lock1Done = false;
 
   // Lock II: One Block, Three Holes
   private blockMesh!: THREE.Group;
@@ -442,14 +450,14 @@ export class Chamber3D_Monolith implements ChamberController {
     this.facingYaw = Math.PI;
     this.disposed = false;
     this.character = null;
-    this.playerPos.set(0, 0, 7.0);
+    this.playerPos.set(0, 0, FLATLAND.starZ);
     this.prevPlayerPos.copy(this.playerPos);
     this.camYaw = 0;
     this.camPitch = -0.16;
-    this.thirdPersonPitch = 0.3;
+    this.thirdPersonPitch = 0.82;
+    this.lightSlope = FLATLAND.initialSlope;
     this.headBobPhase = 0;
     this.holdingFlatRing = false;
-    this.lock1Done = false;
     this.blockOrient = 0;
     this.holdingBlock = false;
     this.blockAnim = null;
@@ -537,7 +545,7 @@ export class Chamber3D_Monolith implements ChamberController {
     this.root.add(floor);
 
     const glass = new THREE.Mesh(
-      new THREE.PlaneGeometry(11, 7),
+      new THREE.PlaneGeometry(2 * FLATLAND.halfWidth, 2 * FLATLAND.halfDepth),
       new THREE.MeshStandardMaterial({
         color: 0xa9c4cf,
         transparent: true,
@@ -610,13 +618,13 @@ export class Chamber3D_Monolith implements ChamberController {
 
     // ---- Miniature 2D Flatland Sub-World at y = -1.6 beneath glass floor (Lock I) ----
     const miniPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(11, 7),
+      new THREE.PlaneGeometry(2 * FLATLAND.halfWidth, 2 * FLATLAND.halfDepth),
       new THREE.MeshBasicMaterial({ color: 0x131d36, side: THREE.DoubleSide })
     );
     miniPlane.rotation.x = -Math.PI / 2;
     miniPlane.position.set(0, -1.6, 2.5);
     const miniFrame = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(11, 0.08, 7)),
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(2 * FLATLAND.halfWidth, 0.08, 2 * FLATLAND.halfDepth)),
       new THREE.LineBasicMaterial({ color: 0xf5c451, transparent: true, opacity: 0.75 })
     );
     miniFrame.position.set(0, -1.56, 2.5);
@@ -630,9 +638,9 @@ export class Chamber3D_Monolith implements ChamberController {
     miniWall.position.set(0, -1.5, 2.5);
     this.root.add(miniWall);
 
-    // Tiny living 2D Flatworm crawling inside the miniature Flatland below your feet!
-    this.miniFlatworm = new Flatworm2D(0.46, -2.5, 2.5);
-    this.root.add(this.miniFlatworm.group);
+    // The same one-eyed cutout as in 2D, living at the centre of your shadow.
+    this.miniFlatworm = new PaperPal(0.56, 0, 2.5);
+    this.root.add(this.miniFlatworm.group, this.beam.group);
 
     // 2D Power Ring sitting on left side (-3.2, -1.42, 2.5)
     this.flatRingMesh = new THREE.Mesh(
@@ -640,7 +648,7 @@ export class Chamber3D_Monolith implements ChamberController {
       new THREE.MeshBasicMaterial({ color: 0xffe082 })
     );
     this.flatRingMesh.rotation.x = Math.PI / 2;
-    this.flatRingMesh.position.set(-3.2, -1.42, 2.5);
+    this.flatRingMesh.position.set(-FLATLAND.socketX, FLATLAND.ringY, FLATLAND.midZ);
     this.root.add(this.flatRingMesh);
 
     // 2D Target Socket on right side (+3.2, -1.48, 2.5)
@@ -649,8 +657,21 @@ export class Chamber3D_Monolith implements ChamberController {
       new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide })
     );
     miniSocket.rotation.x = -Math.PI / 2;
-    miniSocket.position.set(3.2, -1.48, 2.5);
+    miniSocket.position.set(FLATLAND.socketX, -1.48, FLATLAND.midZ);
     this.root.add(miniSocket);
+
+    // Stand here to reach both sockets solely by tilting the light.
+    const star = new THREE.Shape();
+    for (let i = 0; i < 16; i++) {
+      const a = i * Math.PI / 8;
+      const r = i % 2 ? 0.28 : 0.69;
+      if (i === 0) star.moveTo(r, 0);
+      else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const mark = new THREE.Mesh(new THREE.ShapeGeometry(star), new THREE.MeshBasicMaterial({ color: 0xffc44d }));
+    mark.rotation.x = -Math.PI / 2;
+    mark.position.set(0, 0.03, FLATLAND.starZ);
+    this.root.add(mark);
 
     // ---- The four new trials ----
     this.buildBlockTrial(marbleMat);
@@ -758,6 +779,8 @@ export class Chamber3D_Monolith implements ChamberController {
     this.humanAvatar = new Human3DAvatar(1.05, 0x6ee7b7);
     this.humanAvatar.group.position.copy(this.playerPos);
     this.root.add(this.humanAvatar.group);
+    this.shadow.follow(this.humanAvatar.group);
+    this.root.add(this.shadow.group);
 
     this.fpRig = new HumanFirstPersonRig();
     this.root.add(this.fpRig.group);
@@ -768,7 +791,8 @@ export class Chamber3D_Monolith implements ChamberController {
         this.character = new HumanCharacter(assets);
         this.character.group.position.copy(this.playerPos);
         this.character.group.rotation.y = this.facingYaw;
-        this.root.add(this.character.group);
+        this.shadow.follow(this.character.group);
+        this.root.add(this.character.group, this.shadow.group);
       })
       .catch((err) => console.error('Could not load the 3D human; keeping the sculpted avatar.', err));
 
@@ -1429,9 +1453,10 @@ export class Chamber3D_Monolith implements ChamberController {
   /** Everything that changes as the temple moves on to `lock` (also run when a teammate solves one). */
   private enterLock(lock: number): void {
     if (lock === L_BLOCK) {
-      this.lock1Done = true;
+      this.shadow.group.visible = this.beam.group.visible = false;
+      this.thirdPersonPitch = 0.38;
       this.holdingFlatRing = false;
-      this.flatRingMesh.position.set(3.2, -1.42, 2.5);
+      this.flatRingMesh.position.set(FLATLAND.socketX, FLATLAND.ringY, FLATLAND.midZ);
     } else if (lock === L_RING) {
       this.holesDone = [true, true, true];
       this.holdingBlock = false;
@@ -1579,8 +1604,10 @@ export class Chamber3D_Monolith implements ChamberController {
     this.crystalInWell = false;
     const lock = this.lockIndex;
     if (lock === L_FLAT) {
-      this.flatRingMesh.position.set(-3.2, -1.42, 2.5);
-      this.playerPos.set(0, 0, 7.0);
+      this.flatRingMesh.position.set(-FLATLAND.socketX, FLATLAND.ringY, FLATLAND.midZ);
+      this.playerPos.set(0, 0, FLATLAND.starZ);
+      this.lightSlope = FLATLAND.initialSlope;
+      this.thirdPersonPitch = 0.82;
       this.camYaw = 0;
       this.camPitch = -0.16;
     } else if (lock === L_BLOCK) {
@@ -1637,7 +1664,7 @@ export class Chamber3D_Monolith implements ChamberController {
     this.hintIntensity = 1.0;
     switch (this.lockIndex) {
       case L_FLAT:
-        return 'INTUITION: Look down through the glass floor at the flatworm’s world. Stand over the golden ring (left), press SPACE to lift it up out of Flatland, over its wall, and drop it on the green socket (right). Press [C] to change the camera.';
+        return 'Start on the gold star. Hold Q to send your flat shadow left into the ring. SPACE lifts it. Hold E until your shadow reaches the green socket, then SPACE again.';
       case L_BLOCK:
         return 'INTUITION: One block, three faces! From the top it is a circle, from the front a square, from the side a triangle. Carry it [SPACE] to the wall, turn it with [Q / E] until its shadow on the wall matches the hole, then press [SPACE] to push it through. Do all three holes.';
       case L_RING:
@@ -1702,7 +1729,7 @@ export class Chamber3D_Monolith implements ChamberController {
     const s = this.sizeScale;
 
     // Movement basis: camera-relative in Human POV & 3rd-person, screen-aligned from Watcher in Higher-Being Gaze
-    const moveYaw = this.perspectiveMode === 'higher_being' ? Math.PI : this.camYaw;
+    const moveYaw = this.perspectiveMode === 'higher_being' ? 0 : this.camYaw;
     const forward = new THREE.Vector3(-Math.sin(moveYaw), 0, -Math.cos(moveYaw));
     const right = new THREE.Vector3(Math.cos(moveYaw), 0, -Math.sin(moveYaw));
     const move = new THREE.Vector3();
@@ -1728,17 +1755,16 @@ export class Chamber3D_Monolith implements ChamberController {
       this.facingYaw = this.camYaw + Math.PI;
     }
 
-    // Animate the tiny living 2D Flatworm crawling inside the miniature Flatland below the glass floor!
-    const miniWormX = this.lock1Done
-      ? 2.2 + Math.cos(elapsed * 0.9) * 1.6 // Once freed/powered, happily swims on east side!
-      : -2.4 + Math.cos(elapsed * 0.85) * 1.65;
-    const miniWormZ = 2.5 + Math.sin(elapsed * 1.25) * 1.55;
-    this.miniFlatworm.update(dt, elapsed, miniWormX, miniWormZ, -1.52, 0);
+    if (this.lockIndex > L_FLAT) {
+      // When the light goes out the little creature is free to roam.
+      this.miniFlatworm.group.visible = true;
+      this.miniFlatworm.update(dt, elapsed, 2.2 + Math.cos(elapsed * 0.9) * 1.5, 2.5 + Math.sin(elapsed * 1.25) * 1.55, -1.49);
+    }
 
     const qe =
       (input.keys.has('KeyE') ? 1 : 0) -
       (input.keys.has('KeyQ') ? 1 : 0) +
-      input.wheelDelta * 0.25;
+      (this.lockIndex === L_FLAT && this.team.size > 1 ? 0 : input.wheelDelta * 0.25);
 
     let metricText = '';
     let centerPrompt = '';
@@ -1782,10 +1808,24 @@ export class Chamber3D_Monolith implements ChamberController {
 
     const lock = this.lockIndex;
     if (lock === L_FLAT) {
-      // Lock I: Lift 2D power ring out of Flatland (+Z) right over the 2D wall!
-      const ringXZ = new THREE.Vector2(this.flatRingMesh.position.x, this.flatRingMesh.position.z);
-      const distRing = playerXZ.distanceTo(ringXZ);
-      const distSocket = playerXZ.distanceTo(new THREE.Vector2(3.2, 2.5));
+      // Aiming the lamp or walking moves the same shadow. Only the shadow
+      // can touch the ring, only your higher body can carry it over the wall.
+      this.lightSlope = tiltLight(this.lightSlope + qe * dt * 1.25);
+      this.shadow.setSlope(this.lightSlope);
+      const p = this.playerPos;
+      const flat = castOnPage(p.x, FLATLAND.centreHeight, p.z, this.lightSlope, this.landing);
+      const ring = this.flatRingMesh.position;
+      const atRing = flat.onPage && Math.hypot(flat.x - ring.x, flat.z - ring.z) < FLATLAND.reach;
+      const atSocket = flat.onPage && Math.hypot(flat.x - FLATLAND.socketX, flat.z - FLATLAND.midZ) < FLATLAND.reach;
+      // The carrier owns SPACE. The player aiming the shared lamp can see
+      // the ring leave the paper through its replicated position.
+      const carriedByFriend = this.team.size > 1 && !this.holdingFlatRing && ring.y > FLATLAND.ringY + 0.12;
+      const aligned = this.holdingFlatRing || carriedByFriend ? atSocket : atRing;
+      this.miniFlatworm.group.visible = this.beam.group.visible = flat.onPage;
+      this.miniFlatworm.update(dt, elapsed, flat.x, flat.z, -1.46);
+      this.lightFrom.set(p.x, FLATLAND.centreHeight, p.z);
+      this.lightTo.set(flat.x, -1.46, flat.z);
+      this.beam.update(this.lightFrom, this.lightTo, elapsed, 0.25, 0.25, aligned);
 
       if (this.holdingFlatRing) {
         handPose = 'hold_ring';
@@ -1797,28 +1837,29 @@ export class Chamber3D_Monolith implements ChamberController {
                 .add(new THREE.Vector3(0, -0.32, 0))
             : this.inFrontOfBody(0.8, 1.45);
         this.flatRingMesh.position.lerp(holdPos, Math.min(1, dt * 12));
-        if (distSocket < 1.8 && input.justPressed.has('Space')) {
+        if (atSocket && input.justPressed.has('Space')) {
           this.holdingFlatRing = false;
-          this.solveLock(L_FLAT, 'LOCK I SOLVED · THE EAST GATE OPENS → ONE BLOCK, THREE HOLES');
+          this.solveLock(L_FLAT, 'THE RING IS FREE · WALK THROUGH THE EAST GATE');
         }
-      } else {
-        if (distRing < 2.2) handPose = 'reach_down';
-        if (distRing < 1.8 && input.justPressed.has('Space')) {
+      } else if (!carriedByFriend) {
+        if (atRing) handPose = 'reach_down';
+        if (atRing && input.justPressed.has('Space')) {
           this.holdingFlatRing = true;
           this.ctx.audio.playPulse(440, 0.2, 'triangle');
         }
       }
 
-      metricText = `VIEW [C]: ${this.getPerspectiveLabel()} · 2D FLATWORM BELOW GLASS\n2D POWER RING: ${
-        this.holdingFlatRing ? 'HELD IN 3D HUMAN HANDS · DROP AT EAST SOCKET' : 'SEALED WEST OF 2D WALL'
-      }`;
-      centerPrompt = this.holdingFlatRing
-        ? distSocket < 1.8
-          ? 'PRESS [SPACE] TO DROP RING INTO 2D SOCKET'
-          : 'CARRY RING OVER THE 2D WALL TO GREEN SOCKET'
-        : distRing < 1.8
-          ? 'PRESS [SPACE] TO REACH INTO 2D & LIFT RING'
-          : 'WALK OVER THE GOLDEN RING BENEATH THE GLASS FLOOR (DRAG MOUSE TO LOOK)';
+      const lifted = this.holdingFlatRing || carriedByFriend;
+      metricText = `3D AJITA → 2D SHADOW · ${flat.onPage ? 'ON THE PAGE' : 'OFF THE PAGE'}\n${lifted ? 'RING LIFTED · AIM RIGHT' : 'AIM LEFT FOR THE GOLD RING'}`;
+      if (lifted && atSocket) {
+        centerPrompt = carriedByFriend ? 'HOLD THE LIGHT STEADY FOR THE CARRIER' : '[SPACE] SET THE RING IN THE SOCKET';
+      } else if (!lifted && atRing) {
+        centerPrompt = '[SPACE] LIFT THE RING OUT OF THE PAGE';
+      } else if (Math.hypot(p.x, p.z - FLATLAND.starZ) > FLATLAND.reach) {
+        centerPrompt = 'WALK BACK TO THE GOLD STAR TO AIM YOUR SHADOW';
+      } else {
+        centerPrompt = lifted ? '[E] CAST YOUR SHADOW RIGHT TO THE GREEN SOCKET' : '[Q] CAST YOUR SHADOW LEFT INTO THE GOLD RING';
+      }
     } else if (lock === L_BLOCK) {
       ({ metricText, centerPrompt, handPose } = this.updateBlockTrial(dt, elapsed, input));
     } else if (lock === L_RING) {
@@ -2045,7 +2086,8 @@ export class Chamber3D_Monolith implements ChamberController {
       this.fpRig.syncToCamera(this.ctx.camera, dt, elapsed, moveSpeed, handPose);
     } else if (this.perspectiveMode === 'third_person') {
       // Follow camera behind and a little over the right shoulder (drag the mouse to orbit)
-      const dist = (this.lockIndex === L_BREAKOUT ? 3.9 : 4.4) * Math.max(0.38, s);
+      const glassView = this.lockIndex === L_FLAT;
+      const dist = glassView ? Math.max(8.8, 10 / this.ctx.camera.aspect) : (this.lockIndex === L_BREAKOUT ? 3.9 : 4.4) * Math.max(0.38, s);
       const pivot = new THREE.Vector3(this.playerPos.x, 1.7 * s, this.playerPos.z);
       const cp = Math.cos(this.thirdPersonPitch);
       const back = new THREE.Vector3(
@@ -2053,11 +2095,11 @@ export class Chamber3D_Monolith implements ChamberController {
         Math.sin(this.thirdPersonPitch),
         Math.cos(this.camYaw) * cp
       );
-      const shoulder = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw)).multiplyScalar(0.55 * s);
+      const shoulder = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw)).multiplyScalar(glassView ? 0 : 0.55 * s);
       const ahead = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw)).multiplyScalar(2.2 * s);
       const camTarget = pivot.clone().addScaledVector(back, dist).add(shoulder);
       this.ctx.camera.position.lerp(camTarget, Math.min(1, dt * 8));
-      this.ctx.camera.lookAt(pivot.clone().add(shoulder).add(ahead).setY(1.45 * s));
+      this.ctx.camera.lookAt(pivot.clone().add(shoulder).add(ahead).setY(glassView ? -1.25 : 1.45 * s));
     } else {
       // HIGHER-DIMENSIONAL BEING GAZE POV: peering down from +W onto the tiny 3D human, wherever it is
       const gazePos = new THREE.Vector3(this.playerPos.x * 0.85, 9.5, this.playerPos.z + 9.5);
@@ -2075,6 +2117,9 @@ export class Chamber3D_Monolith implements ChamberController {
 
     return {
       lockIndex: this.lockIndex,
+      controlsOverride: this.lockIndex === L_FLAT
+        ? '<strong>Q / E</strong> Aim left / right · <strong>SPACE</strong> Lift / place · <strong>WASD</strong> Walk · <strong>C</strong> View'
+        : undefined,
       metricText,
       centerPrompt,
       strainLevel: strain,
@@ -2509,6 +2554,8 @@ export class Chamber3D_Monolith implements ChamberController {
     // (Gates stay open after their trial; all close when the cube seals you in for the breakout.)
     for (let i = 0; i < this.gates.length; i++) {
       const g = this.gates[i];
+      // The overhead glass view looks through the south lintel and its sign.
+      g.barrier.parent!.visible = !(this.lockIndex === L_FLAT && this.ctx.camera.position.z > 8 && g.centre.z === 9);
       const isOpen = this.wingOpen(i);
       g.open += ((isOpen ? 1 : 0) - g.open) * Math.min(1, dt * 2.5);
       g.mat.uniforms.uTime.value = elapsed;
@@ -2557,7 +2604,7 @@ export class Chamber3D_Monolith implements ChamberController {
     const v = (x: number, z: number) => new THREE.Vector3(x, 0, z);
     switch (this.lockIndex) {
       case L_FLAT:
-        return this.holdingFlatRing ? v(3.2, 2.5) : v(-3.2, 2.5);
+        return null; // The ring and socket are below the glass. No duplicate target on top.
       case L_BLOCK:
         if (p.x < 8) return v(9, 0);
         if (!this.holdingBlock && !this.blockAnim) return v(this.blockMesh.position.x, this.blockMesh.position.z);
@@ -2639,8 +2686,7 @@ export class Chamber3D_Monolith implements ChamberController {
     return {
       kind: 'stereo',
       title: 'WHAT THE HUMAN SEES · TWO EYES',
-      caption:
-        'Two eyes a few centimetres apart see two slightly different pictures. Near things shift more between them than far things, and the brain turns that difference into depth. Still, neither eye can see inside a closed box.',
+      caption: 'Your eyes see depth. Look through the glass to see how a whole body can fit on a flat page.',
       watcherLabel: 'THIRD-PERSON CAMERA · DRAG TO LOOK · [C] FIRST PERSON / HANUMĀN’S VIEW',
       scene: this.ctx.scene,
       leftEye: this.leftEye,
@@ -2665,6 +2711,9 @@ export class Chamber3D_Monolith implements ChamberController {
       // The Seer's H lights up the hidden shape on everyone's screen
       { key: 'hintIntensity', kind: 'max', get: () => this.hintIntensity, set: (v) => (this.hintIntensity = v as number) },
       { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
+      { key: 'lightSlope', kind: 'any', get: () => this.lightSlope, set: (v) => {
+        if (typeof v === 'number' && Number.isFinite(v)) this.lightSlope = tiltLight(v);
+      } },
       {
         key: 'ringPos',
         kind: 'any',
@@ -2707,6 +2756,8 @@ export class Chamber3D_Monolith implements ChamberController {
 
   dispose(): void {
     this.disposed = true;
+    this.shadow.dispose();
+    this.miniFlatworm.dispose();
     if (this.previousEnvironment !== null || this.ctx.scene.environment) {
       this.ctx.scene.environment = this.previousEnvironment;
     }

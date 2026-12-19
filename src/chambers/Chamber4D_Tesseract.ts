@@ -8,8 +8,9 @@ import {
   STAGE_CATALOG,
   SharedField,
 } from '../core/types';
+import { ProjectionBeam } from '../entities/ProjectionBeam';
 import { WBlinkFx } from '../entities/WBlink';
-import { generateTesseract4D, project4DTo3D, rotate4D } from '../core/mathND';
+import { generateTesseract4D, perspectiveScale4D, project4DTo3D, rotate4D } from '../core/mathND';
 import { colorForW, createHyperSliceMaterial } from '../shaders/hyperSliceShaders';
 import { HigherDimensionalBeing, Human3DAvatar } from '../entities/DimensionalBeings';
 
@@ -49,6 +50,8 @@ export class Chamber4D_Tesseract implements ChamberController {
 
   private playerBeing!: HigherDimensionalBeing;
   private miniHuman!: Human3DAvatar;
+  private beam = new ProjectionBeam();
+  private shadowTarget = new THREE.Vector3();
   private playerPos = new THREE.Vector3(-5.8, 0.55, 0);
   private wCoord = -1.6; // Continuous 4th spatial coordinate [-2, +2]
 
@@ -142,8 +145,7 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.keyHeld = false;
     this.keyPlaced = false;
 
-    ctx.camera.position.set(0, 11.5, 13.5);
-    ctx.camera.lookAt(0, 0.5, 0);
+    this.framePalace();
 
     this.ambientLight = new THREE.AmbientLight(0x00f0ff, 0.55);
     this.root.add(this.ambientLight);
@@ -168,30 +170,25 @@ export class Chamber4D_Tesseract implements ChamberController {
     });
     this.root.add(this.playerBeing.group);
 
-    // Miniature 3D Monolith cube far below (y = -4.2) containing a tiny 3D Human gazing upward in awe!
-    const miniMonolithGroup = new THREE.Group();
-    miniMonolithGroup.position.set(0, -4.4, -1.2);
-    const miniBox = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(3.2, 2.4, 3.2)),
-      new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.45 })
-    );
-    miniBox.position.y = 1.2;
-    const miniFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.2, 3.2),
-      new THREE.MeshBasicMaterial({
-        color: 0x06201b,
-        transparent: true,
-        opacity: 0.5,
-        side: THREE.DoubleSide,
-      })
-    );
-    miniFloor.rotation.x = -Math.PI / 2;
-    this.miniHuman = new Human3DAvatar(0.68, 0x6ee7b7);
-    this.miniHuman.group.position.set(0, 0, 0);
-    miniMonolithGroup.add(miniBox, miniFloor, this.miniHuman.group);
-    this.root.add(miniMonolithGroup);
-
     this.buildLock1();
+    // A small copy of the temple sits below the first bridge. The hollow
+    // frame shows the volume available to your *three*-dimensional shadow.
+    const room = new THREE.Group();
+    room.position.set(0, -5.1, 1.25);
+    const frame = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(13.6, 3.1, 4.8)),
+      new THREE.LineBasicMaterial({ color: 0x52d6bd, transparent: true, opacity: 0.32 })
+    );
+    frame.position.y = 1.55;
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.6, 4.8),
+      new THREE.MeshBasicMaterial({ color: 0x133446, side: THREE.DoubleSide })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    this.miniHuman = new Human3DAvatar(1, 0x82ffe1, 0x448899);
+    this.miniHuman.group.rotation.y = Math.PI;
+    room.add(frame, floor, this.miniHuman.group);
+    this.lock1Group.add(room, this.beam.group);
     this.buildChests();
     this.buildKnot();
     this.buildShadow();
@@ -480,6 +477,7 @@ export class Chamber4D_Tesseract implements ChamberController {
     if (this.lockIndex === 0) {
       this.playerPos.set(-5.8, 0.55, 0);
       this.wCoord = -1.6;
+      this.miniHuman.group.rotation.y = Math.PI;
       this.holdingCore = false;
       this.coreMesh.position.set(-5.6, 0.9, 0);
     } else if (this.lockIndex === 1) {
@@ -568,7 +566,18 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.playerBeing.setWColor(this.wCoord);
   }
 
+  private framePalace(): void {
+    const camera = this.ctx.camera;
+    const scale = Math.max(1, 1.27 / camera.aspect);
+    const x = window.innerWidth > 760 ? -1.8 : 0;
+    camera.position.set(x, 11.5 * scale, 13.5 * scale);
+    // Leave space for the subtitles on a phone held sideways.
+    const short = window.innerHeight <= 560 && this.lockIndex === 0;
+    camera.lookAt(x, short ? -2.3 : -0.45, 0);
+  }
+
   update(dt: number, elapsed: number, input: InputState): ChamberUpdateResult {
+    this.framePalace();
     this.hintIntensity = Math.max(0, this.hintIntensity - dt * 0.42);
 
     // Continuous 4th spatial dimension W-slicing via Q / E or Mouse Wheel
@@ -675,9 +684,7 @@ export class Chamber4D_Tesseract implements ChamberController {
         }
       }
 
-      metricText = `W-SLICE COORDINATE: ${this.wCoord >= 0 ? '+' : ''}${this.wCoord.toFixed(2)}  (${
-        this.wCoord < -0.5 ? 'CYAN −W' : this.wCoord > 0.5 ? 'MAGENTA +W' : 'VIOLET 0W'
-      })\n4D CORE: ${this.holdingCore ? 'CARRIED -> DELIVER AT w ≥ +1.2 (EAST)' : 'AT WEST PEDESTAL (w ≤ -1.0)'}`;
+      metricText = `4D  W ${this.wCoord.toFixed(2)}  →  3D AJITA  ×${perspectiveScale4D(this.wCoord, 5).toFixed(2)}\n${this.holdingCore ? 'CARRIED · RIGHT RING AT W ≥ 1.1' : 'CORE · LEFT SIDE AT W ≤ −1.0'}`;
       centerPrompt = !this.holdingCore
         ? this.wCoord <= -1.0
           ? 'PRESS [SPACE] TO PICK UP 4D CORE'
@@ -974,9 +981,22 @@ export class Chamber4D_Tesseract implements ChamberController {
       0.92 + Math.sin(elapsed * 2.6) * 0.1,
       this.playerPos.z
     );
-    this.playerBeing.update(elapsed, new THREE.Vector3(0, -3.5, -1.2), 0.55 + Math.abs(dw) * 0.4);
-    this.miniHuman.update(dt, elapsed, 0.25, false, 0.48);
-    this.miniHuman.group.rotation.y = Math.atan2(this.playerPos.x, this.playerPos.z + 1.2) + Math.PI;
+    if (this.lockIndex === 0) {
+      // Project each coordinate and the height with the same W perspective.
+      // Moving toward the light enlarges the 3D image, even while stationary.
+      const scale = perspectiveScale4D(this.wCoord, 5);
+      const human = this.miniHuman.group;
+      human.scale.setScalar(1.1 * scale);
+      human.position.set(this.playerPos.x * scale * 0.48, 0, this.playerPos.z * scale * 0.48);
+      if (dx || dz) human.rotation.y = Math.atan2(-dx, -dz);
+      this.miniHuman.update(dt, elapsed, dx || dz ? 4 : 0, this.holdingCore, 0.3);
+      this.shadowTarget.copy(human.position).add(human.parent!.position);
+      this.shadowTarget.y += 1.78 * scale;
+      this.beam.update(this.playerBeing.group.position, this.shadowTarget, elapsed, 0.32, 0.32 * scale, dw !== 0);
+    } else {
+      this.shadowTarget.set(0, -3.5, -1.2);
+    }
+    this.playerBeing.update(elapsed, this.shadowTarget, 0.55 + Math.abs(dw) * 0.4);
 
     return {
       lockIndex: this.lockIndex,
@@ -985,8 +1005,9 @@ export class Chamber4D_Tesseract implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
       activePowers: this.blinkFx.isActive() ? ['blink'] : [],
-      controlsOverride:
-        this.lockIndex === 4
+      controlsOverride: this.lockIndex === 0
+        ? '<strong>WASD</strong> Move · <strong>Q / E</strong> Slide W down / up · <strong>SPACE</strong> Carry core · <strong>F</strong> Blink'
+        : this.lockIndex === 4
           ? '<strong>WASD</strong> Move · <strong>Z / C</strong> Turn the tesseract through W · <strong>Q / E</strong> Slide W-Axis'
           : undefined,
     };

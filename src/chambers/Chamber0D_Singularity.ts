@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { Bacterium1D } from '../entities/DimensionalBeings';
+import { ProjectionBeam } from '../entities/ProjectionBeam';
+import { textSprite } from './human/WorldKit';
 import { TARA_RHYTHM } from '../core/TaraStory';
 import {
   ChamberContext,
@@ -10,6 +13,10 @@ import {
 } from '../core/types';
 import { createSingularityBackdropMaterial } from '../shaders/singularityShaders';
 
+const DIRECTIONS = [
+  ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown'], ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight'],
+];
+
 export class Chamber0D_Singularity implements ChamberController {
   readonly meta = STAGE_CATALOG[0];
 
@@ -19,6 +26,11 @@ export class Chamber0D_Singularity implements ChamberController {
   private dustPoints!: THREE.Points;
   private ringMesh!: THREE.Mesh;
   private ghostAxisGroup = new THREE.Group();
+  private source = new THREE.Group();
+  private worm = new Bacterium1D(0.87);
+  private beam = new ProjectionBeam();
+  private sourceX = 0;
+  private steered = false;
 
   private lockIndex = 0;
   private harmonicHits = 0;
@@ -62,6 +74,9 @@ export class Chamber0D_Singularity implements ChamberController {
     this.ctx = ctx;
     this.root = new THREE.Group();
     this.lockIndex = 0;
+    this.tried.fill(false);
+    this.sourceX = 0;
+    this.steered = false;
     this.harmonicHits = 0;
     this.coldCharge = 0;
     this.warmCharge = 0;
@@ -113,10 +128,10 @@ export class Chamber0D_Singularity implements ChamberController {
     dustGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     dustGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const dustMat = new THREE.PointsMaterial({
-      size: 0.065,
+      size: 0.028,
       vertexColors: true,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.48,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -124,7 +139,7 @@ export class Chamber0D_Singularity implements ChamberController {
     this.root.add(this.dustPoints);
 
     // Harmonic resonance ring around the 0D core
-    const ringGeo = new THREE.RingGeometry(1.05, 1.12, 96);
+    const ringGeo = new THREE.RingGeometry(1.055, 1.073, 128);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -148,6 +163,18 @@ export class Chamber0D_Singularity implements ChamberController {
     this.ghostAxisGroup.add(axisLine);
     this.root.add(this.ghostAxisGroup);
 
+    // See both ends of the projection for the first experiment. Above, a
+    // worm can swim the length of a thread. Below, every x lands at Bindu.
+    const thread = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-2.8, 2.36, 0), new THREE.Vector3(2.8, 2.36, 0)]),
+      new THREE.LineBasicMaterial({ color: 0x42bfb7 })
+    );
+    const top = textSprite('1D  ·  THE WORM', '#86ffeb', 2.05);
+    top.position.y = 3.06;
+    const bottom = textSprite('0D  ·  ITS SHADOW', '#ffe59c', 2.15);
+    bottom.position.y = -1.15;
+    this.source.add(this.worm.group, thread, this.beam.group, top, bottom);
+    this.root.add(this.source);
     ctx.scene.add(this.root);
     ctx.audio.setDimensionAmbience(0);
   }
@@ -155,7 +182,9 @@ export class Chamber0D_Singularity implements ChamberController {
   resetCurrentLock(): void {
     if (this.lockIndex === 0) {
       this.harmonicHits = 0;
-      this.tried = [false, false, false, false];
+      this.tried.fill(false);
+      this.steered = false;
+      this.sourceX = 0;
     }
     if (this.lockIndex === 1) {
       this.coldCharge = 0;
@@ -184,7 +213,7 @@ export class Chamber0D_Singularity implements ChamberController {
   triggerGhostHint(): string {
     this.hintIntensity = 1.0;
     if (this.lockIndex === 0) {
-      return 'INTUITION: A 1D wave passes through your point—tap SPACE when the ring peaks white-gold.';
+      return 'Try W, A, S and D in any order. A and D move the worm above. Its shadow stays in one spot. Once you’ve tried all four keys, tap SPACE three times.';
     }
     if (this.lockIndex === 1) {
       return 'INTUITION: Hold A during Cold Cyan troughs (−X) and D during Warm Gold crests (+X).';
@@ -229,20 +258,31 @@ export class Chamber0D_Singularity implements ChamberController {
     let strain = 0;
     let warp = 0;
 
+    this.source.visible = this.lockIndex === 0;
     if (this.lockIndex === 0) {
+      const left = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
+      const right = input.keys.has('KeyD') || input.keys.has('ArrowRight');
+      const previous = this.sourceX;
+      // Give a quick tap a visible displacement, too.
+      const tap = Number(input.justPressed.has('KeyD') || input.justPressed.has('ArrowRight')) -
+        Number(input.justPressed.has('KeyA') || input.justPressed.has('ArrowLeft'));
+      if (tap || left || right) this.steered = true;
+      const limit = Math.min(2.32, this.ctx.camera.aspect * 3.2);
+      this.sourceX = this.steered
+        ? THREE.MathUtils.clamp(previous + tap * 0.3 + (Number(right) - Number(left)) * dt * 2.7, -limit, limit)
+        : limit * 0.76 * Math.sin(elapsed * 0.92);
+      this.worm.group.position.set(this.sourceX, 2.36, 0);
+      this.worm.update(dt, elapsed, THREE.MathUtils.clamp((this.sourceX - previous) / Math.max(dt, 0.001), -3, 3), this.pulseFlash);
+      this.beam.update(this.worm.group.position, this.ringMesh.position, elapsed, 0.38, 0, this.pulseFlash > 0.2);
       // Lock I · nowhere to go. A 0-dimensional space is one single point: there is no direction
       // in it at all. Try every way; the spark never moves. The one thing a point CAN change is
       // what is inside it: its own vibration (each pulse raises its note).
-      const NAMES = ['FORWARD', 'BACK', 'LEFT', 'RIGHT'];
-      const DIRS: [string, number][] = [['KeyW', 0], ['ArrowUp', 0], ['KeyS', 1], ['ArrowDown', 1], ['KeyA', 2], ['ArrowLeft', 2], ['KeyD', 3], ['ArrowRight', 3]];
-      for (const [code, d] of DIRS) {
-        if (!input.justPressed.has(code)) continue;
-        const name = NAMES[d];
-        const fresh = !this.tried[d];
+      for (let d = 0; d < DIRECTIONS.length; d++) {
+        const [key, arrow] = DIRECTIONS[d];
+        if (!input.justPressed.has(key) && !input.justPressed.has(arrow)) continue;
         this.tried[d] = true;
         this.pulseFlash = Math.max(this.pulseFlash, 0.35);
         this.ctx.audio.playPulse(196, 0.08, 'sine');
-        this.ctx.notifyCenterToast(fresh ? `${name}? THERE IS NO ${name} HERE · YOU ARE STILL EXACTLY WHERE YOU WERE` : 'STILL HERE. A POINT HAS NO ROOM TO MOVE IN', 1.6);
       }
       const allTried = this.tried.every(Boolean);
       const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
@@ -262,10 +302,10 @@ export class Chamber0D_Singularity implements ChamberController {
           this.ctx.notifyLockSolved(0);
         }
       }
-      metricText = `DIRECTIONS TRIED: ${this.tried.filter(Boolean).length} / 4 (${NAMES.filter((_, i) => this.tried[i]).join(' · ') || 'none yet'})\nYOUR NOTE: ${this.harmonicHits} / 3 STEPS UP`;
+      metricText = `1D POSITION  ${this.sourceX.toFixed(1)}    0D POSITION  FIXED\n${DIRECTIONS.map(([code], i) => code.slice(-1) + (this.tried[i] ? ' ✓' : ' ·')).join('   ')}    PULSES  ${this.harmonicHits} / 3`;
       centerPrompt = allTried
-        ? 'NO DIRECTION AT ALL · BUT A POINT CAN STILL CHANGE ITSELF · PULSE [SPACE]'
-        : 'TRY TO MOVE: W, A, S, D';
+        ? 'THE POINT STAYS STILL · PULSE WITH [SPACE]'
+        : 'TRY EACH DIRECTION  ·  W   A   S   D';
       strain = 0.05 + note * 0.06;
     } else if (this.lockIndex === 1) {
       // Lock 2: Trap Cold (-X, A) during negative phase & Warm (+X, D) during positive phase
@@ -523,6 +563,9 @@ export class Chamber0D_Singularity implements ChamberController {
       lockIndex: this.lockIndex,
       metricText,
       centerPrompt,
+      controlsOverride: this.lockIndex === 0
+        ? '<strong>A / D</strong> Swim left / right · <strong>W / S</strong> Try up / down · <strong>SPACE</strong> Pulse'
+        : undefined,
       strainLevel: strain,
       warpPulse: warp,
     };
@@ -559,7 +602,8 @@ export class Chamber0D_Singularity implements ChamberController {
   dispose(): void {
     this.ctx.scene.remove(this.root);
     this.root.traverse((obj) => {
-      if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();
+      if (obj instanceof THREE.Sprite) obj.material.map?.dispose();
+      else if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();
       const mat = (obj as THREE.Mesh).material;
       if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
       else if (mat) mat.dispose();

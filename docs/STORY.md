@@ -9,10 +9,32 @@ and `src/core/LockStory.ts`. The goal shown on each puzzle is in `src/core/Goals
 A spark smaller than a point hears a song. It has forgotten who is hidden inside it, and to
 remember it must climb every dimension:
 
-- It borrows the smallest bodies: a point (0D), a worm on a line (1D), a flatworm on a page (2D).
-- It comes home to a human body (3D), and becomes a 4D being.
+- The spark (0D) is the shadow of a worm on a line (1D). That worm is the shadow
+  of a flatworm on a page (2D). With each climb Ajita becomes the creature he saw above him.
+- In the temple (3D), he finds the flatworm in his own shadow. The flatworm can touch a
+  ring behind a wall. Ajita can lift the ring out of the page. In 4D, a step through W
+  makes his familiar human form grow or shrink in the room below.
 - From 5D up it **stays human**. Each higher dimension gives it a new power over the world:
   time, choice, possibility, matter, law, the hidden curled dimensions, and whole universes.
+
+The lower creatures in this story are living projections. A projection can lose a direction
+of motion. A slice shows only what crosses a world. The visiting toy in 2D lets the player
+see the difference. From 5D onward, the story extends the idea by analogy. One moment
+can hide a whole life, and one life can hide a tree of choices. At the windows in 11D,
+Ajita can watch the same step reach the flatworm and the worm while the spark stays still.
+Tārā’s rhythm travels all the way back to that spark.
+
+## The lost song
+
+Each of the twelve worlds holds one note of Tārā’s bell. After the first puzzle, Ajita
+can follow his shadow into three short trials. Three lights restore a note. Back in the
+atlas, all twelve notes play together as a melody.
+
+In the moon lantern, a single body casts two different shadows. In yesterday’s duet,
+Ajita discovers that the other musician is his own past. The last trial brings the
+first worlds back. Ajita can slip between two sheets, yet the shadow on the page stays
+still. The thread remembers only where he went sideways. Underneath it all, the spark
+that heard the first beat is waiting.
 
 In every world a divine **Watcher** from one dimension higher looks down and gives a gift. In the
 sky it stands in its **cosmic form** (Viśvarūpa, Bhagavad Gītā 11): a temple sculpture whose body

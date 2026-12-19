@@ -24,8 +24,8 @@ export const PROLOGUE_LINES: string[] = [
   'Oh! You’re awake! Hello, hello! I’m Patra, a leaf of this old Nāga tree. I’ve been waiting for you for a very, very long time.',
   'Do you hear how quiet it is? No birds. No bees. Ever since the tree stopped flowering, the island has been forgetting itself, one colour at a time.',
   'You are Ajita. You’re a human, so you have three directions: length, width and height. And two eyes that see depth. Not bad!',
-  'But you’ve forgotten something important: what it feels like to be SMALL. A point. A line. A flat page.',
-  'Eight shrine gates stand around this island. Each one opens a whole world. The first three hold bodies smaller than yours. Borrow them, and remember.',
+  'See your shadow, Ajita? Imagine it could swim across a page. Now imagine it cast a shadow of its own, thin as a thread.',
+  'The first three gates let you live inside those shadows. Start with the smallest one, a spark that can’t move at all.',
   'Every world will give you powers, more than one, and one of them always opens the way to the next gate. That’s how this island works.',
   'The island is big, bigger than it looks from under this tree. Old memory stones stand all over it. They remember the worlds behind the gates. Come and read them once you’ve walked those worlds.',
   'The first gate is just over there. Follow my light! And press G any time you want to talk to me.',
@@ -37,26 +37,26 @@ export const WELCOME_BACK = 'Welcome back, Ajita! I kept your place. Follow my l
 /** Patra's words when Ajita returns from each shrine (index = stage just cleared). */
 export const RETURN_LINES: string[][] = [
   [
-    'You were a spark with no size, and you heard the very first sound. You kept it!',
+    'A worm swam and its little shadow sang. You were the spark, Ajita. And you brought its song home!',
     'Press SPACE to send out a NĀDA PULSE. See the shimmering ring around the next gate? It’s sealed by silence. Sing to it!',
     'Oh, and careful: those dark wisps are Māra’s doubts. They whisper “you are small, you are nobody”. A pulse melts them, and they leave lotus petals behind.',
     'And there’s a second gift. A point has no size, so nothing can push it. Press B to hum OM and hold still inside it: for a few breaths, no doubt can touch you.',
     'And a third. Before the sound, there was silence. Press U for MAUNA: be so quiet that every doubt near you forgets itself and hangs still.',
   ],
   [
-    'On the line you could only see with echoes. You still can: press Q to ECHO.',
+    'A flatworm swam across a page and you followed along on the line. You still have the worm’s ears. Press Q to ECHO.',
     'And you learned something worms know: when there is only “ahead”, you can go very fast. Hold a direction and press SHIFT for a THREAD DASH.',
     'Feel that warmth below your belly? The worm kept warm all alone on its cold line. Press J for TUMMO, the inner fire. Somewhere on this island there’s ice that needs it.',
     'The next gate stands on an island in a pond, and the stepping-stones are hidden. Ping them, and they’ll answer!',
   ],
   [
-    'The flatworm was lifted out of its page by a footstep from above. And now you can hop: press F.',
+    'Remember the feet above your page? Look down, Ajita. Those are your feet! Press F to hop.',
     'That ring of hedges is low. One hop, Ajita!',
     'Here’s a flat secret too: fold a page and two far-apart dots touch. Press P for a PAGE FOLD: you’ll step to the next gate you’ve walked, or home to the tree. The island is big. Use it!',
     'And a flat creature can be any shape at all. Press L for KĀMA-RŪPA and become a little bush. The doubts will drift right past you.',
   ],
   [
-    'That body was yours all along. Welcome back, Ajita! You know what the small ones know now.',
+    'You found the flatworm in your own shadow. Now here’s a thought, Ajita. Is someone up there casting you?',
     'Hanumān’s gifts came with you: Z to go TINY, X to go GIANT, and E for the W-BLINK.',
     'The stone ring ahead has a crack only a mouse could fit through. And those big boulders by the shore… only a giant could move them. I wonder what they hide?',
     'And your body remembers being a point that needed nothing. You won’t get tired any more: ANŪRMIMATTVA. Notice how fast you walk now?',
