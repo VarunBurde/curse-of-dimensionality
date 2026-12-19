@@ -1,12 +1,14 @@
 import * as THREE from 'three';
+import { TravellerPose } from './TravellerPose';
+import { dressTraveller } from './Traveller';
 import { WindSash } from './WindSash';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /**
- * A real rigged, animated 3D human for the 3D chamber (third-person, GTA-style).
+ * Ajita and the human-scale story cast share a rig with the residents of Earth.
  *
- * Body: Mixamo "Michelle" (Ch03). Motion: Mixamo "Xbot" idle / walk / run clips, retargeted.
+ * Rig and hands: Mixamo "Michelle" (Ch03). Motion: Mixamo "Xbot" idle / walk / run clips, retargeted.
  * Both share the Mixamo skeleton, but Michelle's export wraps the hips in a +90° X turn
  * (Blender axis conversion), so Xbot's hips keyframes are rotated by −90° X to match.
  * See public/assets/CREDITS.md for sources and licences.
@@ -156,7 +158,13 @@ export function loadHumanAssets(): Promise<HumanAssets> {
         template: body.scene,
         clips: { idle: find('idle'), walk: find('walk'), run: find('run') },
         // the samba is Michelle's own, so it needs no retarget
-        gestures: { agree: find('agree'), headShake: find('headShake'), sad: find('sad_pose'), sneak: find('sneak_pose'), dance: samba },
+        gestures: {
+          agree: find('agree'),
+          headShake: find('headShake'),
+          sad: find('sad_pose'),
+          sneak: find('sneak_pose'),
+          dance: samba,
+        },
       };
     })();
   }
@@ -167,17 +175,21 @@ export class HumanCharacter {
   readonly group = new THREE.Group();
   private mixer: THREE.AnimationMixer;
   private sash?: WindSash;
+  private pose?: TravellerPose;
   private actions: Record<HumanMotion, THREE.AnimationAction>;
-  private current: HumanMotion = 'idle';
+  private travel = 0;
+  private sprint = 0;
   private head: THREE.Object3D | null = null;
   private readonly headWorld = new THREE.Vector3();
 
   constructor(assets: HumanAssets, height = 2.05) {
     const body = SkeletonUtils.clone(assets.template);
+    const costume = dressTraveller(body);
     // Michelle stands ~1.68 m; the chamber was built around a ~2 m tall human
     const scale = height / 1.68;
     body.scale.setScalar(scale);
     this.group.add(body);
+    if (costume) this.pose = new TravellerPose(this.group, body, costume);
     body.traverse((o) => {
       if (o.name === 'mixamorigHead') this.head = o;
     });
@@ -198,36 +210,44 @@ export class HumanCharacter {
     this.actions.idle.setEffectiveWeight(1);
   }
 
-  /** @param speed ground speed in world units per second (the run cycle fits ~6 u/s at this scale). */
-  update(dt: number, speed: number): void {
-    const next: HumanMotion = speed > 4.2 ? 'run' : speed > 0.35 ? 'walk' : 'idle';
-    if (next !== this.current) {
-      const from = this.actions[this.current];
-      const to = this.actions[next];
-      to.reset();
-      to.setEffectiveWeight(1);
-      to.crossFadeFrom(from, 0.22, true);
-      to.play();
-      this.current = next;
-    }
-    // Match foot speed to ground speed so feet don't skate
-    if (this.current === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 6.0, 0.7, 1.3);
-    if (this.current === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 2.4, 0.7, 1.4);
+  /** Continuously blend by gait and preserve phase through interrupted starts/stops. */
+  update(dt: number, speed: number, cast = 0, airborne = false): void {
+    const { idle, walk, run } = this.actions;
+    this.travel = THREE.MathUtils.damp(this.travel, THREE.MathUtils.smoothstep(speed, 0.06, 1.26), 17, dt);
+    this.sprint = THREE.MathUtils.damp(this.sprint, THREE.MathUtils.smoothstep(speed, 2.8, 5.15), 12, dt);
+    idle.setEffectiveWeight(1 - this.travel);
+    walk.setEffectiveWeight(this.travel * (1 - this.sprint));
+    run.setEffectiveWeight(this.travel * this.sprint);
+    // Both tracks advance by the same fraction of a stride during the blend.
+    const stride = THREE.MathUtils.lerp(2.4 * walk.getClip().duration, 6 * run.getClip().duration, this.sprint);
+    const cycles = THREE.MathUtils.clamp(speed / stride, 0.52, 2.2) * (airborne ? 0.3 : 1);
+    walk.timeScale = cycles * walk.getClip().duration;
+    run.timeScale = cycles * run.getClip().duration;
+    this.pose?.restore();
     this.mixer.update(dt);
-    this.sash?.update(dt, speed);
+    const turn = this.pose?.update(dt, speed, cast, airborne) ?? 0;
+    this.sash?.update(dt, speed, turn);
+  }
+
+  setAccent(colour: string): void {
+    this.sash?.setAccent(colour);
   }
 
   /** World-space position between the eyes (falls back to an estimate before the first frame). */
   getHeadPosition(target = new THREE.Vector3()): THREE.Vector3 {
     if (this.head) {
       this.head.getWorldPosition(this.headWorld);
-      return target.copy(this.headWorld).add(new THREE.Vector3(0, 0.09, 0));
+      target.copy(this.headWorld);
+      target.y += 0.09;
+      return target;
     }
     return target.set(this.group.position.x, this.group.position.y + 1.92, this.group.position.z);
   }
 
   dispose(): void {
+    this.pose?.dispose();
     this.sash?.dispose();
+    this.group.removeFromParent();
     this.mixer.stopAllAction();
   }
 }

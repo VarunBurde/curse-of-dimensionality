@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
 import { loadPBRSet } from '../render/Environment';
+import { Villager } from '../entities/Villager';
 import { HumanStage } from './human/HumanStage';
 import { roundDot } from './human/fold/roundDot';
-import { glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, villager } from './human/WorldKit';
+import { glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree } from './human/WorldKit';
 
 /**
  * 6D · THE TREE OF CHOICES. Every choice splits the world into branches, side by side. You can
@@ -124,8 +125,8 @@ export class Chamber6D_Branches extends HumanStage {
   private calfYard = new THREE.Group();
   private gateClosed = new THREE.Group();
   private gateOpen = new THREE.Group();
-  private gatekeeper!: THREE.Group;
-  private gatekeeperAtGate!: THREE.Group;
+  private gatekeeper!: Villager;
+  private gatekeeperAtGate!: Villager;
 
   // ---- lock II ----
   private blockers: THREE.Group[] = []; // per branch 0..2
@@ -459,11 +460,11 @@ export class Chamber6D_Branches extends HumanStage {
     hutG.position.set(-5.9, 0, 15.5);
     hutG.rotation.y = Math.PI / 2;
     this.root.add(hutG);
-    this.gatekeeper = villager(0x1d4ed8, 0x8d5a3b, 0x1f1a17, 1.75);
+    this.gatekeeper = new Villager(0x1d4ed8, 0x8d5a3b, 0x1f1a17, 1.75);
     this.gatekeeper.position.set(-4.4, 0, 13.4);
     this.gatekeeper.rotation.y = Math.PI / 2;
     this.root.add(this.gatekeeper);
-    this.gatekeeperAtGate = villager(0x1d4ed8, 0x8d5a3b, 0x1f1a17, 1.75);
+    this.gatekeeperAtGate = new Villager(0x1d4ed8, 0x8d5a3b, 0x1f1a17, 1.75);
     this.gatekeeperAtGate.position.set(2.8, 0, 0.2);
     this.gatekeeperAtGate.rotation.y = -0.6;
     this.root.add(this.gatekeeperAtGate);
@@ -1221,6 +1222,8 @@ export class Chamber6D_Branches extends HumanStage {
   }
 
   private animate(dt: number, t: number): void {
+    this.gatekeeper.animate(dt,t,this.pos);
+    this.gatekeeperAtGate.animate(dt,t,this.pos);
     const GHOST = 0.16;
     this.flash = Math.max(0, this.flash - dt * 2.2);
     this.flashRing.position.set(this.pos.x, this.pos.y + 1, this.pos.z);

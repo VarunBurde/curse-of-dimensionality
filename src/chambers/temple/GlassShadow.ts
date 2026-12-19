@@ -41,7 +41,7 @@ export class GlassShadow {
   follow(body: THREE.Object3D): void {
     this.group.clear();
     body.traverse((source) => {
-      if (!(source instanceof THREE.Mesh)) return;
+      if (!(source instanceof THREE.Mesh) || source.parent?.name === 'Wrist light') return;
       const copy = source.clone(false);
       copy.material = this.material;
       copy.castShadow = copy.receiveShadow = copy.frustumCulled = false;

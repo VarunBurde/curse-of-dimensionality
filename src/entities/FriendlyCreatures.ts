@@ -117,54 +117,66 @@ function paperPalTexture(): { texture: THREE.CanvasTexture; bounds: THREE.Box2 }
   canvas.width = W;
   canvas.height = H;
   const c = canvas.getContext('2d')!;
-  // Paper body: coral, with a hint of paper grain
-  c.fillStyle = '#ff7a59';
+  // Printed folds and gold leaf echo Ajita's sash, right down to the little clasp.
+  const fill = c.createLinearGradient(0, 0, 0, H);
+  fill.addColorStop(0, '#be342e');
+  fill.addColorStop(0.5, '#ff9860');
+  fill.addColorStop(1, '#db4130');
+  c.fillStyle = fill;
   c.fillRect(0, 0, W, H);
-  for (let i = 0; i < 2200; i++) {
-    c.fillStyle = `rgba(255,255,255,${Math.random() * 0.06})`;
-    c.fillRect(Math.random() * W, Math.random() * H, 2, 2);
-  }
-  // Belly patch
-  c.fillStyle = '#ffd4a3';
-  c.beginPath();
-  c.ellipse(W * 0.42, H * 0.5, W * 0.2, H * 0.24, 0, 0, Math.PI * 2);
-  c.fill();
-  // ONE big eye, near the front (front = right edge of the texture)
-  const ex = W * 0.7;
-  const ey = H * 0.5;
-  c.fillStyle = '#ffffff';
-  c.beginPath();
-  c.arc(ex, ey, H * 0.2, 0, Math.PI * 2);
-  c.fill();
-  c.lineWidth = 6;
-  c.strokeStyle = '#3b2a2a';
-  c.stroke();
-  c.fillStyle = '#2b6cb0';
-  c.beginPath();
-  c.arc(ex + H * 0.05, ey, H * 0.11, 0, Math.PI * 2);
-  c.fill();
-  c.fillStyle = '#111';
-  c.beginPath();
-  c.arc(ex + H * 0.07, ey, H * 0.06, 0, Math.PI * 2);
-  c.fill();
-  c.fillStyle = '#fff';
-  c.beginPath();
-  c.arc(ex + H * 0.1, ey - H * 0.04, H * 0.025, 0, Math.PI * 2);
-  c.fill();
-  // Smile and cheeks
-  c.strokeStyle = '#3b2a2a';
-  c.lineWidth = 7;
-  c.lineCap = 'round';
-  c.beginPath();
-  c.arc(W * 0.86, H * 0.5, H * 0.1, -0.9, 0.9);
-  c.stroke();
-  c.fillStyle = 'rgba(255,120,150,0.7)';
-  for (const sy of [0.25, 0.75]) {
+  const fold = (x: number, y: number, tip: number, colour: string) => {
+    c.fillStyle = colour;
     c.beginPath();
-    c.ellipse(W * 0.84, H * sy, 16, 10, 0, 0, Math.PI * 2);
+    c.moveTo(x, 0);
+    c.lineTo(tip, H / 2);
+    c.lineTo(x, H);
+    c.lineTo(y, H);
+    c.lineTo(y, 0);
+    c.closePath();
+    c.fill();
+  };
+  fold(220, 0, 284, '#ffcd78');
+  fold(211, 0, 267, '#186170');
+  fold(159, 0, 219, '#209297');
+  fold(69, 0, 181, '#20415b');
+  for (const [radius, colour] of [
+    [65, '#ffbf66'],
+    [54, '#71372c'],
+    [39, '#fbd88d'],
+    [26, '#32e8d1'],
+  ] as const) {
+    c.fillStyle = colour;
+    c.beginPath();
+    c.arc(148, H / 2, radius, 0, Math.PI * 2);
     c.fill();
   }
-  // Cut-out edge, drawn darker
+  for (let i = 0; i < 2000; i++) {
+    c.fillStyle = 'rgba(255,255,240,.09)';
+    c.fillRect((i * 139) % W, (i * i * 13) % H, 1 + (i % 5), 1);
+  }
+  for (const sy of [1, -1]) {
+    c.save();
+    c.translate(0, H / 2);
+    c.scale(1, sy);
+    c.fillStyle = '#ffe8ac';
+    c.beginPath();
+    c.moveTo(289, 96);
+    c.lineTo(240, 165);
+    c.lineTo(414, 135);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#b22b2d';
+    c.beginPath();
+    c.ellipse(425, 73, 21, 10, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+  c.strokeStyle = '#642532';
+  c.lineWidth = 8;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.arc(W * 0.853, H * 0.5, 34, -0.92, 0.92);
+  c.stroke();
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
@@ -178,6 +190,9 @@ export class PaperPal {
   private texture: THREE.CanvasTexture;
   private prev = new THREE.Vector2();
   private wobble = 0;
+  private iris = new THREE.Group();
+  private pupil = new THREE.Group();
+  private folds: THREE.Mesh[] = [];
 
   constructor(scale = 1, x = 0, z = 0) {
     this.group.add(this.body);
@@ -191,7 +206,13 @@ export class PaperPal {
     s.bezierCurveTo(-0.98, 0.32, -0.98, -0.32, -0.72, -0.5);
     s.bezierCurveTo(-0.55, -0.62, -0.35, -0.6, 0.05, -0.6);
     s.bezierCurveTo(0.55, -0.62, 0.95, -0.42, 0.95, 0);
-    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: 0.05,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 2,
+    });
     geo.rotateX(-Math.PI / 2);
 
     const { texture, bounds } = paperPalTexture();
@@ -199,12 +220,52 @@ export class PaperPal {
     const size = bounds.getSize(new THREE.Vector2());
     texture.repeat.set(1 / size.x, 1 / size.y);
     texture.offset.set(-bounds.min.x / size.x, -bounds.min.y / size.y);
-    const top = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85, metalness: 0 });
+    const top = new THREE.MeshStandardMaterial({
+      map: texture,
+      roughness: 0.85,
+      emissive: 0xffffff,
+      emissiveMap: texture,
+      emissiveIntensity: 0.42,
+    });
     const edge = new THREE.MeshStandardMaterial({ color: 0xe8603f, roughness: 0.9 });
     const mesh = new THREE.Mesh(geo, [top, edge]);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.body.add(mesh);
+    // Separate paper layers keep the blink and gaze independent of the printed texture.
+    const disc = (parent: THREE.Group, radius: number, x: number, y: number, depth: number, colour: number) => {
+      const cut = new THREE.Mesh(new THREE.CircleGeometry(radius, 32), new THREE.MeshBasicMaterial({ color: colour }));
+      cut.position.set(x, y, depth);
+      parent.add(cut);
+    };
+    this.iris.position.set(0.37, 0.068, 0);
+    this.iris.rotation.x = -Math.PI / 2;
+    disc(this.iris, 0.283, 0, 0, 0, 0x462330);
+    disc(this.iris, 0.25, 0, 0, 0.003, 0xfff6d5);
+    disc(this.pupil, 0.166, 0, 0, 0.006, 0x137f90);
+    disc(this.pupil, 0.116, 0.008, 0, 0.009, 0x0c1e33);
+    disc(this.pupil, 0.046, 0.052, 0.053, 0.012, 0xffffff);
+    this.iris.add(this.pupil);
+    this.body.add(this.iris);
+    for (const side of [-1, 1]) {
+      const paper = new THREE.Shape();
+      paper.moveTo(0.04, 0);
+      paper.lineTo(-0.51, side * 0.26);
+      paper.lineTo(-0.31, 0);
+      paper.lineTo(-0.51, -side * 0.04);
+      paper.closePath();
+      const fin = new THREE.Mesh(
+        new THREE.ShapeGeometry(paper),
+        new THREE.MeshBasicMaterial({
+          color: side > 0 ? 0xf1b554 : 0xf46646,
+          side: THREE.DoubleSide,
+        })
+      );
+      fin.geometry.rotateX(-Math.PI / 2);
+      fin.position.set(-0.71, 0.025, side * 0.12);
+      this.folds.push(fin);
+      this.body.add(fin);
+    }
 
     this.resetPosition(x, z, 0);
   }
@@ -232,9 +293,19 @@ export class PaperPal {
 
     // Lies flat on its paper; waddles side to side when it walks; lifts and tilts in the breakout
     this.group.position.set(headX, baseY + lift * 2.4, headZ);
-    this.group.rotation.set(lift * 0.9, -this.heading + Math.sin(this.wobble) * 0.12 * Math.min(1, speed / 3), 0, 'YXZ');
+    this.group.rotation.set(
+      lift * 0.9,
+      -this.heading + Math.sin(this.wobble) * 0.12 * Math.min(1, speed / 3),
+      0,
+      'YXZ'
+    );
     const squash = 1 + Math.sin(this.wobble * 2) * 0.04 * Math.min(1, speed / 3);
     this.body.children[0].scale.set(squash, 1, 2 - squash);
+    const blink = Math.abs((elapsed % 3.85) - 2.61);
+    this.iris.scale.x = 0.07 + 0.93 * THREE.MathUtils.smoothstep(blink, 0.014, 0.109);
+    this.pupil.position.set(0.043 + 0.025 * Math.min(1, speed / 3), 0.023 * Math.sin(elapsed * 2.1), 0);
+    this.folds[0].rotation.y = 0.24 * Math.sin(this.wobble);
+    this.folds[1].rotation.y = 0.24 * Math.sin(this.wobble - 0.72);
   }
 
   /** Geometry and materials are disposed by the enclosing scene. */

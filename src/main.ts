@@ -10,6 +10,7 @@ import { PostPipeline } from './render/PostPipeline';
 import { AudioEngine } from './audio/AudioEngine';
 import { ShadowTrials } from './ui/trials/ShadowTrials';
 import { Letters } from './ui/Letters';
+import { Incarnations } from './ui/Incarnations';
 import { FrontMenu } from './ui/FrontMenu';
 import { CHAPTERS } from './core/Chapters';
 import { GameHUD } from './ui/GameHUD';
@@ -105,9 +106,9 @@ const EARTH_DAY_SECONDS = [40, 20, 10, 6, 3.5, 2, 1.2, 0.8];
 /** 0D–3D (the creature worlds): where each Watcher stands in the sky. */
 const SKY_PLACEMENT: [number, number, number, number][] = [
   [0.5, 0.08, 60, 1.0],
-  [0.52, 0.05, 60, 0.95],
+  [0.59, 0.18, 60, 0.6],
   // Flatland: towering over the far edge of the desk (orbit lower to see all of Him)
-  [0.5, 0.42, 36, 0.95],
+  [0.74, 0.36, 36, 0.36],
   [0.45, 0.25, 75, 0.95],
   [0.52, 0.12, 70, 0.95],
   // The human-scale worlds: far beyond the horizon, above the land
@@ -285,6 +286,7 @@ class CurseOfDimensionalityApp {
   private trials: ShadowTrials;
   private trialsVisited = false;
   private front = new FrontMenu();
+  private portraits = new Incarnations();
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private menu = document.getElementById('pause-menu')!;
   private menuOpen = false;
@@ -841,6 +843,7 @@ class CurseOfDimensionalityApp {
     for (const selector of ['#pause-letter', '#pause-trials', '#pause-friends', '[data-target="btn-reset-lock"]', '[data-target="btn-book"]']) {
       this.menu.querySelector(selector)!.classList.toggle('hidden', !!this.overworld);
     }
+    this.portraits.open(stage, formFor(stage) === 'human', this.coop?.me.color);
     document.getElementById('pause-resume')!.focus();
   }
 
@@ -1736,6 +1739,7 @@ class CurseOfDimensionalityApp {
     // room, partners can each solve one trial or keep walking the stage.
     if (this.menuOpen) {
       const keys = this.input.getSnapshot().justPressed;
+      this.portraits.update(dt, keys, this.settings.prefs.calm || this.reducedMotion.matches);
       if (keys.has('Escape')) this.setMenu(false);
       else if (keys.has('KeyM') || (keys.has('KeyB') && this.activeChamber)) {
         this.setMenu(false);

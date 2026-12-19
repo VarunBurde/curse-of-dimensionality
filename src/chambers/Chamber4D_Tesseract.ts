@@ -182,11 +182,20 @@ export class Chamber4D_Tesseract implements ChamberController {
     frame.position.y = 1.55;
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(13.6, 4.8),
-      new THREE.MeshBasicMaterial({ color: 0x133446, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: 0x1f5c69, side: THREE.DoubleSide })
     );
     floor.rotation.x = -Math.PI / 2;
     this.miniHuman = new Human3DAvatar(1, 0x82ffe1, 0x448899);
+    this.miniHuman.projectTraveller();
     this.miniHuman.group.rotation.y = Math.PI;
+    // Light the projected spark and keep the light local to the miniature.
+    const key = new THREE.PointLight(0xffefd1, 31, 4.4, 2);
+    key.position.set(-.88,2.48,-1.48);
+    const mark = new THREE.Mesh(new THREE.RingGeometry(.54,.61,44),
+      new THREE.MeshBasicMaterial({color:0xffdb81,side:THREE.DoubleSide}));
+    mark.position.y = .022;
+    mark.rotation.x = -Math.PI/2;
+    this.miniHuman.group.add(key,mark);
     room.add(frame, floor, this.miniHuman.group);
     this.lock1Group.add(room, this.beam.group);
     this.buildChests();
@@ -1124,6 +1133,7 @@ export class Chamber4D_Tesseract implements ChamberController {
   }
 
   dispose(): void {
+    this.miniHuman.detachTraveller();
     this.ctx.scene.remove(this.root);
     this.root.traverse((obj) => {
       if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();

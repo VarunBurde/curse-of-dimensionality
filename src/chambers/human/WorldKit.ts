@@ -352,28 +352,6 @@ export const smooth = (x: number) => x * x * (3 - 2 * x);
 export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** A simple villager (no face: a body, a head, a bun), in sari colours. */
-export function villager(sari = 0xc2410c, skin = 0x8d5a3b, hair = 0x1f1a17, height = 1.6): THREE.Group {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.ConeGeometry(height * 0.24, height * 0.78, 10), mat(sari));
-  body.position.y = height * 0.39;
-  body.castShadow = true;
-  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(height * 0.12, 10, 8), mat(sari));
-  shoulders.position.y = height * 0.76;
-  shoulders.scale.set(1.3, 0.8, 1);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(height * 0.09, 12, 10), mat(skin));
-  head.position.y = height * 0.9;
-  head.castShadow = true;
-  const bun = new THREE.Mesh(new THREE.SphereGeometry(height * 0.05, 8, 6), mat(hair));
-  bun.position.set(0, height * 0.94, -height * 0.07);
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(height * 0.093, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(hair));
-  hairCap.position.y = height * 0.905;
-  hairCap.name = 'hair';
-  bun.name = 'hair';
-  g.add(body, shoulders, head, hairCap, bun);
-  return g;
-}
-
 /** A stone well. */
 export function well(r = 0.9): THREE.Group {
   const g = new THREE.Group();

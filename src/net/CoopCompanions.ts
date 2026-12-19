@@ -18,6 +18,7 @@ interface Companion {
   update: (dt: number, elapsed: number, pos: THREE.Vector3, speed: number) => void;
   /** Drawn as a faint ghost (e.g. a friend standing in another branch of 6D). */
   setGhost?: (on: boolean) => void;
+  dispose?: () => void;
   /** A speech bubble over the name tag (emotes), and how long it has left. */
   bubble?: THREE.Sprite;
   bubbleT?: number;
@@ -131,6 +132,7 @@ export class CoopCompanions {
   /** Take a friend's figure out of the world, freeing their own name tag and speech bubble. */
   private remove(c: Companion): void {
     this.scene.remove(c.root);
+    c.dispose?.();
     for (const s of [c.tag, c.bubble]) {
       if (!s) continue;
       s.material.map?.dispose();
@@ -152,10 +154,11 @@ export class CoopCompanions {
         this.scene.add(comp.root);
       }
       comp.target.set(f.pos[0], f.pos[1], f.pos[2]);
-      const before = comp.pos.clone();
+      const distance = comp.pos.distanceTo(comp.target);
+      const blend = Math.min(1, dt * 30);
       // Targets are already smooth (played back from a buffer); this only softens tiny steps
-      comp.pos.lerp(comp.target, Math.min(1, dt * 30));
-      comp.update(dt, elapsed, comp.pos, comp.pos.distanceTo(before) / Math.max(0.001, dt));
+      comp.pos.lerp(comp.target, blend);
+      comp.update(dt, elapsed, comp.pos, distance * blend / Math.max(0.001, dt));
       comp.setGhost?.(isGhost ? isGhost(f) : false);
       if (comp.bubble && comp.tag) {
         comp.bubbleT = (comp.bubbleT ?? 0) - dt;
@@ -192,6 +195,7 @@ export class CoopCompanions {
     };
     let update: Companion['update'];
     let setGhost: Companion['setGhost'];
+    let dispose: Companion['dispose'];
 
     if (this.stage === 1 && this.form !== 'human') {
       // 1D: a bead-bug on the same wire, with a halo in your friend's colour
@@ -232,11 +236,14 @@ export class CoopCompanions {
       ring.rotation.x = -Math.PI / 2;
       root.add(ring);
       let human: HumanCharacter | null = null;
+      let removed = false;
       void loadHumanAssets().then((assets) => {
+        if (removed) return;
         human = new HumanCharacter(assets, this.stage === 3 ? undefined : 1.85);
+        human.setAccent(f.color);
         root.add(human.group);
       });
-      let last = pos.clone();
+      const last = pos.clone(), d = new THREE.Vector3(), shoulder = new THREE.Vector3();
       // A see-through stand-in for a friend who is in another branch of the world
       const ghost = new THREE.Mesh(
         new THREE.CapsuleGeometry(0.32, 1.1, 4, 10),
@@ -244,6 +251,14 @@ export class CoopCompanions {
       );
       ghost.visible = false;
       root.add(ghost);
+      dispose = () => {
+        removed = true;
+        human?.dispose();
+        ring.geometry.dispose();
+        ring.material.dispose();
+        ghost.geometry.dispose();
+        ghost.material.dispose();
+      };
       let ghosted = false;
       setGhost = (on) => {
         ghosted = on;
@@ -255,15 +270,15 @@ export class CoopCompanions {
       update = (dt, _elapsed, p, speed) => {
         ring.position.set(p.x, feetY(p) + 0.02, p.z);
         if (human) {
-          const d = p.clone().sub(last);
+          d.subVectors(p,last);
           if (d.x * d.x + d.z * d.z > 1e-6) human.group.rotation.y = Math.atan2(d.x, d.z);
           human.group.position.set(p.x, feetY(p), p.z);
           human.group.visible = !ghosted;
           human.update(dt, speed);
         }
         ghost.position.set(p.x, feetY(p) + 0.9, p.z);
-        last = p.clone();
-        placeTag(new THREE.Vector3(p.x, feetY(p), p.z), 2.6, 2.6);
+        last.copy(p);
+        placeTag(shoulder.set(p.x, feetY(p), p.z), 2.6, 2.6);
       };
     } else {
       // Other worlds: a glowing orb of their colour
@@ -278,6 +293,6 @@ export class CoopCompanions {
       };
     }
 
-    return { root, pos, target, update, setGhost, tag };
+    return { root, pos, target, update, setGhost, tag, dispose };
   }
 }

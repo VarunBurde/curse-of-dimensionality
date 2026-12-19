@@ -4,194 +4,122 @@ import {
   createHumanAuraMaterial,
   createSeraphicEyeMaterial,
 } from '../shaders/organismShaders';
+import { HumanCharacter, loadHumanAssets } from './HumanCharacter';
 import { colorForW } from '../shaders/hyperSliceShaders';
 
-/**
- * 1D Bioluminescent Bacterium-Worm (Flagellate Bacillus).
- * Elongated glowing translucent cell capsule with internal pulsing organelles,
- * sensory eyespots, rhythmically beating cilia, and a dynamic sinusoidal flagellum tail.
- */
+/** The swimmer on the thread. A single amber core represents the spark below
+ * it. Both feelers flex towards incoming sound. The tail is a travelling wave,
+ * integrated over time to preserve phase when speed or direction changes. */
 export class Bacterium1D {
   readonly group = new THREE.Group();
-  private bodyGroup = new THREE.Group();
-  private membraneMat: THREE.ShaderMaterial;
-  private organelles: THREE.Mesh[] = [];
-  private ciliaPairs: { top: THREE.Mesh; bot: THREE.Mesh; phase: number }[] = [];
-  private flagellumLine: THREE.Line;
-  private flagellumNodes: THREE.Mesh[] = [];
-  private flagellumPositions: Float32Array;
-  private haloMesh: THREE.Mesh;
+  private body = new THREE.Group();
+  private membrane = createBioluminescentMembraneMaterial(0x22bfe6,0x6dffe7,.94);
+  private heart = new THREE.Mesh(new THREE.OctahedronGeometry(.109),new THREE.MeshBasicMaterial({color:0xffcb60}));
+  private antennae: THREE.Group[] = [];
+  private fins: THREE.Mesh[] = [];
+  private ribbons: THREE.BufferGeometry[] = [];
+  private facing = 1;
+  private phase = 0;
+  private pace = 0;
+  private static readonly STEPS = 28;
 
-  private facing = 1; // +1 right, -1 left
-  private smoothFacing = 1;
-  private readonly flagellumSteps = 14;
-
-  constructor(scale = 1.0) {
+  constructor(scale = 1) {
     this.group.scale.setScalar(scale);
-
-    // Translucent bioluminescent bacillus membrane oriented along X
-    this.membraneMat = createBioluminescentMembraneMaterial(0x0ea5e9, 0x67f5d8, 0.88);
-    const capsuleGeo = new THREE.CapsuleGeometry(0.19, 0.52, 12, 20);
-    capsuleGeo.rotateZ(Math.PI / 2);
-    const capsuleMesh = new THREE.Mesh(capsuleGeo, this.membraneMat);
-    this.bodyGroup.add(capsuleMesh);
-
-    // Soft additive bioluminescent outer glow aura
-    const haloGeo = new THREE.CapsuleGeometry(0.27, 0.56, 8, 16);
-    haloGeo.rotateZ(Math.PI / 2);
-    this.haloMesh = new THREE.Mesh(
-      haloGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0x38f9d7,
-        transparent: true,
-        opacity: 0.16,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    this.bodyGroup.add(this.haloMesh);
-
-    // Internal glowing nucleoid / organelle beads floating inside the translucent cell
-    const orgColors = [0xffffff, 0xffe082, 0x67e8f9, 0x34d399, 0xa5f3fc];
-    const orgSizes = [0.062, 0.075, 0.082, 0.068, 0.055];
-    for (let i = 0; i < 5; i++) {
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(orgSizes[i], 10, 10),
-        new THREE.MeshBasicMaterial({ color: orgColors[i] })
-      );
-      const xOff = -0.22 + i * 0.11;
-      m.position.set(xOff, (i % 2 === 0 ? 1 : -1) * 0.025, 0.02);
-      m.userData = { baseX: xOff, phase: i * 1.15 };
-      this.organelles.push(m);
-      this.bodyGroup.add(m);
-    }
-
-    // Leading sensory chemoreceptor cap & cute glowing eyespots at +X front pole
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
-    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x04111d });
-    for (const ey of [-0.065, 0.065]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), eyeMat);
-      eye.position.set(0.32, ey, 0.11);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), pupilMat);
-      pupil.position.set(0.35, ey, 0.135);
-      this.bodyGroup.add(eye, pupil);
-    }
-
-    // Delicate shimmering cilia bristles along top & bottom edges of capsule
-    const ciliumGeo = new THREE.CylinderGeometry(0.006, 0.011, 0.14, 5);
-    const ciliumMat = new THREE.MeshBasicMaterial({
-      color: 0x99f6e4,
-      transparent: true,
-      opacity: 0.72,
+    this.group.add(this.body);
+    const cell = new THREE.CapsuleGeometry(.199,.47,12,24);
+    cell.rotateZ(Math.PI/2);
+    this.body.add(new THREE.Mesh(cell,this.membrane));
+    const pearl = new THREE.MeshBasicMaterial({ color:0xffe094 });
+    const sea = new THREE.MeshBasicMaterial({ color:0x7dfff1 });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(.201,.015,8,32),pearl);
+    band.rotation.y = Math.PI/2;
+    band.position.x = -.165;
+    this.heart.scale.y = 1.29;
+    this.heart.position.x = .02;
+    this.body.add(this.heart,band);
+    const tip = new THREE.SphereGeometry(.034,10,8);
+    const frill = new THREE.MeshBasicMaterial({
+      color:0x38f4bf,transparent:true,opacity:.65,depthWrite:false,side:THREE.DoubleSide,
     });
-    for (let i = 0; i < 6; i++) {
-      const x = -0.24 + i * 0.095;
-      const top = new THREE.Mesh(ciliumGeo, ciliumMat);
-      top.position.set(x, 0.22, 0);
-      const bot = new THREE.Mesh(ciliumGeo, ciliumMat);
-      bot.position.set(x, -0.22, 0);
-      this.bodyGroup.add(top, bot);
-      this.ciliaPairs.push({ top, bot, phase: i * 0.75 });
+    for (const sign of [-1,1]) {
+      // Paired antennae and a row of jade scales along each side.
+      const feeler = new THREE.Group();
+      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(),
+        new THREE.Vector3(.122,sign*.203,.015), new THREE.Vector3(.27,sign*.142,0));
+      const dot = new THREE.Mesh(tip,pearl);
+      dot.position.copy(curve.v2);
+      feeler.add(new THREE.Mesh(new THREE.TubeGeometry(curve,12,.011,6),sea),dot);
+      feeler.position.set(.222,sign*.101,0);
+      this.antennae.push(feeler);
+      this.body.add(feeler);
+      const gill = new THREE.Mesh(new THREE.TorusGeometry(.059,.012,6,14,Math.PI),sea);
+      gill.position.set(.246,0,sign*.18);
+      this.body.add(gill);
+      for (let i=0; i<3; i++) {
+        const fin = new THREE.Mesh(new THREE.SphereGeometry(1,12,8),frill);
+        fin.scale.set(.145-i*.016,.041,.035);
+        fin.position.set(-.04-i*.108,sign*(.195-i*.014),0);
+        this.body.add(fin);
+        this.fins.push(fin);
+      }
     }
-
-    this.group.add(this.bodyGroup);
-
-    // Dynamic whip-like Flagellum tail (trailing behind the bacterium!)
-    this.flagellumPositions = new Float32Array((this.flagellumSteps + 1) * 3);
-    const fGeo = new THREE.BufferGeometry();
-    fGeo.setAttribute('position', new THREE.BufferAttribute(this.flagellumPositions, 3));
-    this.flagellumLine = new THREE.Line(
-      fGeo,
-      new THREE.LineBasicMaterial({
-        color: 0x67f5d8,
-        transparent: true,
-        opacity: 0.92,
-      })
-    );
-    this.group.add(this.flagellumLine);
-
-    // Glowing micro-beads along the flagellum so it reads clearly even at thick bloom
-    const fBeadGeo = new THREE.SphereGeometry(0.032, 6, 6);
-    for (let i = 1; i <= 7; i++) {
-      const t = i / 7;
-      const bead = new THREE.Mesh(
-        fBeadGeo,
-        new THREE.MeshBasicMaterial({
-          color: i % 2 === 0 ? 0x67e8f9 : 0x34d399,
-          transparent: true,
-          opacity: 0.85 * (1 - t * 0.55),
-        })
-      );
-      bead.scale.setScalar(1.0 - t * 0.58);
-      this.flagellumNodes.push(bead);
-      this.group.add(bead);
+    const n = Bacterium1D.STEPS;
+    const colour = new THREE.Color(), amber = new THREE.Color(0xffbf54);
+    for (let k=0; k<3; k++) {
+      const g = new THREE.PlaneGeometry(1,1,1,n);
+      const c = new Float32Array((n+1)*6);
+      for (let i=0; i<=n; i++) {
+        colour.setHex(k===0?0x93fff7:0x11c7cc).lerp(amber,Math.pow(i/n,5));
+        colour.toArray(c,i*6);
+        colour.toArray(c,i*6+3);
+      }
+      g.setAttribute('color',new THREE.BufferAttribute(c,3));
+      (g.getAttribute('position') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+      const ribbon = new THREE.Mesh(g,new THREE.MeshBasicMaterial({
+        vertexColors:true, transparent:true,opacity:k === 0 ? .92 : .62,side:THREE.DoubleSide,depthWrite:false,
+      }));
+      ribbon.frustumCulled = false;
+      this.body.add(ribbon);
+      this.ribbons.push(g);
     }
+    this.update(0,0,0);
   }
 
   update(dt: number, elapsed: number, velocityX: number, stress = 0): void {
-    this.membraneMat.uniforms.uTime.value = elapsed;
-    const speed = Math.abs(velocityX);
-    this.membraneMat.uniforms.uPulseSpeed.value = 2.6 + speed * 1.4 + stress * 4.0;
-
-    if (velocityX > 0.15) this.facing = 1;
-    else if (velocityX < -0.15) this.facing = -1;
-
-    this.smoothFacing += (this.facing - this.smoothFacing) * Math.min(1, dt * 12);
-
-    // Peristaltic worm-like stretch & contract when crawling along the 1D thread!
-    const crawlWave = Math.sin(elapsed * (5.2 + speed * 2.2));
-    const stretchX = 1.0 + crawlWave * (0.045 + Math.min(0.12, speed * 0.018)) - stress * 0.12;
-    const squishY = 1.0 / Math.sqrt(Math.max(0.65, stretchX));
-    this.bodyGroup.scale.set(
-      (this.smoothFacing >= 0 ? 1 : -1) * Math.max(0.35, Math.abs(this.smoothFacing)) * stretchX,
-      squishY,
-      squishY
-    );
-
-    // Subtle organic wriggle tilt
-    this.bodyGroup.rotation.z = Math.sin(elapsed * (4.0 + speed * 1.8)) * (0.04 + Math.min(0.08, speed * 0.012));
-
-    // Pulse internal organelles in a traveling cytoplasmic wave
-    for (const org of this.organelles) {
-      const { baseX, phase } = org.userData as { baseX: number; phase: number };
-      org.position.x = baseX + Math.sin(elapsed * 4.5 + phase) * 0.032;
-      org.position.y = Math.cos(elapsed * 3.8 + phase) * 0.042;
-      const pulse = 0.88 + 0.22 * Math.sin(elapsed * 6.0 - phase);
-      org.scale.setScalar(pulse);
+    const speed = Math.min(1,Math.abs(velocityX)/3);
+    this.pace = THREE.MathUtils.damp(this.pace,speed,10,dt);
+    const boost = Math.min(1,stress);
+    this.phase = (this.phase + dt*(4.6+7*this.pace+4*boost)) % (Math.PI*2);
+    if (Math.abs(velocityX)>.1) this.facing = Math.sign(velocityX);
+    this.body.rotation.y = THREE.MathUtils.damp(this.body.rotation.y,this.facing<0?-Math.PI:0,16,dt);
+    this.body.rotation.z = .056*Math.sin(this.phase);
+    const stretch = 1+.059*Math.sin(this.phase)-boost*.085;
+    this.body.scale.set(stretch,1/Math.sqrt(stretch),1);
+    this.heart.rotation.y = elapsed*2;
+    this.heart.scale.setScalar(1+boost*.55+.12*Math.sin(this.phase));
+    this.heart.scale.y *= 1.25;
+    this.membrane.uniforms.uTime.value = this.phase;
+    this.membrane.uniforms.uPulseSpeed.value = 1;
+    for (let i=0; i<this.fins.length; i++) {
+      this.fins[i].rotation.z = (i<3?-1:1)*(.58+.28*Math.sin(this.phase*2-i%3*.86));
     }
-
-    // Metachronal cilia wave
-    for (const pair of this.ciliaPairs) {
-      const beat = Math.sin(elapsed * (9.5 + speed * 3.0) - pair.phase);
-      pair.top.rotation.z = -0.35 + beat * 0.45;
-      pair.bot.rotation.z = 0.35 - beat * 0.45;
-    }
-
-    // Sinusoidal whip flagellum trailing behind the posterior pole (-facing)
-    const dir = this.smoothFacing >= 0 ? 1 : -1;
-    const tailLen = 0.72 + Math.min(0.28, speed * 0.045);
-    const freq = 9.0 + speed * 3.8 + stress * 8.0;
-    const posAttr = this.flagellumLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-
-    for (let i = 0; i <= this.flagellumSteps; i++) {
-      const t = i / this.flagellumSteps;
-      const x = -dir * (0.42 + t * tailLen);
-      const amp = (0.04 + t * 0.22) * (0.65 + Math.min(0.85, speed * 0.14));
-      const y = Math.sin(t * 6.8 - elapsed * freq) * amp;
-      const z = Math.cos(t * 5.2 - elapsed * freq * 0.85) * amp * 0.45;
-      posAttr.setXYZ(i, x, y, z);
-
-      if (i > 0 && i % 2 === 0) {
-        const nodeIdx = i / 2 - 1;
-        if (this.flagellumNodes[nodeIdx]) {
-          this.flagellumNodes[nodeIdx].position.set(x, y, z);
-        }
+    this.antennae[0].rotation.z = -.22*Math.sin(this.phase)-.3*boost;
+    this.antennae[1].rotation.z = -this.antennae[0].rotation.z;
+    const n = Bacterium1D.STEPS;
+    for (let k=0; k<this.ribbons.length; k++) {
+      const pos = this.ribbons[k].attributes.position;
+      const side = k===0?0:k===1?-1:1;
+      for (let i=0; i<=n; i++) {
+        const u = i/n, fan = Math.sin(u*Math.PI);
+        const x = -.32-u*((k === 0 ? .87 : .68)+.16*this.pace);
+        const y = u*(.125+.058*this.pace)*Math.sin(6*u-this.phase) + side*(.073+.132*fan);
+        const w = (.014+(k === 0 ? .022 : .056)*fan)*(1-u**6);
+        const z = .046*fan*Math.cos(7*u-this.phase)+side*.018;
+        pos.setXYZ(2*i,x,y+w,z);
+        pos.setXYZ(2*i+1,x,y-w,z);
       }
+      pos.needsUpdate = true;
     }
-    posAttr.needsUpdate = true;
-
-    (this.haloMesh.material as THREE.MeshBasicMaterial).opacity =
-      0.14 + 0.07 * Math.sin(elapsed * 4.0) + stress * 0.14;
   }
 }
 
@@ -479,6 +407,25 @@ export class Human3DAvatar {
   private heartCore: THREE.Mesh;
 
   private walkPhase = 0;
+  private projection?: HumanCharacter;
+  private detached = false;
+
+  /** Put the same Ajita on both sides of the journey through 3D. The miniature
+   * faces -Z in these two worlds, opposite the loaded skeleton's forward axis. */
+  projectTraveller(): void {
+    void loadHumanAssets().then(assets=>{
+      if (this.detached) return;
+      this.projection = new HumanCharacter(assets,1.92);
+      this.projection.group.rotation.y = Math.PI;
+      this.bodyRoot.visible = false;
+      this.group.add(this.projection.group);
+    }).catch(()=>{ /* Keep the luminous figure if this device cannot load the rig. */ });
+  }
+
+  detachTraveller(): void {
+    this.detached = true;
+    this.projection?.dispose();
+  }
 
   constructor(scale = 1.0, rimHex = 0x6ee7b7, baseHex = 0x13222b) {
     this.group.scale.setScalar(scale);
@@ -565,6 +512,10 @@ export class Human3DAvatar {
     holdingObject = false,
     lookUpAngle = 0
   ): void {
+    if (this.projection) {
+      this.projection.update(dt,moveSpeed,holdingObject?1:0);
+      return;
+    }
     this.auraMat.uniforms.uTime.value = elapsed;
     this.auraMat.uniforms.uEnergy.value = holdingObject ? 0.85 : 0.25;
 

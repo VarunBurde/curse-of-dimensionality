@@ -9,6 +9,7 @@ import {
   SharedField,
   StageMetadata,
 } from '../../core/types';
+import { castingDirection } from '../../entities/TravellerPose';
 import { HumanCharacter, loadHumanAssets } from '../../entities/HumanCharacter';
 import { SOLO, TeamInfo } from '../../core/TeamParts';
 import { Beacon, disposeTree, glowMat, mat, skyDome } from './WorldKit';
@@ -75,7 +76,7 @@ export abstract class HumanStage implements ChamberController {
   protected heading = 0;
   protected camYaw = 0;
   protected camPitch = 0.32;
-  protected camDist = 7.0;
+  protected camDist = 6.25;
   protected checkpoint = new THREE.Vector3();
   protected checkpointYaw = 0;
   protected team: TeamInfo = SOLO;
@@ -194,6 +195,7 @@ export abstract class HumanStage implements ChamberController {
       .then((assets) => {
         if (this.disposed) return;
         this.human = new HumanCharacter(assets, 1.85);
+        this.human.setAccent(this.team.colours[this.team.rank] ?? '#f5c451');
         this.root.add(this.human.group);
         this.stand.visible = false;
       })
@@ -249,7 +251,7 @@ export abstract class HumanStage implements ChamberController {
       this.pointer.position.z = .98 + .09 * Math.sin(elapsed * 3.6);
     }
     this.beacon.update(elapsed);
-    this.animateAvatar(dt);
+    this.animateAvatar(dt,castingDirection(input));
     this.sun.position.set(this.pos.x + 18, this.pos.y + 30, this.pos.z + 12);
     this.sun.target.position.copy(this.pos);
     this.placeCamera(dt);
@@ -303,6 +305,7 @@ export abstract class HumanStage implements ChamberController {
 
   setTeam(team: TeamInfo): void {
     this.team = team;
+    this.human?.setAccent(team.colours[team.rank] ?? '#f5c451');
     (this.myRing.material as THREE.MeshBasicMaterial).color.set(team.colours[team.rank] ?? '#f5c451');
   }
 
@@ -545,14 +548,14 @@ export abstract class HumanStage implements ChamberController {
     }
   }
 
-  private animateAvatar(dt: number): void {
+  private animateAvatar(dt: number, cast: number): void {
     const moved = Math.hypot(this.pos.x - this.lastPos.x, this.pos.z - this.lastPos.z);
     this.speed = THREE.MathUtils.lerp(this.speed, moved / Math.max(dt, 1e-4), Math.min(1, dt * 10));
     this.lastPos.copy(this.pos);
     const g = this.human ? this.human.group : this.stand;
     g.position.copy(this.pos);
     g.rotation.y = this.heading + Math.PI;
-    this.human?.update(dt, this.speed);
+    this.human?.update(dt, this.speed, cast, !this.grounded);
     this.myRing.position.set(this.pos.x, this.pos.y + 0.03, this.pos.z);
   }
 

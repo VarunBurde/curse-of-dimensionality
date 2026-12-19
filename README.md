@@ -26,6 +26,11 @@ default form for each chapter.
 | 4D | Pick up the core and walk to the middle. Slide through W with **Q / E**. Watch the human below change size. |
 | 11D | At the four windows, walk across the island and then toward the windows. See which movements reach each lower world. |
 
+On larger landscape screens, press **Esc** during play to inspect the three forms
+in the menu. Use **← / →** to switch between them, drag to turn one and press **F**
+or tap it to see it move. The solo puzzle stays paused. In co-op, use the colour of
+the scarf and the ring at each traveller’s feet to tell players apart.
+
 ## Letters from home
 
 Press **L** during play or choose **Find letter** in chapter select. Turn a constellation

@@ -210,6 +210,7 @@ export class Chamber2D_Flatland implements ChamberController {
 
     // ---- Articulated Bioluminescent 2D Planarian Flatworm Hero ----
     this.flatworm = new PaperPal(1.55, this.playerPos.x, this.playerPos.y);
+    this.higherSelf.projectTraveller();
     this.root.add(this.flatworm.group, this.higherSelf.group, this.beam.group);
 
     // Soft floating bioluminescent blueprint motes just above the plane
@@ -1338,6 +1339,7 @@ export class Chamber2D_Flatland implements ChamberController {
   }
 
   dispose(): void {
+    this.higherSelf.detachTraveller();
     this.flatworm.dispose();
     this.studio.dispose();
     this.ctx.scene.remove(this.root);

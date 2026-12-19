@@ -9,6 +9,7 @@ import {
   StereoView,
   SharedField,
 } from '../core/types';
+import { castingDirection } from '../entities/TravellerPose';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { loadPBRSet, loadStudioEnvironment } from '../render/Environment';
 import { WBlinkFx } from '../entities/WBlink';
@@ -789,6 +790,7 @@ export class Chamber3D_Monolith implements ChamberController {
       .then((assets) => {
         if (this.disposed) return;
         this.character = new HumanCharacter(assets);
+        this.character.setAccent(this.team.colours[this.team.rank] ?? '#f5c451');
         this.character.group.position.copy(this.playerPos);
         this.character.group.rotation.y = this.facingYaw;
         this.shadow.follow(this.character.group);
@@ -1516,6 +1518,7 @@ export class Chamber3D_Monolith implements ChamberController {
 
   setTeam(team: TeamInfo): void {
     this.team = team;
+    this.character?.setAccent(team.colours[team.rank] ?? '#f5c451');
   }
 
   freeTeamPlay(): boolean {
@@ -2046,7 +2049,7 @@ export class Chamber3D_Monolith implements ChamberController {
       this.character.group.position.set(this.playerPos.x, 0, this.playerPos.z);
       this.character.group.rotation.y = this.facingYaw;
       this.character.group.scale.setScalar(s);
-      this.character.update(dt, moveSpeed);
+      this.character.update(dt, moveSpeed, castingDirection(input));
     }
     this.humanAvatar.update(
       dt,

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
 import { shrineTrim } from '../render/Ornament';
+import { Villager } from '../entities/Villager';
 import { HumanStage } from './human/HumanStage';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
-import { Plate, Water, clamp01, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, villager, well } from './human/WorldKit';
+import { Plate, Water, clamp01, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, well } from './human/WorldKit';
 import { ASLEEP_AT, GROVE_BOUNDS, GROVE_GATE, GROVE_HEDGES, HOLLOWS, girlAt, timeLabel } from './human/time/Grove';
 import { RHYTHM_WORDS, RhythmTaps, playBellTap, playTaraRhythm, setBellRung, taraOnDay } from '../core/TaraStory';
 import { drawTaraScene } from '../ui/TaraArt';
@@ -93,7 +94,7 @@ export class Chamber5D_Time extends HumanStage {
   private focusRing!: THREE.Mesh;
   private focusLabel: THREE.Sprite | null = null;
   private focusLabelName = '';
-  private woman!: THREE.Group;
+  private woman!: Villager;
   private womanYoung = 0; // 0..1 the choice's little moment
   private choiceAsked = false;
   private water!: Water;
@@ -112,8 +113,8 @@ export class Chamber5D_Time extends HumanStage {
   private girlFound = false;
   private seenAsleep = false;
   private girlLooking = 0; // −1 looking back, +1 toward now
-  private ghostGirl!: THREE.Group;
-  private realGirl!: THREE.Group;
+  private ghostGirl!: Villager;
+  private realGirl!: Villager;
   private footprints!: THREE.InstancedMesh;
   private zzz!: THREE.Sprite;
   private readonly stairsTop = new THREE.Vector3(-10.2, TERRACE_Y, -23);
@@ -225,9 +226,9 @@ export class Chamber5D_Time extends HumanStage {
     wellObj.position.set(-6.5, 0, 7);
     r.add(wellObj);
     this.walls.push({ rect: [-7.5, -5.5, 6, 8] });
-    this.woman = villager(0xb91c1c, 0x8d5a3b, 0xd6d3d1, 1.55);
+    this.woman = new Villager(0xb91c1c, 0x8d5a3b, 0xd6d3d1, 1.55);
     this.woman.position.set(-4.6, 0, 6.2);
-    this.woman.rotation.y = Math.PI * 0.75;
+    this.woman.rotation.y = Math.PI * 0.19;
     r.add(this.woman);
     this.walls.push({ rect: [-5, -4.2, 5.8, 6.6] });
     const potPos = new THREE.Vector3(-3.4, 0, 7.6);
@@ -513,7 +514,7 @@ export class Chamber5D_Time extends HumanStage {
     });
 
     // Her golden see-through shadow from yesterday, and her footprints
-    this.ghostGirl = villager(0xf5c451, 0xf5c451, 0xf5c451, 1.05);
+    this.ghostGirl = new Villager(0xf5c451, 0xf5c451, 0xf5c451, 1.05);
     this.ghostGirl.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
@@ -534,7 +535,7 @@ export class Chamber5D_Time extends HumanStage {
     this.zzz.visible = false;
     r.add(this.zzz);
     // The girl herself, asleep and out of sight inside her hollow until you find her
-    this.realGirl = villager(0xec4899, 0x8d5a3b, 0x1f1a17, 1.05);
+    this.realGirl = new Villager(0xec4899, 0x8d5a3b, 0x1f1a17, 1.05);
     this.realGirl.visible = false;
     r.add(this.realGirl);
   }
@@ -850,7 +851,7 @@ export class Chamber5D_Time extends HumanStage {
     if (lock === 0) {
       this.ctx.grantPower('time');
       this.tellOnce([
-        'An old woman sits by the village well. Her clay pot slipped a minute ago and broke. A minute ago… that’s just behind you on the road of time.',
+        'An old woman waves by the village well. Her clay pot slipped a minute ago and broke. A minute ago… that’s just behind you on the road of time.',
         'Walk up to the pieces and HOLD Q. Watch which way they go.',
       ]);
     } else if (lock === 1) {
@@ -1318,10 +1319,10 @@ export class Chamber5D_Time extends HumanStage {
 
     // The old woman: lifts her mended pot; for a moment young (the choice)
     this.womanYoung = Math.max(0, this.womanYoung - dt * 0.05);
-    this.woman.traverse((o) => {
-      if (o.name === 'hair') ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.setHex(this.womanYoung > 0.3 ? 0x1c1917 : 0xd6d3d1);
-    });
-    this.woman.scale.y = 1 + this.womanYoung * 0.08;
+    this.woman.setAge(this.womanYoung);
+    this.woman.animate(dt,t,this.pos);
+    this.realGirl.animate(dt,t,this.pos);
+    this.ghostGirl.animate(dt,t,this.pos,true);
 
     // Door slides into the floor once opened
     if (this.doorOpen) this.door.position.y = Math.max(TERRACE_Y - 1.6, this.door.position.y - dt * 1.5);
