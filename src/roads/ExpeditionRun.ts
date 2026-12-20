@@ -34,9 +34,49 @@ const PUZZLE_HELP: Record<string, string> = {
   seal: 'Puzzle · the seal is hidden in the extra directions. The gauges will not show it. Follow the resonance meter and watch for its slice; step into its exact centre.',
   beam: 'Puzzle · the beam fires along aim × axis. Face a direction, pick an axis with R, and strike from the midpoint so one beam reaches both sigils.',
   wind: 'Puzzle · pick a curled axis (C1–C6) with R and hold Q or E. Go all the way round without turning back: that winds the string once.',
-  champion: 'Champion · the doubt that closes this act. It slams up close and sprays from afar. Beat it and its waves, and the echo is yours.',
+  push: 'Puzzle · shove the bead into its socket. It rolls only at its own hidden level, so reach that level first. On a line nothing passes it, but a blow carries through it.',
+  loop: 'Puzzle · walk a whole closed loop round it: in 2D round a wandering wisp (a closed curve fences it in), in 3D round a stake through the hidden axis (the loop links it). Above 3D a loop would slip. Take a blow and you drop the rope.',
+  hold: 'Puzzle · the ring wanders the floor. Stay inside it (on the floor and at its hidden level) until it fills. Friends fill it faster; a doubt inside stops it. Later rings also drift along a hidden axis.',
+  shards: 'Puzzle · catch the shy shards. They are spread evenly through the n-ball (in high dimensions almost all lie far out), and when you come close they slip away along a hidden axis: corner them against a wall.',
+  turn: 'Puzzle · the arrow points partly into hidden directions. Stand on it: Q / E now turn it in the plane of X and your chosen axis (R). Turn it until it lies wholly in your world.',
+  escort: 'Puzzle · the lantern walks home, through the hidden axes too, but only while you are near and no doubt is close. Keep up with it and clear its way.',
+  champion: 'Champion · the doubt that closes this act. Beat it and its waves, and the echo is yours.',
+  champion0: 'Champion · a charger. It leaps onto the spot where you stood and slams it: watch the red ring and dodge sideways at the last moment.',
+  champion1: 'Champion · a caster. It keeps its distance and throws a ring of shots round the floor: slip through a gap and close in.',
+  champion2: 'Champion · a shifter. Every few seconds it steps to another slice of the hidden axes: tune with T and follow it.',
   guardian: 'Guardian · three waves. Up close it slams the ground (watch the red ring); from afar it sprays shots in every n-dimensional direction.',
 };
+
+/** The name each kind of room goes by, for its title card. */
+const ROOM_TITLE: Record<string, string> = {
+  anchors: 'Twin Lamps', visitor: 'The Visitor from Above', seal: 'The Hidden Seal', beam: 'The Sages’ Beam',
+  wind: 'The Winding Road', push: 'The Unpassing Bead', loop: 'The Closed Curve', hold: 'The Held Ground',
+  shards: 'Scattered Light', turn: 'The Turning Arrow', escort: 'The Lantern Walk',
+};
+/** What a companion says while you play: when a room begins, halfway, and when it answers. */
+const BARKS: Record<string, [string, string]> = {
+  anchors: ['Two lamps, far apart. Light one and run: it burns for twelve breaths.', 'One burns. Quick, the other!'],
+  visitor: ['Something from one dimension up is passing through us. Watch its slice swell, and strike at the widest.', 'Caught one! Only its middle is solid enough.'],
+  seal: ['The seal hides off the floor, where the gauges cannot see. Feel for the resonance.', 'It hums louder. Close now.'],
+  beam: ['The beam runs along aim × axis, a product that exists only in 3D and 7D.', 'One sigil lit. Line up the other.'],
+  wind: ['This direction is curled small. Walk it all the way round and you arrive where you began.', 'Halfway round the curl. Do not turn back!'],
+  push: ['Push the bead into its socket. It cannot go round anything, and neither can you.', 'Nearly home. Keep it straight.'],
+  loop: ['Walk a whole loop round the stake. Here a loop truly holds. Take a blow and you drop the rope.', 'Half a loop. Close it!'],
+  hold: ['Stand in the ring and hold it. A doubt inside stops the light filling.', 'Half full. Hold!'],
+  shards: ['Light, scattered evenly through the ball. In this many dimensions nearly all of it lies far out.', 'Half the light gathered.'],
+  turn: ['The arrow points partly where you cannot see. Stand on it; Q and E turn it, one plane at a time.', 'More of it is here than elsewhere now.'],
+  escort: ['The lantern only walks while you are near and no doubt is close. Keep it company.', 'Halfway home. Clear the road ahead of it.'],
+};
+const SOLVED = ['It answers!', 'That is it. The room remembers.', 'Done. The echo stirs.'];
+/** The old puzzle each room used to have: its saga line still fits where the puzzle is unchanged. */
+const OLD: Record<number, string[]> = {
+  1: ['anchors', 'visitor', 'visitor'], 2: ['anchors', 'visitor', 'visitor'], 3: ['anchors', 'seal', 'beam'], 4: ['anchors', 'seal', 'seal'],
+  5: ['anchors', 'seal', 'seal'], 6: ['anchors', 'seal', 'seal'], 7: ['anchors', 'seal', 'beam'], 8: ['anchors', 'seal', 'seal'],
+  9: ['anchors', 'seal', 'seal'], 10: ['anchors', 'wind', 'seal'], 11: ['anchors', 'wind', 'seal'],
+};
+const ROMAN = ['I', 'II', 'III'];
+/** Where each room sits on the world's map: a path that climbs to the guardian. */
+const MAP: [number, number][] = [[0, 3], [1, 3], [2, 3], [2, 2], [1, 2], [0, 2], [0, 1], [1, 1], [2, 1], [1, 0]];
 
 interface Saved {
   done: number[];
@@ -64,6 +104,41 @@ export class ExpeditionRun {
   private seq = -1;
   private pops: { el: HTMLElement; t: number }[] = [];
   private spot = { x: 0, y: 0 };
+  /** Spoken lines waiting to be shown as subtitles, and how long the current one has left. */
+  private subs: string[] = [];
+  private subT = 0;
+  private cineT = 0;
+  private room = -1;
+  private beats = { half: false, low: false };
+  private hearts = -1;
+  private getT = 0;
+  /** Build the map of this world's ten rooms. */
+  private drawMap(): void {
+    const ex = this.ex!,
+      box = el('exp-map');
+    const cells: HTMLElement[] = [];
+    for (let i = 0; i < 16; i++) {
+      const c = document.createElement('i');
+      c.className = 'empty';
+      cells.push(c);
+    }
+    MAP.forEach(([x, y], room) => {
+      const c = cells[y * 4 + x];
+      const plan = roomPlan(ex.world, room);
+      c.className = room < ex.room ? 'done' : room === ex.room ? 'here' : '';
+      c.textContent = plan.kind === 'guardian' ? '✹' : plan.kind === 'champion' ? '◆' : room < ex.room ? '✓' : '';
+      c.title = plan.kind === 'puzzle' ? ROOM_TITLE[plan.puzzle!] : plan.kind;
+    });
+    box.replaceChildren(...cells);
+  }
+  /** A treasure fanfare: a rising arpeggio and a banner. */
+  private found(name: string, what: string): void {
+    el('exp-get-name').textContent = name;
+    el('exp-get-what').textContent = what;
+    el('exp-get').classList.add('on');
+    this.getT = 2.4;
+    [392, 494, 587, 784, 988].forEach((f, i) => setTimeout(() => this.audio.playPulse(f, 0.12, 'triangle'), i * 90));
+  }
 
   get active(): boolean {
     return !!this.view;
@@ -133,6 +208,9 @@ export class ExpeditionRun {
     const start = room ?? (this.slot ? 0 : Math.max(0, Math.min(ROOMS - 1, Number(this.read().rooms[this.dim]) || 0)));
     this.ex = new Expedition(this.dim, start, serial % 100000);
     this.seq = -1;
+    this.room = -1;
+    this.subs = [];
+    this.hearts = -1;
     Object.assign(this.last, { hp: MAX_HP, kills: 0, relics: start, room: start, pickups: 0, slipped: 0, wave: 0, cooldown: 0, swing: 0, solved: false, thin: 0 });
     this.stage();
     this.remember();
@@ -147,6 +225,7 @@ export class ExpeditionRun {
     this.view?.dispose();
     this.view = new Archipelago(this.dim, 0, null);
     this.view.widen(this.ex!.floor);
+    this.view.deep = true;
   }
 
   close(): void {
@@ -190,7 +269,7 @@ export class ExpeditionRun {
     else if (page === RETRY) lines = [`Nārada: Again, Ajita. Room ${ex.room + 1} of ${ROOMS}. The faint rings are things just off your floor: follow them.`];
     else if (plan.kind === 'guardian') lines = saga.guardian;
     else if (plan.kind === 'champion') lines = [act.taunt, `Nārada: ${act.champion} guards the echo of this act. Defeat it.`];
-    else lines = [...(opensAct ? act.scene : []), act.rooms[plan.slot % 2]];
+    else lines = [...(opensAct ? act.scene : []), ...this.roomLines()];
     if (first) lines = [...(this.read().done.length ? [] : PROLOGUE), `Nārada: Your companion here is ${saga.companion}.`, ...lines];
     this.scene(lines);
     const laws = el('exp-laws');
@@ -208,7 +287,7 @@ export class ExpeditionRun {
         ? 'A and D are the only ways to go. Nothing passes anything here, not even a friend.'
         : 'The whole world is the floor. Snares hold: a closed loop fences anything in.';
     el('exp-play').textContent = page === CLEAR ? (this.campaign ? 'Continue the journey' : 'Back') : page === RETRY ? 'Try again' : first ? 'Begin' : 'Continue';
-    if (!first) el('exp-how').textContent = PUZZLE_HELP[plan.puzzle ?? (plan.kind === 'guardian' ? 'guardian' : 'champion')];
+    if (!first) el('exp-how').textContent = PUZZLE_HELP[plan.puzzle ?? (plan.kind === 'guardian' ? 'guardian' : 'champion' + plan.act)];
     el('exp-play').classList.toggle('hidden', !!this.slot);
     el('exp-skip').classList.toggle('hidden', !!this.slot || page === CLEAR);
     if (page === CLEAR) {
@@ -217,6 +296,106 @@ export class ExpeditionRun {
     }
     if (page === RETRY) this.audio.playErrorThud();
     if (page === PLAY && first) this.say(w.laws[0], 5);
+    if (page === PLAY && this.view) this.roomCard();
+  }
+
+  private get companion(): string {
+    return SAGAS[this.dim].companion.split(',')[0];
+  }
+  /** The story line for a puzzle room: the saga's own where it still fits, else the companion's. */
+  private roomLines(): string[] {
+    const w = worldFor(this.dim),
+      plan = roomPlan(w, this.ex!.room);
+    if (!plan.puzzle) return [];
+    const act = SAGAS[this.dim].acts[plan.act];
+    const saga = OLD[this.dim][plan.slot % 3] === plan.puzzle ? [act.rooms[plan.slot % 2]] : [];
+    return [...saga, `${this.companion}: ${BARKS[plan.puzzle][0]}`];
+  }
+  /** Rooms that open with a story card; the rest flow on without stopping. */
+  private carded(room: number): boolean {
+    return room === 0 || room % 3 === 0 || roomPlan(worldFor(this.dim), room).kind !== 'puzzle';
+  }
+  /** Queue a spoken line as a subtitle. */
+  private speak(line: string): void {
+    if (this.subs.length < 4) this.subs.push(line);
+  }
+  /** Letterbox, a sweeping camera and a title card: how every room begins. */
+  private cinematic(over: string, title: string, sub: string): void {
+    const box = el('exp-cine');
+    el('exp-cine-over').textContent = over;
+    el('exp-cine-title').textContent = title;
+    el('exp-cine-sub').textContent = sub;
+    box.classList.remove('on');
+    void box.offsetWidth;
+    box.classList.add('on');
+    this.cineT = 3.6;
+    if (this.view) this.view.cine = 1;
+    this.audio.playLockChime(this.dim + 2);
+  }
+  /** The title card for the room now beginning. */
+  private roomCard(): void {
+    const ex = this.ex!,
+      w = ex.world,
+      plan = roomPlan(w, ex.room),
+      act = SAGAS[this.dim].acts[plan.act];
+    const over = `${this.dim}D · Act ${ROMAN[plan.act]} · Room ${ex.room + 1} of ${ROOMS}`;
+    if (plan.kind === 'guardian') this.cinematic(over, w.guardian, 'Guardian of ' + w.name);
+    else if (plan.kind === 'champion') this.cinematic(over, act.champion, PUZZLE_HELP['champion' + plan.act].replace(/^Champion · /, '').split(':')[0] + '.');
+    else this.cinematic(over, ROOM_TITLE[plan.puzzle!], PUZZLE_HELP[plan.puzzle!].replace(/^Puzzle · /, '').split('. ')[0] + '.');
+  }
+  /** A new room has begun (on host and guests alike). */
+  private entered(): void {
+    const ex = this.ex!;
+    this.remember();
+    if (actOf(ex.room) !== actOf(this.room) && this.room >= 0) this.stage();
+    const first = this.room < 0;
+    this.room = ex.room;
+    this.drawMap();
+    if (!first) {
+      const wipe = el('exp-wipe');
+      wipe.classList.remove('on');
+      void wipe.offsetWidth;
+      wipe.classList.add('on');
+    }
+    this.beats = { half: false, low: false };
+    this.subs = [];
+    if (first) return;
+    if (this.carded(ex.room)) {
+      if (!this.slot) this.show(INTRO);
+    } else {
+      this.roomCard();
+      for (const line of this.roomLines()) this.speak(line);
+    }
+  }
+  /** Lines that come from how play is going: halfway, hurt, a boss's new phase. */
+  private beatsOf(): void {
+    const ex = this.ex!,
+      plan = roomPlan(ex.world, ex.room),
+      h = ex.heroes[this.slot];
+    if (plan.puzzle && !this.beats.half && !ex.solved && ex.progress() >= 0.5) {
+      this.beats.half = true;
+      this.speak(`${this.companion}: ${BARKS[plan.puzzle][1]}`);
+    }
+    if (h && !h.down && h.hp <= 3 && !this.beats.low) {
+      this.beats.low = true;
+      this.speak('Nārada: Your strength is thin, Ajita. Dodge with Shift, and look for pink herbs.');
+    }
+  }
+  private subtitles(dt: number): void {
+    this.subT -= dt;
+    const box = el('exp-sub');
+    if (this.subT > 0) return;
+    const next = this.subs.shift();
+    if (!next) {
+      box.classList.remove('on');
+      return;
+    }
+    const cut = next.indexOf(': ');
+    const who = document.createElement('b');
+    who.textContent = cut > 0 ? next.slice(0, cut) : '';
+    box.replaceChildren(who, cut > 0 ? next.slice(cut + 2) : next);
+    box.classList.add('on');
+    this.subT = Math.min(7, 2.2 + next.length * 0.045);
   }
 
   /** A dialogue scene: each line fades in after the last, speaker first. */
@@ -356,11 +535,6 @@ export class ExpeditionRun {
       else all.push({ x: Math.sign(x), z: Math.sign(z), shift: Math.sign(shift), axis, attack: !!attack, dodge: !!dodge, cast: !!cast, spell });
     }
     ex.tick(this.stop > 0 ? dt * 0.08 : dt, all);
-    if (ex.room !== this.last.room) {
-      this.remember();
-      if (actOf(ex.room) !== actOf(this.last.room)) this.stage();
-      this.show(INTRO); // the next story beat
-    }
     if (ex.won) this.show(CLEAR);
     else if (ex.lost) this.show(RETRY);
   }
@@ -397,8 +571,20 @@ export class ExpeditionRun {
       } else if (type === 1) {
         this.pop(v === 3 ? 'VANQUISHED' : '✦', x, z, v === 3 ? 'boss' : 'kill');
         this.stop = Math.max(this.stop, v === 3 ? 0.6 : 0.09);
-      } else if (type === 3) this.pop(['+ prāṇa', '+ health', 'weapon', 'ECHO'][v] ?? '', x, z, 'gain');
+      } else if (type === 3) {
+        this.pop(['+ prāṇa', '+ health', 'weapon', 'ECHO'][v] ?? '', x, z, 'gain');
+        const h = ex.heroes[this.slot];
+        if (v === 2 && h) this.found(ARMS[h.weapon].name, `${ARMS[h.weapon].uses} uses. Space to strike with it.`);
+        if (v === 3) this.found(`Echo ${Math.min(ex.relics, ROOMS - 1)} of ${ROOMS - 1}`, ex.n === 1 ? 'The far end of the line opens.' : 'The north door opens. Walk through it.');
+      }
       else if (type === 6) this.pop('shifts', x, z, 'kill');
+      else if (type === 7) {
+        const name = ex.boss ? ex.world.guardian.split(',')[0] : SAGAS[this.dim].acts[ex.act].champion.split(',')[0];
+        this.cinematic(`Phase ${ROMAN[v] ?? v}`, name + (v > 1 ? ' is desperate' : ' rises again'), v > 1 ? 'Space bends round it. Its doubts gather.' : 'It calls its doubts to its side.');
+        this.speak(`${this.companion}: ${v > 1 ? `Careful! ${name} is pulling space itself out of shape!` : `${name} is not done. More doubts are coming!`}`);
+        this.stop = Math.max(this.stop, 0.35);
+        this.view!.shake = 0.8;
+      }
     }
   }
 
@@ -429,6 +615,7 @@ export class ExpeditionRun {
     if (ex.solved && !l.solved) {
       this.audio.playLockChime(ex.room);
       this.say(ex.foes.length ? 'The puzzle answers. Clear the room and the relic will rise.' : 'The puzzle answers: the relic rises.', 3);
+      if (ex.marks.length) this.speak(`${this.companion}: ${SOLVED[ex.room % SOLVED.length]}`);
     }
     if (ex.thin > l.thin)
       this.say(ex.marks.some((m) => m.kind === 3) ? 'The beam found only one sigil. Both must lie on one line along aim × axis.' : 'Too thin: only part of it is in your world. Strike as its slice is widest.', 3);
@@ -474,6 +661,25 @@ export class ExpeditionRun {
         const loops = ex.marks[0]?.phase ?? 1;
         return `Walk ${loops > 1 ? loops + ' times' : 'once'} round a curled axis (C1–C6) without turning back: ${Math.min(100, Math.round((100 * Math.abs(wind)) / (CURL * loops)))}%.`;
       }
+      case 'push':
+        return `Push the bead into its socket: ${Math.round(100 * ex.progress())}% of the way.`;
+      case 'loop': {
+        const turns = Math.abs(me?.wind ?? 0) / (Math.PI * 2);
+        return `Walk round the stake without being struck: ${turns.toFixed(1)} of ${ex.marks[0]?.phase ?? 1} loops.`;
+      }
+      case 'hold':
+        return `Hold the ring${ex.marks[0]?.phase ? ' as it drifts' : ''}: ${Math.round(100 * (ex.marks[0]?.lit ? 1 : (ex.marks[0]?.d[0] ?? 0)))}%.`;
+      case 'shards':
+        return `Catch the drifting shards: ${ex.marks.length - open.length} of ${ex.marks.length}.`;
+      case 'turn': {
+        const on = me && ex.arrowUnder(me);
+        const arrow = on ?? open[0];
+        return arrow
+          ? `Turn the arrow into your world: ${Math.round(100 * Math.max(0, arrow.d[0]))}% here.${on ? ' Q / E turn it now; R picks the plane.' : ' Stand on it.'}`
+          : 'The arrows lie in your world.';
+      }
+      case 'escort':
+        return `Walk the lantern home: ${Math.round(100 * ex.progress())}%. It waits while a doubt is near.`;
       case null:
         return ex.foes.length ? '' : 'Take the echo.';
       default: {
@@ -494,6 +700,8 @@ export class ExpeditionRun {
     el('exp-title').textContent = w.name;
     el('exp-goal').textContent = ex.rally
       ? 'The way opens…'
+      : ex.doorOpen
+        ? ex.n === 1 ? 'The far end of the line is open: walk to it.' : 'The north door stands open: walk through it.'
       : ex.boss
         ? `Defeat ${w.guardian}. Wave ${ex.wave + 1} of 3.`
         : ex.champion && ex.foes.length
@@ -501,7 +709,18 @@ export class ExpeditionRun {
         : (ex.foes.length ? `Wave ${ex.wave + 1} of ${WAVES}: ${ex.foes.length} left. ` : '') +
           (ex.items.some((i) => i.kind === 3) ? 'Take the relic.' : this.task(h?.wind ?? 0));
     if (!h) return;
-    el('exp-hp').style.width = (100 * h.hp) / MAX_HP + '%';
+    if (h.hp !== this.hearts) {
+      const box = el('exp-hearts');
+      box.classList.toggle('hurt', h.hp < this.hearts);
+      box.replaceChildren(
+        ...Array.from({ length: MAX_HP / 2 }, (_, i) => {
+          const heart = document.createElement('i');
+          heart.className = h.hp >= 2 * i + 2 ? 'full' : h.hp === 2 * i + 1 ? 'half' : '';
+          return heart;
+        })
+      );
+      this.hearts = h.hp;
+    }
     el('exp-breath').style.width = (100 * h.breath) / BREATH + '%';
     el('exp-arm').textContent = (h.down ? 'Fallen: a friend can stand on you to revive you' : ARMS[h.weapon].name + (h.weapon ? ` · ${h.uses} uses` : '')) + (h.cooldown ? ` · siddhi in ${Math.ceil(h.cooldown)} s` : '');
     el('exp-spell').textContent = ROADS[this.hooks.spell.get()]?.spell ?? 'Siddhi';
@@ -539,6 +758,16 @@ export class ExpeditionRun {
       }
       if (jp.has('Enter') || jp.has('Space')) this.advance();
     } else this.run(dt, keys, jp);
+    if (this.ex.room !== this.room) this.entered();
+    if (!this.ex || !this.view) return;
+    this.beatsOf();
+    this.subtitles(dt);
+    this.cineT -= dt;
+    this.getT -= dt;
+    if (this.getT <= 0) el('exp-get').classList.remove('on');
+    if (this.cineT <= 0) el('exp-cine').classList.remove('on');
+    el('exp-cine').classList.toggle('bars', this.ex.rally > 0 || this.page !== PLAY);
+    this.view.cine = Math.max(0, this.view.cine - dt / 2.6);
     this.react();
     this.events(dt);
     this.note -= dt;

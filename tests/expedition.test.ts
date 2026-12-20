@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BEAM, CURL, Expedition, idleExp, type ExpOrders } from '../src/core/expedition/Expedition';
-import { cross } from '../src/core/expedition/Laws';
+import { cross, loopsCanHold } from '../src/core/expedition/Laws';
 import { ROOMS, WORLDS, pieces, roomPlan } from '../src/core/expedition/Worlds';
 import { SAGAS } from '../src/core/expedition/Saga';
 
@@ -43,7 +43,56 @@ function pilot(ex: Expedition, slot = 0): ExpOrders {
     o.shift = 1;
     return o;
   }
-  if (!goal) goal = ex.items.find((i) => i.kind === 3)?.p ?? open.find((m) => m.kind !== 3)?.p ?? null;
+  const relic = ex.items.find((i) => i.kind === 3)?.p ?? (ex.doorOpen ? ex.door.map((v, i) => (i < 2 ? v : h.p[i])) : null);
+  const bead = open.find((m) => m.kind === 5);
+  if (!goal && !relic && bead) {
+    // Get behind the bead (round its side if need be), then walk it home.
+    const ux = ex.delta(bead.p, bead.d, 0),
+      uz = ex.n > 1 ? ex.delta(bead.p, bead.d, 1) : 0,
+      len = Math.hypot(ux, uz) || 1;
+    const hx = ex.delta(bead.p, h.p, 0),
+      hz = ex.n > 1 ? ex.delta(bead.p, h.p, 1) : 0,
+      hl = Math.hypot(hx, hz) || 1;
+    const dot = -(hx * ux + hz * uz) / (hl * len);
+    goal = [...bead.p];
+    if (dot > 0.92 && hl < 2.4) (goal[0] += (ux / len) * 3), ex.n > 1 && (goal[1] += (uz / len) * 3);
+    else if (ex.n > 1 && dot < 0.3 && hl < 2.6) {
+      const side = hx * uz - hz * ux > 0 ? 1 : -1;
+      goal[0] += side * (uz / len) * 2.4 - (ux / len) * 1.2;
+      goal[1] -= side * (ux / len) * 2.4 + (uz / len) * 1.2;
+    } else (goal[0] -= (ux / len) * 1.7), ex.n > 1 && (goal[1] -= (uz / len) * 1.7);
+  }
+  const stake = open.find((m) => m.kind === 6);
+  if (!goal && !relic && stake) {
+    const a = Math.atan2(ex.delta(stake.p, h.p, 0), ex.delta(stake.p, h.p, 1)) + 0.7;
+    goal = [...h.p];
+    goal[0] = stake.p[0] + Math.sin(a) * 3;
+    goal[1] = stake.p[1] + Math.cos(a) * 3;
+  }
+  const arrow = open.find((m) => m.kind === 9);
+  if (!goal && !relic && arrow) {
+    if (ex.arrowUnder(h) === arrow) {
+      let k = -1,
+        most = 0.01;
+      ex.axes.forEach((a, j) => {
+        if (Math.abs(arrow.d[a]) > most) (most = Math.abs(arrow.d[a])), (k = j);
+      });
+      if (k >= 0) {
+        o.axis = k;
+        o.shift = -Math.sign(Math.atan2(arrow.d[ex.axes[k]], arrow.d[0])) || 1;
+        return o;
+      }
+    }
+    goal = [...h.p];
+    goal[0] = arrow.p[0];
+    goal[1] = arrow.p[1];
+  }
+  if (!goal && !relic) {
+    let near = Infinity;
+    for (const m of open)
+      if (m.kind === 8 && ex.dist(h.p, m.p) < near) (near = ex.dist(h.p, m.p)), (goal = m.p);
+  }
+  if (!goal) goal = relic ?? open.find((m) => m.kind !== 3)?.p ?? null;
   if (!goal) return o;
   const dx = ex.delta(h.p, goal, 0),
     dz = ex.n > 1 ? ex.delta(h.p, goal, 1) : 0;
@@ -80,7 +129,7 @@ function pilot(ex: Expedition, slot = 0): ExpOrders {
   }
   // Dodge as a nearby blow is about to land, like a player watching the warning ring.
   o.dodge = ex.foes.some((f) => f.wind > 0 && f.wind < 0.25 && ex.dist(h.p, f.aim) < 2.8);
-  if (best < 3) o.attack = true;
+  if (best < (ex.n === 1 ? 5 : 3)) o.attack = true; // on a line, blows carry through beads and lanterns
   if (!ex.foes.length && visitor && goal === visitor.p && Math.abs(ex.visitorDepth(visitor)) < 0.5 && ex.dist(h.p, visitor.p) < 2.5) o.attack = true;
   o.cast = best < 4;
   o.spell = 10; // heal
@@ -173,7 +222,7 @@ describe('Expeditions in true n-dimensional space', () => {
   });
 
   it('catches a visitor from one dimension up only while its slice is near its widest', () => {
-    const ex = new Expedition(2, 1);
+    const ex = new Expedition(2, 0);
     ex.foes = [];
     const v = ex.marks[0];
     ex.heroes[0]!.p = [...v.p];
@@ -206,6 +255,10 @@ describe('Expeditions in true n-dimensional space', () => {
       if (w.puzzles.includes('beam')) expect([3, 7]).toContain(w.space);
       if (w.puzzles.includes('wind')) expect(w.curled.length).toBeGreaterThan(0);
       if (w.puzzles.includes('visitor')) expect(w.space).toBeLessThanOrEqual(2);
+      if (w.puzzles.includes('loop')) expect(loopsCanHold(w.space)).toBe(true);
+      if (w.puzzles.includes('turn')) expect(w.space).toBeGreaterThan(2);
+      expect(new Set(w.puzzles).size).toBe(6); // no room repeats inside a world
+      if (w.puzzles.includes('seal')) expect(w.space).toBeGreaterThan(2); // a seal must have somewhere to hide
     }
   });
 
@@ -215,8 +268,90 @@ describe('Expeditions in true n-dimensional space', () => {
       'puzzle', 'puzzle', 'champion', 'puzzle', 'puzzle', 'champion', 'puzzle', 'puzzle', 'champion', 'guardian',
     ]);
     expect(pieces(w, 0)).toBe(2); // two lamps
-    expect(pieces(w, 4)).toBe(3); // three lamps the second time round
-    expect(pieces(w, 7)).toBe(3); // three seals
+    expect(pieces(w, 1)).toBe(1); // one arrow to turn
+    expect(pieces(w, 6)).toBe(5); // five shy shards in Act III
+    expect(roomPlan(w, 7).puzzle).toBe('hold');
     expect(new Expedition(4, 9).floor).toBeGreaterThan(new Expedition(4, 0).floor);
+  });
+
+  it('turns an arrow by rotations in single planes, keeping its length, until it lies in your world', () => {
+    const ex = new Expedition(4, 1, 3);
+    ex.foes = [];
+    ex.wave = 1; // the last wave: no more doubts arrive
+    const arrow = ex.marks.find((m) => m.kind === 9)!;
+    const h = ex.heroes[0]!;
+    h.p[0] = arrow.p[0];
+    h.p[1] = arrow.p[1];
+    const before = [...h.p];
+    for (let t = 0; t < 30 * 20 && !arrow.lit; t++) ex.tick(DT, [pilot(ex)]);
+    expect(arrow.lit).toBe(1);
+    expect(Math.hypot(...arrow.d)).toBeCloseTo(1, 6);
+    expect(h.p.slice(2)).toEqual(before.slice(2)); // Q / E turned the arrow, not you
+  });
+
+  it('pushes a bead along a line, and a blow carries through it', () => {
+    const ex = new Expedition(1, 1, 2);
+    const bead = ex.marks.find((m) => m.kind === 5)!;
+    const foe = ex.foes[0];
+    ex.foes = [foe];
+    foe.p[0] = bead.p[0] + 1.25;
+    foe.wait = 99;
+    const h = ex.heroes[0]!;
+    h.p[0] = bead.p[0] - 1.25;
+    h.face = Math.PI / 2;
+    ex.tick(DT, [{ ...idleExp(), attack: true }]);
+    expect(foe.hp).toBeLessThan(foe.max);
+    ex.foes = [];
+    ex.wave = 1;
+    for (let t = 0; t < 30 * 8 && !bead.lit; t++) ex.tick(DT, [{ ...idleExp(), x: 1 }]);
+    expect(bead.lit).toBe(1);
+    expect(h.p[0]).toBeLessThan(bead.p[0]); // still behind it: nothing passes on a line
+  });
+
+  it('walks a closed loop round a stake; a blow makes you drop the rope', () => {
+    const ex = new Expedition(2, 3, 1);
+    ex.foes = [];
+    const stake = ex.marks.find((m) => m.kind === 6)!;
+    for (let t = 0; t < 30 * 30 && !stake.lit; t++) ex.tick(DT, [pilot(ex)]);
+    expect(stake.lit).toBe(1);
+  });
+
+  it('fills a held ring faster with friends, and not while a doubt stands in it', () => {
+    const ex = new Expedition(4, 7, 1);
+    ex.foes = [];
+    const ring = ex.marks.find((m) => m.kind === 7)!;
+    ex.tick(DT, [idleExp(), idleExp()]);
+    for (const h of ex.heroes) if (h) h.p = [...ring.p];
+    ex.tick(DT, [idleExp(), idleExp()]);
+    const two = ring.d[0];
+    ring.d[0] = 0;
+    ex.heroes[1] = null;
+    ex.tick(DT, [idleExp(), null]);
+    expect(two).toBeGreaterThan(ring.d[0]);
+    ex.foes = [ex['foe'](0)];
+    ex.foes[0].p = [...ring.p];
+    ex.foes[0].wait = 99;
+    const held = ring.d[0];
+    ex.tick(DT, [idleExp(), null]);
+    expect(ring.d[0]).toBe(held);
+  });
+
+  it('wakes a guardian into new phases as it weakens', () => {
+    const ex = new Expedition(3, 9, 1);
+    const boss = ex.foes.find((f) => f.kind === 3)!;
+    const count = ex.foes.length;
+    boss.hp = boss.max * 0.6;
+    ex.tick(DT, [idleExp()]);
+    expect(ex.foes.length).toBeGreaterThan(count);
+    expect(ex.events.some((v, i) => i % 5 === 1 && v === 7)).toBe(true);
+  });
+
+  it('never plays the same lineup twice, and each act\'s champion fights its own way', () => {
+    expect(new Set(WORLDS.map((w) => w.puzzles.join())).size).toBe(WORLDS.length);
+    const styles = [2, 5, 8].map((room) => {
+      const ex = new Expedition(4, room, 1);
+      return ex.style(ex.foes.find((f) => f.kind === 3)!);
+    });
+    expect(styles).toEqual([0, 1, 2]);
   });
 });

@@ -242,13 +242,21 @@
           <h2 id="exp-title"></h2>
           <div id="exp-goal"></div>
           <div class="exp-bars">
-            <span>Health</span><div class="exp-bar"><i id="exp-hp"></i></div>
+            <span>Hearts</span><div id="exp-hearts" aria-label="Health"></div>
             <span>Prāṇa</span><div class="exp-bar breath"><i id="exp-breath"></i></div>
           </div>
           <div id="exp-arm"></div>
         </div>
         <div id="exp-axes" aria-label="Your place along each hidden direction"></div>
         <div id="exp-message" role="status"></div>
+        <div id="exp-cine" aria-live="polite">
+          <i class="bar top"></i><i class="bar bottom"></i>
+          <div class="exp-cine-card"><div id="exp-cine-over" class="overline"></div><h2 id="exp-cine-title"></h2><p id="exp-cine-sub"></p></div>
+        </div>
+        <div id="exp-sub" role="status"></div>
+        <div id="exp-map" aria-label="Map of this world's rooms"></div>
+        <div id="exp-get" aria-live="polite"><span class="exp-get-icon">✦</span><div><small>Found</small><b id="exp-get-name"></b><p id="exp-get-what"></p></div></div>
+        <div id="exp-wipe"></div>
         <div id="exp-pops" aria-hidden="true"></div>
         <div id="exp-pad" aria-label="Move">
           <button data-press="KeyW" aria-label="Up">↑</button>

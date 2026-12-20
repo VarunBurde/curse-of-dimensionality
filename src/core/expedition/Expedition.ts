@@ -62,8 +62,11 @@ export interface Hero {
   down: number;
   revive: number;
   axis: number;
-  /** Distance walked round the chosen curled axis without turning back (winding). */
+  /** Distance walked round the chosen curled axis without turning back (winding), or the angle
+   * swept round a stake. */
   wind: number;
+  /** Last bearing from the room's stake, for the loop puzzle. */
+  orbit: number;
 }
 export interface Foe {
   p: number[];
@@ -89,9 +92,15 @@ export interface Item {
   kind: number; // fruit, herb, weapon, relic
   w: number;
 }
-/** A puzzle piece: 0 anchor lamp, 1 visitor from one dimension up, 2 hidden seal, 3 sigil, 4 winding. */
+/** A puzzle piece: 0 anchor lamp, 1 visitor from one dimension up, 2 hidden seal, 3 sigil, 4 winding,
+ * 5 bead (d: its socket), 6 stake, 7 ring to hold (d[0]: progress), 8 shard (d: its drift),
+ * 9 arrow to turn (d: its direction), 10 lantern (d: where it goes home). */
+export const BEAD = 5, STAKE = 6, RING = 7, SHARD = 8, ARROW = 9, LANTERN = 10;
+export const HOLD_TIME = 12;
+export const RING_R = 2;
 export interface Mark {
   p: number[];
+  d: number[];
   kind: number;
   lit: number;
   phase: number;
@@ -129,7 +138,8 @@ export class Expedition {
   won = false;
   lost = false;
   /** Recent happenings for effects and sound, five numbers each: seq, type, x, z, value.
-   * Types: 0 foe hit, 1 foe falls, 2 hero hurt, 3 pickup, 4 puzzle answers, 5 siddhi cast, 6 guardian shifts. */
+   * Types: 0 foe hit, 1 foe falls, 2 hero hurt, 3 pickup, 4 puzzle answers, 5 siddhi cast, 6 guardian shifts,
+   * 7 a champion or guardian enters a new phase (value: the phase). */
   events: number[] = [];
   seq = 0;
   private rand: () => number;
@@ -206,6 +216,7 @@ export class Expedition {
     const others: number[][] = [];
     for (const h of this.heroes) if (h && h.p !== p) others.push(h.p);
     for (const f of this.foes) if (f !== self && f.p !== p) others.push(f.p);
+    for (const m of this.marks) if ((m.kind === BEAD || m.kind === LANTERN) && !m.lit && m.p !== p) others.push(m.p);
     for (const o of others) {
       if (from <= o[0] && p[0] > o[0] - 1.2) p[0] = Math.max(from, o[0] - 1.2);
       if (from >= o[0] && p[0] < o[0] + 1.2) p[0] = Math.min(from, o[0] + 1.2);
@@ -240,7 +251,7 @@ export class Expedition {
     if (this.n > 1) p[1] = 4;
     return {
       p, face: Math.PI, hp: MAX_HP, breath: BREATH, ward: 0, flash: 0, roll: 0, swing: 0, combo: 0,
-      cooldown: 0, spell: 3, weapon: 0, uses: 0, down: 0, revive: 0, axis: 0, wind: 0,
+      cooldown: 0, spell: 3, weapon: 0, uses: 0, down: 0, revive: 0, axis: 0, wind: 0, orbit: 0,
     };
   }
   get boss(): boolean {
@@ -259,6 +270,11 @@ export class Expedition {
 
   private enter(): void {
     this.wave = 0;
+    this.stage = 0;
+    // Every room is entered from its south door, the party in order.
+    this.heroes.forEach((h, i) => {
+      if (h) (h.p = this.hero(i).p), (h.wind = 0);
+    });
     this.foes = [];
     this.bolts = [];
     this.items = [];
@@ -280,7 +296,8 @@ export class Expedition {
 
   /** Lay out this room's puzzle. */
   private puzzle(kind: Puzzle, count: number): void {
-    const mark = (p: number[], k: number) => this.marks.push({ p, kind: k, lit: 0, phase: this.rand() * 6.3 });
+    const mark = (p: number[], k: number, d = this.zero(), phase = this.rand() * 6.3) => this.marks.push({ p, d, kind: k, lit: 0, phase });
+    const tier2 = roomPlan(this.world, this.room).tier > 1;
     const big = this.axes.filter((i) => !this.curled(i));
     if (kind === 'anchors') {
       // Two lamps far apart along a hidden axis: on the two branes in 11D, on the floor in 1D and 2D.
@@ -325,7 +342,170 @@ export class Expedition {
         for (let i = 0; i < this.n; i++) p[i] += side * 3.5 * c[i];
         mark(p, 3);
       }
-    } else this.marks.push({ p: this.zero(), kind: 4, lit: 0, phase: count }); // phase: loops to wind
+    } else if (kind === 'push') {
+      // A bead rolls in a groove at its own hidden level: reach that level, then shove it home.
+      const bead = this.zero(),
+        socket = this.zero();
+      if (this.n === 1) (bead[0] = -3), (socket[0] = tier2 ? 8 : 6);
+      else {
+        const side = this.rand() < 0.5 ? -1 : 1;
+        bead[0] = side * 2;
+        bead[1] = 1;
+        socket[0] = -side * (tier2 ? 6 : 4);
+        socket[1] = -5;
+      }
+      for (const i of big) bead[i] = socket[i] = (this.rand() * 2 - 1) * 2.5;
+      mark(bead, BEAD, socket, 0);
+    } else if (kind === 'loop') {
+      // A stake that runs through every hidden direction: a loop on the floor links it.
+      // In 2D it is a wandering wisp a loop can snare (Jordan); in 3D a stake through the hidden axis.
+      const p = this.zero();
+      p[1] = -2;
+      mark(p, STAKE, this.zero(), count);
+    } else if (kind === 'hold') {
+      const p = this.anywhere(5);
+      mark(p, RING, this.zero(), tier2 ? 1 : 0); // phase 1: it drifts through the hidden axes too
+    } else if (kind === 'shards') {
+      for (let i = 0; i < count; i++) {
+        const d = Array.from({ length: this.n }, () => this.normal());
+        const len = Math.hypot(...d) || 1;
+        mark(this.anywhere(), SHARD, d.map((v) => (v / len) * (tier2 ? 1.1 : 0.7)));
+      }
+    } else if (kind === 'turn') {
+      // An arrow pointing partly into hidden directions. Each turn is a rotation in one plane.
+      for (let i = 0; i < count; i++) {
+        const p = this.zero();
+        p[0] = count > 1 ? (i ? 4 : -4) : 0;
+        p[1] = -2;
+        const d = this.zero();
+        const used = [...this.axes].sort(() => this.rand() - 0.5).slice(0, Math.min(this.axes.length, 1 + count + (tier2 ? 1 : 0)));
+        d[0] = this.rand() * 0.4 - 0.2;
+        for (const a of used) d[a] = (this.rand() < 0.5 ? -1 : 1) * (0.5 + this.rand());
+        const len = Math.hypot(...d);
+        mark(p, ARROW, d.map((v) => v / len));
+      }
+    } else if (kind === 'escort') {
+      const p = this.zero(),
+        home = this.zero();
+      if (this.n === 1) (p[0] = -2), (home[0] = this.floor - 1.5);
+      else {
+        p[1] = 3;
+        home[1] = -this.floor + 2.5;
+        home[0] = (this.rand() * 2 - 1) * 3;
+      }
+      for (const i of big.slice(0, 2)) home[i] = (this.rand() * 2 - 1) * 3;
+      mark(p, LANTERN, home, 0);
+    } else mark(this.zero(), 4, this.zero(), count); // phase: loops to wind
+  }
+
+  /** How far an arrow lies in your world: its component along the floor's X. */
+  static readonly ARROW_DONE = 0.985;
+
+  /** The puzzle's progress from 0 to 1, for the meter and for companions to remark on. */
+  progress(): number {
+    if (!this.marks.length) return 0;
+    if (this.solved) return 1;
+    let sum = 0;
+    for (const m of this.marks) {
+      if (m.lit) sum += 1;
+      else if (m.kind === RING) sum += m.d[0];
+      else if (m.kind === STAKE) sum += Math.min(1, Math.max(0, ...this.heroes.map((h) => (h ? Math.abs(h.wind) : 0))) / (Math.PI * 2 * m.phase));
+      else if (m.kind === ARROW) sum += Math.max(0, m.d[0]);
+      else if (m.kind === LANTERN) sum += Math.max(0, 1 - this.dist(m.p, m.d) / 16);
+      else if (m.kind === BEAD) sum += Math.max(0, 1 - Math.hypot(this.delta(m.p, m.d, 0), this.n > 1 ? this.delta(m.p, m.d, 1) : 0) / 12);
+      else if (m.kind === 4) sum += Math.min(1, Math.max(0, ...this.heroes.map((h) => (h ? Math.abs(h.wind) : 0))) / (CURL * m.phase));
+    }
+    return sum / this.marks.length;
+  }
+
+  /** The arrow a hero stands on, if any: there Q / E turn the arrow instead of moving you. */
+  arrowUnder(h: Hero): Mark | null {
+    for (const m of this.marks)
+      if (m.kind === ARROW && !m.lit && Math.hypot(this.delta(h.p, m.p, 0), this.n > 1 ? this.delta(h.p, m.p, 1) : 0) < 1.5) return m;
+    return null;
+  }
+
+  /** Each tick: the new puzzles that move or fill. */
+  private work(dt: number): void {
+    const live = this.heroes.filter((h): h is Hero => !!h && !h.down);
+    for (const m of this.marks) {
+      if (m.lit) continue;
+      if (m.kind === BEAD) {
+        if (Math.hypot(this.delta(m.p, m.d, 0), this.n > 1 ? this.delta(m.p, m.d, 1) : 0) < 0.8) {
+          m.lit = 1;
+          this.emit(4, m.p, 1);
+        }
+      } else if (m.kind === STAKE) {
+        if (this.n === 2) {
+          m.p[0] = 3.5 * Math.sin(this.time * 0.21);
+          m.p[1] = 3 * Math.sin(this.time * 0.13) - 1;
+        }
+        for (const h of live) {
+          const dx = this.delta(m.p, h.p, 0),
+            dz = this.delta(m.p, h.p, 1),
+            a = Math.atan2(dx, dz);
+          let turn = a - h.orbit;
+          turn -= Math.PI * 2 * Math.round(turn / (Math.PI * 2));
+          if (Math.hypot(dx, dz) > 0.8 && Math.abs(turn) < 1) h.wind += turn;
+          h.orbit = a;
+          if (Math.abs(h.wind) >= Math.PI * 2 * m.phase) m.lit = 1;
+        }
+      } else if (m.kind === RING) {
+        // The ring wanders the floor; the harder ring also drifts along a hidden axis.
+        m.p[0] = (this.n === 1 ? 5 : 4) * Math.sin(this.time * 0.17);
+        if (this.n > 1) m.p[1] = 3 * Math.cos(this.time * 0.13) - 1;
+        const a = this.axes.find((i) => !this.curled(i));
+        if (m.phase && a !== undefined) m.p[a] = 3 * Math.sin(this.time * 0.3);
+        const inside = (p: readonly number[]) =>
+          Math.hypot(this.delta(m.p, p, 0), this.n > 1 ? this.delta(m.p, p, 1) : 0) < RING_R && this.gap(m.p, p) < 1;
+        const holders = live.filter((h) => inside(h.p)).length;
+        const contested = this.foes.some((f) => inside(f.p));
+        m.d[0] = holders && !contested ? m.d[0] + (dt * (1 + 0.5 * (holders - 1))) / HOLD_TIME : Math.max(0, m.d[0] - (holders ? 0 : dt * 0.02));
+        if (m.d[0] >= 1) m.lit = 1;
+      } else if (m.kind === SHARD) {
+        // Shy light: while it pulses it slips away from the nearest hero, along the hidden axis
+        // where it is already furthest off (along the floor where there is none) until a wall stops it.
+        const near = live.reduce<Hero | null>((b, h) => (!b || this.dist(h.p, m.p) < this.dist(b.p, m.p) ? h : b), null);
+        if (near && this.dist(near.p, m.p) < 3 && Math.sin(this.time * 1.3 + m.phase) > 0) {
+          let axis = this.n > 1 ? 1 : 0,
+            far = -1;
+          for (const i of this.axes) {
+            const d = Math.abs(this.delta(near.p, m.p, i));
+            if (d > far && !this.curled(i)) (far = d), (axis = i);
+          }
+          if (axis < 2) axis = Math.abs(this.delta(near.p, m.p, 0)) > Math.abs(this.n > 1 ? this.delta(near.p, m.p, 1) : 0) ? 0 : 1;
+          const away = Math.sign(this.delta(near.p, m.p, axis)) || 1;
+          m.p[axis] += away * 1.8 * dt;
+        }
+        for (let i = 0; i < this.n; i++) {
+          m.p[i] += m.d[i] * dt;
+          if (this.curled(i)) continue;
+          const edge = i < 2 ? this.floor - 1 : REACH;
+          if (Math.abs(m.p[i]) > edge) (m.p[i] = Math.sign(m.p[i]) * edge), (m.d[i] = -m.d[i]);
+        }
+        this.keep(m.p);
+        const h = live.find((o) => this.dist(o.p, m.p) < 1);
+        if (h) {
+          m.lit = 1;
+          h.breath = Math.min(BREATH, h.breath + 12);
+          this.emit(3, m.p, 0);
+        }
+      } else if (m.kind === ARROW) {
+        if (m.d[0] >= Expedition.ARROW_DONE) {
+          m.lit = 1;
+          this.emit(4, m.p, 1);
+        }
+      } else if (m.kind === LANTERN) {
+        const near = live.some((h) => this.dist(h.p, m.p) < 3.5);
+        const afraid = this.foes.some((f) => this.dist(f.p, m.p) < 3);
+        if (near && !afraid) {
+          const old = m.p[0];
+          this.move(m.p, m.d, Math.min(this.dist(m.p, m.d), 1.1 * dt));
+          this.line(m.p, old, m);
+        }
+        if (this.dist(m.p, m.d) < 0.5) m.lit = 1;
+      }
+    }
   }
 
   /** How far a visitor from one dimension up is from your world right now. */
@@ -344,9 +524,17 @@ export class Expedition {
     if (this.wave || this.boss) this.items.push({ p: this.anywhere(), kind: 1, w: 0 });
   }
 
+  /** On a line a newcomer cannot appear on top of anyone: it takes the next free place ahead of
+   * everything, or behind everything if the line is full ahead. */
+  private freeSpot(): number {
+    const xs = [...this.heroes.filter((h) => h).map((h) => h!.p[0]), ...this.foes.map((f) => f.p[0]), ...this.marks.filter((m) => (m.kind === BEAD || m.kind === LANTERN) && !m.lit).map((m) => m.p[0])];
+    const front = Math.max(2, ...xs) + 1.3;
+    return front <= this.floor - 0.5 ? front + this.rand() * Math.min(1, this.floor - 0.5 - front) : Math.min(...xs) - 1.3;
+  }
+
   private foe(kind: number): Foe {
     const p = this.anywhere();
-    if (this.n === 1) p[0] = kind === 3 ? 7 : 3 + this.rand() * 5;
+    if (this.n === 1) p[0] = this.freeSpot();
     else if (kind === 3) (p[0] = 0), (p[1] = -5);
     else {
       const r = Math.hypot(p[0], p[1]) || 1;
@@ -356,7 +544,14 @@ export class Expedition {
     if (kind === 3 && this.world.brane >= 0) p[this.world.brane] = REACH;
     const a = this.act;
     const hp = kind === 3 ? (this.boss ? 36 + 5 * this.dim : 16 + 3 * this.dim + 6 * a) : kind === 1 ? 5 + a : kind === 2 ? 6 + a : 7 + a;
-    return { p, aim: this.zero(), kind, hp, max: hp, wait: 1 + this.rand(), wind: 0, hit: 0, bound: 0, phase: 4 };
+    // The first wave holds back while the room's title card plays.
+    return { p, aim: this.zero(), kind, hp, max: hp, wait: (this.wave ? 1 : 3.5) + this.rand(), wind: 0, hit: 0, bound: 0, phase: 4 };
+  }
+
+  /** How a champion fights: Act I's charges, Act II's casts from afar, Act III's shifts between
+   * slices. The guardian (style 3) does all of it. Ordinary doubts have no style. */
+  style(f: Foe): number {
+    return f.kind !== 3 ? -1 : this.boss ? 3 : this.act;
   }
 
   // ── combat ─────────────────────────────────────────────────────────────
@@ -375,6 +570,7 @@ export class Expedition {
     if (h.ward) h.ward--;
     else h.hp = Math.max(0, h.hp - amount);
     h.flash = 0.8;
+    if (this.marks.some((m) => m.kind === STAKE && !m.lit)) h.wind = 0; // the rope is dropped
     this.emit(2, h.p, this.heroes.indexOf(h));
     if (!h.hp) h.down = 1;
   }
@@ -436,9 +632,11 @@ export class Expedition {
       used = true;
     } else {
       const face = this.facing(h);
+      // On a line a blow carries through a bead to whatever touches its far side (Newton's cradle).
+      const cradle = this.n === 1 && this.marks.some((m) => (m.kind === BEAD || m.kind === LANTERN) && !m.lit && Math.abs(m.p[0] - h.p[0]) < 1.4 && Math.sign(m.p[0] - h.p[0]) === face[0]) ? 2.6 : 0;
       for (const f of this.foes) {
         const d = this.dist(h.p, f.p);
-        if (d > w.reach + ENEMY_R[f.kind]) continue;
+        if (d > w.reach + ENEMY_R[f.kind] + cradle) continue;
         const fl = Math.hypot(this.delta(h.p, f.p, 0), this.n > 1 ? this.delta(h.p, f.p, 1) : 0) || 1;
         const cos = (this.delta(h.p, f.p, 0) * face[0] + (this.n > 1 ? this.delta(h.p, f.p, 1) * face[1] : 0)) / fl;
         if (fl > 0.6 && cos < w.arc) continue;
@@ -508,11 +706,22 @@ export class Expedition {
       if (this.n > 1) h.p[1] += Math.cos(h.face) * step;
     }
     const axis = this.axes[h.axis];
-    if (axis !== undefined && o.shift) {
+    const arrow = axis !== undefined && o.shift ? this.arrowUnder(h) : null;
+    if (arrow && axis !== undefined) {
+      // A rotation in the plane of X and the chosen axis: it keeps the arrow's length.
+      const t = Math.sign(o.shift) * 1.2 * dt,
+        c = Math.cos(t),
+        s = Math.sin(t);
+      const x = arrow.d[0],
+        y = arrow.d[axis];
+      arrow.d[0] = c * x - s * y;
+      arrow.d[axis] = s * x + c * y;
+    } else if (axis !== undefined && o.shift) {
       h.p[axis] += Math.sign(o.shift) * 3.4 * dt;
       if (this.curled(axis)) h.wind = Math.sign(o.shift) === Math.sign(h.wind) || !h.wind ? h.wind + Math.sign(o.shift) * 3.4 * dt : 0;
     }
     this.keep(h.p);
+    this.shove(h);
     this.line(h.p, old, h);
     if (o.cast && !h.cooldown) {
       h.spell = o.spell;
@@ -532,6 +741,27 @@ export class Expedition {
       } else this.relics++;
       return false;
     });
+  }
+
+  /** A hero touching a bead (in every dimension) pushes it along the floor. */
+  private shove(h: Hero): void {
+    for (const m of this.marks) {
+      if (m.kind !== BEAD || m.lit) continue;
+      const g = this.gap(h.p, m.p);
+      if (g >= 1.2) continue;
+      const dx = this.delta(h.p, m.p, 0),
+        dz = this.n > 1 ? this.delta(h.p, m.p, 1) : 0,
+        fl = Math.hypot(dx, dz);
+      const need = Math.sqrt(1.44 - g * g);
+      if (fl >= need) continue;
+      const old = m.p[0],
+        ux = fl ? dx / fl : Math.sin(h.face) >= 0 ? 1 : -1,
+        uz = fl ? dz / fl : 0;
+      m.p[0] = h.p[0] + ux * need;
+      if (this.n > 1) m.p[1] = h.p[1] + uz * need;
+      this.keep(m.p);
+      this.line(m.p, old, m);
+    }
   }
 
   /** Pull toward a well. In n space directions the pull falls as 1/r^(n−1);
@@ -559,27 +789,40 @@ export class Expedition {
       if (d < best) (best = d), (target = h);
     }
     if (!target) return;
-    if (f.kind === 3) {
+    const style = this.style(f);
+    if (f.kind === 3 && style >= 2) {
       f.phase -= dt;
       if (f.phase <= 0) {
-        // The guardian steps sideways along a hidden axis (in 11D, to the other brane).
-        f.phase = 7;
+        // The shifter and the guardian step sideways along a hidden axis (in 11D, to the other brane).
+        f.phase = this.boss ? 7 : 3.5;
         this.emit(6, f.p);
         const axis = this.world.brane >= 0 ? this.world.brane : this.axes[Math.floor(this.rand() * this.axes.length)];
         if (axis !== undefined) f.p[axis] = this.world.brane === axis ? -f.p[axis] || REACH : (this.rand() * 2 - 1) * REACH * 0.8;
+        else if (!this.boss && this.foes.length < 6) this.foes.push(this.foe(0)); // nowhere hidden to go: it calls a doubt
         if (f.hp < f.max / 2 && this.wells.length < 3 && this.n > 1) this.wells.push({ p: [...f.p], mass: 6 });
       }
     }
     if (f.wind > 0) {
       f.wind = Math.max(0, f.wind - dt);
       if (f.wind) return;
-      const slam = f.kind === 3 && this.dist(f.p, f.aim) < 3.2;
+      // Charger: always leaps and slams. Caster: always a ring of shots. Shifter and guardian: by range.
+      const slam = f.kind === 3 && (style === 0 || (style >= 2 && this.dist(f.p, f.aim) < 3.2));
+      if (f.kind === 3 && style === 0) {
+        const old = f.p[0];
+        f.p = [...f.aim];
+        this.line(f.p, old, f);
+      }
       if (f.kind === 1 || (f.kind === 3 && !slam)) {
-        const count = f.kind === 3 ? 8 : 1;
+        const count = f.kind === 3 ? (style === 1 ? 12 : 8) : 1;
         for (let i = 0; i < count; i++) {
           let v: number[];
           if (i === 0) {
             v = Array.from({ length: this.n }, (_, k) => this.delta(f.p, f.aim, k));
+          } else if (style === 1 && f.kind === 3) {
+            // A ring of shots round the floor, every one of them in your world.
+            v = this.zero();
+            v[0] = Math.sin((i / count) * Math.PI * 2);
+            if (this.n > 1) v[1] = Math.cos((i / count) * Math.PI * 2);
           } else v = Array.from({ length: this.n }, () => this.normal()); // a spray in random n-D directions
           const len = Math.hypot(...v) || 1;
           const speed = f.kind === 3 ? 5 : 6.5;
@@ -590,11 +833,11 @@ export class Expedition {
         for (const h of this.heroes) if (h && this.dist(h.p, f.aim) < r) this.harm(h, slam ? 2 : 1);
         if (f.kind === 2) f.p = [...f.aim];
       }
-      f.wait = f.kind === 1 ? 2.2 : f.kind === 3 ? (f.hp < f.max / 2 ? 1.1 : 1.7) : 1.4;
+      f.wait = f.kind === 1 ? 2.2 : f.kind === 3 ? (f.hp < f.max / 2 ? 1.1 : 1.7) + (style === 1 ? 0.3 : 0) : 1.4;
       return;
     }
     f.wait = Math.max(0, f.wait - dt);
-    const range = [1.6, 7, 2.6, 4][f.kind];
+    const range = f.kind === 3 ? [3.2, 7, 4][Math.min(2, style)] : [1.6, 7, 2.6][f.kind];
     const old = f.p[0];
     if (f.kind === 2 && best > 2.2) {
       // A skimmer shadows you a little way off the floor, where it shows only a thin slice.
@@ -609,7 +852,7 @@ export class Expedition {
     } else if (!f.wait) {
       f.wind = [0.8, 0.9, 0.7, 1.1][f.kind];
       f.aim = [...target.p];
-    } else if (f.kind === 1 && best < 4) this.move(f.p, target.p, -1.4 * dt);
+    } else if ((f.kind === 1 || (f.kind === 3 && style === 1)) && best < 4) this.move(f.p, target.p, -1.4 * dt);
     this.force = this.zero();
     this.pull(f.p, this.force, 0.12);
     for (let i = 0; i < this.n; i++) f.p[i] += this.force[i] * dt;
@@ -648,7 +891,9 @@ export class Expedition {
       this.choke[i] = core ? this.choke[i] + dt : 0;
       if (this.choke[i] > 1) (this.choke[i] = 0), this.harm(h);
     });
+    this.work(dt);
     for (const m of this.marks) {
+      if (m.kind > 4) continue;
       const touch = this.heroes.some((h) => h && !h.down && this.dist(h.p, m.p) < (m.kind === 2 ? 0.7 : 1.4));
       if (m.kind === 0) m.lit = touch ? LATCH : Math.max(0, m.lit - dt);
       else if (m.kind === 2 && touch) m.lit = 1;
@@ -668,6 +913,7 @@ export class Expedition {
       return false;
     });
     for (const f of this.foes) this.foeTurn(step, f);
+    this.phases();
     this.bolts = this.bolts.filter((b) => {
       // Shots fall freely in the wells: real orbits in 2D and 3D, spirals above.
       this.force = this.zero();
@@ -719,9 +965,10 @@ export class Expedition {
       for (const i of this.axes) if (!this.curled(i)) p[i] = (this.rand() * 2 - 1) * 2;
       this.items.push({ p, kind: 3, w: 0 });
     }
-    if (this.relics > this.room) {
+    // With the echo taken, the north door opens; walk through it to the next room.
+    if (this.relics > this.room && this.heroes.some((h) => h && !h.down && this.atDoor(h.p))) {
       this.room++;
-      this.rally = 3;
+      this.rally = 1.2;
       for (const h of this.heroes) {
         if (!h) continue;
         if (h.down) Object.assign(h, { down: 0, hp: 4 });
@@ -729,6 +976,41 @@ export class Expedition {
         h.breath = Math.min(BREATH, h.breath + 30);
       }
     }
+  }
+
+  /** A champion or guardian changes as it weakens: at two thirds and one third of its life it
+   * calls doubts to its side; the guardian's last phase also bends space with another well. */
+  private stage = 0;
+  private phases(): void {
+    const f = this.foes.find((e) => e.kind === 3);
+    if (!f) return;
+    const now = f.hp < f.max / 3 ? 2 : f.hp < (f.max * 2) / 3 ? 1 : 0;
+    if (now <= this.stage) return;
+    this.stage = now;
+    this.emit(7, f.p, now);
+    const adds = this.boss ? 1 + now : 1;
+    for (let i = 0; i < adds; i++) {
+      const add = this.foe(this.n >= 3 && i % 2 ? 2 : i % 2);
+      for (let k = 0; k < this.n; k++) add.p[k] = f.p[k] + (k < 2 ? (this.rand() - 0.5) * 4 : 0);
+      this.keep(add.p);
+      this.foes.push(add);
+    }
+    if (now === 2 && this.boss && this.n > 1 && this.wells.length < 4) this.wells.push({ p: [...f.p].map((v, k) => (k < 2 ? -v * 0.5 : v)), mass: 6 });
+  }
+
+  /** The room's exit: the north door (on a line, its far end). It spans every hidden level. */
+  get door(): number[] {
+    const p = this.zero();
+    if (this.n === 1) p[0] = this.floor - 0.8;
+    else p[1] = -this.floor + 0.8;
+    return p;
+  }
+  get doorOpen(): boolean {
+    return this.relics > this.room && !this.rally && !this.won;
+  }
+  atDoor(p: readonly number[]): boolean {
+    const d = this.door;
+    return Math.hypot(this.delta(p, d, 0), this.n > 1 ? this.delta(p, d, 1) : 0) < 1.5;
   }
 
   /** Every piece of the room's puzzle done at once (the relic then rises once the room is clear). */
@@ -777,7 +1059,7 @@ export class Expedition {
       { p: z, aim: z, kind: 0, hp: 0, max: 0, wait: 0, wind: 0, hit: 0, bound: 0, phase: 0 },
       { p: z, v: z, life: 0, friendly: 0, dmg: 0 },
       { p: z, kind: 0, w: 0 },
-      { p: z, kind: 0, lit: 0, phase: 0 },
+      { p: z, d: z, kind: 0, lit: 0, phase: 0 },
       { p: z, mass: 0 },
     ];
     for (const t of templates) {

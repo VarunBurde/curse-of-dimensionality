@@ -88,7 +88,10 @@ menu. Each world is a chapter of **The Saga of the Lost Echoes** (`src/core/expe
 bell song fell through every dimension, and Saṃśaya, the First Doubt, sent its doubts after the echoes.
 Each world has a native companion and three acts that open with a dialogue scene:
 
-- every act has two puzzle rooms (the world's three puzzles, harder the second time round) and a named doubt-champion
+- every act has two puzzle rooms (six different puzzles per world, no world's lineup repeated, drawn from eleven kinds) and a named doubt-champion; the three champions fight differently (Act I charges, Act II casts rings of shots from afar, Act III shifts between slices)
+- rooms play like an action-adventure dungeon: enter from the south, the echo waits in a chest, the north door opens when it is taken and you walk through to the next room; hearts for health, a room map, a fanfare for every treasure
+- the new kinds are each a true law: **push** (on a line nothing passes, but a blow carries through a bead like Newton's cradle), **loop** (a loop holds only in 2D and 3D), **hold** (a ring that wanders the floor and, later, a hidden axis), **shards** (spread evenly through the n-ball, so nearly all lie far out, and they slip away along a hidden axis when you come close), **turn** (an arrow rotated one plane at a time, length kept), **escort** (a lantern walked home through the hidden axes)
+- only act openings, champions and guardians stop for a story card; other rooms flow on with a letterbox title card and the companion speaking as you play; champions and guardians change phase at ⅔ and ⅓ of their life
 - after the three acts comes the guardian and an ending scene: ten rooms, and the arena widens each act (radius 9, 12, 15)
 - in 11D Saṃśaya is revealed as Ajita's own forgetting
 

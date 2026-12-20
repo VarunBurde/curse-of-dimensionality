@@ -5,8 +5,9 @@ import { ROADS, TONES } from '../core/roads/Atlas';
 import { Temple, RADIUS } from '../core/roads/Temple';
 import { Duel, DUEL_HP, RACKS, SWAP_TIME, WEAPONS, rackAt } from '../core/roads/Duel';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
-import { BEAM, Expedition, SEAL_R, VISITOR_R } from '../core/expedition/Expedition';
+import { ARROW, BEAD, BEAM, Expedition, LANTERN, RING, RING_R, SEAL_R, SHARD, STAKE, VISITOR_R } from '../core/expedition/Expedition';
 import { ArenaPost } from '../render/ArenaPost';
+import { buildFoe, type FoeRig } from '../entities/FoeModels';
 
 const TAU = Math.PI * 2;
 const GOLD = 0xf6bc57,
@@ -140,7 +141,16 @@ function sea(tint: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial
 
 export class Archipelago {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.OrthographicCamera(-12, 12, 10, -10, 0.1, 150);
+  readonly flat = new THREE.OrthographicCamera(-12, 12, 10, -10, 0.1, 150);
+  /** The 2.5D camera: true perspective from a fixed tilt, so the arena has depth while play stays on the floor. */
+  readonly deepCam = new THREE.PerspectiveCamera(36, 1, 0.5, 260);
+  /** Use the perspective 2.5D camera (expeditions) instead of the flat overhead one. */
+  deep = false;
+  /** 0–1: a cinematic swoop. At 1 the camera sits low and swung round; it settles into play as this falls. */
+  cine = 0;
+  get camera(): THREE.Camera {
+    return this.deep ? this.deepCam : this.flat;
+  }
   private stone = new Batch(this.scene);
   private fx = new Batch(this.scene);
   private water: ReturnType<typeof sea>;
@@ -161,6 +171,23 @@ export class Archipelago {
   /** Camera shake strength, decays on its own. */
   shake = 0;
   private post?: ArenaPost;
+  /** Pooled creature models by kind; `used` counts how many each kind has shown this frame. */
+  private rigs = new Map<string, FoeRig[]>();
+  private used = new Map<string, number>();
+  private pose = { charge: 0, hit: 0, t: 0, speed: 0, seed: 0 };
+  private rig(key: string): FoeRig {
+    const list = this.rigs.get(key) ?? [];
+    this.rigs.set(key, list);
+    const i = this.used.get(key) ?? 0;
+    this.used.set(key, i + 1);
+    if (!list[i]) {
+      list[i] = buildFoe(key);
+      list[i].group.traverse((o) => (o.castShadow = o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)));
+      this.scene.add(list[i].group);
+    }
+    list[i].group.visible = true;
+    return list[i];
+  }
   private sparks: Spark[] = [];
   private waves: Wave[] = [];
   private seenSeq = -1;
@@ -741,6 +768,8 @@ export class Archipelago {
   private expedition(dt: number, ex: Expedition, slot: number): void {
     const b = this.fx,
       me = ex.heroes[slot] ?? ex.heroes.find((h) => h) ?? null;
+    for (const list of this.rigs.values()) for (const r of list) r.group.visible = false;
+    this.used.clear();
     if (!me) return;
     this.react(ex, slot);
     const at = (p: number[]) => [p[0], ex.n > 1 ? p[1] : 0] as const;
@@ -794,6 +823,63 @@ export class Archipelago {
           b.add('drum', 0x26364a, x, 0.4, z, 0.35 * k, 0.8, 0.35 * k);
           b.add('jewel', c, x, 1.1, z, 0.32 * k, 0.55 * k, 0.32 * k, this.t);
         } else ghost(1, m.p, c);
+      } else if (m.kind === BEAD) {
+        // The socket waits at the bead's own hidden level; the bead shows as a slice.
+        const [sx, sz] = at(m.d),
+          k = seen(0.9, m.p);
+        b.add('ring', m.lit ? GOLD : 0x7dffd0, sx, 0.06, sz, 1, 1, 1, this.t);
+        b.add('disc', 0x0b2a2a, sx, 0.04, sz, 0.9, 1, 0.9);
+        if (m.lit) this.lamp(sx, sz, GOLD, 0.6);
+        else if (k) {
+          b.add('leaf', 0x7dffd0, x, 0.75 * k, z, 0.75 * k, 0.75 * k, 0.75 * k, this.t * 0.6);
+          b.add('disc', 0x07141a, x, 0.05, z, 0.7 * k, 1, 0.7 * k);
+        } else ghost(0.9, m.p, 0x7dffd0);
+      } else if (m.kind === STAKE) {
+        // A pillar through every hidden direction, and the loop walked round it so far.
+        const done = m.lit ? 1 : ex.progress();
+        b.add('drum', 0x3a2b4a, x, 1.4, z, 0.28, 2.8, 0.28);
+        b.add('crown', GOLD, x, 2.95, z, 0.32, 0.4, 0.32);
+        b.add('ring', 0x6a5a8a, x, 0.05, z, 3, 1, 3);
+        const beads = Math.floor(done * 32);
+        for (let i = 0; i < beads; i++) {
+          const a = (i / 32) * Math.PI * 2;
+          b.add('ember', m.lit ? GOLD : 0xffb3f0, x + Math.sin(a) * 3, 0.25, z + Math.cos(a) * 3, 0.09);
+        }
+      } else if (m.kind === RING) {
+        const inSlice = ex.gap(me.p, m.p) < 1,
+          c = m.lit ? GOLD : 0xffd27a;
+        if (inSlice || m.lit) {
+          b.add('ring', c, x, 0.07, z, RING_R, 1, RING_R, this.t * 0.4);
+          b.add('disc', 0x2a1e08, x, 0.04, z, RING_R, 1, RING_R);
+          b.add('disc', c, x, 0.05, z, RING_R * m.d[0], 1, RING_R * m.d[0]);
+          for (let i = 0; i < 6; i++) {
+            const a = this.t * 0.8 + (i * Math.PI) / 3;
+            b.add('crown', c, x + Math.sin(a) * RING_R, 0.3, z + Math.cos(a) * RING_R, 0.08, 0.6, 0.08);
+          }
+        } else ghost(1, m.p, c);
+      } else if (m.kind === SHARD) {
+        const k = seen(0.9, m.p);
+        if (k) {
+          b.add('jewel', 0xa8f0ff, x, 1 + 0.2 * Math.sin(this.t * 4 + m.phase), z, 0.28 * k, 0.45 * k, 0.28 * k, this.t * 3);
+          b.add('ring', 0xa8f0ff, x, 0.06, z, 0.6 * k, 1, 0.6 * k);
+        } else ghost(0.9, m.p, 0x6fb6c8);
+      } else if (m.kind === ARROW) {
+        // How much of the arrow lies in your world: its X part. The ring is the part still elsewhere.
+        const c = m.lit ? GOLD : 0xff9a5a,
+          along = m.d[0],
+          away = Math.sqrt(Math.max(0, 1 - along * along));
+        b.add('drum', 0x2a2030, x, 0.1, z, 1.5, 0.2, 1.5);
+        b.add('ring', c, x, 0.22, z, 1.5, 1, 1.5);
+        b.add('dash', c, x + along * 1.3, 0.45, z, Math.abs(along) * 2.6 + 0.05, 0.12, 0.16);
+        b.add('jewel', c, x + along * 2.6, 0.45, z, 0.22, 0.22, 0.22, Math.PI / 2);
+        if (away > 0.02) b.add('ring', 0x9ff6ff, x, 0.45 + away, z, away * 1.3, 1, away * 1.3, this.t);
+      } else if (m.kind === LANTERN) {
+        const [hx, hz] = at(m.d),
+          k = seen(1, m.p);
+        if (ex.gap(me.p, m.d) < 1.5) b.add('ring', 0xfff1a8, hx, 0.06, hz, 1, 1, 1, this.t);
+        else ghost(1, m.d, 0xfff1a8);
+        if (k) this.lamp(x, z, m.lit ? GOLD : 0xfff1a8, Math.max(0.5, k));
+        else ghost(1, m.p, 0xfff1a8);
       }
     }
     for (const it of ex.items) {
@@ -806,9 +892,36 @@ export class Archipelago {
         continue;
       }
       const y = 0.7 + 0.15 * Math.sin(this.t * 3 + x);
+      if (it.kind === 3) {
+        // The echo waits in a chest; light spills from under its lid.
+        const s = k * 1.1;
+        b.add('block', 0x6b3a22, x, 0.35 * s, z, 1.2 * s, 0.7 * s, 0.8 * s);
+        b.add('block', 0x8a4c2c, x, 0.82 * s, z, 1.24 * s, 0.3 * s, 0.84 * s);
+        b.add('block', GOLD, x, 0.62 * s, z, 1.28 * s, 0.08 * s, 0.88 * s);
+        b.add('block', GOLD, x, 0.55 * s, z + 0.43 * s, 0.18 * s, 0.24 * s, 0.04);
+        b.add('ember', 0xfff1a8, x, 1.6 + 0.2 * Math.sin(this.t * 3), z, 0.12, 1.2, 0.12, this.t);
+        b.add('ring', GOLD, x, 0.06, z, 1.1 * s, 1, 1.1 * s, this.t);
+        continue;
+      }
       if (it.kind === 2 && it.w !== BEAM) this.weapon(it.w, x, y, z, this.t, k * 1.2);
       else b.add(it.kind === 0 ? 'leaf' : 'jewel', c, x, y, z, 0.35 * k * (it.kind === 3 ? 1.8 : 1), 0.45 * k * (it.kind === 3 ? 1.8 : 1), 0.35 * k, this.t * 2);
       b.add('ring', c, x, 0.06, z, r * k, 1, r * k);
+    }
+    {
+      // The exit: an arch at the north rim (the far end of a line), barred until the echo is taken.
+      const [x, z] = at(ex.door),
+        open = ex.doorOpen,
+        side = ex.n === 1 ? [0, 1] : [1, 0];
+      for (const sgn of [-1, 1]) {
+        b.add('drum', 0x3a3346, x + sgn * 1.3 * side[0], 1.2, z + sgn * 1.3 * side[1], 0.3, 2.4, 0.3);
+        b.add('crown', GOLD, x + sgn * 1.3 * side[0], 2.55, z + sgn * 1.3 * side[1], 0.34, 0.3, 0.34);
+      }
+      b.add('block', 0x4a2f3a, x, 2.6, z, ex.n === 1 ? 0.5 : 3.2, 0.35, ex.n === 1 ? 3.2 : 0.5);
+      if (open) {
+        b.add('disc', 0xfff1a8, x, 0.06, z, 1.3, 1, 1.3);
+        b.add('ring', GOLD, x, 0.08, z, 1.5 + 0.1 * Math.sin(this.t * 4), 1, 1.5 + 0.1 * Math.sin(this.t * 4), this.t);
+        for (let i = 0; i < 6; i++) b.add('ember', 0xffe598, x + Math.sin(i * 2 + this.t) * 0.8, ((this.t * 0.8 + i / 6) % 1) * 2.4, z + Math.cos(i * 2 + this.t) * 0.3, 0.06);
+      } else for (let i = -2; i <= 2; i++) b.add('block', 0x6a7380, x + (ex.n === 1 ? 0 : i * 0.5), 1.1, z + (ex.n === 1 ? i * 0.5 : 0), 0.08, 2.2, 0.08);
     }
     ex.heroes.forEach((h, i) => {
       if (!h) return;
@@ -850,33 +963,23 @@ export class Archipelago {
         ghost(R, f.p, glow);
         continue;
       }
-      // Idle breathing, a lean into the wind-up, a recoil when struck.
+      // The model breathes, leans into its wind-up and recoils by itself; it faces its mark.
       const charge = f.wind > 0 ? Math.max(0, 1 - f.wind / 1.1) : 0;
-      const breathe = Math.sin(this.t * 5 + x * 1.7 + z);
-      const s = (f.kind === 3 ? 1.64 : 1) * k * (1 + f.hit * 1.6 + charge * 0.18),
-        sy = 1 + 0.06 * breathe - charge * 0.12,
-        sw = 1 / Math.sqrt(sy),
-        y = s * (1.28 + 0.12 * Math.sin(this.t * 3 + x));
-      const lean = charge * 0.5,
-        face = Math.atan2(f.aim[0] - x, (ex.n > 1 ? f.aim[1] : 0) - z);
-      const lx = Math.sin(face) * lean * 0.5,
-        lz = Math.cos(face) * lean * 0.5;
+      const s = (f.kind === 3 ? 1.64 : 1) * k,
+        y = s * 1.3;
+      const mark = f.wind > 0 ? f.aim : me.p,
+        face = Math.atan2(mark[0] - x, (ex.n > 1 ? mark[1] : 0) - z);
       b.add('disc', 0x120719, x, 0.08, z, s * 0.72, 1, s * 0.65);
-      b.add('crown', f.hit ? 0xffffff : f.kind === 2 ? 0x3b2a6e : f.kind === 3 ? 0x5a1430 : 0x771d34, x + lx * 0.5, y * 0.65 * sy, z + lz * 0.5, 0.64 * s * sw, 1.26 * s * sy, 0.57 * s * sw, this.t * 0.32, lean * 0.4);
-      b.add('leaf', f.hit ? 0xffffff : 0x301d36, x + lx, (y + 0.4 * s) * sy, z + lz, 0.54 * s, 0.6 * s, 0.48 * s, face);
-      for (const d of [-1, 1]) b.add('ember', glow, x + lx + Math.cos(face) * d * 0.2 * s, (y + 0.48 * s) * sy, z + lz - Math.sin(face) * d * 0.2 * s, 0.09 * s, 0.06 * s, 0.09 * s);
-      b.add('ring', glow, x, y - 0.1 * s, z, 0.58 * s * (1 + charge * 0.5), 1, 0.58 * s * (1 + charge * 0.5), this.t * 2);
+      const model = this.rig(f.kind === 3 ? (ex.boss ? 'g' + ex.dim : 'c' + ex.act) : 'k' + f.kind);
+      model.group.position.set(x, 0.05, z);
+      model.group.rotation.y = f.kind === 3 && ex.boss ? 0 : face;
+      model.group.scale.setScalar((f.kind === 3 ? (ex.boss ? 1.7 : 1.35) : 1) * k);
+      Object.assign(this.pose, { charge, hit: f.hit, t: this.t, speed: f.wind > 0 ? 0 : 2, seed: (x * 7.3 + z * 3.1) % 6.28 });
+      model.update(this.pose);
+      b.add('ring', glow, x, 0.09, z, 0.75 * s * (1 + charge * 0.6), 1, 0.75 * s * (1 + charge * 0.6), this.t * 2);
       if (charge > 0.2 && Math.random() < 0.35) this.burst(x + (Math.random() - 0.5) * 2 * s, z + (Math.random() - 0.5) * 2 * s, glow, 1, 0.6, y, 1.5);
       // A shimmering cut edge where the creature crosses your floor from another direction.
       if (k < 0.98) b.add('ring', 0x9ff6ff, x, 0.1, z, R * k * (1.05 + 0.05 * Math.sin(this.t * 8)), 1, R * k * (1.05 + 0.05 * Math.sin(this.t * 8)), this.t);
-      if (f.kind === 2) b.add('ring', 0x9b7bff, x, y, z, 0.9 * s, 1, 0.9 * s, this.t * 3, 0.6, 1.2);
-      if (f.kind === 3) {
-        b.add('ring', GOLD, x, y + 0.5 * s, z, 1.1 * s, 1, 1.1 * s, this.t, 0, 1.24);
-        for (let j = 0; j < 6; j++) {
-          const a = this.t * 1.4 + (j * TAU) / 6;
-          b.add('jewel', j % 2 ? GOLD : glow, x + Math.cos(a) * 1.6 * s, y + 0.3 * Math.sin(a * 2), z + Math.sin(a) * 1.6 * s, 0.16 * s, 0.3 * s, 0.16 * s, a);
-        }
-      }
       const v = Math.max(0, f.hp / f.max);
       b.add('dash', 0x321722, x, 2.5 * s + 0.3, z, 1.6 * s, 0.15, 0.08);
       b.add('dash', glow, x - (1 - v) * 0.8 * s, 2.52 * s + 0.3, z + 0.05, 1.6 * s * v, 0.13, 0.08);
@@ -1042,7 +1145,8 @@ export class Archipelago {
       );
     }
     this.fx.commit();
-    const cam = this.camera;
+    const cam = this.deepCam,
+      flat = this.flat;
     const aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
     const m = this.current;
     let duelSize = 0;
@@ -1068,19 +1172,31 @@ export class Archipelago {
         ? Math.max((m.height + 2) * 1.42, ((m.width + 2) * 1.12) / aspect)
         : Math.max(8, 5.6 / aspect);
     this.zoom = !this.zoom || calm ? size : THREE.MathUtils.damp(this.zoom, size, 10, dt);
-    cam.right = this.zoom * aspect;
-    cam.left = -cam.right;
-    cam.top = this.zoom;
-    cam.bottom = -this.zoom;
-    cam.updateProjectionMatrix();
     const jx = calm ? 0 : (Math.random() - 0.5) * this.shake,
       jz = calm ? 0 : (Math.random() - 0.5) * this.shake;
     this.shake *= Math.exp(-9 * dt);
-    cam.position.set(this.cx + jx, 44, this.cz + jz + (overview ? 11 : 36));
-    cam.lookAt(this.cx + jx, 0.5, this.cz + jz);
+    if (this.deep) {
+      // Frame the same floor as the flat view would, from a lower tilt, with real perspective.
+      const c = calm ? 0 : this.cine,
+        el = 0.84 - 0.32 * c, // about 48°, dropping toward 30° in a swoop
+        az = 0.85 * c * c,
+        dist = (this.zoom / Math.tan(THREE.MathUtils.degToRad(18))) * (1.05 - 0.35 * c);
+      cam.aspect = aspect;
+      cam.updateProjectionMatrix();
+      cam.position.set(this.cx + jx + Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, this.cz + jz + Math.cos(az) * Math.cos(el) * dist);
+      cam.lookAt(this.cx + jx, 0.5 + 0.8 * c, this.cz + jz);
+    } else {
+      flat.right = this.zoom * aspect;
+      flat.left = -flat.right;
+      flat.top = this.zoom;
+      flat.bottom = -this.zoom;
+      flat.updateProjectionMatrix();
+      flat.position.set(this.cx + jx, 44, this.cz + jz + (overview ? 11 : 36));
+      flat.lookAt(this.cx + jx, 0.5, this.cz + jz);
+    }
     this.key.position.set(this.cx + 12, 20, this.cz + 7);
     this.key.target.position.set(this.cx, 0, this.cz);
-    this.post ??= new ArenaPost(renderer, this.scene, cam);
+    this.post ??= new ArenaPost(renderer, this.scene, this.camera);
     this.post.punch = Math.max(this.post.punch, this.punch);
     this.post.warp = Math.max(this.post.warp, this.warp);
     this.post.render(dt, calm);
@@ -1089,6 +1205,7 @@ export class Archipelago {
   dispose(): void {
     this.alive = false;
     this.post?.dispose();
+    for (const list of this.rigs.values()) for (const r of list) r.dispose();
     this.stone.dispose();
     this.fx.dispose();
     for (const shadow of this.shadows) shadow?.dispose();
