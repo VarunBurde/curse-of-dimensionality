@@ -33,6 +33,8 @@
             <button id="btn-earth" class="hidden">Walk on Earth</button>
             <button id="btn-chapters-title">Chapter select</button>
             <button id="btn-temple">Temple combat <small>3D</small></button>
+            <button id="btn-duel">Duel 1v1 <small>bot or online</small></button>
+            <button id="btn-expedition">Expeditions <small>1D–11D</small></button>
             <button id="btn-trials">Shadow trials <small id="title-trial-count"></small></button>
             <button id="btn-coop">Online co-op</button>
             <button id="btn-settings-title">Settings</button>
@@ -231,6 +233,111 @@
               <button id="road-pause" class="text-action">Menu</button>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="expedition" class="hidden" aria-label="Expedition">
+        <div class="exp-info">
+          <div id="exp-small" class="overline"></div>
+          <h2 id="exp-title"></h2>
+          <div id="exp-goal"></div>
+          <div class="exp-bars">
+            <span>Health</span><div class="exp-bar"><i id="exp-hp"></i></div>
+            <span>Prāṇa</span><div class="exp-bar breath"><i id="exp-breath"></i></div>
+          </div>
+          <div id="exp-arm"></div>
+        </div>
+        <div id="exp-axes" aria-label="Your place along each hidden direction"></div>
+        <div id="exp-message" role="status"></div>
+        <div id="exp-pops" aria-hidden="true"></div>
+        <div id="exp-pad" aria-label="Move">
+          <button data-press="KeyW" aria-label="Up">↑</button>
+          <button data-press="KeyA" aria-label="Left">←</button>
+          <button data-press="KeyS" aria-label="Down">↓</button>
+          <button data-press="KeyD" aria-label="Right">→</button>
+        </div>
+        <div class="exp-keys">
+          <span><kbd>WASD</kbd> Move</span>
+          <button data-press="KeyQ" class="exp-shift"><kbd>Q</kbd> −axis</button>
+          <button data-press="KeyE" class="exp-shift"><kbd>E</kbd> +axis</button>
+          <button data-press="KeyR" class="exp-shift"><kbd>R</kbd> Next axis</button>
+          <button data-press="KeyT" class="exp-shift"><kbd>T</kbd> Tune</button>
+          <button data-press="Space"><kbd>Space</kbd> Strike</button>
+          <button data-press="ShiftLeft"><kbd>Shift</kbd> Dodge</button>
+          <button data-press="KeyF"><kbd>F</kbd> <span id="exp-spell"></span></button>
+          <button data-press="KeyC"><kbd>C</kbd> Siddhi</button>
+          <button id="exp-menu"><kbd>Esc</kbd> Menu</button>
+        </div>
+        <div id="exp-slate" class="hidden">
+          <div class="road-copy">
+            <div id="exp-chapter" class="overline"></div>
+            <h2 id="exp-name"></h2>
+            <div id="exp-story" class="exp-scene"></div>
+            <ul id="exp-laws"></ul>
+            <p id="exp-how"></p>
+            <div class="road-actions">
+              <button id="exp-play" class="gold-action"></button>
+              <button id="exp-skip" class="text-action">Skip</button>
+              <button id="exp-pause" class="text-action">Menu</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="duel" class="hidden" aria-label="Duel">
+        <div class="duel-side duel-left"><strong id="duel-name0"></strong><div id="duel-hp0" class="duel-hp"></div><div id="duel-chakra0" class="duel-chakra"></div><div class="duel-meta"><span id="duel-subs0" class="duel-subs" title="Substitutions"></span> <span id="duel-arm0"></span></div><div id="duel-wins0" class="duel-wins"></div></div>
+        <div id="duel-round" class="duel-round"></div>
+        <div class="duel-side duel-right"><strong id="duel-name1"></strong><div id="duel-hp1" class="duel-hp"></div><div id="duel-chakra1" class="duel-chakra"></div><div class="duel-meta"><span id="duel-subs1" class="duel-subs" title="Substitutions"></span> <span id="duel-arm1"></span></div><div id="duel-wins1" class="duel-wins"></div></div>
+        <button id="duel-menu" class="duel-menu"><kbd>Esc</kbd> Menu</button>
+        <div id="duel-flash" aria-hidden="true"></div>
+        <div id="duel-pops" aria-hidden="true"></div>
+        <div id="duel-count" aria-live="polite"></div>
+        <div id="duel-combo" aria-hidden="true"></div>
+        <div id="duel-waiting" class="hidden">Waiting for the host to choose…</div>
+        <div id="duel-message" role="status"></div>
+        <div id="duel-pad" aria-label="Move">
+          <button data-press="KeyW" aria-label="Up">↑</button>
+          <button data-press="KeyA" aria-label="Left">←</button>
+          <button data-press="KeyS" aria-label="Down">↓</button>
+          <button data-press="KeyD" aria-label="Right">→</button>
+        </div>
+        <div class="duel-keys">
+          <span class="duel-hint"><kbd>WASD</kbd> Move</span>
+          <button data-press="Space"><kbd>Space</kbd> Strike</button>
+          <button data-press="ShiftLeft"><kbd>Shift</kbd> Dash / Substitute</button>
+          <button data-press="KeyG"><kbd>G</kbd> Guard</button>
+          <button data-press="KeyR"><kbd>R</kbd> Charge</button>
+          <button data-press="KeyT" class="duel-ult"><kbd>T</kbd> Ultimate</button>
+          <button data-press="KeyF"><kbd>F</kbd> Cast</button>
+          <button data-press="KeyQ" aria-label="Previous siddhi"><kbd>Q</kbd> ‹</button>
+          <button data-press="KeyE" aria-label="Next siddhi">› <kbd>E</kbd></button>
+        </div>
+        <div class="duel-quick">
+          <button data-press="KeyZ"><kbd>Z</kbd> Blast</button>
+          <button data-press="KeyX"><kbd>X</kbd> Heal</button>
+          <button data-press="KeyC"><kbd>C</kbd> Guard siddhi</button>
+          <button data-press="KeyV"><kbd>V</kbd> Bind</button>
+        </div>
+        <div id="duel-start" class="hidden">
+          <div class="overline">Duel 1v1 · first to three rounds</div>
+          <h2>Choose your opponent</h2>
+          <div class="duel-levels">
+            <button data-level="0"><kbd>1</kbd> Easy<small>Slow to react, rarely casts</small></button>
+            <button data-level="1"><kbd>2</kbd> Normal<small>Dodges, guards and casts</small></button>
+            <button data-level="2"><kbd>3</kbd> Hard<small>Substitutes, punishes, ultimates</small></button>
+          </div>
+          <p id="duel-start-note"></p>
+          <p class="duel-help">Hit to build chakra, or hold <kbd>R</kbd> to charge. Siddhis cost a quarter bar.
+            When hit, press <kbd>Shift</kbd> to substitute behind your attacker. Full bar: <kbd>T</kbd> ultimate.
+            Mouse: click to strike, wheel to choose a siddhi.</p>
+        </div>
+        <div id="duel-spells" aria-label="Siddhis"></div>
+        <div id="duel-end" class="hidden">
+          <h2 id="duel-result"></h2>
+          <button id="duel-again" class="gold-action">Rematch <kbd>Enter</kbd></button>
+          <button id="duel-change" class="text-action">Change difficulty</button>
+          <p id="duel-wait">Waiting for the host to start a rematch…</p>
+          <button id="duel-leave" class="text-action">Menu</button>
         </div>
       </section>
 

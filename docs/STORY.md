@@ -59,25 +59,63 @@ everything at any time:
 
 ## The ladder: one stage per dimension
 
-| Stage | Dimension adds… | You are… | Watcher | Power / main idea |
+| Stage | Dimension adds… (real maths) | You are… | Watcher | Watcher's gift (a siddhi: story) |
 |---|---|---|---|---|
 | 0D | nothing: a point | a spark | Nārada | feel the vibration |
 | 1D | length | a worm on a line (sonar) | Ananta | slices of round things |
 | 2D | width | a flatworm with one eye | Vāmana / Trivikrama | Trivikrama's Hop (F) |
 | 3D | height | yourself, a human with two eyes | Hanumān | Tiny / Giant (Z / X), W-Blink (F) |
-| 4D | W, a fourth direction | a 4D being | Kṛṣṇa (Time itself) | see inside, untie any knot, many moments at once |
-| 5D | time as a road | a human who holds time | Brahmā (Kakudmi) | rewind / fast-forward (Q / E), Time Echo (T) |
-| 6D | branches of possibility | a human who sees every branch | Brahmā (the hidden calves) | step into the world where you chose differently (Q / E) |
-| 7D | the fold of all possible worlds | a human who folds possibility | Gaṅgā (Tripathagā) | fold to any world from the same beginning |
-| 8D | different beginnings | a human who makes matter | Śiva Naṭarāja | create / destroy matter (Q / E), seed a universe |
-| 9D | different laws | a human who turns the laws | Gaṅgā with Śiva | gravity and the bend of space as dials |
-| 10D | the hidden curled dimensions | a human who can shrink to them | Garbhodakaśāyī Viṣṇu | walk around a curled dimension, tune the lotus |
-| 11D | the ocean of universes | a human beyond all universes | Mahā-Viṣṇu | move whole universes, start a big bang, go home |
+| 4D | W, a fourth direction (knots slip loose) | a 4D being | Kṛṣṇa (Time itself) | see inside, untie any knot |
+| 5D | V (the unit ball is largest here) | a human | Brahmā (Kakudmi) | rewind / fast-forward (Q / E), Time Echo (T) |
+| 6D | U (15 planes of rotation) | a human | Brahmā (the hidden calves) | step into the world where you chose differently |
+| 7D | T (the octonion cross product) | a human | Gaṅgā (Tripathagā) | fold to any world from the same beginning |
+| 8D | S (the E8 lattice, 240 touching balls) | a human | Śiva Naṭarāja | create / destroy matter |
+| 9D | R (almost all of a ball is skin; gravity 1/r⁸) | a human | Gaṅgā with Śiva | gravity and the bend of space as dials |
+| 10D | string theory: time + 3 large + 6 curled | a human | Garbhodakaśāyī Viṣṇu | walk around a curled dimension, tune the lotus |
+| 11D | M-theory: one interval between two branes | a human | Mahā-Viṣṇu | move whole universes, go home |
 
-From 5D up, the ladder follows the popular "branching" picture of higher dimensions, shifted by
-one because 4D here is a fourth space direction. 10D and 11D also match string theory (six tiny
-curled dimensions) and M-theory (universes as sheets, or "branes", in an 11th dimension).
-Speculative ideas are always called ideas in the game.
+**Honesty rule.** The second column is exact mathematics. From 4D to 9D each world is true n-dimensional
+space: one more direction at right angles to all the others. 10D and 11D are string theory and
+M-theory, which are consistent mathematics but unproven physics, and the game says so. The last
+column is the story: each Watcher gives a siddhi (time, branches, folds, matter, laws). The game
+never claims that is what a dimension *is*. The science lines in `DimensionGuide.ts` say this plainly.
+
+## Expeditions: combat and survival in true n-dimensional space
+
+Every world from 1D to 11D ends with an **expedition** (`src/core/expedition/`, played by
+`src/roads/ExpeditionRun.ts`) after its Bell Roads. You can replay any expedition from the main
+menu. Each world is a chapter of **The Saga of the Lost Echoes** (`src/core/expedition/Saga.ts`). Tārā's
+bell song fell through every dimension, and Saṃśaya, the First Doubt, sent its doubts after the echoes.
+Each world has a native companion and three acts that open with a dialogue scene:
+
+- every act has two puzzle rooms (the world's three puzzles, harder the second time round) and a named doubt-champion
+- after the three acts comes the guardian and an ending scene: ten rooms, and the arena widens each act (radius 9, 12, 15)
+- in 11D Saṃśaya is revealed as Ajita's own forgetting
+
+An autopilot test with perfect knowledge finishes all eleven worlds in about 100 minutes of play.
+Searching slices, reading scenes and dying should put a human at roughly 3 hours for the expeditions.
+
+Every law is computed from `Laws.ts` and tested in `tests/laws.test.ts`:
+
+- **Slices.** You see only the floor (X, Z). Everything else has hidden coordinates. A foe at
+  distance g off your floor shows a slice of radius √(r² − g²), or only a faint ring once it is
+  past r. R picks a hidden axis, Q / E move along it, T tunes to the nearest foe. The gauges at the
+  top right show you, the nearest foe and the next goal on every axis.
+- **1D:** nothing passes anything. Not foes, not friends: in co-op, one player holds each end.
+- **Kissing numbers** cap how many foes can close in on you at once (2 in 1D, 6 in 2D, 12 in 3D, 240 in 8D).
+- **Gravity wells** pull as 1/r^(n−1). Shots really orbit in 2D and 3D and spiral in from 4D on (Ehrenfest).
+  In 10D and 11D, farther away than a curl, gravity feels only the three large directions (1/r²).
+- **Snares** hold only where a loop can (2D and 3D). From 4D up they slip.
+- **The Saptarṣi beam** fires along aim × axis. It exists only in 3D and 7D, the only dimensions with a cross product.
+- **Supplies** are scattered uniformly through the n-ball, so in high dimensions they are almost always
+  far out along the hidden axes (concentration of measure). Prāṇa (breath) runs down, and fruit restores it.
+- **10D:** six curled axes wrap around. **11D:** the M axis is an interval, and the guardian leaps between its two branes.
+- **Co-op:** each room has two anchors far apart along a hidden axis. Both must be lit at the same time (a lit
+  anchor stays lit for 12 s, so a solo player can run between them). Friends revive each other by standing
+  on the fallen in all n dimensions.
+
+Weapons come from the duel's armoury (sword, mace, trident, discus, bow, thunderbolt) and break with use.
+Siddhis from the roads (F, C to change) fall into four groups: blast, heal, guard and control.
 
 ## The island (Nāga Isle): the hub between worlds
 

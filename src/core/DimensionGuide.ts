@@ -6,12 +6,11 @@ import { formFor, StageForm } from './Form';
  * Shown on the stage's opening card and, any time, in the Story Book (B).
  *
  * The ladder: every dimension adds one new direction you can move along.
- *  0D a point · 1D a line · 2D a plane · 3D space (us) · 4D a fourth direction, W ·
- *  5D time as a road · 6D branches of possibility · 7D the fold (every possible world from one
- *  beginning) · 8D different beginnings · 9D different laws · 10D the tiny curled-up dimensions
- *  that decide the laws · 11D the ocean where whole universes float.
- * (From 5D up this follows the popular "branching" picture of higher dimensions; 10D and 11D
- * also match string theory and M-theory.)
+ *  0D a point · 1D a line · 2D a plane · 3D space (us) · 4D–9D one more direction at right
+ *  angles each time (true n-dimensional space) · 10D string theory's six curled directions ·
+ *  11D M-theory's interval between two branes.
+ * The Watchers' gifts from 5D up (time, branches, folds, matter, laws) are siddhis from the
+ * story. The science lines say so; they never claim those powers are what a dimension is.
  */
 
 export interface DimensionInfo {
@@ -103,93 +102,93 @@ export const DIMENSIONS: DimensionInfo[] = [
     asHuman: 'With a step along W, no locked room could hold you, and nothing could be hidden from you.',
   },
   {
-    name: 'TIME AS A ROAD',
-    adds: 'TIME: yesterday and tomorrow become places you can walk to',
-    what: 'You have always moved through time, but only one way, and only at one speed. In 5D, time becomes a direction you can walk along, backwards or forwards, like a road.',
+    name: 'A FIFTH DIRECTION, V',
+    adds: 'V: one more direction, at right angles to X, Y, Z and W',
+    what: 'Add a fifth direction at right angles to all four before it. Five numbers now say where you are. Here a ball of radius 1 holds more room than in any other dimension.',
     projection: 'Imagine your whole life drawn as a thread. The Ajita that Tārā sees at any moment is just one point on it.',
     examples: [
-      'A film reel holds the whole story at once. You watch it frame by frame, but you could look at any frame you like.',
-      'A seed, a sapling and a great tree are the same thing at different times.',
+      'A 5-cube has 32 corners, 80 edges and 10 tesseracts for its cells.',
+      'The ball of radius 1 has volume 8π²/15 ≈ 5.26 in 5D, the largest of any dimension. After 5D it shrinks toward zero.',
     ],
-    science: 'Einstein joined space and time together into “spacetime”. Your whole life is a long shape in it, from birth onward, called a worldline.',
-    tryIt: 'Take a photo of a plant or a puddle at the same time every day for a week, then flip through them quickly. You are walking along time, backwards and forwards.',
+    science: 'This is exact mathematics. Physics has tried a fifth dimension too: in 1921 Kaluza found that gravity in five dimensions contains electromagnetism, and in 1926 Klein curled the fifth direction into a tiny circle to hide it. Ajita’s power over time in this world is a siddhi from the story, not what a fifth dimension is.',
+    tryIt: 'Count corners: a line segment has 2, a square 4, a cube 8. Every new direction doubles them. How many does a 5-cube have? (32.)',
     asHuman: 'You could rewind a broken pot until it is whole, or fast-forward a seed into a tree. You could even meet yourself from a minute ago.',
   },
   {
-    name: 'BRANCHES OF POSSIBILITY',
-    adds: 'BRANCHES: the different ways the future could go',
-    what: 'Every time you choose, the future could go one way or another. In 6D, all those possible futures lie side by side like the branches of a tree, and you can step sideways from one to another.',
+    name: 'SIX DIRECTIONS',
+    adds: 'U: a sixth direction, and 15 ways to turn',
+    what: 'Six directions, each at right angles to all the others. A body here can turn in 15 separate flat planes, n(n−1)/2 of them, instead of our 3.',
     projection: 'One Ajita stayed home. Another climbed the ladder. Imagine a tree that holds both lives. From inside one branch you see only one life.',
     examples: [
-      'A “choose your own adventure” book holds many stories at once. You only read one path, but every page is there.',
-      'If you had said “yes” instead of “no” this morning, your day would be a different branch.',
+      'A 6-cube has 64 corners.',
+      'At least 72 equal balls can touch one ball in 6D. Nobody has proved whether a few more could fit.',
     ],
-    science: 'The “many-worlds” idea in physics says every possible outcome really happens, each in its own branch. It is only an idea: nobody knows yet if it is true.',
-    tryIt: 'Write a tiny story with a choice in it: “If you open the door, go to page 2; if not, go to page 3.” Every choice makes a new branch.',
+    science: 'In string theory six extra directions are curled into a tiny Calabi–Yau shape. In this world they are large and open, so you can walk along each one. The branching worlds in Ajita’s power are a story idea (like the “many-worlds” idea in physics, which is unproven), not what six dimensions mean.',
+    tryIt: 'List every pair of letters from A, B, C: AB, AC, BC. Those are the 3 planes you can spin in. Now list the pairs from six letters: there are 15.',
     asHuman: 'You could make a choice, then visit the world where you chose the other way, and bring something back.',
   },
   {
-    name: 'THE FOLD',
-    adds: 'A FOLD: every possible world from the same beginning, touching',
-    what: 'Walking branch by branch is slow. In 7D you can fold the whole map of possible worlds so that any two touch, and step straight from one to the other. Every world here began from the same first moment, with the same rules.',
+    name: 'SEVEN DIRECTIONS · THE OCTONIONS',
+    adds: 'T: a seventh direction, where the cross product returns',
+    what: 'In 3D, two arrows give a third arrow at right angles to both: the cross product. That trick fails in every dimension except 3 and 7. In 7D it comes from a number system called the octonions.',
     projection: 'Picture all the paths from your first step drawn on a map. Fold it and two faraway versions of you can meet.',
     examples: [
-      'Fold a paper map so two far-apart cities touch: one step takes you from one to the other.',
-      'The world where it rained less, the world with an ice age, the world where the forest grew taller: all possible, all from the same beginning.',
+      'Point your thumb and first finger: your middle finger can point at right angles to both. That is a 3D cross product.',
+      'The 7-sphere can be smoothed into 28 different shapes, the “exotic spheres”.',
     ],
-    science: 'Science-fiction “wormholes” use the same trick: fold space so two far places touch. Real wormholes are allowed by Einstein’s maths but have never been found.',
-    tryIt: 'Draw two dots at opposite ends of a sheet of paper. Fold the paper so the dots touch. That is a shortcut through a fold.',
+    science: 'Proved: a cross product of two arrows exists only in 3 and 7 dimensions. It follows from Hurwitz’s theorem: the only number systems you can divide in have 1, 2, 4 or 8 parts (real numbers, complex numbers, quaternions, octonions). Folding to faraway worlds is a story power, not what 7D means.',
+    tryIt: 'Draw the Fano plane: 7 dots on 7 lines of three (one line is a circle). Each line is one rule of the 7D cross product.',
     asHuman: 'You could jump to the world where the river dried up, or the lake froze, without waiting a thousand years.',
   },
   {
-    name: 'DIFFERENT BEGINNINGS',
-    adds: 'BEGINNINGS: universes that started differently',
-    what: 'Our universe began one particular way, with a particular amount of matter. In 8D are universes that began differently: with more matter, less matter, or none.',
+    name: 'EIGHT DIRECTIONS · E8',
+    adds: 'S: an eighth direction, home of the E8 lattice',
+    what: 'In 8D there is one perfect way to stack balls, the E8 lattice. In it every ball touches exactly 240 others, the most that can ever fit.',
     projection: 'Every tree you saw grew from the same seed. Here you can see other seeds, each with a whole tree of lives hidden inside.',
     examples: [
-      'Bake cakes with different amounts of flour: too little and it won’t rise, too much and it’s a brick.',
-      'Plant the same seed in different soil and you get a different tree.',
+      'Greengrocers stack oranges the best possible way for 3D (Kepler guessed it; Hales proved it in 1998).',
+      '240 touching balls in 8D is known exactly. In most dimensions nobody knows the true number.',
     ],
-    science: 'Matter and energy are two forms of the same thing (Einstein’s E = mc²). Scientists think a little more or less matter at the start would have made a universe with no stars at all.',
-    tryIt: 'Make two balls of play-dough, one with a little dough and one with a lot. Which one keeps its shape when you squash it? The amount you start with changes everything.',
+    science: 'Maryna Viazovska proved in 2016 that E8 is the densest way to pack balls in 8D, then with others the Leech lattice in 24D, and won the Fields Medal. Making and unmaking matter is Śiva’s gift in the story. Eight dimensions do not create matter.',
+    tryIt: 'Push coins together on a table: six fit around one. That is the 2D kissing number. In 3D it is 12, and in 8D it is 240.',
     asHuman: 'You could create matter out of energy, destroy it back into energy, and start a whole new universe with the amount you choose.',
   },
   {
-    name: 'DIFFERENT LAWS',
-    adds: 'LAWS: the rules of nature themselves',
-    what: 'Every universe has rules: how strongly things pull on each other (gravity), how space bends, how light travels. In 9D the rules themselves can be different.',
+    name: 'NINE DIRECTIONS · THE SKIN OF THE BALL',
+    adds: 'R: a ninth direction, where nearly everything lies near the edge',
+    what: 'In high dimensions almost all of a ball sits near its skin. In 9D over 92% of a ball lies in its outer quarter, and two random directions are almost always nearly at right angles.',
     projection: 'In one world a leap brings you home. In another you float away. Each world shows you what one set of rules allows.',
     examples: [
-      'In a board game you could change the rules: let pieces jump twice, or make the board stretch.',
-      'On the Moon, gravity is six times weaker, so astronauts bounce high with every step.',
+      'An orange in 9D would be almost all peel.',
+      'Pack 512 balls of radius 1 into a box of side 4. The ball that fits in the gap in the middle has radius √9 − 1 = 2: it touches the walls. In 10D it would poke out of the box.',
     ],
-    science: 'Einstein showed gravity is really space being bent, like a heavy ball on a trampoline. If gravity were much stronger, stars would burn out quickly; much weaker, and they would never light up at all.',
-    tryIt: 'Stretch a bedsheet tight with a grown-up, put a heavy fruit in the middle, and roll a small ball across it. The ball curves around the dip: that is how bent space makes gravity.',
+    science: 'Mathematicians call this concentration of measure, and it is why searching in many dimensions is hard. Turning the laws of nature is a story power, but the number of dimensions really does change the laws: gravity would fall as 1/r⁸ in 9D, and no planet could keep a stable orbit (Ehrenfest, 1917).',
+    tryIt: 'Multiply 3/4 by itself nine times: about 0.075. That is the part of a 9D ball that is NOT in its outer quarter.',
     asHuman: 'You could turn gravity down and leap like Hanumān, or bend space so a far cliff comes near.',
   },
   {
-    name: 'THE HIDDEN CURLED DIMENSIONS',
-    adds: 'TINY CURLED DIRECTIONS hidden inside every point',
-    what: 'String theory says there are extra dimensions curled up so small we can never see them. The shape they curl into decides the rules of a universe.',
+    name: 'THE TINY CURLED DIRECTIONS',
+    adds: 'SIX CURLED DIRECTIONS: string theory’s ten (nine of space and one of time)',
+    what: 'Superstring theory works only in 10 dimensions: time, the three directions we know, and six more curled into circles far too small to see. The shape they curl into decides which particles and forces a universe has.',
     projection: 'A thread seen from far away could hide a whole circle around it. What might be hidden inside the line you once swam along?',
     examples: [
       'From far away a garden hose looks like a line. An ant on it can walk “around” it: a hidden, curled-up direction.',
-      'A lotus bud holds the whole flower folded up inside it, before it opens.',
+      'Walk far enough along a curled direction and you come back to where you started, like walking around the hose.',
     ],
-    science: 'In string theory, 6 extra dimensions curl into shapes called Calabi–Yau spaces. Each way of curling gives a different universe. It is a beautiful idea, but not yet proven.',
+    science: 'Exact: superstring theory is mathematically consistent only in 10 dimensions, with 6 curled into a Calabi–Yau shape. Unproven: whether nature is made of strings at all. Experiments look for curled directions by measuring gravity at tiny distances, where it would fall off faster than 1/r².',
     tryIt: 'Look at a garden hose or a straw from across the room: it looks like a line. Now look closely: an ant could walk around it. A tiny direction was hiding there.',
     asHuman: 'You could shrink down to see the hidden dimensions, and tune their shape to choose what kind of universe will grow.',
   },
   {
-    name: 'THE OCEAN OF UNIVERSES',
-    adds: 'THE 11TH DIMENSION: where whole universes float',
-    what: 'M-theory adds one more dimension. In it, whole universes float like bubbles or thin sheets. When two of them touch, a new universe might begin.',
+    name: 'THE ELEVENTH DIMENSION · BRANES',
+    adds: 'M: one short extra interval with a brane at each end',
+    what: 'M-theory adds an eleventh dimension to string theory’s ten. In one version (Hořava and Witten, 1996) it is a short interval, and each end is a wall-like “brane”. A whole universe could live on a brane.',
     projection: 'Follow Ajita’s light down through the worlds. The human, the flatworm, the worm and the first spark are all you.',
     examples: [
       'Soap bubbles floating in the air: each one could be a whole world.',
-      'Two sheets of paper brought together until they touch, and something new begins where they meet.',
+      'Two sheets of paper held close together, with a thin gap between them: that gap is the eleventh direction.',
     ],
-    science: 'Some physicists suggest our Big Bang happened when two “branes” (sheet-shaped universes) collided. It is an unproven idea. India’s old stories tell of universes rising like bubbles from Mahā-Viṣṇu’s breath.',
+    science: 'Eleven is also the most dimensions supergravity allows (Nahm, 1978). M-theory itself is unproven, and the idea that a Big Bang began when two branes collided is speculation. India’s old stories tell of universes rising like bubbles from Mahā-Viṣṇu’s breath.',
     tryIt: 'Blow soap bubbles and watch them float. Each one could be a whole universe. Watch what happens when two bubbles touch.',
     asHuman: 'You could walk among whole universes, bring two together to start a new one, and send your light down to the little sparks still climbing.',
   },

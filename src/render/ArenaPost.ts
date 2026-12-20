@@ -1,0 +1,59 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { DimensionalLensShader } from './PostPipeline';
+
+/** Bloom, colour grade, vignette and impact fringing for the arenas (roads, duel, expeditions). */
+export class ArenaPost {
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private lens: ShaderPass;
+  private size = new THREE.Vector2();
+  private t = 0;
+  /** 0–1 impact strength: chromatic split and a bloom swell, decaying on its own. */
+  punch = 0;
+  /** 0–1 warp pulse for big moments (a relic, a guardian falling). */
+  warp = 0;
+
+  constructor(
+    private renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera
+  ) {
+    this.composer = new EffectComposer(renderer);
+    this.composer.addPass(new RenderPass(scene, camera));
+    renderer.getSize(this.size);
+    this.bloom = new UnrealBloomPass(this.size.clone(), 0.62, 0.55, 0.82);
+    this.composer.addPass(this.bloom);
+    this.lens = new ShaderPass(DimensionalLensShader);
+    this.lens.uniforms.uGrade.value = 1;
+    this.lens.uniforms.uVignette.value = 0.55;
+    this.composer.addPass(this.lens);
+    this.composer.addPass(new OutputPass());
+  }
+
+  render(dt: number, calm: boolean): void {
+    const s = this.renderer.getSize(new THREE.Vector2());
+    if (!s.equals(this.size)) {
+      this.size.copy(s);
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(s.x, s.y);
+    }
+    this.t += dt;
+    this.punch *= Math.exp(-7 * dt);
+    this.warp *= Math.exp(-2.2 * dt);
+    const u = this.lens.uniforms;
+    u.uTime.value = this.t;
+    u.uChromatic.value = calm ? 0 : 0.0004 + this.punch * 0.006;
+    u.uWarp.value = calm ? 0 : this.warp;
+    this.bloom.strength = 0.62 + this.punch * 0.5 + this.warp * 0.8;
+    this.composer.render();
+  }
+
+  dispose(): void {
+    this.composer.dispose();
+  }
+}
