@@ -20,6 +20,20 @@ export class FrontMenu {
       if (button.classList.contains('front-back')) button.addEventListener('click', () => this.open(null));
     });
     this.reset();
+    // Every way out of the title (Continue, any mode) opens on a fade from black, not a hard cut.
+    const title = document.getElementById('title-screen')!,
+      curtain = document.body.appendChild(document.createElement('div'));
+    curtain.id = 'curtain';
+    let hidden = title.classList.contains('hidden');
+    new MutationObserver(() => {
+      const now = title.classList.contains('hidden');
+      if (now && !hidden) {
+        curtain.classList.remove('on');
+        void curtain.offsetWidth;
+        curtain.classList.add('on');
+      }
+      hidden = now;
+    }).observe(title, { attributes: true, attributeFilter: ['class'] });
   }
 
   reset(): void {

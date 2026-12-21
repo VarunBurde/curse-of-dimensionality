@@ -76,6 +76,9 @@ button { touch-action: manipulation; }
 .front-nav button[data-sub] > small::after { content: ' ›'; }
 .front-nav .front-back { color: #b9b4aa; }
 @keyframes front-in { from { opacity: 0; transform: translateX(-14px); } }
+#curtain { position: fixed; inset: 0; z-index: 29; background: #000; opacity: 0; pointer-events: none; }
+#curtain.on { animation: curtain .7s cubic-bezier(.4,0,.2,1) both; }
+@keyframes curtain { from { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .front-nav button { animation: none; } }
 .front-nav small {
   color: var(--gold); border-bottom: 1px solid var(--gold-line); padding-bottom: 2px;
