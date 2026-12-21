@@ -79,13 +79,15 @@ button { touch-action: manipulation; }
 #curtain { position: fixed; inset: 0; z-index: 29; background: #000; opacity: 0; pointer-events: none; }
 #curtain.on { animation: curtain .7s cubic-bezier(.4,0,.2,1) both; }
 @keyframes curtain { from { opacity: 1; } }
+#curtain.cover { z-index: 40; animation: curtain-cover .18s ease-in both; }
+@keyframes curtain-cover { to { opacity: 1; } }
 /* Control hints you have used a few times step back (never on touch, where they are the controls). */
 @media (hover: hover) and (pointer: fine) {
   [data-press] { transition: opacity .6s; }
   [data-press].learned { opacity: .45; }
   [data-press].learned:hover, [data-press].learned:focus-visible { opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) { .front-nav button { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .front-nav button { animation: none; } #curtain.cover { animation: none; opacity: 1; } }
 .front-nav small {
   color: var(--gold); border-bottom: 1px solid var(--gold-line); padding-bottom: 2px;
   font: 500 .54em var(--ui); letter-spacing: .14em;

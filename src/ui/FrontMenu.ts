@@ -1,3 +1,20 @@
+/** Wait for a few smooth frames in a row (at most 2.5 s), then run `then`. */
+function settle(then: () => void): void {
+  const start = performance.now();
+  let last = start,
+    calm = 0;
+  const frame = (now: number) => {
+    calm = now - last < 50 ? calm + 1 : 0;
+    last = now;
+    if (calm >= 4 || now - start > 2500) then();
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+/** Title buttons that build a world (the rest only open a panel). */
+const BUILDS = new Set(['btn-continue', 'btn-story', 'btn-begin', 'btn-earth', 'btn-temple', 'btn-duel', 'btn-expedition']);
+
 /** Ambient sparks live in front of the landscape. Static artwork never gets stretched by motion. */
 export class FrontMenu {
   private nav = document.querySelector<HTMLElement>('.front-nav')!;
@@ -7,6 +24,8 @@ export class FrontMenu {
     x: Math.random(), y: Math.random(), depth: Math.random() ** 2, phase: Math.random() * 6.28,
   }));
   private last = -1;
+  /** True while a held-back click is sent on to its button. */
+  private passing = false;
   /** UI sound: a tick as the choice moves (`false`), a confirm on pressing (`true`). */
   onSound?: (press: boolean) => void;
 
@@ -14,7 +33,7 @@ export class FrontMenu {
     this.nav.querySelectorAll('button').forEach((button) => {
       button.addEventListener('pointerenter', () => this.select(button));
       button.addEventListener('focus', () => this.select(button));
-      button.addEventListener('click', () => this.onSound?.(true));
+      button.addEventListener('click', () => !this.passing && this.onSound?.(true));
       const sub = button.dataset.sub;
       if (sub) button.addEventListener('click', () => this.open(sub));
       if (button.classList.contains('front-back')) button.addEventListener('click', () => this.open(null));
@@ -28,12 +47,40 @@ export class FrontMenu {
     new MutationObserver(() => {
       const now = title.classList.contains('hidden');
       if (now && !hidden) {
-        curtain.classList.remove('on');
-        void curtain.offsetWidth;
-        curtain.classList.add('on');
+        const reveal = () => {
+          curtain.classList.remove('on', 'cover');
+          void curtain.offsetWidth;
+          curtain.classList.add('on');
+        };
+        // Behind black already: hold it until the new world draws smoothly (models, shaders), then fade in.
+        if (curtain.classList.contains('cover')) settle(reveal);
+        else reveal();
       }
       hidden = now;
     }).observe(title, { attributes: true, attributeFilter: ['class'] });
+    // Fade out, then load, then fade in: a button that builds a world first goes to black, so the
+    // build's stall happens behind it instead of freezing the menu.
+    this.nav.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLButtonElement>('button');
+      if (this.passing || !b || !BUILDS.has(b.id) || this.nav.closest('.hidden')) return;
+      e.stopImmediatePropagation();
+      if (curtain.classList.contains('cover')) return; // already on its way
+      this.onSound?.(true);
+      curtain.classList.remove('on');
+      curtain.classList.add('cover');
+      const go = () => {
+        // One more frame so the black is on screen before the build blocks the page.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          this.passing = true;
+          b.click();
+          this.passing = false;
+          // If nothing took the title away (a refusal, an error), lift the black again.
+          setTimeout(() => !title.classList.contains('hidden') && curtain.classList.remove('cover'), 1500);
+        }));
+      };
+      if (getComputedStyle(curtain).animationName === 'none') go();
+      else curtain.addEventListener('animationend', go, { once: true });
+    }, true);
   }
 
   reset(): void {
