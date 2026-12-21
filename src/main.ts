@@ -20,6 +20,7 @@ import { ShadowTrials } from './ui/trials/ShadowTrials';
 import { Letters } from './ui/Letters';
 import { Incarnations } from './ui/Incarnations';
 import { FrontMenu } from './ui/FrontMenu';
+import { LearnedHints } from './ui/LearnedHints';
 import { CHAPTERS } from './core/Chapters';
 import { GameHUD } from './ui/GameHUD';
 import { CartesianObserver } from './ui/CartesianObserver';
@@ -302,6 +303,7 @@ class CurseOfDimensionalityApp {
   }
   private trialsVisited = false;
   private front = new FrontMenu();
+  private hints = new LearnedHints();
   private portraits = new Incarnations();
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private menu = document.getElementById('pause-menu')!;
