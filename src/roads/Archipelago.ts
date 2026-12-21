@@ -710,8 +710,11 @@ export class Archipelago {
       s.z += s.vz * dt;
       s.vx *= Math.exp(-2.5 * dt);
       s.vz *= Math.exp(-2.5 * dt);
-      const k = s.size * (0.4 + s.life / s.max);
-      b.add('ember', s.c, s.x, s.y, s.z, k, k * 1.6, k, this.t * 7);
+      // Streak along the flight path, as hot sparks do on camera: long while fast, a bead as they slow.
+      const k = s.size * (0.4 + s.life / s.max),
+        flat = Math.hypot(s.vx, s.vz),
+        speed = Math.hypot(flat, s.vy);
+      b.add('ember', s.c, s.x, s.y, s.z, k * 0.4, k * (1.2 + 0.08 * speed), k * 0.4, Math.atan2(s.vx, s.vz), 0, Math.atan2(flat, s.vy));
       this.sparks[n++] = s;
     }
     this.sparks.length = n;
