@@ -341,6 +341,12 @@ class CurseOfDimensionalityApp {
 
     this.post = new PostPipeline(this.canvas, this.scene, this.camera);
     this.audio = new AudioEngine();
+    this.front.onSound = (press) => {
+      // Browsers let audio start only after the page has had a click or key press.
+      if (navigator.userActivation?.hasBeenActive ?? press) this.audio.unlock();
+      if (press) this.audio.playPulse(660, 0.06, 'triangle');
+      else this.audio.playPulse(1320, 0.014, 'sine');
+    };
     this.input = new InputManager(this.canvas);
     this.director = new StageDirector(240);
     this.progress = new ProgressStore(getBrowserStorage(), STAGE_CATALOG.length);

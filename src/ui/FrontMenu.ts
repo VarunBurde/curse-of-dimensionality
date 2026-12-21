@@ -7,11 +7,14 @@ export class FrontMenu {
     x: Math.random(), y: Math.random(), depth: Math.random() ** 2, phase: Math.random() * 6.28,
   }));
   private last = -1;
+  /** UI sound: a tick as the choice moves (`false`), a confirm on pressing (`true`). */
+  onSound?: (press: boolean) => void;
 
   constructor() {
     this.nav.querySelectorAll('button').forEach((button) => {
       button.addEventListener('pointerenter', () => this.select(button));
       button.addEventListener('focus', () => this.select(button));
+      button.addEventListener('click', () => this.onSound?.(true));
       const sub = button.dataset.sub;
       if (sub) button.addEventListener('click', () => this.open(sub));
       if (button.classList.contains('front-back')) button.addEventListener('click', () => this.open(null));
@@ -31,7 +34,7 @@ export class FrontMenu {
     const list = this.shown();
     const pick = (!sub && from && list.find((b) => b.dataset.sub === from)) || list[0];
     if (!pick) return;
-    this.select(pick);
+    this.select(pick, true);
     if (focus) pick.focus({ preventScroll: true });
   }
 
@@ -40,9 +43,11 @@ export class FrontMenu {
     return [...this.nav.querySelectorAll<HTMLButtonElement>('button:not(.hidden)')].filter((b) => getComputedStyle(b).display !== 'none');
   }
 
-  private select(button: Element): void {
+  private select(button: Element, quiet = false): void {
+    if (button.classList.contains('chosen')) return;
     this.nav.querySelector('.chosen')?.classList.remove('chosen');
     button.classList.add('chosen');
+    if (!quiet) this.onSound?.(false);
   }
 
   keys(keys: Set<string>): void {
