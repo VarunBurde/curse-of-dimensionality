@@ -73,6 +73,15 @@ export const DimensionalLensShader = {
   `,
 };
 
+/**
+ * Multisample a composer's targets. The canvas's own `antialias` only covers direct draws, so
+ * without this every edge drawn through the post pipeline is jagged.
+ */
+export function smoothEdges(composer: EffectComposer, renderer: THREE.WebGLRenderer): void {
+  const samples = renderer.getPixelRatio() < 2 ? 4 : 2; // dense screens need less
+  composer.renderTarget1.samples = composer.renderTarget2.samples = samples;
+}
+
 export class PostPipeline {
   readonly renderer: THREE.WebGLRenderer;
   readonly composer: EffectComposer;
@@ -97,6 +106,7 @@ export class PostPipeline {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.composer = new EffectComposer(this.renderer);
+    smoothEdges(this.composer, this.renderer);
     this.composer.addPass(new RenderPass(scene, camera));
 
     this.bloomPass = new UnrealBloomPass(

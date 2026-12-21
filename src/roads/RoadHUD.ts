@@ -1,7 +1,9 @@
 import { ACTIONS, ALT, ROADS, ROAD_KEYS, TONES } from '../core/roads/Atlas';
 import { Crossing } from '../core/roads/Crossing';
+import type { Archipelago } from './Archipelago';
 import { RoadJournal } from '../core/roads/RoadJournal';
-import { Temple, WAVE_COUNT, LAMP_HP, MAX_HP } from '../core/roads/Temple';
+import { BOONS, RANKS, RANK_NAMES, rankOf, type Flair } from '../core/roads/Style';
+import { SHRINES, Temple, WAVE_COUNT, LAMP_HP, MAX_HP } from '../core/roads/Temple';
 
 export const el = (id: string) => document.getElementById(id)!;
 export const keyButton = (key: string) => document.querySelector<HTMLButtonElement>(`#roads [data-press="${key}"]`)!;
@@ -10,6 +12,62 @@ function label(id: string, text: string): void {
   if (node.textContent !== text) node.textContent = text;
 }
 const count = ['I', 'II', 'III'];
+/** Numbers and words that leap off the arena and fade. */
+export class HitPops {
+  private pool: { el: HTMLElement; t: number }[] = [];
+  private spot = { x: 0, y: 0 };
+  constructor(id: string) {
+    for (let i = 0; i < 16; i++) {
+      const b = document.createElement('b');
+      el(id).append(b);
+      this.pool.push({ el: b, t: 0 });
+    }
+  }
+  tick(dt: number): void {
+    for (const p of this.pool) p.t -= dt;
+  }
+  show(view: Archipelago, text: string, x: number, z: number, kind = ''): void {
+    const p = this.pool.find((q) => q.t <= 0) ?? this.pool[0];
+    const canvas = el('game-canvas');
+    view.project(x, 2.2, z, this.spot, canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight);
+    p.el.textContent = text;
+    p.el.className = kind;
+    p.el.style.left = this.spot.x + (Math.random() - 0.5) * 30 + 'px';
+    p.el.style.top = this.spot.y + 'px';
+    p.el.style.animation = 'none';
+    void p.el.offsetWidth; // restart the animation
+    p.el.style.animation = '';
+    p.t = 0.9;
+  }
+}
+/** The rank a hero's style has earned, and how close the next one is. */
+export class StyleMeter {
+  private box = document.createElement('div');
+  private letter = document.createElement('b');
+  private word = document.createElement('span');
+  private bar = document.createElement('i');
+  private rank = -1;
+  constructor(parent: string) {
+    this.box.className = 'style-meter';
+    this.box.setAttribute('aria-hidden', 'true');
+    this.box.append(this.letter, this.word, this.bar);
+    el(parent).append(this.box);
+  }
+  update(f: Flair): void {
+    const rank = rankOf(f);
+    this.bar.style.transform = `scaleX(${((f.style % 100) / 100).toFixed(2)})`;
+    if (rank === this.rank) return;
+    this.box.classList.remove('up');
+    if (rank > this.rank && this.rank >= 0) {
+      void this.box.offsetWidth; // restart the animation
+      this.box.classList.add('up');
+    }
+    this.rank = rank;
+    this.box.dataset.rank = String(rank);
+    this.letter.textContent = RANKS[rank] ?? '';
+    this.word.textContent = RANK_NAMES[rank] ?? '';
+  }
+}
 export const INTRO = 0,
   PLAY = 1,
   CLEAR = 2,
@@ -31,16 +89,27 @@ export function mission(dim: number, leg: number): string {
 
 export class RoadHUD {
   private notice = 0;
+  private style = new StyleMeter('roads');
+  private offered = '';
+  /** Best style rank of the battle just fought. */
+  private best = 0;
+  private stood = false;
   private lastChart = '';
   private ctx = (el('road-mini') as HTMLCanvasElement).getContext('2d')!;
 
   setup(dim: number, leg: number): void {
     el('roads').classList.remove('hidden');
     document.body.classList.add('on-road');
-    keyButton('KeyE').classList.add('hidden');
+    el('roads').classList.toggle('battle', dim === 3);
+    keyButton('KeyE').classList.toggle('hidden', dim !== 3);
+    keyButton('KeyE').querySelector('span')!.textContent = dim === 3 ? 'Reach' : 'Waypoint';
+    keyButton('KeyR').querySelector('span')!.textContent = dim === 3 ? 'Rise' : 'Recall';
+    this.best = 0;
+    this.offered = '';
+    el('road-draft').replaceChildren();
     el('road-chart').classList.toggle('hidden', dim === 3);
-    for (const k of ['Backspace', 'KeyR']) keyButton(k).classList.toggle('hidden', dim === 3);
-    for (const k of ['KeyF', 'ShiftLeft']) keyButton(k).classList.toggle('hidden', dim !== 3);
+    keyButton('Backspace').classList.toggle('hidden', dim === 3);
+    for (const k of ['KeyF', 'ShiftLeft', 'KeyG', 'KeyT']) keyButton(k).classList.toggle('hidden', dim !== 3);
     keyButton('KeyQ').classList.toggle('hidden', !ALT[dim]);
     keyButton('KeyQ').querySelector('span')!.textContent = ALT[dim] ?? '';
     keyButton('Space').querySelector('span')!.textContent = ACTIONS[dim];
@@ -82,13 +151,13 @@ export class RoadHUD {
           ? 'Next up  ·  ' + r.names[leg + 1] + '. ' + r.story[leg + 1]
           : 'A clear note reaches the other side. Tārā has heard you.'
         : retry
-          ? 'The temple remembers each wave you survived. Try a different spell or dodge as the red circles close.'
+          ? 'The temple remembers each wave you survived. Guard just as a blow lands to deflect it, and dodge the red ones.'
           : r.story[leg]
     );
     label('road-power', end ? (battle ? r.names[leg] + ' cleared' : 'Temple spell earned  ·  ' + r.spell) : r.power);
     label(
       'road-rule',
-      end ? (battle ? 'Your reflection will fight beside you again whenever you return.' : r.effect) : r.rule
+      end ? (battle ? (this.best ? `Best style  ·  ${RANKS[this.best]}  ·  ${RANK_NAMES[this.best]}. ` : '') + 'Your reflection will fight beside you again whenever you return.' : r.effect) : r.rule
     );
     const beacon = !battle && leg > 0 && journal.anchor(dim) >= 0 ? ' Waypoint returns you to the violet star.' : '';
     label('road-mission', end ? '' : mission(dim, leg) + beacon);
@@ -156,6 +225,10 @@ export class RoadHUD {
       }
     }
     if (arena) {
+      const stand = ['', 'Standoff · hold Strike', 'Hold…', 'Release!'][arena.standoff];
+      if (stand) label('road-message', stand);
+      else if (this.stood && this.notice <= 0) label('road-message', '');
+      this.stood = arena.standoff > 0;
       const me = arena.fighters[slot];
       const boss = arena.enemies.find((e) => e.kind === 2);
       const wave = `Wave ${arena.wave + 1} / ${WAVE_COUNT[arena.leg]}`;
@@ -163,15 +236,23 @@ export class RoadHUD {
         'road-job',
         wave +
           '  ·  ' +
-          (arena.rally
+          (arena.draft
+            ? 'Choose a gift'
+            : arena.rally
             ? 'Rally  +3'
             : arena.leg === 1
               ? `Lamp  ${Math.max(0, arena.lamp)}/${LAMP_HP}`
               : boss
                 ? `King  ${boss.health}/${boss.max}`
-                : `${arena.enemies.length} foes`)
+                : `${arena.enemies.length} ${arena.enemies.length === 1 ? 'foe' : 'foes'}`)
       );
+      this.gifts(arena, me ?? null);
       if (me) {
+        this.style.update(me);
+        this.best = Math.max(this.best, RANKS[me.best] ? me.best : 0);
+        keyButton('KeyT').classList.toggle('charging', !arena.turns);
+        keyButton('KeyR').classList.toggle('charging', me.rise > 0);
+        keyButton('KeyE').classList.toggle('charging', me.reach > 0);
         label(
           'road-status',
           me.health
@@ -186,6 +267,36 @@ export class RoadHUD {
         keyButton('ShiftLeft').classList.toggle('charging', me.roll > 0);
       }
     }
+  }
+
+  /** The three gifts between waves; the one you stand at lights up. */
+  private gifts(arena: Temple, me: Temple['fighters'][number]): void {
+    const box = el('road-draft'),
+      key = arena.draft ? arena.offers.join() : '';
+    if (key !== this.offered) {
+      el('roads').classList.toggle('choosing', !!key);
+      this.offered = key;
+      box.replaceChildren(
+        ...(key ? arena.offers : []).map((b) => {
+          const card = document.createElement('div'),
+            boon = BOONS[b];
+          if (!boon) return card;
+          card.style.setProperty('--gift', '#' + boon.colour.toString(16).padStart(6, '0'));
+          for (const [tag, text] of [['small', boon.god], ['strong', boon.name], ['p', boon.effect]]) {
+            const line = document.createElement(tag);
+            line.textContent = text;
+            card.append(line);
+          }
+          return card;
+        })
+      );
+    }
+    if (!key || !me) return;
+    const at = me.chosen ? -1 : SHRINES.findIndex((s) => Math.hypot(s.x - me.x, s.z - me.z) < 1.5);
+    [...box.children].forEach((c, i) => c.classList.toggle('near', i === at));
+    box.classList.toggle('chosen', !!me.chosen);
+    label('road-message', me.chosen ? 'Waiting for your companions' : at >= 0 ? 'Strike to take this gift' : 'Walk to a gift');
+    this.notice = 0.1;
   }
 
   private drawChart(m: Crossing, party: number[], slot: number): void {

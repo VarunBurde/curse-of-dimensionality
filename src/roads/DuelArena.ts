@@ -6,6 +6,7 @@ import { RADIUS } from '../core/roads/Temple';
 import { Bot, Duel, DuelOrders, DUEL_HP, LEVELS, MAX_REWIND, WEAPONS, WINS, idleDuel } from '../core/roads/Duel';
 import { Archipelago } from './Archipelago';
 import { el } from './RoadHUD';
+import { rumble } from '../core/PadInput';
 
 interface Hooks {
   onEnter: () => void;
@@ -422,13 +423,15 @@ export class DuelArena {
       p = d.fighters[i],
       q = d.fighters[1 - i];
     if (p.health < l.health) {
-      this.audio.playErrorThud();
+      this.audio.playImpact(1);
+      rumble(0.9, 220);
       this.impact(p.x, p.z, l.health - p.health, 0xff5a5a);
       el('duel-flash').animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
       this.combo = 0;
     }
     if (q.health < l.rival) {
-      this.audio.playPulse(528, 0.08, 'triangle');
+      this.audio.playImpact(Math.min(1, (l.rival - q.health) / 4));
+      rumble(0.4, 90);
       this.impact(q.x, q.z, l.rival - q.health, 0xffe39a);
       this.combo = this.comboTime > 0 ? this.combo + 1 : 1;
       this.comboTime = 1.4;
@@ -470,7 +473,7 @@ export class DuelArena {
       this.say('Substitution!', 1.2);
     }
     if (p.chakra >= 100 && l.chakra < 100) this.say('Ultimate ready · press T', 2);
-    if (p.swing > l.swing) this.audio.playPulse(WEAPONS[p.weapon].damage > 2 ? 124 : 238, 0.042, 'triangle');
+    if (p.swing > l.swing) this.audio.playWhoosh();
     if (d.round !== l.round) {
       this.audio.playLockChime(d.round);
     }

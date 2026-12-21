@@ -141,7 +141,7 @@ describe('Road rewards', () => {
       p.health = 3;
       t.lamp = 5;
       t.enemies[0].z = 1;
-      t.shots.push({ x: 6, z: 0, dx: 0, dz: 1, life: 2 });
+      t.shots.push({ x: 6, z: 0, dx: 0, dz: 1, friendly: 0, life: 2 });
       const order = { ...idleOrders(), cast: true, spell };
       t.tick(0.01, [order]);
       expect(p.spell).toBe(spell);

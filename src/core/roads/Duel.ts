@@ -15,13 +15,13 @@ export interface Weapon {
   colour: number;
 }
 export const WEAPONS: Weapon[] = [
-  { name: 'Bare hands', reach: 1.8, arc: 0.3, damage: 1, swing: 0.45, knock: 0.6, shot: 0, uses: 0, colour: 0xf6bc57 },
-  { name: 'Khadga · sword', reach: 2.7, arc: -0.1, damage: 2, swing: 0.5, knock: 0.9, shot: 0, uses: 14, colour: 0xdfe8ff },
-  { name: 'Gadā · mace', reach: 2.4, arc: 0.1, damage: 3, swing: 0.72, knock: 2.6, shot: 0, uses: 9, colour: 0xffc04a },
-  { name: 'Triśūla · trident', reach: 3.8, arc: 0.8, damage: 2, swing: 0.5, knock: 1.4, shot: 0, uses: 12, colour: 0x6ff0ff },
-  { name: 'Sudarśana · discus', reach: 0, arc: 0, damage: 2, swing: 0.8, knock: 0.8, shot: 13, uses: 8, colour: 0xff8a3c },
-  { name: 'Dhanuṣ · bow', reach: 0, arc: 0, damage: 1, swing: 0.6, knock: 0.3, shot: 19, uses: 14, colour: 0x9dff8a },
-  { name: 'Vajra · thunderbolt', reach: 3.3, arc: -1, damage: 2, swing: 0.8, knock: 3, shot: 0, uses: 6, colour: 0xc59bff },
+  { name: 'Muṣṭi · bare hands', reach: 1.8, arc: 0.3, damage: 1, swing: 0.45, knock: 0.6, shot: 0, uses: 0, colour: 0xf6bc57 },
+  { name: 'Nandaka · Viṣṇu’s sword', reach: 2.7, arc: -0.1, damage: 2, swing: 0.5, knock: 0.9, shot: 0, uses: 14, colour: 0xdfe8ff },
+  { name: 'Kaumodakī · Viṣṇu’s mace', reach: 2.4, arc: 0.1, damage: 3, swing: 0.72, knock: 2.6, shot: 0, uses: 9, colour: 0xffc04a },
+  { name: 'Triśūla · Śiva’s trident', reach: 3.8, arc: 0.8, damage: 2, swing: 0.5, knock: 1.4, shot: 0, uses: 12, colour: 0x6ff0ff },
+  { name: 'Sudarśana · Kṛṣṇa’s discus', reach: 0, arc: 0, damage: 2, swing: 0.8, knock: 0.8, shot: 13, uses: 8, colour: 0xff8a3c },
+  { name: 'Gāṇḍīva · Arjuna’s bow', reach: 0, arc: 0, damage: 1, swing: 0.6, knock: 0.3, shot: 19, uses: 14, colour: 0x9dff8a },
+  { name: 'Vajra · Indra’s thunderbolt', reach: 3.3, arc: -1, damage: 2, swing: 0.8, knock: 3, shot: 0, uses: 6, colour: 0xc59bff },
 ];
 export const DUEL_HP = 12;
 export const WINS = 3;
@@ -235,46 +235,46 @@ export class Duel {
     p.cast = 1;
     p.spell = s;
     switch (s) {
-      case 0: // First sound
+      case 0: // Praṇava
         if (distance(p, at) < 6) this.hurt(q, 2, p, 4);
         break;
-      case 1: // Silk snare
+      case 1: // Nāgapāśa
         if (!q.flash) q.bound = 1.6;
         break;
-      case 2: // Paper blades
+      case 2: // Garuḍa’s feathers
         this.hurt(q, 2, q, 0);
         break;
-      case 3: // Twin suns: beside you and at your reflection
+      case 3: // Saṃjñā and Chāyā: beside you and at your reflection
         if (distance(p, at) < 3.5 || Math.hypot(-p.x - at.x, -p.z - at.z) < 3.5) this.hurt(q, 4, p, 1);
         break;
-      case 4: // Out of reach
+      case 4: // Antardhāna
         p.flash = 3;
         break;
-      case 5: // Borrowed time
+      case 5: // Mārkaṇḍeya’s hour
         p.health = Math.min(DUEL_HP, p.health + 3);
         this.shots = this.shots.filter((t) => t.owner === i);
         break;
-      case 6: // Second life
+      case 6: // Māyā’s double
         p.decoy = 5;
         p.lureX = p.x;
         p.lureZ = p.z;
         break;
-      case 7: // River bend: fold the rival to the centre
+      case 7: // Gaṅgā’s descent: fold the rival to the centre
         if (this.hurt(q, 2, q, 0)) {
           q.x *= 0.15;
           q.z *= 0.15;
         }
         break;
-      case 8: // Iron skin
+      case 8: // Karṇa’s kavaca
         p.ward = 3;
         break;
-      case 9: // Heavy sky
+      case 9: // Govardhana
         if (!q.flash) q.slow = 4;
         break;
-      case 10: // Lotus bloom
+      case 10: // Padma
         p.health = Math.min(DUEL_HP, p.health + 4);
         break;
-      case 11: // Return to zero: a finisher
+      case 11: // Pralaya: a finisher
         this.hurt(q, q.health <= 4 ? q.health : 2, p, 0);
         break;
     }

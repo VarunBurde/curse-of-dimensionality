@@ -8,6 +8,8 @@ export interface Bookmark {
   leg: number;
   campaign: boolean;
   wave: number;
+  /** Gifts chosen so far in a temple battle, one bit each. */
+  boons?: number;
   walk?: CrossingSave;
   finished?: boolean;
 }
@@ -41,6 +43,7 @@ export class RoadJournal {
           b.wave >= 0 &&
           b.wave < WAVE_COUNT[b.leg]
         ) {
+          if (!Number.isInteger(b.boons)) delete b.boons;
           this.saves[3 * b.dim + b.leg] = b;
         }
       }

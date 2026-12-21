@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { DimensionalLensShader } from './PostPipeline';
+import { DimensionalLensShader, smoothEdges } from './PostPipeline';
 
 /** Bloom, colour grade, vignette and impact fringing for the arenas (roads, duel, expeditions). */
 export class ArenaPost {
@@ -12,6 +12,7 @@ export class ArenaPost {
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
   private size = new THREE.Vector2();
+  private next = new THREE.Vector2();
   private t = 0;
   /** 0–1 impact strength: chromatic split and a bloom swell, decaying on its own. */
   punch = 0;
@@ -24,6 +25,7 @@ export class ArenaPost {
     camera: THREE.Camera
   ) {
     this.composer = new EffectComposer(renderer);
+    smoothEdges(this.composer, renderer);
     this.composer.addPass(new RenderPass(scene, camera));
     renderer.getSize(this.size);
     this.bloom = new UnrealBloomPass(this.size.clone(), 0.62, 0.55, 0.82);
@@ -36,7 +38,7 @@ export class ArenaPost {
   }
 
   render(dt: number, calm: boolean): void {
-    const s = this.renderer.getSize(new THREE.Vector2());
+    const s = this.renderer.getSize(this.next);
     if (!s.equals(this.size)) {
       this.size.copy(s);
       this.composer.setPixelRatio(this.renderer.getPixelRatio());

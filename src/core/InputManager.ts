@@ -19,6 +19,7 @@ export class InputManager {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     canvas.addEventListener('mousedown', this.onMouseDown);
+    canvas.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('wheel', this.onWheel, { passive: true });
@@ -39,6 +40,14 @@ export class InputManager {
     this.keys.delete(code);
   }
 
+  /** A controller's right stick: turn the camera as if the mouse were dragged. */
+  look(dx: number, dy: number): void {
+    this.mouseDelta.x += dx;
+    this.mouseDelta.y += dy;
+    this.looking = true;
+  }
+
+  private looking = false;
   private touchId: number | null = null;
   private touchLast = new THREE.Vector2();
 
@@ -99,7 +108,10 @@ export class InputManager {
     this.mouseDown = false;
   };
 
+  private onContextMenu = (e: Event): void => e.preventDefault();
+
   private onMouseDown = (e: MouseEvent): void => {
+    if (e.button === 2) this.press('MouseRight');
     if (e.button === 0) {
       this.mouseDown = true;
       this.mouseJustClicked = true;
@@ -108,7 +120,8 @@ export class InputManager {
     }
   };
 
-  private onMouseUp = (): void => {
+  private onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 2) return this.release('MouseRight');
     this.mouseDown = false;
     this.hasLastMouse = false;
   };
@@ -135,7 +148,7 @@ export class InputManager {
       keys: new Set(this.keys), // a copy: clearing it (dialogs, the book) must not forget held keys
       justPressed: new Set(this.justPressed),
       mouseNDC: this.mouseNDC.clone(),
-      mouseDown: this.mouseDown,
+      mouseDown: this.mouseDown || this.looking,
       mouseJustClicked: this.mouseJustClicked,
       mouseDelta: this.mouseDelta.clone(),
       wheelDelta: this.wheelDelta,
@@ -147,6 +160,7 @@ export class InputManager {
     this.mouseJustClicked = false;
     this.mouseDelta.set(0, 0);
     this.wheelDelta = 0;
+    this.looking = false;
   }
 
   dispose(): void {
@@ -154,6 +168,7 @@ export class InputManager {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('mousemove', this.onMouseMove);
     this.canvas.removeEventListener('wheel', this.onWheel);

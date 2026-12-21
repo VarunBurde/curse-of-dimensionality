@@ -30,6 +30,37 @@ in the menu. Use **← / →** to switch between them, drag to turn one and pres
 or tap it to see it move. The solo puzzle stays paused. In co-op, use the colour of
 the scarf and the ring at each traveller’s feet to tell players apart.
 
+## Story mode
+
+Choose **Story mode** on the title screen: twelve climbs, one for each world from 0D to 11D,
+alone or with up to two friends. Run along painted walls, kick between them, catch ledges, swing
+on banyan roots and time Paraśurāma’s axes.
+
+- **WASD** runs, **Space** leaps and springs off walls, **Shift** lets go, the mouse turns the view.
+- **Q**, held, turns the wheel of time back up to eight seconds, even after a fall. Each hold costs
+  one drop of **amṛta**; more drops hang along the way.
+- **E** uses the world’s power. **H** shows the way.
+- **Tīrthas** are the bathing places where you return if the amṛta runs out. Progress saves there.
+- **Lotus plates** open a toraṇa gate when they burn together. Alone, one stays lit while you run to
+  the next. With friends, each of you takes a plate, and everyone must reach the end.
+
+| World | Power | What E does |
+| --- | --- | --- |
+| 0D | Nāda | Holds the drum’s note, so every stone stays |
+| 1D | Ananta’s thread | Draws you to a golden knot |
+| 2D | Garuḍa’s wings | A second beat in mid-air |
+| 3D | Chāyā | Leaves your shadow standing on a plate |
+| 4D | Māyā | Steps between three sheets of one world |
+| 5D | Stambhana | Holds time still |
+| 6D | Aśvin twin | Changes places with your mirrored twin |
+| 7D | Gaṅgā’s fold | Folds the river onto its far twin stone |
+| 8D | Viśvakarman’s stone | Makes a stone beneath your feet |
+| 9D | Laghimā | Makes you lighter than cotton |
+| 10D | Aṇimā | Makes you tiny |
+| 11D | The breath of Mahā-Viṣṇu | Steps between two worlds in one place |
+
+On a gamepad: **A** leaps, **B** lets go, **X** or **Y** is the power, **LB** or **LT** turns time back.
+
 ## The Bell Roads
 
 After each dimension’s last puzzle, the journey opens into three connected stages.
@@ -57,28 +88,58 @@ Fight five waves in the Court of Ash, defend the Last Lamp through five more, th
 face the Hollow King and his guard. Red circles show where a hit will land.
 Dodge across the lancers’ parallel lines and close in on archers between volleys.
 
+- **Standoff.** Each battle can open with a duel of nerves. Hold **Space**, wait for the foe to
+  lunge, then let go. A clean draw fells it at once. Draw early or freeze and you lose three hearts.
+- **Deflect.** Raise your guard (**G** or right mouse) just as a blow lands. Deflects cost nothing,
+  wear down the attacker's posture and send arrows back. Holding the guard blocks, but wears down
+  your own posture until it breaks.
+- **Deathblow.** A foe whose posture breaks shows a red mark. One strike ends it, or takes a third
+  of the Hollow King's life.
+- **Perilous attacks** flash red and go through any guard. Dodge them. A dodge at the last moment
+  slows time and doubles your next strike.
 - Hold **Space** for a three-hit combo. Ajita’s shadow strikes on the opposite side
   of the arena. Catch a foe in both attacks for bonus damage.
 - Use **Shift** to dodge. **F** casts a spell. Choose a spell before the battle or
   press **Q** to switch during it. All spells share a ten-second cooldown.
-- Twin Suns is available from the start. Clear a road to earn its dimension’s spell.
+- Saṃjñā and Chāyā is available from the start. Clear a road to earn its dimension’s spell.
   In co-op the team can split up to find lights. The host leads transitions, and
   fallen allies return at the next wave.
 
 | Dimension | Power on the road | Spell in the temple |
 | --- | --- | --- |
-| 0D | Ring in place to match the next bridge’s note | First Sound knocks enemies back |
-| 1D | Jump down a strand at a blue knot, or up with **Q** | Silk Snare interrupts attacks |
-| 2D | Open paper wings and move across a missing tile | Paper Blades hits every enemy |
-| 3D | Strike together with your reflected self | Twin Suns deals damage at both positions |
-| 4D | Shift W to cross bridges in three slices | Out of Reach prevents damage |
-| 5D | Place an echo to support bridges along both axes | Borrowed Time heals and clears shots |
-| 6D | Swap with the twin who collects blue lights | Second Life draws fire with a decoy |
-| 7D | Fold across the map horizontally or vertically with **Q** | River Bend pulls foes together |
-| 8D | Turn up to three steps over water into stone | Iron Skin absorbs four hits |
-| 9D | Arm the brake to stop a fall at a junction | Heavy Sky slows foes and shots |
-| 10D | Shrink to wrap around the world, grow to cross rose petals | Lotus Bloom heals you and the lamp |
-| 11D | Fold east to west and leave echoes with **Q** | Return to Zero collapses ordinary foes |
+| 0D | Ring in place to match the next bridge’s note | Praṇava knocks enemies back |
+| 1D | Jump down a strand at a blue knot, or up with **Q** | Nāgapāśa interrupts attacks |
+| 2D | Open paper wings and move across a missing tile | Garuḍa’s feathers hit every enemy |
+| 3D | Strike together with your reflected self | Saṃjñā and Chāyā deal damage at both positions |
+| 4D | Shift W to cross bridges in three slices | Antardhāna prevents damage |
+| 5D | Place an echo to support bridges along both axes | Mārkaṇḍeya’s hour heals and clears shots |
+| 6D | Swap with the twin who collects blue lights | Māyā’s double draws fire with a decoy |
+| 7D | Fold across the map horizontally or vertically with **Q** | Gaṅgā’s descent pulls foes together |
+| 8D | Turn up to three steps over water into stone | Karṇa’s kavaca absorbs four hits |
+| 9D | Arm the brake to stop a fall at a junction | Govardhana slows foes and shots |
+| 10D | Shrink to wrap around the world, grow to cross rose petals | Padma heals you and the lamp |
+| 11D | Fold east to west and leave echoes with **Q** | Pralaya collapses ordinary foes |
+
+Beyond the guard:
+
+- **Rise (R)** launches the foes around you and carries you up with them. Strike in the air to keep
+  them there; the fourth cut slams. The king and a charging lancer cannot be lifted.
+- **Reach (E)** pulls a far foe in, throws a close one into the others, and flies you to the king.
+- **Edge.** Tap Strike just as a cut ends and the next one is sharper. Mashing loses the chance.
+- **Strike back.** Land a blow within three seconds of losing a heart to win it back.
+- **Style** climbs through the seven upper worlds, Bhū to Satya, as you vary your moves, and brings your siddhi back sooner.
+- **Rewind (T)** turns the battle back three seconds, once per battle. It also saves you from one defeat.
+- **Gifts.** Between waves, walk to one of three shrines and strike to take its power for the battle.
+
+The same guard, deflect and deathblow, edge, style and striking back work in the expeditions.
+
+An attacker outside the view is marked by a red spearhead beside you, pointing at them.
+
+### Controllers
+
+Any standard gamepad works in every mode, with rumble in combat. The left stick walks, the right
+stick turns the camera, **A** acts and **Start** opens the menu. In temple combat **RB** strikes,
+**LB** guards, **B** dodges, **RT** rises, **LT** reaches and pressing the left stick rewinds. The on-screen controls show the pad's buttons while you use it.
 
 ## Letters from home
 

@@ -4,7 +4,7 @@
  * Ajita walks a small island around the Nāga tree. Each of the eight shrine gates opens one
  * dimension (one stage of the game). Clearing a shrine gives him an ability in the overworld,
  * and that ability is exactly what gets him past the barrier around the next shrine:
- * the old Zelda-style "the item from this dungeon opens the way to the next one".
+ * each world's gift opens the way to the next.
  */
 
 export type AbilityId =

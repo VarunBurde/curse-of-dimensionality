@@ -1,0 +1,455 @@
+import * as THREE from 'three';
+import { AHEAD, BEAT, type Piece } from '../core/story/Course';
+import { MODES, type Climb } from '../core/story/Climb';
+import { ROADS, TONES } from '../core/roads/Atlas';
+import { ArenaPost } from '../render/ArenaPost';
+import { ArenaWorld } from '../render/ArenaWorld';
+import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
+import { PLAYER_COLORS } from '../net/CoopSession';
+import { Batch } from './Archipelago';
+
+const GOLD = 0xffc65c;
+const WATER = 0x5fe3ff;
+const DEEP = 13;
+
+/** What another part of the game needs to know to draw a traveller. */
+export interface Figure {
+  x: number;
+  y: number;
+  z: number;
+  face: number;
+  mode: number;
+  speed: number;
+  /** Which side the wall is on while running along it (−1, 1); 2 in the air, 0 otherwise. */
+  side: number;
+  small: boolean;
+}
+
+/** Story mode's picture: stone stairs over the sea, seen from behind the traveller's shoulder. */
+export class ClimbView {
+  readonly scene = new THREE.Scene();
+  readonly cam = new THREE.PerspectiveCamera(56, 1, 0.12, 420);
+  yaw = 0;
+  /** 0–1 impact and warp for the lens. */
+  punch = 0;
+  warp = 0;
+  shake = 0;
+  private pitch = 0.27;
+  private free = 0;
+  private stone = new Batch(this.scene);
+  private fx = new Batch(this.scene);
+  private world: ArenaWorld;
+  private key = new THREE.DirectionalLight();
+  private post?: ArenaPost;
+  private heroes: (HumanCharacter | undefined)[] = [];
+  private loading = new Set<string>();
+  private twin?: HumanCharacter;
+  private veil = new THREE.MeshBasicMaterial({ color: 0x86d8ff, transparent: true, opacity: 0.3, depthWrite: false });
+  private aim = new THREE.Vector3();
+  private want = new THREE.Vector3();
+  private near = 1;
+  private t = 0;
+  private alive = true;
+  private low: number;
+  private gates: number[];
+
+  constructor(private climb: Climb) {
+    const c = climb.course;
+    this.low = Math.min(...c.route.map((n) => n.y)) - DEEP;
+    this.gates = c.gates.map(() => 0);
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.bias = -0.0005;
+    this.key.shadow.normalBias = 0.03;
+    const s = this.key.shadow.camera;
+    s.left = s.bottom = -22;
+    s.right = s.top = 22;
+    s.near = 1;
+    s.far = 80;
+    this.scene.add(this.key, this.key.target);
+    this.world = new ArenaWorld(this.scene, this.key, climb.dim, 0, 44, ROADS[climb.dim].foliage, false);
+    this.scene.fog = new THREE.Fog(new THREE.Color(this.world.haze).multiplyScalar(0.62), 40, 175);
+    this.build();
+    this.yaw = this.heading();
+    this.snap();
+  }
+
+  /** Stone that never moves: slabs with a lip, piers down to the sea, lamps on the corners. */
+  private build(): void {
+    const b = this.stone,
+      warm = new THREE.Color(ROADS[this.climb.dim].foliage);
+    const painted = new THREE.Color(0xb5552f).lerp(warm, 0.25).getHex();
+    this.climb.course.pieces.forEach((p, i) => {
+      if (p.look !== 'floor' && p.look !== 'wall') return;
+      const top = p.y + p.b,
+        shade = [0xb9aa93, 0xc4b59d, 0xad9f8b][i % 3];
+      b.add('block', p.look === 'wall' ? 0xa8957d : shade, p.x, p.y, p.z, p.a * 2, p.b * 2, p.c * 2);
+      if (p.look === 'floor') {
+        // The lip shows exactly where the edge is.
+        b.add('block', 0xe0cda6, p.x, top - 0.1, p.z, p.a * 2 + 0.16, 0.18, p.c * 2 + 0.16);
+        const wide = Math.min(p.a, p.c);
+        if (wide > 1 && p.b < 3) {
+          const under = p.y - p.b;
+          b.add('block', 0x81766a, p.x, under - 0.35, p.z, p.a * 1.7, 0.7, p.c * 1.7);
+          b.add('block', 0x6b6259, p.x, (under + this.low) / 2 - 0.5, p.z, Math.min(p.a, 1.7) * 1.3, under - this.low, Math.min(p.c, 1.7) * 1.3);
+        }
+        if (wide > 1.6)
+          for (const [sx, sz] of [[-1, -1], [1, 1]]) {
+            const x = p.x + sx * (p.a - 0.2),
+              z = p.z + sz * (p.c - 0.2);
+            b.add('crown', 0x8a5a34, x, top + 0.09, z, 0.13, 0.18, 0.13);
+            b.add('ember', 0xffb34d, x, top + 0.31, z, 0.055, 0.13, 0.055);
+          }
+      } else if (!p.slick) {
+        // Painted bands: this wall can be run.
+        for (const u of [0.32, 0.62]) b.add('block', painted, p.x, p.y - p.b + p.b * 2 * u, p.z, p.a * 2 + 0.05, 0.42, p.c * 2 + 0.05);
+        b.add('block', 0xe0cda6, p.x, top - 0.12, p.z, p.a * 2 + 0.2, 0.24, p.c * 2 + 0.2);
+      }
+    });
+    for (const v of this.climb.course.vines) {
+      b.add('drum', 0x4a3626, v.x, v.y + 5.4, v.z, 0.22, 0.2, 0.22, 0, Math.PI / 2);
+      const [fx, fz] = AHEAD[v.dir];
+      b.add('block', 0x4a3626, v.x, v.y + 5.6, v.z, Math.abs(fz) * 7 + 0.4, 0.4, Math.abs(fx) * 7 + 0.4);
+      for (let i = 0; i < 60; i++) {
+        const a = i * 2.4,
+          r = 0.35 * Math.sqrt(i);
+        b.add('spray', warm.getHex(), v.x + Math.cos(a) * r, v.y + 5.7 + Math.sin(i * 1.7) * 0.7, v.z + Math.sin(a) * r, 0.42, 0.42, 0.42, a, i);
+      }
+    }
+    b.commit();
+  }
+
+  private heading(): number {
+    const route = this.climb.course.route,
+      n = route[Math.min(route.length - 1, this.climb.step + 1)],
+      [fx, fz] = AHEAD[n.dir];
+    return Math.atan2(-fx, -fz);
+  }
+  /** Put the camera straight behind the traveller. */
+  snap(): void {
+    const r = this.climb.me;
+    this.yaw = this.heading();
+    this.aim.set(r.x, r.y + 1.4, r.z);
+    this.cam.position.set(r.x + Math.sin(this.yaw) * 5, r.y + 3, r.z + Math.cos(this.yaw) * 5);
+  }
+  look(dx: number, dy: number, dt: number): void {
+    this.free = Math.max(0, this.free - dt);
+    if (!dx && !dy) return;
+    this.free = 1.6;
+    this.yaw -= dx * 0.0052;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0036, -0.15, 1.1);
+  }
+
+  private hidden(x: number, y: number, z: number): boolean {
+    for (const p of this.climb.course.pieces) {
+      if (p.look === 'tile' || p.look === 'crumble' || p.look === 'mover') continue;
+      if (Math.abs(x - p.x) < p.a + 0.25 && Math.abs(z - p.z) < p.c + 0.25 && Math.abs(y - p.y) < p.b + 0.2 && !(p.gate !== undefined && this.climb.open & (1 << p.gate))) return true;
+    }
+    return false;
+  }
+
+  private figure(i: number, f: Figure, dt: number): void {
+    const hero = this.heroes[i],
+      colour = parseInt(PLAYER_COLORS[i].slice(1), 16),
+      k = f.small ? 0.45 : 1,
+      mode = MODES[f.mode];
+    if (!hero) {
+      this.fx.add('ember', colour, f.x, f.y + 0.9, f.z, 0.3, 0.8, 0.3, this.t);
+      this.load('hero' + i, (h) => {
+        h.setAccent(PLAYER_COLORS[i]);
+        this.heroes[i] = h;
+      });
+      return;
+    }
+    const g = hero.group;
+    g.visible = true;
+    g.position.set(f.x, f.y, f.z);
+    g.rotation.order = 'YXZ';
+    const turn = Math.atan2(Math.sin(f.face - g.rotation.y), Math.cos(f.face - g.rotation.y));
+    g.rotation.y += turn * Math.min(1, dt * 16);
+    const ease = Math.min(1, dt * 14);
+    g.rotation.z += ((mode === 'wall' ? -0.5 * f.side : 0) - g.rotation.z) * ease;
+    g.rotation.x += ((mode === 'climb' ? -0.55 : mode === 'silk' ? 0.9 : mode === 'fallen' ? 1.2 : 0) - g.rotation.x) * ease;
+    g.scale.setScalar(THREE.MathUtils.damp(g.scale.x, k, 12, dt));
+    const hanging = mode === 'ledge' || mode === 'vine' || mode === 'silk',
+      running = mode === 'wall' || mode === 'climb';
+    hero.update(dt, running ? 7 : hanging ? 0 : f.speed, 0, f.side === 2 || hanging || mode === 'pull', hanging);
+  }
+  private load(id: string, done: (h: HumanCharacter) => void): void {
+    if (this.loading.has(id)) return;
+    this.loading.add(id);
+    void loadHumanAssets()
+      .then((assets) => {
+        if (!this.alive) return;
+        const h = new HumanCharacter(assets, 1.72);
+        this.scene.add(h.group);
+        done(h);
+      })
+      .catch(() => {});
+  }
+  /** Chāyā on her plate, or the twin across the mirror. */
+  private ghost(dt: number, me: Figure): void {
+    const c = this.climb,
+      at = c.shadow ?? c.mirrored();
+    if (this.twin) this.twin.group.visible = !!at;
+    if (!this.twin && (c.dim === 3 || c.course.mirrors.length))
+      return this.load('twin', (h) => {
+        h.group.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.material = this.veil;
+            o.castShadow = false;
+          }
+        });
+        this.twin = h;
+      });
+    if (!at || !this.twin) return;
+    const g = this.twin.group,
+      mirror = !c.shadow;
+    g.position.set(at.x, c.shadow ? c.shadow.y : me.y, at.z);
+    const axis = mirror ? c.course.mirrors.find((m) => (m.axis === 'x' ? 2 * m.at - me.x === at.x : 2 * m.at - me.z === at.z))?.axis : null;
+    g.rotation.y = axis === 'x' ? -me.face : axis === 'z' ? Math.PI - me.face : me.face;
+    this.twin.update(dt, mirror ? me.speed : 0);
+  }
+
+  private moving(p: Piece, i: number): void {
+    const c = this.climb,
+      b = this.fx,
+      s = c.sway(p),
+      x = p.x + (p.sway?.x ?? 0) * s,
+      z = p.z + (p.sway?.z ?? 0) * s,
+      top = p.y + p.b;
+    if (p.look === 'gate') {
+      const up = (this.gates[p.gate!] += ((c.open & (1 << p.gate!) ? 1 : 0) - this.gates[p.gate!]) * 0.035);
+      if (up > 0.97) return;
+      const y = p.y + up * p.b * 2;
+      b.add('block', 0x7a4a2a, p.x, y, p.z, p.a * 2, p.b * 2, p.c * 2);
+      for (let k = 0; k < 4; k++) b.add('dash', GOLD, p.x, y - p.b + 1 + k * 1.5, p.z, p.a * 2 + 0.06, 0.07, p.c * 2 + 0.06);
+      return;
+    }
+    if (p.look === 'mover') {
+      b.add('block', 0xc7a77c, x, p.y, z, p.a * 2, p.b * 2, p.c * 2);
+      b.add('dash', WATER, x, top + 0.005, z, p.a * 1.7, 0.02, p.c * 1.7);
+      b.add('block', 0xd9c49a, x, top + 0.01, z, p.a * 1.6, 0.04, p.c * 1.6);
+      return;
+    }
+    const on = c.solid(i);
+    if (p.look === 'crumble') {
+      const w = c.crumble[i],
+        drop = on ? 0 : Math.min(9, (w - 0.7) ** 2 * 11);
+      const jit = w && on ? Math.sin(this.t * 60 + i) * 0.03 : 0;
+      b.add('block', w ? 0x9a6248 : 0xa08a72, p.x + jit, p.y - drop, p.z - jit, p.a * 1.96, p.b * 2, p.c * 1.96, 0, w && !on ? w : 0);
+      return;
+    }
+    // Stones of the powers: lit when they hold you, glass when they do not.
+    const tone = p.layer !== undefined ? TONES[p.layer] : p.beat !== undefined ? [GOLD, WATER][p.beat] : GOLD;
+    const soon = p.beat !== undefined && on && !c.me.ring && c.beatLeft < 0.6 ? 0.5 + 0.5 * Math.sin(this.t * 34) : 1;
+    if (on) {
+      b.add('block', 0xd8cab0, x, p.y, z, p.a * 2, p.b * 2, p.c * 2);
+      if (soon > 0.4) {
+        b.add('dash', tone, x, top - 0.03, z, p.a * 2 + 0.08, 0.05, p.c * 2 + 0.08);
+        b.add('ring', tone, x, top + 0.02, z, Math.min(p.a, p.c) * 0.6);
+      }
+    } else {
+      b.add('glass', tone, x, p.y, z, p.a * 2, p.b * 2, p.c * 2);
+      b.add('ring', tone, x, top + 0.02, z, Math.min(p.a, p.c) * 0.6);
+    }
+  }
+
+  private furniture(): void {
+    const c = this.climb,
+      b = this.fx,
+      k = c.course,
+      r = c.me,
+      t = this.t;
+    const close = (p: { x: number; z: number }, d = 60) => Math.abs(p.x - r.x) < d && Math.abs(p.z - r.z) < d;
+    k.pieces.forEach((p, i) => {
+      if (p.look !== 'floor' && p.look !== 'wall' && close(p)) this.moving(p, i);
+    });
+    for (const s of c.stones) {
+      const p = s.piece,
+        w = Math.min(1, s.left);
+      b.add('block', 0xf0dca8, p.x, p.y, p.z, p.a * 2 * w, p.b * 2, p.c * 2 * w);
+      b.add('dash', GOLD, p.x, p.y + p.b - 0.03, p.z, p.a * 2.06 * w, 0.05, p.c * 2.06 * w);
+    }
+    k.hazards.forEach((h, i) => {
+      if (!close(h, 45)) return;
+      const s = c.hazard(i);
+      if (h.kind === 'axe') {
+        const along = h.a ? 0 : Math.PI / 2,
+          reach = (h.a || h.c) * s,
+          tilt = Math.asin(THREE.MathUtils.clamp(reach / 5.4, -1, 1));
+        const x = h.x + (h.a ? reach : 0),
+          z = h.z + (h.c ? reach : 0),
+          lift = 5.4 * (1 - Math.cos(tilt));
+        const lean = h.a ? tilt : -tilt;
+        b.add('block', 0x50463e, (x + h.x) / 2, h.y + 2.9 + lift / 2, (z + h.z) / 2, 0.07, 4.9, 0.07, along, lean);
+        b.add('axe', r.still ? 0x9fd6ff : 0xe6ebf2, x, h.y + lift, z, 1.05, 1.05, 1.05, along, lean);
+        b.add('block', 0x3c3029, h.x, h.y + 5.5, h.z, h.a ? 6.4 : 0.36, 0.36, h.c ? 6.4 : 0.36);
+      } else if (s > 0)
+        for (let u = 0; u < 5; u++)
+          for (let v = 0; v < 3; v++) {
+            const wide = h.a > h.c,
+              x = h.x + ((wide ? u / 4 : v / 2) * 2 - 1) * h.a * 0.85,
+              z = h.z + ((wide ? v / 2 : u / 4) * 2 - 1) * h.c * 0.85;
+            b.add('thorn', 0x8a2f35, x, h.y - 0.45 + s * 0.85, z, 0.12, 0.95, 0.12, u);
+          }
+      if (h.kind === 'thorns') b.add('dash', s > 0.1 ? 0xff4a3a : 0x7a3a30, h.x, h.y + 0.012, h.z, h.a * 2, 0.012, h.c * 2);
+    });
+    for (const v of k.vines) {
+      if (!close(v)) continue;
+      const held = r.mode === 'vine' && Math.hypot(v.x - r.tx, v.z - r.tz) < 0.1,
+        x = held ? r.x : v.x + Math.sin(t + v.z) * 0.08,
+        z = held ? r.z : v.z;
+      const len = 5.5;
+      b.add('drum', 0x6b4c30, (v.x + x) / 2, v.y + len / 2, (v.z + z) / 2, 0.06, len, 0.06, 0, (x - v.x) / -len, (z - v.z) / len);
+      b.add('ember', GOLD, v.x, v.y - (held ? 0 : 0.05), v.z, 0.12, 0.2, 0.12, t);
+    }
+    k.tirthas.forEach((s, i) => {
+      if (!close(s)) return;
+      const lit = i <= c.tirtha;
+      b.add('drum', 0xc9b48c, s.x, s.y + 0.09, s.z, 1.5, 0.18, 1.5);
+      b.add('drum', 0x6f6253, s.x, s.y + 0.13, s.z, 1.28, 0.16, 1.28);
+      b.add('ring', lit ? WATER : 0x47606b, s.x, s.y + 0.23, s.z, 1.24);
+      b.add('ring', lit ? 0xffffff : 0x47606b, s.x, s.y + 0.24, s.z, 0.35 + ((t * 0.5) % 0.8));
+      if (lit) for (let j = 0; j < 9; j++) b.add('ember', WATER, s.x + Math.cos(j * 2.4) * 1.05, s.y + 0.4 + ((t * 0.6 + j * 0.37) % 2.4), s.z + Math.sin(j * 2.4) * 1.05, 0.045, 0.1, 0.045);
+    });
+    k.drops.forEach((d, i) => {
+      if (!close(d) || c.taken & (1 << i)) return;
+      b.add('ember', 0xc9fff0, d.x, d.y + Math.sin(t * 2) * 0.1, d.z, 0.17, 0.3, 0.17, t);
+      b.add('ring', WATER, d.x, d.y - 0.7, d.z, 0.4);
+    });
+    const aimed = c.dim === 1 ? c.knot() : -1;
+    k.knots.forEach((n, i) => {
+      if (!close(n)) return;
+      const on = i === aimed,
+        size = on ? 0.4 + 0.05 * Math.sin(t * 8) : 0.24;
+      b.add('jewel', GOLD, n.x, n.y, n.z, size * 0.6, size, size * 0.6, t);
+      b.add('ring', on ? 0xffffff : GOLD, n.x, n.y, n.z, size * 1.9, 1, size * 1.9, 0, Math.PI / 2, 0);
+      b.add('ring', on ? 0xffffff : GOLD, n.x, n.y, n.z, size * 1.9, 1, size * 1.9, Math.PI / 2, Math.PI / 2, 0);
+    });
+    if (r.mode === 'silk') {
+      const dx = r.tx - r.x,
+        dy = r.ty + 1.2 - r.y - 1.6,
+        dz = r.tz - r.z,
+        far = Math.hypot(dx, dy, dz);
+      b.add('dash', 0xfff0c0, r.x + dx / 2, r.y + 1.6 + dy / 2, r.z + dz / 2, 0.03, 0.03, far, Math.atan2(dx, dz), 0, -Math.asin(dy / Math.max(0.01, far)));
+    }
+    for (const pair of k.folds)
+      for (const s of pair) {
+        if (!close(s)) continue;
+        for (let j = 0; j < 3; j++) b.add('ring', j % 2 ? 0xffffff : WATER, s.x, s.y + 0.03 + 0.01 * j, s.z, 1.3 - 0.36 * ((t * 0.7 + j) % 3));
+        b.add('ember', WATER, s.x, s.y + 1.9 + 0.1 * Math.sin(t * 2), s.z, 0.14, 0.34, 0.14, t);
+      }
+    let j = 0;
+    k.gates.forEach((g, gi) =>
+      g.plates.forEach((p, pi) => {
+        const lit = c.lit[j++] > 0 || !!(c.open & (1 << gi)),
+          wanted = pi < c.needed || lit;
+        if (!close(p) || (c.team < 3 && pi === 2 && !lit && !wanted)) return;
+        b.add('drum', 0xb08c54, p.x, p.y + 0.03, p.z, 0.95, 0.06, 0.95);
+        for (let q = 0; q < 8; q++) b.add('jewel', lit ? 0xffa0c4 : 0x8a5a6e, p.x + Math.cos((q * Math.PI) / 4) * 0.78, p.y + 0.08, p.z + Math.sin((q * Math.PI) / 4) * 0.78, 0.3, 0.05, 0.13, (-q * Math.PI) / 4);
+        b.add('ring', lit ? 0xffd0e4 : 0xb9718f, p.x, p.y + 0.09, p.z, 0.5);
+        if (lit && !(c.open & (1 << gi))) b.add('ember', 0xffa0c4, p.x, p.y + 2.3, p.z, 0.12, 0.3, 0.12, t * 2);
+      })
+    );
+    const e = k.exit;
+    if (close(e, 90)) {
+      b.add('ring', 0xffffff, e.x, e.y + 0.03, e.z, 2.6);
+      for (let q = 0; q < 26; q++) b.add('ember', q % 2 ? GOLD : 0xffffff, e.x + Math.cos(q * 2.4 + t) * 2.3, e.y + ((q * 0.31 + t * 1.2) % 6), e.z + Math.sin(q * 2.4 + t) * 2.3, 0.05, 0.16, 0.05);
+    }
+    if (c.dim === 0) {
+      // The drum, seen: a ring that closes on you as the beat turns.
+      const u = 1 - c.beatLeft / BEAT;
+      b.add('ring', [GOLD, WATER][c.beat], r.x, r.y + 0.05, r.z, 1.7 - 1.1 * u);
+    }
+  }
+
+  /** Motes that walk ahead of you to show the way. */
+  private guide(show: number): void {
+    if (show <= 0) return;
+    const c = this.climb,
+      way = c.course.route.slice(c.step, c.step + 6);
+    for (let i = 0; i + 1 < way.length; i++) {
+      const [p, q] = [way[i], way[i + 1]],
+        hop = ['jump', 'run', 'climb', 'kick', 'vine', 'air', 'power', 'forge'].includes(p.act) ? 1.3 : 0.1;
+      for (let j = 0; j < 9; j++) {
+        const u = (j / 9 + this.t * 0.35) % 1;
+        this.fx.add('ember', 0xd8b4ff, p.x + (q.x - p.x) * u, p.y + 0.7 + (q.y - p.y) * u + Math.sin(u * Math.PI) * hop, p.z + (q.z - p.z) * u, 0.055, 0.12, 0.055);
+      }
+    }
+  }
+
+  draw(renderer: THREE.WebGLRenderer, dt: number, slot: number, figures: (Figure | null)[], show: number, calm: boolean): void {
+    this.t += dt;
+    const c = this.climb,
+      r = c.me,
+      me = figures[slot]!;
+    this.world.update(renderer, this.t);
+    this.world.group.position.set(r.x, this.low, r.z);
+    this.fx.begin();
+    this.heroes.forEach((h) => h && (h.group.visible = false));
+    figures.forEach((f, i) => f && this.figure(i, f, dt));
+    this.ghost(dt, me);
+    this.furniture();
+    this.guide(show);
+    this.fx.commit();
+
+    // Behind the shoulder, swinging round to face the way ahead unless you are looking about.
+    if (!this.free) {
+      const turn = this.heading() - this.yaw;
+      this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-3.2 * dt));
+      this.pitch += (0.27 - this.pitch) * (1 - Math.exp(-1.5 * dt));
+    }
+    const wall = r.mode === 'wall' ? 1 : 0,
+      back = r.mode === 'fallen' ? 7 : 5.1 + wall * 0.8;
+    const sx = Math.sin(this.yaw) * Math.cos(this.pitch),
+      sy = Math.sin(this.pitch),
+      sz = Math.cos(this.yaw) * Math.cos(this.pitch);
+    const hx = r.x + r.nx * wall * 0.9,
+      hy = r.y + (r.small ? 0.8 : 1.55),
+      hz = r.z + r.nz * wall * 0.9;
+    let fit = 1;
+    for (let i = 2; i <= 12; i++) {
+      const d = (back * i) / 12;
+      if (this.hidden(hx + sx * d, hy + sy * d, hz + sz * d)) {
+        fit = Math.max(0.24, (i - 1) / 12);
+        break;
+      }
+    }
+    this.near = fit < this.near ? THREE.MathUtils.damp(this.near, fit, 18, dt) : THREE.MathUtils.damp(this.near, fit, 3, dt);
+    const d = back * this.near;
+    this.want.set(hx + sx * d, hy + sy * d, hz + sz * d);
+    const k = 1 - Math.exp(-(calm ? 30 : 13) * dt);
+    if (this.cam.position.distanceToSquared(this.want) > 260) this.cam.position.copy(this.want);
+    else this.cam.position.lerp(this.want, k);
+    this.want.set(hx, hy, hz);
+    if (this.aim.distanceToSquared(this.want) > 260) this.aim.copy(this.want);
+    else this.aim.lerp(this.want, k);
+    const jolt = calm ? 0 : this.shake * 0.12;
+    this.shake *= Math.exp(-8 * dt);
+    this.cam.aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
+    this.cam.fov = 56 + (calm ? 0 : wall * 5 + (r.mode === 'silk' ? 12 : 0));
+    this.cam.updateProjectionMatrix();
+    this.cam.lookAt(this.aim.x + (Math.random() - 0.5) * jolt, this.aim.y + (Math.random() - 0.5) * jolt, this.aim.z);
+    this.key.target.position.set(r.x, r.y, r.z);
+    this.key.position.copy(this.key.target.position).addScaledVector(this.world.sun, 40);
+    this.post ??= new ArenaPost(renderer, this.scene, this.cam);
+    this.post.punch = Math.max(this.post.punch, this.punch);
+    this.post.warp = Math.max(this.post.warp, this.warp, c.rewinding ? 0.5 : 0);
+    this.punch = this.warp = 0;
+    this.post.render(dt, calm);
+  }
+
+  dispose(): void {
+    this.alive = false;
+    this.post?.dispose();
+    this.stone.dispose();
+    this.fx.dispose();
+    for (const h of this.heroes) h?.dispose();
+    this.twin?.dispose();
+    this.veil.dispose();
+    this.world.dispose();
+    this.key.shadow.dispose();
+    this.scene.clear();
+  }
+}

@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import { ShadowDouble } from './ShadowDouble';
 import { Crossing, randomStream } from '../core/roads/Crossing';
 import { ROADS, TONES } from '../core/roads/Atlas';
-import { Temple, RADIUS } from '../core/roads/Temple';
-import { Duel, DUEL_HP, RACKS, SWAP_TIME, WEAPONS, rackAt } from '../core/roads/Duel';
+import { POISE, SHRINES, Temple, RADIUS, perilous } from '../core/roads/Temple';
+import { POSTURE, type Blade, type Poise } from '../core/roads/Blade';
+import { BOONS } from '../core/roads/Style';
+import { Duel, RACKS, SWAP_TIME, WEAPONS, rackAt } from '../core/roads/Duel';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
-import { ARROW, BEAD, BEAM, Expedition, LANTERN, RING, RING_R, SEAL_R, SHARD, STAKE, VISITOR_R } from '../core/expedition/Expedition';
+import { ARROW, BEAD, BEAM, FOE_POISE, Expedition, LANTERN, RING, RING_R, SEAL_R, SHARD, STAKE, VISITOR_R } from '../core/expedition/Expedition';
 import { ArenaPost } from '../render/ArenaPost';
 import { buildFoe, type FoeRig } from '../entities/FoeModels';
+import { buildWarrior } from '../entities/Warrior';
+import type { HumanAssets } from '../entities/HumanCharacter';
+import { ArenaWorld, stoneSkin } from '../render/ArenaWorld';
 
 const TAU = Math.PI * 2;
 const GOLD = 0xf6bc57,
@@ -37,32 +42,59 @@ interface Wave {
   max: number;
   c: number;
 }
+interface Body {
+  key: string;
+  x: number;
+  z: number;
+  yaw: number;
+  k: number;
+}
+/** Armour colours: guard, archer, king, lancer, then the three champions. */
+const ARMOUR = [0x6e1f22, 0x4a2a66, 0x2a1a2e, 0x1f4a52, 0x8a2440, 0x2d6a8a, 0x6a3a9a];
 const colours = [0x93b2a9, 0x9bb8ae, 0x96b2a6, 0x8da8a4];
 const shapes = () => ({
   block: new THREE.BoxGeometry(),
   drum: new THREE.CylinderGeometry(1, 1, 1, 48),
   crown: new THREE.CylinderGeometry(0.42, 1, 1, 8),
   leaf: new THREE.DodecahedronGeometry(1),
+  spray: new THREE.PlaneGeometry(1, 1.5, 1, 1).rotateZ(0.78),
   jewel: new THREE.OctahedronGeometry(1),
-  ring: new THREE.RingGeometry(0.937, 1, 48).rotateX(-Math.PI / 2),
+  ring: new THREE.RingGeometry(0.962, 1, 72).rotateX(-Math.PI / 2),
   dash: new THREE.BoxGeometry(),
   disc: new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2),
   ember: new THREE.OctahedronGeometry(1),
   blade: new THREE.RingGeometry(0.87, 1, 48, 1, 0, Math.PI * 1.57).rotateX(-Math.PI / 2),
+  glass: new THREE.BoxGeometry(),
+  thorn: new THREE.ConeGeometry(1, 1, 6),
+  axe: new THREE.ExtrudeGeometry(axeHead(), { depth: 0.09, bevelSize: 0.025, bevelThickness: 0.03, bevelSegments: 1 }).translate(0, 0, -0.045),
 });
+/** Paraśurāma's axe, hung by its haft: one broad edge below, flared like a crescent. */
+function axeHead(): THREE.Shape {
+  const s = new THREE.Shape();
+  s.moveTo(-0.12, 0.55);
+  s.lineTo(0.12, 0.55);
+  s.quadraticCurveTo(0.2, 0.1, 0.72, 0);
+  s.quadraticCurveTo(0, -0.95, -0.72, 0);
+  s.quadraticCurveTo(-0.2, 0.1, -0.12, 0.55);
+  return s;
+}
 type Shape = keyof ReturnType<typeof shapes>;
 
 /** Reuse per-shape instance buffers across frames. The stonework goes in a
  * separate, static batch so a moving lamp never reuploads the whole coast. */
-class Batch {
+export class Batch {
   private meshes = new Map<Shape, THREE.InstancedMesh>();
   private lit = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+  private canopy = new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide });
   private bright = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
+  private sheer = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.16, depthWrite: false, toneMapped: false });
   private shade = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.38, depthWrite: false });
   private parts = shapes();
   private tmp = new THREE.Object3D();
   private colour = new THREE.Color();
-  constructor(private scene: THREE.Scene) {}
+  constructor(private scene: THREE.Scene) {
+    stoneSkin(this.lit);
+  }
 
   begin(): void {
     for (const mesh of this.meshes.values()) mesh.count = 0;
@@ -72,10 +104,10 @@ class Batch {
     let mesh = this.meshes.get(key);
     if (!mesh) {
       const material =
-        key === 'disc' ? this.shade : ['ring', 'dash', 'ember', 'blade'].includes(key) ? this.bright : this.lit;
-      mesh = new THREE.InstancedMesh(this.parts[key], material, key === 'block' ? 4096 : 2048);
+        key === 'spray' ? this.canopy : key === 'glass' ? this.sheer : key === 'disc' ? this.shade : ['ring', 'dash', 'ember', 'blade'].includes(key) ? this.bright : this.lit;
+      mesh = new THREE.InstancedMesh(this.parts[key], material, key === 'spray' ? 65536 : key === 'block' ? 4096 : 2048);
       mesh.frustumCulled = false;
-      mesh.receiveShadow = material === this.lit;
+      mesh.receiveShadow = mesh.castShadow = material === this.lit || material === this.canopy;
       mesh.count = 0;
       this.scene.add(mesh);
       this.meshes.set(key, mesh);
@@ -106,54 +138,31 @@ class Batch {
     for (const m of this.meshes.values()) m.dispose();
     for (const g of Object.values(this.parts)) g.dispose();
     this.lit.dispose();
+    this.canopy.dispose();
     this.bright.dispose();
     this.shade.dispose();
+    this.sheer.dispose();
   }
-}
-
-function sea(tint: number): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
-  const material = new THREE.ShaderMaterial({
-    uniforms: { tide: { value: 0 }, tint: { value: new THREE.Color(tint) } },
-    vertexShader: `
-      varying vec2 p;
-      void main(){ p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }
-    `,
-    fragmentShader: `
-      varying vec2 p;
-      uniform float tide;
-      uniform vec3 tint;
-      void main(){
-        vec2 q=p*vec2(.7,2.3);
-        float wave=sin(q.x*.6+tide+cos(q.y*.7))+sin(q.y+sin(q.x*.37+tide*.4));
-        float w=sin(q.y*4.+wave+tide+cos(q.x*1.35))+sin(q.x*1.3+tide*.4+wave);
-        vec3 col=tint*(.8+.19*wave+.065*w);
-        col+=smoothstep(1.73,2.,w)*vec3(.09,.16,.19)*(.5+.5*sin(p.y*8.));
-        gl_FragColor=vec4(col,1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), material);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = -0.72;
-  return mesh;
 }
 
 export class Archipelago {
   readonly scene = new THREE.Scene();
-  readonly flat = new THREE.OrthographicCamera(-12, 12, 10, -10, 0.1, 150);
   /** The 2.5D camera: true perspective from a fixed tilt, so the arena has depth while play stays on the floor. */
-  readonly deepCam = new THREE.PerspectiveCamera(36, 1, 0.5, 260);
-  /** Use the perspective 2.5D camera (expeditions) instead of the flat overhead one. */
-  deep = false;
+  readonly deepCam = new THREE.PerspectiveCamera(42, 1, 0.3, 420);
   /** 0–1: a cinematic swoop. At 1 the camera sits low and swung round; it settles into play as this falls. */
   cine = 0;
+  /** How far the camera has risen after a leap. */
+  private soar = 0;
   get camera(): THREE.Camera {
-    return this.deep ? this.deepCam : this.flat;
+    return this.deepCam;
   }
   private stone = new Batch(this.scene);
   private fx = new Batch(this.scene);
-  private water: ReturnType<typeof sea>;
+  private world?: ArenaWorld;
+  private assets?: HumanAssets;
+  /** Where each warrior stood last frame, so a felled one can fall there. */
+  private shown: Body[] = [];
+  private fallen: (Body & { down: number })[] = [];
   private heroes: (HumanCharacter | undefined)[] = [];
   private shadows: (ShadowDouble | undefined)[] = [];
   private alive = true;
@@ -168,6 +177,8 @@ export class Archipelago {
   private zoom = 0;
   private current: Crossing | null;
   private key = new THREE.DirectionalLight(0xffe6bb, 2.75);
+  /** A shove of the lens along a blow; springs back on its own. */
+  private kick = new THREE.Vector2();
   /** Camera shake strength, decays on its own. */
   shake = 0;
   private post?: ArenaPost;
@@ -175,14 +186,17 @@ export class Archipelago {
   private rigs = new Map<string, FoeRig[]>();
   private used = new Map<string, number>();
   private pose = { charge: 0, hit: 0, t: 0, speed: 0, seed: 0 };
-  private rig(key: string): FoeRig {
+  /** `w0`–`w6` are armoured warriors; until the human rig has loaded, simpler shapes stand in. */
+  private rig(want: string): FoeRig {
+    const n = Number(want[1]),
+      key = want[0] !== 'w' || this.assets ? want : ['k0', 'k1', 'c2', 'k2', 'c0', 'c1', 'c2'][n];
     const list = this.rigs.get(key) ?? [];
     this.rigs.set(key, list);
     const i = this.used.get(key) ?? 0;
     this.used.set(key, i + 1);
     if (!list[i]) {
-      list[i] = buildFoe(key);
-      list[i].group.traverse((o) => (o.castShadow = o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)));
+      list[i] = key[0] === 'w' ? buildWarrior(this.assets!, n > 3 ? 2 : n, ARMOUR[n]) : buildFoe(key);
+      if (key[0] !== 'w') list[i].group.traverse((o) => (o.castShadow = o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)));
       this.scene.add(list[i].group);
     }
     list[i].group.visible = true;
@@ -200,21 +214,8 @@ export class Archipelago {
   /** Open the court out into a wider terrace, for an expedition's later acts. */
   widen(radius: number): void {
     if (radius <= RADIUS) return;
-    const b = this.stone;
-    b.add('drum', 0x2b4257, 0, -1.2, 0, radius + 1.3, 1.7, radius + 1.3);
-    b.add('drum', 0x7d4a35, 0, -0.42, 0, radius + 0.4, 0.3, radius + 0.4);
-    b.add('drum', 0x41596a, 0, -0.3, 0, radius, 0.2, radius);
-    for (const r of [radius - 0.3, radius]) b.add('ring', r === radius ? GOLD : 0x28424e, 0, -0.19, 0, r, 1, r);
-    const posts = Math.round(radius * 3);
-    for (let i = 0; i < posts; i++) {
-      const a = (TAU * i) / posts,
-        x = Math.sin(a) * (radius + 0.5),
-        z = Math.cos(a) * (radius + 0.5);
-      b.add('drum', 0x384150, x, 0.1, z, 0.35, 0.9, 0.35);
-      b.add('crown', GOLD, x, 0.62, z, 0.36, 0.3, 0.36);
-      if (i % 3 === 0) this.tree(x * 1.12, z * 1.12, 1 + 0.25 * Math.sin(i));
-    }
-    b.commit();
+    this.world?.dispose();
+    this.court(radius);
   }
 
   constructor(
@@ -223,25 +224,27 @@ export class Archipelago {
     map: Crossing | null
   ) {
     this.current = map;
-    this.water = sea(ROADS[dim].sea);
-    this.scene.add(this.water, new THREE.HemisphereLight(0xeafaff, 0xa99199, 1.72), this.key, this.key.target);
+    this.scene.add(this.key, this.key.target);
     this.key.castShadow = true;
-    this.key.shadow.mapSize.set(1024, 1024);
+    this.key.shadow.mapSize.setScalar(2048);
     Object.assign(this.key.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 0.5, far: 65 });
     this.key.shadow.camera.updateProjectionMatrix();
     this.key.shadow.bias = -0.0003;
     this.key.shadow.normalBias = 0.023;
     if (map) {
+      this.world = new ArenaWorld(this.scene, this.key, dim, leg, Math.max(map.width, map.height) + 4, ROADS[dim].foliage, false);
       this.coast(map);
       this.last = map.state.at;
       this.cx = this.x = this.px(this.last);
       this.cz = this.z = this.pz(this.last);
-    } else this.court();
+    } else this.court(RADIUS);
     this.stone.commit();
     void loadHumanAssets()
       .then((assets) => {
         if (!this.alive) return;
+        this.assets = assets;
         this.heroes[0] = new HumanCharacter(assets, map ? 1.68 : 2.12);
+        if (!map) this.heroes[0].arm();
         this.scene.add(this.heroes[0].group);
       })
       .catch(() => {
@@ -256,6 +259,7 @@ export class Archipelago {
     return 2 * Math.floor(p / this.current!.width) - this.current!.height + 1;
   }
 
+  private leafTone = new THREE.Color();
   private tree(x: number, z: number, k: number): void {
     const b = this.stone;
     b.add('leaf', 0x374b51, x, -0.62, z, 1.12 * k, 0.85 * k, 1.1 * k);
@@ -263,18 +267,15 @@ export class Archipelago {
     for (let i = 0; i < 5; i++) {
       const a = (TAU * i) / 5;
       const c = i === 1 ? 0xffb65c : ROADS[this.dim].foliage;
-      b.add(
-        'leaf',
-        c,
-        x + Math.cos(a) * 0.55 * k,
-        (1.58 + 0.34 * Math.cos(a)) * k,
-        z + Math.sin(a) * 0.53 * k,
-        0.81 * k,
-        0.76 * k,
-        0.8 * k,
-        i
-      );
-      b.add('leaf', 0xffdf94, x + Math.cos(a) * 0.95 * k, 1.93 * k, z + Math.sin(a) * 0.95 * k, 0.12 * k);
+      for (let j = 0; j < 90; j++) {
+        const t = j * 2.39996 + i,
+          u = 1 - (2 * j + 1) / 90,
+          s = Math.sqrt(1 - u * u) * (0.55 + 0.45 * ((j * 7) % 5) / 4),
+          f = (0.1 + 0.035 * ((j * 3) % 4)) * k;
+        b.add('spray', this.leafTone.setHex(c).multiplyScalar(0.55 + 0.3 * (u + 1) * 0.5 + 0.09 * (j % 5)).getHex(),
+          x + (Math.cos(a) * 0.55 + Math.cos(t) * s * 0.85) * k, (1.62 + 0.34 * Math.cos(a) + u * 0.62) * k, z + (Math.sin(a) * 0.53 + Math.sin(t) * s * 0.85) * k,
+          f, f, f, t, j, j * 1.7);
+      }
     }
   }
 
@@ -337,39 +338,8 @@ export class Archipelago {
     }
   }
 
-  private court(): void {
-    const b = this.stone;
-    b.add('drum', 0x314962, 0, -1.05, 0, 10.3, 1.63, 10.3);
-    b.add('drum', 0x965337, 0, -0.27, 0, 10, 0.29, 10);
-    b.add('drum', 0x496271, 0, -0.08, 0, 9.76, 0.16, 9.76);
-    for (const r of [1.25, 1.5, 4.9, 5, 8.64, 9.05, 9.36]) {
-      b.add('ring', r === 9.05 ? GOLD : 0x28424e, 0, 0.008, 0, r, 1, r);
-    }
-    for (let i = 0; i < 32; i++) {
-      const a = (TAU * i) / 32,
-        x = Math.sin(a),
-        z = Math.cos(a);
-      b.add('block', 0xa69361, x * 7, 0.01, z * 7, 0.035, 0.012, 3.8, a);
-      b.add('block', 0xddac59, x * 8.34, 0.015, z * 8.34, 0.29, 0.022, 0.29, a + 0.785);
-      if (i % 2 === 0) {
-        b.add('leaf', 0x3e535f, x * 3, 0.012, z * 3, 0.66, 0.052, 1.87, a);
-        b.add('jewel', 0x96714b, x * 3.4, 0.06, z * 3.4, 0.12, 0.022, 0.79, a);
-        if (i % 4) {
-          b.add('drum', 0x384150, x * 9.8, 0.37, z * 9.8, 0.49, 1.13, 0.49);
-          b.add('crown', GOLD, x * 9.8, 1.13, z * 9.8, 0.47, 0.45, 0.47);
-          b.add('ember', 0xffce65, x * 9.8, 1.6, z * 9.8, 0.22, 0.56, 0.22);
-        }
-      }
-      if (i % 4 === 1 || i % 4 === 0) this.tree(x * 13, z * 14.7, 1.2 + 0.31 * Math.sin(i));
-      if (i % 4 === 2) {
-        b.add('crown', 0x2c4858, x * 15, 0, z * 15, 1.6, 3, 1.6);
-        for (let j = 0; j < 4; j++) {
-          b.add('crown', j % 2 ? 0x935638 : INK, x * 15, 1.6 + j * 0.73, z * 15, 2 - j * 0.32, 0.95, 2 - j * 0.32);
-          b.add('crown', GOLD, x * 15, 1.3 + j * 0.73, z * 15, 2.04 - j * 0.32, 0.17, 2.04 - j * 0.32);
-        }
-      }
-    }
-    this.arch(0, -9.3, 1.8);
+  private court(radius: number): void {
+    this.world = new ArenaWorld(this.scene, this.key, this.dim, this.leg, radius, ROADS[this.dim].foliage);
   }
 
   private lamp(x: number, z: number, colour: number, k = 1): void {
@@ -428,6 +398,7 @@ export class Archipelago {
           .then((assets) => {
             if (!this.alive) return;
             const other = new HumanCharacter(assets, this.current ? 1.68 : 2.12);
+            if (!this.current) other.arm();
             other.setAccent('#' + colour.toString(16).padStart(6, '0'));
             this.heroes[slot] = other;
             this.scene.add(other.group);
@@ -522,8 +493,10 @@ export class Archipelago {
     this.cz = THREE.MathUtils.damp(this.cz, overview ? 0 : this.z, 8, dt);
   }
 
-  private fight(dt: number, arena: Temple): void {
+  private fight(dt: number, arena: Temple, slot: number): void {
     const b = this.fx;
+    this.react(arena, slot);
+    this.shown.length = 0;
     if (arena.leg === 1) this.lamp(0, 0, GOLD, 1.5);
     arena.fighters.forEach((p, i) => {
       if (!p) return;
@@ -535,23 +508,27 @@ export class Archipelago {
         z = p.z;
       const hero = this.heroes[i];
       const speed = hero ? Math.min(6, Math.hypot(x - hero.group.position.x, z - hero.group.position.z) / dt) : 0;
-      this.traveller(i, x, z, p.face, speed, dt, p.swing > 0 ? 1 : 0, p.sprint ? 0.3 : 0);
+      this.traveller(i, x, z, p.face, speed, dt, p.cooldown > 9.5 ? 1 : 0, p.y || (p.sprint ? 0.3 : 0));
+      hero?.duel(p.swing, !!p.guard, p.combo === 0, true);
+      if (p.focus) {
+        // A riposte is waiting: the next strike lands double.
+        b.add('ring', 0xffffff, x, 0.13, z, 0.8 + p.focus * 0.5, 1, 0.8 + p.focus * 0.5);
+        for (let j = 0; j < 3; j++) b.add('jewel', SKY, x + Math.sin(this.t * 6 + j * 2.1), 1.2, z + Math.cos(this.t * 6 + j * 2.1), 0.09, 0.22, 0.09);
+      }
       if (p.flash || p.ward) {
         b.add('ring', p.ward ? GOLD : SKY, x, 0.4, z, 1.04, 1, 1.04, this.t, 0.34);
         b.add('ring', SKY, x, 1.12, z, 1.09, 1, 1.09, -this.t, -0.37);
       }
+      this.stance(p, x, z, p.face);
       if (p.decoy) this.lamp(p.lureX, p.lureZ, SKY);
       // An independent silhouette across the plane of the temple.
       b.add('disc', 0x170c32, -x, 0.09, -z, 0.74, 1, 0.74);
       b.add('ring', 0x96baff, -x, 0.12, -z, 0.77, 1, 0.77);
       if (Math.hypot(x, z) > 0.3) this.double(i, 0, 0);
       if (p.swing > 0.1) {
+        // The reflection strikes too: only its mark is drawn here.
         const r = p.combo === 0 ? 3.3 : 2.65;
-        for (const dir of [1, -1]) {
-          const c = dir === 1 ? 0xffed9c : 0x8ddaff;
-          b.add('blade', c, dir * x, 0.76, dir * z, r, 1, r, p.face + dir * p.swing * 11, 0.19);
-          b.add('ring', c, dir * x, 0.14, dir * z, r, 1, r);
-        }
+        b.add('ring', 0x8ddaff, -x, 0.14, -z, r, 1, r);
       }
       if (p.cooldown > 9) {
         const r = 10 * (10 - p.cooldown);
@@ -559,68 +536,53 @@ export class Archipelago {
         b.add('ring', GOLD, -x, 0.2, -z, r * 0.7, 1, r * 0.7);
       }
     });
+    if (arena.draft)
+      SHRINES.forEach((s, i) => {
+        const c = BOONS[arena.offers[i]]?.colour ?? GOLD,
+          up = 1.5 + 0.12 * Math.sin(this.t * 2 + i);
+        b.add('disc', 0x170c32, s.x, 0.09, s.z, 1.2, 1, 1.2);
+        b.add('ring', c, s.x, 0.12, s.z, 1.4, 1, 1.4, this.t * 0.6);
+        b.add('jewel', c, s.x, up, s.z, 0.34, 0.6, 0.34, this.t * 1.4);
+        b.add('ring', c, s.x, up, s.z, 0.62, 1, 0.62, -this.t, 0.4);
+        b.add('dash', c, s.x, 4.5, s.z, 0.05, 9, 0.05);
+      });
+    if (arena.turning) {
+      const r = 10 - ((this.t * 14) % 10);
+      b.add('ring', 0xc59bff, 0, 0.3, 0, r, 1, r);
+      this.warp = Math.max(this.warp, 0.5);
+    }
     for (const e of arena.enemies) {
       const x = e.x,
         z = e.z,
         boss = e.kind === 2,
         archer = e.kind === 1;
       const k = boss ? 1.64 : archer ? 0.84 : 1;
-      const y = k * (1.28 + 0.12 * Math.sin(this.t * 3 + x));
       const glow = e.bound ? SKY : e.kind === 3 ? GOLD : archer ? 0xff76ce : 0xff6347;
-      const cloth = e.hit ? 0xffc16d : archer ? 0x672460 : 0x771d34;
-      b.add('disc', 0x120719, x, 0.08, z, k * 0.72, 1, k * 0.65);
-      b.add('crown', cloth, x, y * 0.65, z, 0.64 * k, 1.26 * k, 0.57 * k, this.t * 0.32);
-      b.add('leaf', e.hit ? 0xffffff : 0x301d36, x, y + 0.4 * k, z, 0.54 * k, 0.6 * k, 0.48 * k);
-      b.add('ring', glow, x, y - 0.1 * k, z, 0.58 * k, 1, 0.58 * k);
-      for (const d of [-1, 1]) {
-        b.add(
-          'crown',
-          boss ? GOLD : cloth,
-          x + d * 0.41 * k,
-          y + 0.89 * k,
-          z,
-          0.18 * k,
-          0.76 * k,
-          0.16 * k,
-          0,
-          -d * 0.52
-        );
-        b.add(
-          'ember',
-          glow,
-          x + d * 0.195 * k,
-          y + 0.46 * k,
-          z + 0.429 * k,
-          0.172 * k,
-          0.083 * k,
-          0.123 * k,
-          0,
-          d * 0.3
-        );
-        b.add('jewel', 0x302437, x + d * 0.69 * k, y - 0.14 * k, z, 0.24 * k, 0.41 * k, 0.31 * k);
-      }
-      if (boss) {
-        b.add('ring', GOLD, x, y + 0.48 * k, z - 0.4 * k, 1.1 * k, 1, 1.1 * k, 0, 0, 1.24);
-        b.add('jewel', GOLD, x, y + 1.08 * k, z, 0.19 * k, 0.55 * k, 0.19 * k);
-      }
-      if (e.kind === 3) {
-        b.add('block', GOLD, x + 0.72, y, z, 0.086, 2.52, 0.086, 0, -0.18);
-        b.add('jewel', GOLD, x + 0.96, y + 1.27, z, 0.19, 0.47, 0.19, 0, -0.18);
-      }
-      if (archer) b.add('blade', glow, x + 0.7, y, z, 0.74, 1, 0.52, 0, 0, 1.36);
+      // The model breathes, leans into its wind-up and recoils by itself; it faces its mark.
+      const duel = arena.standoff === 3 ? 1 : arena.standoff === 2 && Math.abs(arena.standT - 0.7) < 0.12 ? 0.35 : 0; // a feint
+      const charge = duel || (e.wind > 0 ? Math.max(0, 1 - e.wind / 1.1) : 0);
+      const mark = e.wind > 0 ? { x: e.aimX, z: e.aimZ } : (arena.fighters[slot] ?? { x: 0, z: 0 });
+      if (charge || e.bound) b.add('ring', glow, x, 0.09, z, 0.75 * k * (1 + charge * 0.6), 1, 0.75 * k * (1 + charge * 0.6), this.t * 2);
+      const model = this.stand('w' + e.kind, x, z, Math.atan2(mark.x - x, mark.z - z), boss ? 1.5 : 1);
+      // Knocked off its feet: it hangs on its back.
+      model.group.position.y += e.y;
+      model.group.rotation.set(e.y ? -Math.min(1.15, e.y * 0.9) : 0, model.group.rotation.y, 0, 'YXZ');
+      if (e.y) b.add('disc', 0x060f19, x, 0.083, z, 0.7, 1, 0.6);
+      Object.assign(this.pose, { charge, hit: e.hit, t: this.t, speed: e.wind > 0 || e.bound ? 0 : 2, seed: arena.enemies.indexOf(e) * 1.7, broken: e.broken, down: 0 });
+      model.update(this.pose);
       const v = e.health / e.max;
-      b.add('dash', 0x321722, x, 2.54 * k, z, 1.62 * k, 0.15, 0.08);
-      b.add('dash', glow, x - (1 - v) * 0.8 * k, 2.56 * k, z + 0.05, 1.6 * k * v, 0.13, 0.08);
+      const top = (boss ? 4 : 2.6) + e.y;
+      if (v < 1 || boss) this.bar(x, top, z, boss ? 2.4 : 1.2, v, glow);
+      this.poise(e, POISE[e.kind], x, top, z, boss ? 2.4 : 1.2);
       if (e.wind > 0) {
+        const hero = arena.fighters[slot];
+        if (hero) this.threat(x, z, hero.x, hero.z);
         const r = boss ? 3.45 : archer ? 0.8 : 1.9;
-        const c = e.wind < 0.3 ? 0xffbb54 : FIRE;
+        const c = perilous(e) ? 0xff1f2e : e.wind < 0.3 ? 0xffbb54 : FIRE;
+        if (perilous(e)) b.add('ring', c, x, 0.2, z, 1.2 * k + e.wind, 1, 1.2 * k + e.wind);
         b.add('disc', FIRE, e.aimX, 0.155, e.aimZ, r, 1, r);
         b.add('ring', c, e.aimX, 0.18, e.aimZ, r, 1, r);
         b.add('ring', c, e.aimX, 0.19, e.aimZ, r * e.wind, 1, r * e.wind);
-        if (e.kind === 3) {
-          b.add('block', GOLD, x + 0.72, y, z, 0.086, 2.52, 0.086, 0, -0.18);
-          b.add('jewel', GOLD, x + 0.96, y + 1.27, z, 0.19, 0.47, 0.19, 0, -0.18);
-        }
         if (archer)
           b.add(
             'dash',
@@ -636,10 +598,79 @@ export class Archipelago {
       }
     }
     for (const p of arena.shots) {
-      b.add('ember', 0xff6d43, p.x, 0.62, p.z, 0.31, 0.26, 0.48, Math.atan2(p.dx, p.dz));
+      b.add('ember', p.friendly ? SKY : 0xff6d43, p.x, 0.62, p.z, 0.31, 0.26, 0.48, Math.atan2(p.dx, p.dz));
       b.add('ember', 0xfff9cc, p.x, 0.76, p.z, 0.19);
       b.add('disc', FIRE, p.x, 0.07, p.z, 0.49, 1, 0.49);
     }
+  }
+
+  /** A raised guard, and the posture it has left: the bar grows from its middle as it wears away. */
+  private stance(p: Blade, x: number, z: number, face: number, k = 1): void {
+    const b = this.fx;
+    if (p.guard) {
+      const c = p.parry ? 0xffffff : 0x9fe8ff;
+      if (p.parry) b.add('jewel', c, x + Math.sin(face) * 0.7, 1.45 * k, z + Math.cos(face) * 0.7, 0.05, 0.34 * k, 0.05);
+      b.add('ring', c, x, 0.1, z, 0.95 * k, 1, 0.95 * k);
+    }
+    this.posture(x, 2.7 * k, z, 1.5, p.posture / POSTURE);
+    if (p.stun) this.dazed(x, 2.5 * k, z, 0xffffff);
+  }
+  private bar(x: number, y: number, z: number, w: number, v: number, c: number): void {
+    this.fx.add('dash', 0x140c12, x, y, z, w + 0.05, 0.1, 0.03);
+    this.fx.add('dash', c, x - (1 - v) * w * 0.5, y, z + 0.04, w * v, 0.06, 0.03);
+  }
+  /** Place a foe's model and remember it, in case the next blow fells it. */
+  private stand(key: string, x: number, z: number, yaw: number, k: number): FoeRig {
+    const model = this.rig(key);
+    model.group.position.set(x, 0.02, z);
+    model.group.rotation.y = yaw;
+    model.group.scale.setScalar(k);
+    this.shown.push({ key, x, z, yaw, k });
+    return model;
+  }
+  private fell(x: number, z: number): void {
+    let best: Body | null = null,
+      near = 1.6;
+    for (const b of this.shown) {
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < near && b.key[0] === 'w') [near, best] = [d, b];
+    }
+    if (best) this.fallen.push({ ...best, down: 0 });
+  }
+  /** The felled topple where they stood, lie a moment and sink away. */
+  private bodies(dt: number): void {
+    this.fallen = this.fallen.filter((b) => (b.down += dt) < 2);
+    for (const b of this.fallen) {
+      const model = this.rig(b.key);
+      model.group.position.set(b.x, 0.02, b.z);
+      model.group.rotation.y = b.yaw;
+      model.group.scale.setScalar(b.k);
+      model.update(Object.assign(this.pose, { charge: 0, hit: 0, t: this.t, speed: 0, seed: 0, broken: 0, down: b.down }));
+    }
+  }
+  /** An attack is coming from outside the view: a red spearhead by the hero points at it. */
+  private threat(x: number, z: number, hx: number, hz: number): void {
+    const v = this.projected.set(x, 1, z).project(this.camera);
+    if (Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.96 && v.z < 1) return;
+    const a = Math.atan2(x - hx, z - hz),
+      k = 1 + 0.12 * Math.sin(this.t * 18);
+    this.fx.add('ember', 0xff1f2e, hx + Math.sin(a) * 1.5, 0.35, hz + Math.cos(a) * 1.5, 0.16 * k, 0.06, 0.55 * k, a);
+  }
+  private posture(x: number, y: number, z: number, w: number, worn: number): void {
+    if (worn < 0.02) return;
+    this.fx.add('dash', worn > 0.7 ? FIRE : 0xffa53c, x, y, z + 0.06, w * Math.min(1, worn), 0.05, 0.03);
+  }
+  private dazed(x: number, y: number, z: number, c: number): void {
+    for (let j = 0; j < 4; j++) this.fx.add('jewel', c, x + Math.sin(this.t * 7 + j * 1.571) * 0.6, y, z + Math.cos(this.t * 7 + j * 1.571) * 0.6, 0.09, 0.16, 0.09);
+  }
+  /** A foe's posture, and the red mark over it while one blow would end it. */
+  private poise(f: Poise, limit: number, x: number, y: number, z: number, w: number): void {
+    this.posture(x, y - 0.13, z, w, f.posture / limit);
+    if (!f.broken) return;
+    const k = 0.24 + 0.05 * Math.sin(this.t * 14);
+    this.fx.add('jewel', 0xff1f2e, x, y + 0.55, z, k, k * 1.5, k, this.t * 3);
+    this.fx.add('ring', 0xff1f2e, x, 0.14, z, 1.3, 1, 1.3);
+    this.dazed(x, y, z, 0xff1f2e);
   }
 
   /** Sparks flying out of a point: hits, kills, pickups. Pooled, drawn through the effects batch. */
@@ -697,8 +728,8 @@ export class Archipelago {
     if (calm) this.punch = this.warp = 0;
   }
 
-  /** Turn the expedition's event stream into impacts. */
-  private react(ex: Expedition, slot: number): void {
+  /** Turn the simulation's event stream into impacts. */
+  private react(ex: { seq: number; events: number[] }, slot: number): void {
     if (this.seenSeq < 0 || ex.seq < this.seenSeq) this.seenSeq = ex.seq;
     const e = ex.events;
     for (let i = 0; i < e.length; i += 5) {
@@ -709,6 +740,14 @@ export class Archipelago {
         v = e[i + 4];
       if (seq <= this.seenSeq) continue;
       this.seenSeq = seq;
+      const push = { 0: 0.16, 2: v === slot ? 0.5 : 0, 9: 0.3, 11: 0.5, 14: 0.6 }[type] ?? 0;
+      if (push) {
+        const me = this.heroes[slot]?.group.position,
+          dx = x - (me?.x ?? x),
+          dz = z - (me?.z ?? z - 1),
+          d = Math.hypot(dx, dz) || 1;
+        this.kick.set((dx / d) * push, (d < 0.1 ? 1 : dz / d) * push);
+      }
       switch (type) {
         case 0:
           this.burst(x, z, 0xffd27a, 9, 6);
@@ -718,6 +757,7 @@ export class Archipelago {
           break;
         case 1: {
           const boss = v === 3;
+          this.fell(x, z);
           this.burst(x, z, boss ? GOLD : 0xff6a4d, boss ? 70 : 26, boss ? 10 : 7, 1.1, 5);
           this.burst(x, z, 0x2a1a3a, 12, 3, 0.6, 2);
           this.shock(x, z, boss ? GOLD : 0xff9a6a, boss ? 7 : 3, boss ? 0.9 : 0.5);
@@ -737,6 +777,60 @@ export class Archipelago {
           this.burst(x, z, [0x7dff9a, 0xff8fc8, 0xdfe8ff, GOLD][v] ?? GOLD, 18, 2, 0.4, 7);
           this.shock(x, z, GOLD, 1.6, 0.4);
           if (v === 3) this.warp = 0.7;
+          break;
+        case 9:
+          this.burst(x, z, 0xffe9a8, 26, 9, 1.1, 4);
+          this.shock(x, z, 0xffffff, 2.4, 0.25);
+          this.shake = Math.max(this.shake, 0.3);
+          this.punch = Math.max(this.punch, 0.5);
+          break;
+        case 10:
+          this.burst(x, z, 0xffb35c, 8, 5, 1.1, 2);
+          this.shake = Math.max(this.shake, 0.12);
+          break;
+        case 11:
+          this.shock(x, z, FIRE, 3, 0.5);
+          this.shake = Math.max(this.shake, 0.7);
+          this.punch = Math.max(this.punch, 0.8);
+          break;
+        case 13:
+          this.shock(x, z, 0xff1f2e, 3.4, 0.5);
+          this.burst(x, z, 0xffd27a, 30, 8, 1.4, 5);
+          this.shake = Math.max(this.shake, 0.4);
+          break;
+        case 14:
+          this.burst(x, z, 0xff1f2e, 60, 9, 1.3, 6);
+          this.shock(x, z, 0xff1f2e, 6, 0.6);
+          this.shake = Math.max(this.shake, 0.8);
+          this.punch = 1;
+          break;
+        case 18:
+          this.shock(x, z, GOLD, 4.5, 0.45);
+          this.shock(x, z, 0xffffff, 2.6, 0.25);
+          this.burst(x, z, 0xffd27a, 44, 9, 0.4, 7);
+          this.shake = Math.max(this.shake, 0.8);
+          this.punch = Math.max(this.punch, 0.7);
+          break;
+        case 19: {
+          // A line of light from the hand to what it caught.
+          const me = this.heroes[v]?.group.position;
+          if (me) for (let k = 0; k <= 8; k++) this.burst(me.x + ((x - me.x) * k) / 8, me.z + ((z - me.z) * k) / 8, 0x8ddaff, 3, 1.2, 1.3, 0.5);
+          this.shock(x, z, 0x8ddaff, 1.8, 0.3);
+          break;
+        }
+        case 20:
+          this.shock(x, z, 0x8ddaff, 3.4, 0.35);
+          this.burst(x, z, 0xbfeaff, 34, 3, 0.4, 11);
+          this.punch = Math.max(this.punch, 0.4);
+          break;
+        case 22:
+          this.shock(x, z, GOLD, 4, 0.6);
+          this.burst(x, z, GOLD, 40, 4, 0.5, 8);
+          break;
+        case 8:
+          this.shock(x, z, SKY, 5, 0.6);
+          this.burst(x, z, SKY, 24, 6, 0.8, 4);
+          if (v === slot) this.warp = Math.max(this.warp, 0.45);
           break;
         case 4:
           this.shock(x, z, GOLD, 9, 1.1);
@@ -768,10 +862,9 @@ export class Archipelago {
   private expedition(dt: number, ex: Expedition, slot: number): void {
     const b = this.fx,
       me = ex.heroes[slot] ?? ex.heroes.find((h) => h) ?? null;
-    for (const list of this.rigs.values()) for (const r of list) r.group.visible = false;
-    this.used.clear();
     if (!me) return;
     this.react(ex, slot);
+    this.shown.length = 0;
     const at = (p: number[]) => [p[0], ex.n > 1 ? p[1] : 0] as const;
     const seen = (r: number, p: number[]) => ex.slice(r, me.p, p) / r;
     const ghost = (r: number, p: number[], c: number) => {
@@ -935,14 +1028,17 @@ export class Archipelago {
       }
       const hero = this.heroes[i];
       const speed = hero ? Math.min(6, Math.hypot(x - hero.group.position.x, z - hero.group.position.z) / dt) : 0;
-      this.traveller(i, x, z, h.face, speed, dt, h.swing > 0 ? 1 : 0, h.roll > 0.95 ? 0.3 : 0, Math.max(0.3, k));
+      this.traveller(i, x, z, h.face, speed, dt, h.cooldown > 9.5 ? 1 : 0, h.roll > 0.95 ? 0.3 : 0, Math.max(0.3, k));
+      hero?.duel(h.swing, !!h.guard, h.combo === 0, h.weapon === 1);
+      if (h.weapon > 1 && h.weapon !== BEAM) this.weapon(h.weapon, x + Math.sin(h.face - 0.9) * 0.55 * k, 1, z + Math.cos(h.face - 0.9) * 0.55 * k, h.face, k);
+      this.stance(h, x, z, h.face, Math.max(0.3, k));
+      if (h.focus) b.add('ring', 0xffffff, x, 0.13, z, 0.8 + h.focus * 0.5, 1, 0.8 + h.focus * 0.5);
       if (h.flash || h.ward) b.add('ring', h.ward ? GOLD : SKY, x, 0.5, z, 1.04 * k, 1, 1.04 * k, this.t, 0.34);
       if (h.roll > 0.95) {
         this.shock(x, z, PLAYERS[i], 0.9, 0.3);
         this.burst(x, z, PLAYERS[i], 2, 1, 0.3, 0.5);
       }
       if (h.cooldown > 7) b.add('ring', PLAYERS[i], x, 0.2 + (10 - h.cooldown) * 0.5, z, 0.9 * k, 1, 0.9 * k, this.t * 4);
-      if (h.swing > 0.1) b.add('blade', 0xffed9c, x, 0.76, z, 2.4 * k, 1, 2.4 * k, h.face + h.swing * 11, 0.19);
       if (h.cooldown > SPELL_FLASH) b.add('ring', ROADS[h.spell]?.foliage ?? GOLD, x, 0.25, z, 5 * (10 - h.cooldown), 1, 5 * (10 - h.cooldown));
     });
     for (const f of ex.foes) {
@@ -954,6 +1050,7 @@ export class Archipelago {
         const r = f.kind === 3 ? 2.6 : 1.9,
           w = seen(r, f.aim),
           [ax, az] = at(f.aim);
+        if (k) this.threat(x, z, ...at(me.p));
         if (w) {
           b.add('disc', FIRE, ax, 0.155, az, r * w, 1, r * w);
           b.add('ring', 0xffbb54, ax, 0.19, az, r * w * f.wind, 1, r * w * f.wind);
@@ -969,20 +1066,17 @@ export class Archipelago {
         y = s * 1.3;
       const mark = f.wind > 0 ? f.aim : me.p,
         face = Math.atan2(mark[0] - x, (ex.n > 1 ? mark[1] : 0) - z);
-      b.add('disc', 0x120719, x, 0.08, z, s * 0.72, 1, s * 0.65);
-      const model = this.rig(f.kind === 3 ? (ex.boss ? 'g' + ex.dim : 'c' + ex.act) : 'k' + f.kind);
-      model.group.position.set(x, 0.05, z);
-      model.group.rotation.y = f.kind === 3 && ex.boss ? 0 : face;
-      model.group.scale.setScalar((f.kind === 3 ? (ex.boss ? 1.7 : 1.35) : 1) * k);
-      Object.assign(this.pose, { charge, hit: f.hit, t: this.t, speed: f.wind > 0 ? 0 : 2, seed: (x * 7.3 + z * 3.1) % 6.28 });
+      const guardian = f.kind === 3 && ex.boss;
+      const model = this.stand(guardian ? 'g' + ex.dim : f.kind === 3 ? 'w' + (4 + ex.act) : f.kind === 2 ? 'k2' : 'w' + f.kind, x, z, guardian ? 0 : face, (guardian ? 1.7 : f.kind === 3 ? 1.45 : 1) * k);
+      Object.assign(this.pose, { charge, hit: f.hit, t: this.t, speed: f.wind > 0 ? 0 : 2, seed: (x * 7.3 + z * 3.1) % 6.28, broken: f.broken, down: 0 });
       model.update(this.pose);
       b.add('ring', glow, x, 0.09, z, 0.75 * s * (1 + charge * 0.6), 1, 0.75 * s * (1 + charge * 0.6), this.t * 2);
       if (charge > 0.2 && Math.random() < 0.35) this.burst(x + (Math.random() - 0.5) * 2 * s, z + (Math.random() - 0.5) * 2 * s, glow, 1, 0.6, y, 1.5);
       // A shimmering cut edge where the creature crosses your floor from another direction.
       if (k < 0.98) b.add('ring', 0x9ff6ff, x, 0.1, z, R * k * (1.05 + 0.05 * Math.sin(this.t * 8)), 1, R * k * (1.05 + 0.05 * Math.sin(this.t * 8)), this.t);
       const v = Math.max(0, f.hp / f.max);
-      b.add('dash', 0x321722, x, 2.5 * s + 0.3, z, 1.6 * s, 0.15, 0.08);
-      b.add('dash', glow, x - (1 - v) * 0.8 * s, 2.52 * s + 0.3, z + 0.05, 1.6 * s * v, 0.13, 0.08);
+      this.bar(x, 2.5 * s + 0.3, z, 1.6 * s, v, glow);
+      this.poise(f, FOE_POISE[f.kind], x, 2.5 * s + 0.3, z, 1.6 * s);
     }
     for (const bolt of ex.bolts) {
       const k = seen(0.55, bolt.p);
@@ -1048,9 +1142,10 @@ export class Archipelago {
       }
       const hero = this.heroes[i];
       const speed = hero ? Math.min(6, Math.hypot(x - hero.group.position.x, z - hero.group.position.z) / dt) : 0;
-      this.traveller(i, x, z, p.face, speed, dt, p.swing > 0 || p.cast > 0.6 ? 1 : 0, p.sprint ? 0.3 : 0);
+      this.traveller(i, x, z, p.face, speed, dt, p.cast > 0.6 ? 1 : 0, p.sprint ? 0.3 : 0);
+      hero?.duel(p.swing, !!p.guard, false, p.weapon === 1);
       const w = WEAPONS[p.weapon];
-      if (p.weapon) this.weapon(p.weapon, x + Math.sin(p.face + 0.9) * 0.5, 0.95, z + Math.cos(p.face + 0.9) * 0.5, p.face);
+      if (p.weapon > 1) this.weapon(p.weapon, x + Math.sin(p.face - 0.9) * 0.55, 1, z + Math.cos(p.face - 0.9) * 0.55, p.face);
       if (p.flash > 0.4 || p.ward) {
         b.add('ring', p.ward ? GOLD : SKY, x, 0.4, z, 1.04, 1, 1.04, this.t, 0.34);
         b.add('ring', SKY, x, 1.12, z, 1.09, 1, 1.09, -this.t, -0.37);
@@ -1093,16 +1188,12 @@ export class Archipelago {
       if (p.swing > 0.08 && !w.shot) {
         const r = w.reach;
         if (w.arc <= -1) b.add('ring', w.colour, x, 0.3, z, r * (1 - p.swing / w.swing) + 0.3, 1, r * (1 - p.swing / w.swing) + 0.3);
-        else b.add('blade', w.colour, x, 0.76, z, r, 1, r, p.face + p.swing * 11, 0.19);
       }
       if (p.cast > 0.5) {
         const r = 12 * (1 - p.cast);
         b.add('ring', ROADS[p.spell].foliage, x, 0.25, z, r, 1, r);
         b.add('ring', GOLD, -x, 0.2, -z, r * 0.7, 1, r * 0.7);
       }
-      const v = p.health / DUEL_HP;
-      b.add('dash', 0x321722, x, 3.2, z, 1.62, 0.15, 0.08);
-      b.add('dash', PLAYERS[i], x - (1 - v) * 0.8, 3.22, z + 0.05, 1.6 * v, 0.13, 0.08);
     });
     for (const t of d.shots) {
       const c = WEAPONS[t.weapon].colour;
@@ -1122,14 +1213,17 @@ export class Archipelago {
     calm: boolean
   ): void {
     this.t += dt * (calm ? 0.2 : 1);
-    this.water.material.uniforms.tide.value = this.t * 0.44;
+    this.world?.update(renderer, this.t);
     for (const hero of this.heroes) if (hero) hero.group.visible = false;
     for (const shadow of this.shadows) if (shadow) shadow.group.visible = false;
+    for (const list of this.rigs.values()) for (const r of list) r.group.visible = false;
+    this.used.clear();
     this.fx.begin();
     if (arena instanceof Duel) this.duel(dt, arena);
     else if (arena instanceof Expedition) this.expedition(dt, arena, slot);
-    else if (arena) this.fight(dt, arena);
+    else if (arena) this.fight(dt, arena, slot);
     if (this.current) this.walk(dt, this.current, slot, party, overview);
+    this.bodies(dt);
     this.effects(dt, calm);
     for (let i = 0; i < 76; i++) {
       const a = this.t * 0.2 + i * 5.154;
@@ -1145,56 +1239,53 @@ export class Archipelago {
       );
     }
     this.fx.commit();
-    const cam = this.deepCam,
-      flat = this.flat;
+    const cam = this.deepCam;
     const aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
     const m = this.current;
-    let duelSize = 0;
-    if (arena instanceof Duel) {
-      // Frame both fighters: follow their midpoint and zoom with their distance.
+    let shot: number;
+    if (arena instanceof Temple) {
+      // Behind the hero, leaning toward the enemy, and backing off as they spread out.
+      const p = arena.fighters[slot] ?? { x: 0, z: 0, y: 0 };
+      this.soar = calm ? 0 : THREE.MathUtils.damp(this.soar, p.y, 6, dt);
+      let mx = 0,
+        mz = 0,
+        far = arena.draft ? 9 : 0;
+      for (const e of arena.enemies) {
+        mx += (e.x - p.x) / arena.enemies.length;
+        mz += (e.z - p.z) / arena.enemies.length;
+        far = Math.max(far, Math.hypot(e.x - p.x, e.z - p.z));
+      }
+      this.cx = calm ? 0 : THREE.MathUtils.damp(this.cx, p.x + mx * 0.4, 3.5, dt);
+      this.cz = calm ? 0 : THREE.MathUtils.damp(this.cz, p.z + mz * 0.4, 3.5, dt);
+      shot = calm ? 17 : (8.6 + Math.min(12, far) * 0.42 + this.soar * 0.9) * Math.max(1, 1.25 / aspect);
+    } else if (arena instanceof Duel) {
+      // Frame both fighters: follow their midpoint and back off with their distance.
       const [a, c] = arena.fighters,
         gap = Math.hypot(a.x - c.x, a.z - c.z);
-      this.cx = calm ? 0 : THREE.MathUtils.damp(this.cx, (a.x + c.x) * 0.35, 4, dt);
-      this.cz = calm ? 0 : THREE.MathUtils.damp(this.cz, (a.z + c.z) * 0.35, 4, dt);
-      duelSize = Math.min(RADIUS + 2, Math.max(7.5, gap * 0.45 + 5, (gap * 0.5 + 3.5) / aspect));
-    }
+      this.cx = calm ? 0 : THREE.MathUtils.damp(this.cx, (a.x + c.x) * 0.5, 4, dt);
+      this.cz = calm ? 0 : THREE.MathUtils.damp(this.cz, (a.z + c.z) * 0.5, 4, dt);
+      shot = calm ? 19 : (9 + gap * 0.62) * Math.max(1, 1.4 / aspect);
+    } else shot = m ? (overview ? Math.max((m.height + 2) * 2.75, ((m.width + 2) * 2.6) / aspect) : Math.max(15, 13 / aspect)) : (this.follow ? 16.5 : 19) * Math.max(1, 1.3 / aspect);
     if (this.follow) {
       this.cx = calm ? this.follow.x : THREE.MathUtils.damp(this.cx, this.follow.x * 0.85, 4, dt);
       this.cz = calm ? this.follow.z : THREE.MathUtils.damp(this.cz, this.follow.z * 0.85, 4, dt);
     }
-    const size = this.follow
-      ? Math.max(11, 9 / aspect)
-      : duelSize
-      ? duelSize
-      : !m
-      ? Math.max(11.1, (RADIUS + 2) / aspect)
-      : overview
-        ? Math.max((m.height + 2) * 1.42, ((m.width + 2) * 1.12) / aspect)
-        : Math.max(8, 5.6 / aspect);
-    this.zoom = !this.zoom || calm ? size : THREE.MathUtils.damp(this.zoom, size, 10, dt);
+    this.zoom = !this.zoom || calm ? shot : THREE.MathUtils.damp(this.zoom, shot, 10, dt);
     const jx = calm ? 0 : (Math.random() - 0.5) * this.shake,
       jz = calm ? 0 : (Math.random() - 0.5) * this.shake;
     this.shake *= Math.exp(-9 * dt);
-    if (this.deep) {
-      // Frame the same floor as the flat view would, from a lower tilt, with real perspective.
-      const c = calm ? 0 : this.cine,
-        el = 0.84 - 0.32 * c, // about 48°, dropping toward 30° in a swoop
-        az = 0.85 * c * c,
-        dist = (this.zoom / Math.tan(THREE.MathUtils.degToRad(18))) * (1.05 - 0.35 * c);
-      cam.aspect = aspect;
-      cam.updateProjectionMatrix();
-      cam.position.set(this.cx + jx + Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, this.cz + jz + Math.cos(az) * Math.cos(el) * dist);
-      cam.lookAt(this.cx + jx, 0.5 + 0.8 * c, this.cz + jz);
-    } else {
-      flat.right = this.zoom * aspect;
-      flat.left = -flat.right;
-      flat.top = this.zoom;
-      flat.bottom = -this.zoom;
-      flat.updateProjectionMatrix();
-      flat.position.set(this.cx + jx, 44, this.cz + jz + (overview ? 11 : 36));
-      flat.lookAt(this.cx + jx, 0.5, this.cz + jz);
-    }
-    this.key.position.set(this.cx + 12, 20, this.cz + 7);
+    this.kick.multiplyScalar(calm ? 0 : Math.exp(-13 * dt));
+    // Low, behind the shoulder of the fight, with the horizon in frame. Expeditions sit higher: their floor is a map.
+    const c = calm ? 0 : this.cine,
+      el = (m ? (overview ? 1.3 : 0.78) : arena instanceof Expedition ? 0.62 : 0.4) - 0.22 * c,
+      az = 0.95 * c * c,
+      dist = this.zoom * (1 - 0.42 * c);
+    cam.aspect = aspect;
+    cam.fov = 42 - (calm ? 0 : Math.min(1, this.punch) * 2.6);
+    cam.updateProjectionMatrix();
+    cam.position.set(this.cx + this.kick.x + jx + Math.sin(az) * Math.cos(el) * dist, 0.8 + Math.sin(el) * dist, this.cz + this.kick.y + jz + Math.cos(az) * Math.cos(el) * dist);
+    cam.lookAt(this.cx + jx, m ? 0.4 : arena instanceof Expedition ? 0.8 : arena instanceof Duel ? 0.7 : 1.1 + 0.075 * dist + this.soar * 0.55, this.cz + jz);
+    this.key.position.set(this.cx, 0, this.cz).addScaledVector(this.world!.sun, 30);
     this.key.target.position.set(this.cx, 0, this.cz);
     this.post ??= new ArenaPost(renderer, this.scene, this.camera);
     this.post.punch = Math.max(this.post.punch, this.punch);
@@ -1210,8 +1301,7 @@ export class Archipelago {
     this.fx.dispose();
     for (const shadow of this.shadows) shadow?.dispose();
     for (const hero of this.heroes) hero?.dispose();
-    this.water.geometry.dispose();
-    this.water.material.dispose();
+    this.world?.dispose();
     this.key.shadow.dispose();
     this.scene.clear();
   }

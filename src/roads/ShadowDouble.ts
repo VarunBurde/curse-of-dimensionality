@@ -41,7 +41,7 @@ export class ShadowDouble {
   constructor(body: THREE.Group, tint: number) {
     this.material.uniforms.rim.value.setHex(tint);
     body.traverse((source) => {
-      if (!(source instanceof THREE.Mesh) || source.parent?.name === 'Wrist light') return;
+      if (!(source instanceof THREE.Mesh) || source.parent?.name === 'Wrist light' || source.name === 'Slash') return;
       const mesh = source.clone(false);
       mesh.material = this.material;
       mesh.matrixAutoUpdate = false;

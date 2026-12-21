@@ -100,6 +100,12 @@ export interface AudioHooks {
   playLockChime: (lockNum: number) => void;
   playBreakoutRiser: (dimIndex: number) => void;
   playErrorThud: () => void;
+  /** A blow landing: 0 a light tap, 1 the heaviest finisher. */
+  playImpact: (weight?: number) => void;
+  /** Steel on steel: a clean deflect rings, a block only clacks. */
+  playClang: (clean?: boolean) => void;
+  /** A blade or a body cutting the air. */
+  playWhoosh: () => void;
   setDimensionAmbience: (dimIndex: number) => void;
   setTensionModulation: (amount: number, wOffset?: number) => void;
 }

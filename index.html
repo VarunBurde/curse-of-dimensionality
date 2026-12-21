@@ -29,6 +29,7 @@
           </h1>
           <nav class="front-nav" aria-label="Main menu">
             <button id="btn-continue" class="hidden">Continue</button>
+            <button id="btn-story">Story mode <small>0D–11D, solo or co-op</small></button>
             <button id="btn-begin">Begin journey</button>
             <button id="btn-earth" class="hidden">Walk on Earth</button>
             <button id="btn-chapters-title">Chapter select</button>
@@ -199,6 +200,7 @@
           <span><kbd>V</kbd> Overview</span>
         </button>
         <div id="road-message" role="status"></div>
+        <div id="road-pops" class="hit-pops" aria-hidden="true"></div>
         <div id="road-pad" aria-label="Move">
           <button data-press="KeyW" aria-label="Up">↑</button>
           <button data-press="KeyA" aria-label="Left">←</button>
@@ -208,13 +210,16 @@
         <div id="road-buttons">
           <span class="road-walk"><kbd>W A S D</kbd> Move</span>
           <button data-press="Backspace"><kbd>⌫</kbd> Undo</button>
-          <button data-press="KeyR"><kbd>R</kbd> Recall</button>
-          <button data-press="KeyE"><kbd>E</kbd> Waypoint</button>
+          <button data-press="KeyR"><kbd>R</kbd> <span>Recall</span></button>
+          <button data-press="KeyE"><kbd>E</kbd> <span>Waypoint</span></button>
+          <button data-press="KeyG"><kbd>G</kbd> Guard</button>
           <button data-press="ShiftLeft"><kbd>Shift</kbd> Dodge</button>
           <button data-press="KeyQ"><kbd>Q</kbd> <span></span></button>
           <button data-press="Space"><kbd>Space</kbd> <span></span></button>
           <button data-press="KeyF"><kbd>F</kbd> <span></span></button>
+          <button data-press="KeyT"><kbd>T</kbd> Rewind</button>
         </div>
+        <div id="road-draft" role="status"></div>
         <div id="road-slate" class="hidden">
           <div class="road-copy">
             <div id="road-chapter" class="overline"></div>
@@ -257,7 +262,7 @@
         <div id="exp-map" aria-label="Map of this world's rooms"></div>
         <div id="exp-get" aria-live="polite"><span class="exp-get-icon">✦</span><div><small>Found</small><b id="exp-get-name"></b><p id="exp-get-what"></p></div></div>
         <div id="exp-wipe"></div>
-        <div id="exp-pops" aria-hidden="true"></div>
+        <div id="exp-pops" class="hit-pops" aria-hidden="true"></div>
         <div id="exp-pad" aria-label="Move">
           <button data-press="KeyW" aria-label="Up">↑</button>
           <button data-press="KeyA" aria-label="Left">←</button>
@@ -271,6 +276,7 @@
           <button data-press="KeyR" class="exp-shift"><kbd>R</kbd> Next axis</button>
           <button data-press="KeyT" class="exp-shift"><kbd>T</kbd> Tune</button>
           <button data-press="Space"><kbd>Space</kbd> Strike</button>
+          <button data-press="KeyG"><kbd>G</kbd> Guard</button>
           <button data-press="ShiftLeft"><kbd>Shift</kbd> Dodge</button>
           <button data-press="KeyF"><kbd>F</kbd> <span id="exp-spell"></span></button>
           <button data-press="KeyC"><kbd>C</kbd> Siddhi</button>
@@ -287,6 +293,48 @@
               <button id="exp-play" class="gold-action"></button>
               <button id="exp-skip" class="text-action">Skip</button>
               <button id="exp-pause" class="text-action">Menu</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="story" class="hidden" aria-label="Story mode">
+        <div class="exp-info">
+          <div id="story-small" class="overline"></div>
+          <h2 id="story-title"></h2>
+          <div id="story-goal"></div>
+          <div class="exp-bars">
+            <span>Amṛta</span><div id="story-drops" role="img"></div>
+            <span>The way</span><div class="exp-bar breath"><i id="story-way"></i></div>
+          </div>
+        </div>
+        <div id="story-message" role="status"></div>
+        <div id="story-fall" role="status"></div>
+        <div id="story-sub" role="status"></div>
+        <div id="story-pad" aria-label="Move">
+          <button data-press="KeyW" aria-label="Forward">↑</button>
+          <button data-press="KeyA" aria-label="Left">←</button>
+          <button data-press="KeyS" aria-label="Back">↓</button>
+          <button data-press="KeyD" aria-label="Right">→</button>
+        </div>
+        <div class="exp-keys">
+          <span><kbd>WASD</kbd> Run</span>
+          <button data-press="Space"><kbd>Space</kbd> Leap</button>
+          <button data-press="KeyE"><kbd>E</kbd> <span id="story-power"></span></button>
+          <button data-press="KeyQ"><kbd>Q</kbd> Turn back time</button>
+          <button data-press="ShiftLeft"><kbd>Shift</kbd> Let go</button>
+          <button data-press="KeyH"><kbd>H</kbd> Show the way</button>
+          <button id="story-menu"><kbd>Esc</kbd> Menu</button>
+        </div>
+        <div id="story-slate" class="hidden">
+          <div class="road-copy">
+            <div id="story-chapter" class="overline"></div>
+            <h2 id="story-name"></h2>
+            <div id="story-lines" class="exp-scene"></div>
+            <p id="story-how"></p>
+            <div class="road-actions">
+              <button id="story-play" class="gold-action"></button>
+              <button id="story-pause" class="text-action">Menu</button>
             </div>
           </div>
         </div>

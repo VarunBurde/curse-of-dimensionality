@@ -75,8 +75,8 @@ export abstract class HumanStage implements ChamberController {
   protected grounded = true;
   protected heading = 0;
   protected camYaw = 0;
-  protected camPitch = 0.32;
-  protected camDist = 6.25;
+  protected camPitch = 0.2;
+  protected camDist = 5.6;
   protected checkpoint = new THREE.Vector3();
   protected checkpointYaw = 0;
   protected team: TeamInfo = SOLO;
@@ -161,9 +161,18 @@ export abstract class HumanStage implements ChamberController {
     this.completed = false;
 
     const s = this.sky();
-    this.root.add(skyDome(s.top, s.horizon, s.bottom));
+    const dome = skyDome(s.top, s.horizon, s.bottom);
+    this.root.add(dome);
+    // Everything is lit by, and reflects, its own sky.
+    const pmrem = new THREE.PMREMGenerator(ctx.renderer),
+      heavens = new THREE.Scene();
+    heavens.add(new THREE.Mesh(dome.geometry, dome.material));
+    this.skyLight = pmrem.fromScene(heavens, 0.03, 1, 400);
+    pmrem.dispose();
+    ctx.scene.environment = this.skyLight.texture;
+    ctx.scene.environmentIntensity = 0.55;
     ctx.scene.fog = new THREE.Fog(s.fog, s.fogNear, s.fogFar);
-    const hemi = new THREE.HemisphereLight(s.amb, 0x5a4a38, s.ambI);
+    const hemi = new THREE.HemisphereLight(s.amb, 0x5a4a38, s.ambI * 0.6);
     this.root.add(hemi);
     this.sun = new THREE.DirectionalLight(s.sun, s.sunI);
     this.sun.position.set(18, 30, 12);
@@ -326,6 +335,8 @@ export abstract class HumanStage implements ChamberController {
     this.human?.dispose();
     this.ctx.scene.remove(this.root);
     this.ctx.scene.fog = null;
+    this.ctx.scene.environment = null;
+    this.skyLight?.dispose();
     disposeTree(this.root);
   }
 
@@ -584,6 +595,7 @@ export abstract class HumanStage implements ChamberController {
   }
 
   private camShrink = 1;
+  private skyLight?: THREE.WebGLRenderTarget;
 
   private placeCamera(dt: number): void {
     const cam = this.ctx.camera;

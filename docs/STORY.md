@@ -80,6 +80,17 @@ M-theory, which are consistent mathematics but unproven physics, and the game sa
 column is the story: each Watcher gives a siddhi (time, branches, folds, matter, laws). The game
 never claims that is what a dimension *is*. The science lines in `DimensionGuide.ts` say this plainly.
 
+## Story mode: the twelve stairs
+
+Twelve climbs (`src/core/story/`, played by `src/roads/StoryRun.ts`), one for each world. Nārada, who
+wanders every loka, tells the tale and forgives every fall. In each world someone from the old stories
+lends Ajita one power: Śiva’s drum its Nāda, Ananta his thread, Garuḍa a wingbeat, Saṃjñā the shadow
+she left at home, Kṛṣṇa his Māyā, Brahmā the stillness of Stambhana, the Aśvins a twin, Gaṅgā her
+fold, Viśvakarman a stone, the lifter of Govardhana his lightness (laghimā), Hanumān his smallness
+(aṇimā) and Mahā-Viṣṇu a breath. Falls are undone with **amṛta**, the nectar churned from the ocean of
+milk: a drop turns Kāla’s wheel back. Powers and weapons are always named after the tradition they
+come from; nothing is borrowed from other games. The words are in `src/core/story/Tale.ts`.
+
 ## Expeditions: combat and survival in true n-dimensional space
 
 Every world from 1D to 11D ends with an **expedition** (`src/core/expedition/`, played by
@@ -117,7 +128,7 @@ Every law is computed from `Laws.ts` and tested in `tests/laws.test.ts`:
   anchor stays lit for 12 s, so a solo player can run between them). Friends revive each other by standing
   on the fallen in all n dimensions.
 
-Weapons come from the duel's armoury (sword, mace, trident, discus, bow, thunderbolt) and break with use.
+Weapons come from the duel's armoury (Nandaka, Kaumodakī, Triśūla, Sudarśana, Gāṇḍīva, Vajra) and break with use.
 Siddhis from the roads (F, C to change) fall into four groups: blast, heal, guard and control.
 
 ## The island (Nāga Isle): the hub between worlds

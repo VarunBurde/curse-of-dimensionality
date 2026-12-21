@@ -13,9 +13,9 @@ export interface Road {
 
 export const ROADS: Road[] = [
   {
-    power: 'Resonance',
+    power: 'Nāda',
     rule: 'Each step changes the note. Ring in place until your note matches the bars ahead.',
-    spell: 'First sound',
+    spell: 'Praṇava',
     effect: 'A shock wave knocks back the entire ring of enemies.',
     names: ['The Singing Wells', 'The Bell Foundry', 'A Name in the Dark'],
     story: [
@@ -27,9 +27,9 @@ export const ROADS: Road[] = [
     foliage: 0xf98862,
   },
   {
-    power: 'Thread jump',
+    power: 'Ananta’s thread',
     rule: 'Walk left or right. At a blue knot, jump along a vertical thread to the next strand. Q jumps up.',
-    spell: 'Silk snare',
+    spell: 'Nāgapāśa',
     effect: 'Bind every foe in silk and interrupt their attacks.',
     names: ['The Weaver’s Daughters', 'Lantern Ferry', 'The Unravelling'],
     story: [
@@ -41,9 +41,9 @@ export const ROADS: Road[] = [
     foliage: 0x54ddbf,
   },
   {
-    power: 'Paper wings',
+    power: 'Garuḍa’s wings',
     rule: 'Spread your wings, then move to leap over one missing square. Close them to walk.',
-    spell: 'Paper blades',
+    spell: 'Garuḍa’s feathers',
     effect: 'Unfold a shower of sharp petals around every enemy.',
     names: ['The Torn Atlas', 'Kites of the Monsoon', 'The Ink Flood'],
     story: [
@@ -55,9 +55,9 @@ export const ROADS: Road[] = [
     foliage: 0xff91aa,
   },
   {
-    power: 'Shadow strike',
-    rule: 'Hold Space to strike. Your shadow attacks across the courtyard. Dodge through red warnings with Shift.',
-    spell: 'Twin suns',
+    power: 'Chāyā’s strike',
+    rule: 'Strike with Space; your shadow strikes too. Guard (G) as a blow lands to deflect it. Dodge red attacks with Shift.',
+    spell: 'Saṃjñā and Chāyā',
     effect: 'Strike twice, once beside you and once at your reflection.',
     names: ['Court of Ash', 'The Last Lamp', 'The Hollow King'],
     story: [
@@ -69,9 +69,9 @@ export const ROADS: Road[] = [
     foliage: 0xeb6147,
   },
   {
-    power: 'W shift',
+    power: 'Māyā',
     rule: 'Cycle through three W slices. Only bridges with the matching colour and bars are solid.',
-    spell: 'Out of reach',
+    spell: 'Antardhāna',
     effect: 'Step outside the world and ignore damage for five seconds.',
     names: ['The Plinths of Glass', 'Rooms Without Doors', 'The Fourth Stair'],
     story: [
@@ -83,9 +83,9 @@ export const ROADS: Road[] = [
     foliage: 0x9d89ff,
   },
   {
-    power: 'Time echo',
+    power: 'Kāla’s echo',
     rule: 'Leave yesterday’s self behind. Blue bridges hold only in the same row or column as your echo.',
-    spell: 'Borrowed time',
+    spell: 'Mārkaṇḍeya’s hour',
     effect: 'Restore three hearts and freeze incoming shots.',
     names: ['The Hour Orchards', 'Before the Dam Broke', 'The Long Evening'],
     story: [
@@ -97,9 +97,9 @@ export const ROADS: Road[] = [
     foliage: 0xfbb546,
   },
   {
-    power: 'Other self',
+    power: 'Aśvin twin',
     rule: 'Your twin moves the opposite way. Your twin takes blue lights. You take gold. Swap places when a wall stops one of you.',
-    spell: 'Second life',
+    spell: 'Māyā’s double',
     effect: 'Split a bright decoy from yourself to draw the next attacks.',
     names: ['Two Lives', 'The House We Kept', 'A Path for Both'],
     story: [
@@ -111,9 +111,9 @@ export const ROADS: Road[] = [
     foliage: 0xc2d55b,
   },
   {
-    power: 'River fold',
+    power: 'Gaṅgā’s fold',
     rule: 'Fold east to west with Space or north to south with Q. Land on the matching stone across the map.',
-    spell: 'River bend',
+    spell: 'Gaṅgā’s descent',
     effect: 'Fold all foes together at the centre and crush them.',
     names: ['The Far Bank', 'Seeds on the Wind', 'The Waterfall Above'],
     story: [
@@ -125,9 +125,9 @@ export const ROADS: Road[] = [
     foliage: 0x7ee3f5,
   },
   {
-    power: 'Stone from light',
+    power: 'Viśvakarman’s stone',
     rule: 'Forge a path over up to three water tiles. Each step on dry land recharges one stone.',
-    spell: 'Iron skin',
+    spell: 'Karṇa’s kavaca',
     effect: 'Forge armour that absorbs the next four hits.',
     names: ['The Empty Quarry', 'Furnace of Stars', 'A Coast from Nothing'],
     story: [
@@ -139,9 +139,9 @@ export const ROADS: Road[] = [
     foliage: 0xff8d53,
   },
   {
-    power: 'Gravity brake',
+    power: 'Laghimā',
     rule: 'Fall until a wall stops you. Arm the brake to stop at the next junction instead.',
-    spell: 'Heavy sky',
+    spell: 'Govardhana',
     effect: 'Slow every enemy and projectile to a crawl.',
     names: ['The Falling Gardens', 'Rain Catchers', 'Orbit of the Bell'],
     story: [
@@ -153,9 +153,9 @@ export const ROADS: Road[] = [
     foliage: 0x879ffe,
   },
   {
-    power: 'Shrink',
+    power: 'Aṇimā',
     rule: 'Shrink to pass the narrow veins and wrap around the edges. Grow to cross the rose petals.',
-    spell: 'Lotus bloom',
+    spell: 'Padma',
     effect: 'Release a bloom that heals you and the temple lamp.',
     names: ['The Secret Garden', 'The Beekeeper', 'Around One Petal'],
     story: [
@@ -167,9 +167,9 @@ export const ROADS: Road[] = [
     foliage: 0xe495fa,
   },
   {
-    power: 'World crossing',
+    power: 'Trivikrama’s stride',
     rule: 'Fold east to west with Space. Press Q to leave an echo holding blue bridges along its row and column.',
-    spell: 'Return to zero',
+    spell: 'Pralaya',
     effect: 'Collapse every ordinary foe and shatter the king’s guard.',
     names: ['A Thousand Shores', 'The Cradle of Worlds', 'Before the First Sound'],
     story: [

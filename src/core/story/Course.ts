@@ -1,0 +1,451 @@
+/** The twelve climbs of Story mode, laid out as data. Everything is an upright box, so the
+ * rules, the picture and the tests all read the same world. */
+
+export interface Piece {
+  x: number;
+  y: number;
+  z: number;
+  /** Half sizes. */
+  a: number;
+  b: number;
+  c: number;
+  look: 'floor' | 'wall' | 'gate' | 'tile' | 'crumble' | 'mover';
+  /** Exists only in this sheet of the world (4D slices, 11D branes). */
+  layer?: number;
+  /** Exists only on this beat of the drum (0D). */
+  beat?: number;
+  /** Closed until this gate opens. */
+  gate?: number;
+  /** Slides this far along x and z, there and back. */
+  sway?: { x: number; z: number; period: number; phase: number };
+  /** Too smooth to run or climb. */
+  slick?: boolean;
+}
+export interface Hazard {
+  /** An axe swings on a chain; thorns rise and sink (period 0: always out). */
+  kind: 'axe' | 'thorns';
+  x: number;
+  y: number;
+  z: number;
+  /** Axe: the way it swings, times its reach. Thorns: half sizes. */
+  a: number;
+  c: number;
+  period: number;
+  phase: number;
+}
+export interface Spot {
+  x: number;
+  y: number;
+  z: number;
+  dir: number;
+}
+/** One step of the way through: where to be, and what to do there. */
+export interface Node extends Spot {
+  act: 'go' | 'jump' | 'run' | 'climb' | 'kick' | 'vine' | 'axe' | 'thorns' | 'ferry' | 'power' | 'plate' | 'gate' | 'air' | 'forge';
+}
+export interface Gate {
+  plates: Spot[];
+}
+export interface Mirror {
+  axis: 'x' | 'z';
+  at: number;
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+export interface Course {
+  pieces: Piece[];
+  hazards: Hazard[];
+  tirthas: Spot[];
+  drops: Spot[];
+  vines: Spot[];
+  knots: Spot[];
+  folds: [Spot, Spot][];
+  mirrors: Mirror[];
+  gates: Gate[];
+  route: Node[];
+  exit: Spot;
+}
+
+/** 0 north (−z), 1 east, 2 south, 3 west. */
+export const AHEAD: readonly [number, number][] = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+];
+export const BEAT = 2.6;
+export const DROP = 11;
+
+class Builder {
+  c: Course = { pieces: [], hazards: [], tirthas: [], drops: [], vines: [], knots: [], folds: [], mirrors: [], gates: [], route: [], exit: { x: 0, y: 0, z: 0, dir: 0 } };
+  private x = 0;
+  private y = 0;
+  private z = 0;
+  private d = 0;
+  private n = 0;
+
+  constructor(readonly dim: number) {}
+
+  /** A point `f` ahead, `r` to the right and `u` up from the edge we have built to. */
+  at(f: number, r = 0, u = 0): Spot {
+    const [fx, fz] = AHEAD[this.d];
+    return { x: this.x + fx * f - fz * r, y: this.y + u, z: this.z + fz * f + fx * r, dir: this.d };
+  }
+  box(f0: number, f1: number, r0: number, r1: number, bottom: number, top: number, look: Piece['look'], more: Partial<Piece> = {}): Piece {
+    const m = this.at((f0 + f1) / 2, (r0 + r1) / 2, (bottom + top) / 2),
+      along = (f1 - f0) / 2,
+      across = (r1 - r0) / 2,
+      side = this.d % 2 === 1;
+    const p: Piece = { x: m.x, y: m.y, z: m.z, a: side ? along : across, b: (top - bottom) / 2, c: side ? across : along, look, ...more };
+    this.c.pieces.push(p);
+    return p;
+  }
+  node(act: Node['act'], f: number, r = 0, u = 0): void {
+    this.c.route.push({ ...this.at(f, r, u), act });
+  }
+  go(f: number, u = 0): void {
+    const p = this.at(f, 0, u);
+    this.x = p.x;
+    this.y = p.y;
+    this.z = p.z;
+  }
+  hazard(kind: Hazard['kind'], f: number, r: number, u: number, along: number, across: number, period: number, phase: number): void {
+    const p = this.at(f, r, u),
+      side = this.d % 2 === 1;
+    this.c.hazards.push({ kind, x: p.x, y: p.y, z: p.z, a: side ? along : across, c: side ? across : along, period, phase });
+  }
+
+  // ── plain stone ────────────────────────────────────────────────────────
+  floor(len = 5, w = 4.4): void {
+    this.box(0, len, -w / 2, w / 2, -1.2, 0, 'floor');
+    this.node('go', len - 0.9);
+    this.go(len);
+  }
+  /** A corner: a square to turn on, then on in the new direction. */
+  turn(way: 1 | -1): void {
+    this.box(0, 4.8, -2.4, 2.4, -1.2, 0, 'floor');
+    this.node('go', 2.4);
+    this.go(2.4);
+    this.d = (this.d + way + 4) % 4;
+    this.go(2.4);
+  }
+  /** Holy water: rest, and the place you come back to. */
+  tirtha(): void {
+    this.box(0, 6.4, -3, 3, -1.2, 0, 'floor');
+    this.c.tirthas.push(this.at(3.2));
+    this.node('go', 3.2);
+    this.node('go', 5.6);
+    this.go(6.4);
+  }
+  gap(g = 3.4, up = 0): void {
+    this.node('jump', -0.4);
+    this.go(g, up);
+    this.node('go', 0.9);
+  }
+  /** An amṛta drop off the easy line. */
+  drop(f: number, r: number, u: number): void {
+    this.c.drops.push(this.at(f, r, u));
+  }
+
+  // ── the moves ──────────────────────────────────────────────────────────
+  /** A wall beside a chasm: leap, and run along it. */
+  run(side: 1 | -1, len = 9.5): void {
+    const near = 1.1 * side,
+      far = 1.8 * side;
+    this.box(-1.4, len - 1.4, Math.min(near, far), Math.max(near, far), -4, 4.6, 'wall');
+    this.node('run', -0.6, 0.6 * side);
+    this.go(len);
+    this.node('go', 1, 0);
+  }
+  /** Run on one wall, spring to the one facing it, run on. */
+  weave(side: 1 | -1): void {
+    const wall = (f0: number, f1: number, s: number) => this.box(f0, f1, Math.min(1.5 * s, 2.2 * s), Math.max(1.5 * s, 2.2 * s), -4, 6, 'wall');
+    wall(-1.4, 7, side);
+    wall(6, 14.6, -side);
+    this.node('run', -0.6, side);
+    this.node('air', 5.4, side);
+    this.go(16);
+    this.node('go', 1.2);
+  }
+  /** Too high to jump: run up the face and pull yourself over. */
+  climb(up = 3.8): void {
+    this.box(0, 4, -2.2, 2.2, -1.2, up, 'floor');
+    this.node('climb', -0.8);
+    this.go(0, up);
+    this.node('go', 1.4);
+    this.go(4);
+  }
+  /** Two faces, one behind the other: kick from one to the other to the top. */
+  chimney(up = 6.6): void {
+    this.box(-4.0, -3.2, -2.2, 2.2, 2.5, up + 2.4, 'wall');
+    this.box(0, 4, -2.2, 2.2, -1.2, up, 'floor');
+    this.node('kick', -0.8);
+    this.go(0, up);
+    this.node('go', 1.4);
+    this.go(4);
+  }
+  /** Banyan roots hang over the drop. */
+  vines(n = 2): void {
+    this.node('jump', -0.4);
+    for (let i = 0; i < n; i++) {
+      this.c.vines.push(this.at(2.7 + 5.2 * i, 0, 3.1));
+      this.node('vine', 2.7 + 5.2 * i, 0, 1);
+    }
+    this.go(2.7 + 5.2 * (n - 1) + 4.4);
+    this.node('go', 1.4);
+  }
+  /** Paraśurāma's axes swing across a narrow bridge. */
+  axes(n = 3, period = 2.4, w = 3): void {
+    const len = 1.6 + 3.4 * n;
+    this.box(0, len, -w / 2, w / 2, -1.2, 0, 'floor');
+    for (let i = 0; i < n; i++) {
+      this.node('axe', 0.7 + 3.4 * i);
+      this.hazard('axe', 2.4 + 3.4 * i, 0, 1, 0, 2.7, period, (i * 0.37) % 1);
+    }
+    this.node('go', len - 0.6);
+    this.go(len);
+  }
+  /** Thorns of the Śālmali tree rise and sink. */
+  thorns(n = 2, period = 2.6): void {
+    const len = 1.8 + 3.6 * n;
+    this.box(0, len, -1.9, 1.9, -1.2, 0, 'floor');
+    for (let i = 0; i < n; i++) {
+      this.node('thorns', 1 + 3.6 * i);
+      this.hazard('thorns', 2.7 + 3.6 * i, 0, 0, 0.85, 1.9, period, (i * 0.45) % 1);
+    }
+    this.node('go', len - 0.6);
+    this.go(len);
+  }
+  beam(len = 7): void {
+    this.box(0, len, -0.42, 0.42, -0.7, 0, 'floor');
+    this.node('go', len - 0.4);
+    this.go(len);
+  }
+  /** Old tiles: they hold one breath. */
+  crumble(n = 4): void {
+    for (let i = 0; i < n; i++) this.box(2.3 * i + 0.1, 2.3 * i + 2.2, -1.2, 1.2, -0.5, 0, 'crumble');
+    this.go(2.3 * n);
+    this.node('go', 0.8);
+  }
+  /** A stone that rows itself from side to side. */
+  ferry(period = 5): void {
+    const [fx, fz] = AHEAD[this.d];
+    const p = this.box(3.1, 5.9, -1.4, 1.4, -0.6, 0, 'mover');
+    p.sway = { x: -fz * 2.4, z: fx * 2.4, period, phase: this.n++ * 0.3 };
+    this.node('ferry', -0.5);
+    this.node('ferry', 4.5);
+    this.go(9);
+    this.node('go', 1);
+  }
+  /** A torana that opens only while every lotus plate is lit at once. */
+  court(): void {
+    const g = this.c.gates.length;
+    this.box(0, 13, -7, 7, -1.2, 0, 'floor');
+    this.box(3.2, 6.4, -6.8, -3.8, 0, 2.7, 'floor');
+    this.box(3.2, 6.4, 3.8, 6.8, 0, 2.7, 'floor');
+    this.box(12.2, 13, -7, -1.4, 0, 6.5, 'wall', { slick: true });
+    this.box(12.2, 13, 1.4, 7, 0, 6.5, 'wall', { slick: true });
+    this.box(12.3, 12.9, -1.4, 1.4, 0, 6.5, 'gate', { gate: g, slick: true });
+    this.c.gates.push({ plates: [this.at(4.8, -5.3, 2.7), this.at(4.8, 5.3, 2.7), this.at(9.4, 0, 0)] });
+    this.node('go', 1.6);
+    this.node('climb', 4.8, -3);
+    this.node('plate', 4.8, -5.3, 2.7);
+    this.node('go', 4.8, -2.9);
+    this.node('climb', 4.8, 3);
+    this.node('plate', 4.8, 5.3, 2.7);
+    this.node('go', 8.4, 2);
+    this.node('gate', 11.2);
+    this.node('go', 13.5);
+    this.go(13);
+  }
+
+  // ── one power for each world ───────────────────────────────────────────
+  power(size = 0): void {
+    const n = 3 + size;
+    switch (this.dim) {
+      case 0: // Nāda: stones that exist only on their beat of the drum
+        this.node('power', -0.5);
+        for (let i = 0; i < n; i++) {
+          this.box(1.8 + 4.2 * i, 4.4 + 4.2 * i, -1.3, 1.3, -0.5, 0, 'tile', { beat: i % 2 });
+          this.node('jump', i ? 4.2 * i - 0.2 : -0.4);
+        }
+        this.node('jump', 4.2 * n - 0.2);
+        this.go(4.2 * n + 1.8);
+        this.node('go', 0.9);
+        break;
+      case 1: // Ananta: silk from knot to knot
+        for (let i = 0; i < n - 1; i++) {
+          this.c.knots.push(this.at(8 + 9 * i, (i % 2 ? 1 : -1) * 1.5, 3.4));
+          this.node('power', i ? 9 * i - 1 : -0.6, 0, i ? 3 : 0);
+        }
+        this.go(8 + 9 * (n - 2) + 3.2);
+        this.node('go', 1.6);
+        break;
+      case 2: // Garuḍa: a second beat of the wings in mid-air
+        for (let i = 0; i < n - 1; i++) {
+          this.node('jump', -0.4);
+          this.node('air', 3, 0, 1);
+          this.go(7.4, i ? 1 : 0);
+          this.floorHere(4);
+        }
+        break;
+      case 3: // Chāyā holds one plate while you stand on the other
+        this.court();
+        break;
+      case 4: // Māyā: three sheets of one world
+      case 11: // two sheets, breathing
+        this.sheets(n + 1, this.dim === 4 ? 3 : 2);
+        break;
+      case 5: // Stambhana: axes too fast to pass until time holds its breath
+        this.node('power', -0.8);
+        this.axes(n + 1, 0.62);
+        break;
+      case 6: // The Aśvins: your twin stands where a mirror would put you
+        this.twins(n);
+        break;
+      case 7: // Gaṅgā folds a far bank onto this one
+        for (let i = 0; i < 2 + size; i++) {
+          const a = this.at(-1.4);
+          this.node('power', -1.4);
+          this.go(13, i % 2 ? -2 : 4);
+          const b = this.at(1.6);
+          this.c.folds.push([a, b]);
+          this.floorHere(6.5);
+        }
+        break;
+      case 8: // Viśvakarman: make the stone you need
+        this.node('jump', -0.4);
+        for (let i = 0; i < n - 1; i++) this.node('forge', 4.4 * (i + 1), 0, 0);
+        this.go(4.4 * n - 0.6);
+        this.node('go', 1);
+        break;
+      case 9: // Laghimā: lighter than cotton
+        this.node('power', -1.2);
+        this.node('jump', -0.4);
+        this.go(9.4, 1.4);
+        this.node('power', 1.6);
+        this.floorHere(6);
+        if (size) {
+          this.node('power', -1.2);
+          this.node('jump', -0.4);
+          this.go(10, 1.6);
+          this.node('power', 1.6);
+          this.floorHere(5);
+        }
+        break;
+      case 10: // Aṇimā: small enough for the gap beneath the wall
+        this.box(0, 12, -2.2, 2.2, -1.2, 0, 'floor');
+        this.box(3, 9, -2.2, 2.2, 1.05, 6.8, 'wall', { slick: true });
+        this.node('power', 1.4);
+        this.node('go', 9.9);
+        this.node('power', 10.6);
+        this.go(12);
+        break;
+    }
+  }
+  private floorHere(len: number): void {
+    this.box(0, len, -2.2, 2.2, -1.2, 0, 'floor');
+    this.node('go', Math.min(1.8, len - 1));
+    this.go(len);
+  }
+  private sheets(n: number, layers: number): void {
+    for (let i = 0; i < n; i++) {
+      this.box(1.9 + 4.4 * i, 4.6 + 4.4 * i, -1.4, 1.4, -0.5, 0, 'tile', { layer: (i + 1) % layers });
+      this.node('jump', i ? 4.4 * i - 0.1 : -0.4);
+      this.node('air', 4.4 * i + 1.4, 0, 1);
+    }
+    this.node('jump', 4.4 * n - 0.1);
+    this.go(4.4 * n + 1.9);
+    this.node('go', 0.9);
+  }
+  private twins(n: number): void {
+    const step = 5.2;
+    this.box(-0.0, 1.4, -4, 4, -1.2, 0, 'floor');
+    this.box(1.4, step * n + 1.4, -0.3, 0.3, -4, 6, 'wall', { slick: true });
+    const a = this.at(0),
+      b = this.at(step * n + 1.6);
+    const wide = 4.5,
+      across = this.d % 2 === 1;
+    this.c.mirrors.push({
+      axis: across ? 'z' : 'x',
+      at: across ? this.z : this.x,
+      x0: Math.min(a.x, b.x) - (across ? 0 : wide),
+      x1: Math.max(a.x, b.x) + (across ? 0 : wide),
+      z0: Math.min(a.z, b.z) - (across ? wide : 0),
+      z1: Math.max(a.z, b.z) + (across ? wide : 0),
+    });
+    for (let i = 0; i < n; i++) {
+      const s = i % 2 ? 1 : -1;
+      this.box(1.4 + step * i, 1.4 + step * (i + 1) + (i < n - 1 ? 1.6 : 0), Math.min(1 * s, 3.4 * s), Math.max(1 * s, 3.4 * s), -1.2, 0, 'floor');
+      if (!i) this.node('go', 0.7, 2.2 * s);
+      this.node('go', 1.4 + step * i + 1.6, 2.2 * s);
+      if (i < n - 1) this.node('power', step * (i + 1) + 2.2, 2.2 * s);
+      else this.node('go', step * n + 0.8, 2.2 * s);
+    }
+    this.go(step * n + 1.4);
+    this.box(0, 4, -4, 4, -1.2, 0, 'floor');
+    this.node('go', 2);
+    this.go(4);
+  }
+
+  end(): Course {
+    this.box(0, 9, -4, 4, -1.2, 0, 'floor');
+    this.node('go', 6);
+    this.c.exit = this.at(6);
+    return this.c;
+  }
+}
+
+/** Each climb opens with its power on safe ground, leans on it, then mixes it with the moves.
+ * f floor · g gap · r/l run right/left · w weave · c climb · k chimney · v vines · x axes ·
+ * s thorns · b beam · t old tiles · o ferry · P power · Q longer power · C court · T tīrtha ·
+ * > < corners · u step up · + an amṛta drop */
+const PLANS: string[] = [
+  'fgfP>fT+gfcfr>fPTfgfxf<fCTfvf>tfQT',
+  'fgfP>frfT+Pf<cfgfsTfCf>frflfTPfvf<kfQT',
+  'fPfgf>fTcfP+xf<frfTwf>fCfTPfbfkf<oTfQT',
+  'fgfr>flfcT+fvfkf<sfTwfxf>fPfTofrfkf<fvftfTfPwT',
+  'fPfcf>fT+rfPfxf<fCfTkfPf>fwfTvfQT',
+  'fxfP>fT+ofPfcf<fsfTCfwf>fPTfkfofQfT',
+  'fPfgf>fT+rfcfPf<fTxfCfTfvf>fPkfTsfwfQT',
+  'fPfrf>fT+PfsfTf<cfwfCTfof>fPxfTfkfQT',
+  'fPfgf>fT+cfPfxf<fvfTCfPf>fwfTfkfsfQT',
+  'fPfrf>fT+Pfxfcf<fTvfCfTfPf>fwfTkfofQT',
+  'fPfcf>fT+rfPfsf<fTwfCfTfPf>fxfvfTkfPbQT',
+  'fPfrf>fT+wfPfkf<fCfTxfvfPf>fTofcfwfTsftfkfQT',
+];
+
+const cache: Course[] = [];
+export function course(dim: number): Course {
+  if (cache[dim]) return cache[dim];
+  const b = new Builder(dim);
+  b.box(-3, 0, -2.2, 2.2, -1.2, 0, 'floor');
+  let wide = 0;
+  for (const s of PLANS[dim]) {
+    switch (s) {
+      case 'f': b.floor(4 + (wide++ % 3)); break;
+      case 'g': b.gap(); break;
+      case 'r': b.run(1); break;
+      case 'l': b.run(-1); break;
+      case 'w': b.weave(wide % 2 ? 1 : -1); break;
+      case 'c': b.climb(); break;
+      case 'k': b.chimney(); break;
+      case 'v': b.vines(2 + (dim > 5 ? 1 : 0)); break;
+      case 'x': b.axes(2 + (dim > 3 ? 1 : 0), 2.8 - dim * 0.05); break;
+      case 's': b.thorns(2 + (dim > 6 ? 1 : 0)); break;
+      case 'b': b.beam(); break;
+      case 't': b.crumble(); break;
+      case 'o': b.ferry(); break;
+      case 'P': b.power(); break;
+      case 'Q': b.power(1); break;
+      case 'C': b.court(); break;
+      case 'T': b.tirtha(); break;
+      case '>': b.turn(1); break;
+      case '<': b.turn(-1); break;
+      case '+': b.drop(-0.9, 1.6, 0.9); break;
+    }
+  }
+  return (cache[dim] = b.end());
+}

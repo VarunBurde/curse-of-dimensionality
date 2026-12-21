@@ -11,6 +11,8 @@ import { AudioEngine } from './audio/AudioEngine';
 import { BellRoads } from './roads/BellRoads';
 import { DuelArena } from './roads/DuelArena';
 import { ExpeditionRun } from './roads/ExpeditionRun';
+import { StoryRun } from './roads/StoryRun';
+import { TALES } from './core/story/Tale';
 import { worldFor } from './core/expedition/Worlds';
 import { mission } from './roads/RoadHUD';
 import { ROADS } from './core/roads/Atlas';
@@ -38,6 +40,7 @@ import { CoopLobby } from './ui/CoopLobby';
 import { GuideDialog, GuideOption } from './ui/GuideDialog';
 import { NarrationBar } from './ui/NarrationBar';
 import { StoryBook } from './ui/StoryBook';
+import { PadInput } from './core/PadInput';
 import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { Settings } from './ui/Settings';
 import { Juice } from './ui/Juice';
@@ -293,8 +296,9 @@ class CurseOfDimensionalityApp {
   private roads: BellRoads;
   private duel: DuelArena;
   private expedition: ExpeditionRun;
+  private story: StoryRun;
   private get onRoad(): boolean {
-    return this.roads.active || this.duel.active || this.expedition.active;
+    return this.roads.active || this.duel.active || this.expedition.active || this.story.active;
   }
   private trialsVisited = false;
   private front = new FrontMenu();
@@ -310,6 +314,10 @@ class CurseOfDimensionalityApp {
   private taraMeeting!: TaraMeeting;
   /** Phones and tablets: a joystick, the stage's buttons, and drag-to-look. */
   private touch: TouchControls | null = null;
+  private pad = new PadInput(
+    (dx, dy) => this.input.look(dx, dy),
+    () => this.hud.showToast('CONTROLLER READY · A ACT · START MENU', 2.5)
+  );
   private lastTime = performance.now();
   private elapsed = 0;
   private transitionWarp = 0;
@@ -460,6 +468,19 @@ class CurseOfDimensionalityApp {
       spells: () => this.roads.journal.spells(),
       spell: { get: () => this.roads.journal.spell, set: (v) => { this.roads.journal.spell = v; } },
     });
+    this.story = new StoryRun(this.audio, this.input, {
+      onEnter: () => {
+        this.roads.close();
+        this.duel.close();
+        this.expedition.close();
+        enterRoad();
+      },
+      onMenu: () => this.setMenu(true),
+      onWorld: (dim) => this.playStory(dim),
+      slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
+      here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
+        p.stage === this.director.getCurrentStageIndex()) ?? false,
+    });
     this.hud = new GameHUD({
       journal: this.roads.journal,
       onRoad: (dim, leg) => this.playRoad(dim, leg),
@@ -550,6 +571,7 @@ class CurseOfDimensionalityApp {
       getRoad: () => this.roads.active ? this.roads : null,
       getDuel: () => this.duel.active ? this.duel : null,
       getExpedition: () => this.expedition.active ? this.expedition : null,
+      getStory: () => this.story.active ? this.story : null,
       /** Testing: the post-game Earth, when it is open. */
       getEarth: () => this.earthWorld,
       getScene: () => this.scene,
@@ -869,6 +891,7 @@ class CurseOfDimensionalityApp {
     this.jumpToStage(dim);
     this.duel.close();
     this.expedition.close();
+    this.story.close();
     this.roads.open(dim, leg, campaign, Date.now(), finished);
     this.sendWorldChanges(performance.now());
   }
@@ -880,6 +903,7 @@ class CurseOfDimensionalityApp {
     this.jumpToStage(3);
     this.roads.close();
     this.expedition.close();
+    this.story.close();
     this.duel.open();
     this.sendWorldChanges(performance.now());
   }
@@ -893,6 +917,16 @@ class CurseOfDimensionalityApp {
     this.roads.close();
     this.duel.close();
     this.expedition.open(dim, false);
+    this.sendWorldChanges(performance.now());
+  }
+
+  /** Story mode: the climb of one world, or where you left off. */
+  private playStory(dim?: number): void {
+    if (this.guestMustWait(false)) return;
+    const [at, tirtha] = this.story.saved().at;
+    this.journeyMode = false;
+    this.jumpToStage(dim ?? at);
+    this.story.open(dim ?? at, dim === undefined ? tirtha : -1);
     this.sendWorldChanges(performance.now());
   }
 
@@ -910,6 +944,7 @@ class CurseOfDimensionalityApp {
     const button = (id: string) => document.getElementById(id)!;
     button('btn-temple').onclick = () => this.playRoad(3, 0);
     button('btn-duel').onclick = () => this.playDuel();
+    button('btn-story').onclick = () => this.playStory();
     button('btn-expedition').onclick = () => this.playExpedition();
     button('btn-shadows').onclick = () => this.book.open('shadows');
     button('cc-map').onclick = () => this.hud.openChapterModal();
@@ -987,6 +1022,13 @@ class CurseOfDimensionalityApp {
       document.getElementById('pause-name')!.textContent = `Expedition ${w.dim}D · ${w.name}`;
       document.getElementById('pause-goal')!.textContent = 'Take three relics, then defeat ' + w.guardian + '. ' + w.laws[0];
       if (!this.coop) document.getElementById('pause-note')!.textContent = 'Progress saves at the start of each room.';
+      this.menu.querySelector('[data-target="btn-reset-lock"]')!.classList.add('hidden');
+    }
+    if (this.story.active) {
+      const tale = TALES[this.story.dim];
+      document.getElementById('pause-name')!.textContent = `Story mode ${this.story.dim}D · ${tale.title}`;
+      document.getElementById('pause-goal')!.textContent = `Climb to the light. E · ${tale.power}: ${tale.how}`;
+      if (!this.coop) document.getElementById('pause-note')!.textContent = 'Progress saves at every tīrtha.';
       this.menu.querySelector('[data-target="btn-reset-lock"]')!.classList.add('hidden');
     }
     this.portraits.open(stage, formFor(stage) === 'human', this.coop?.me.color);
@@ -1129,6 +1171,7 @@ class CurseOfDimensionalityApp {
     this.roads.close();
     this.duel.close();
     this.expedition.close();
+    this.story.close();
     this.trials.close();
     this.letters.close();
     this.trials.progress.clearParty();
@@ -1389,6 +1432,7 @@ class CurseOfDimensionalityApp {
     this.roads.close();
     this.duel.close();
     this.expedition.close();
+    this.story.close();
     this.trials.close();
     this.letters.close();
     this.trialsVisited = false;
@@ -1571,6 +1615,7 @@ class CurseOfDimensionalityApp {
       ...this.roads.fields(stage),
       ...this.duel.fields(),
       ...this.expedition.fields(),
+      ...this.story.fields(),
     ]);
   }
 
@@ -1826,6 +1871,7 @@ class CurseOfDimensionalityApp {
     this.roads.close();
     this.duel.close();
     this.expedition.close();
+    this.story.close();
     const finishedStage = this.director.getCurrentStageIndex();
     // Solo journey: the last world behind a gate walks you back out to the island
     if (this.journeyMode && !this.coop && endsGate(finishedStage)) {
@@ -1911,6 +1957,7 @@ class CurseOfDimensionalityApp {
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    this.pad.poll(dt, this.story.active ? 'story' : this.duel.active ? 'duel' : this.roads.arena ? 'temple' : this.expedition.active ? 'expedition' : this.onRoad ? 'road' : 'world');
     if (this.awaitingHost) this.keepGuestInSync(now);
     // Pause the chamber entirely, including its clocks and camera. In a
     // room, partners can each solve one trial or keep walking the stage.
@@ -1940,6 +1987,7 @@ class CurseOfDimensionalityApp {
           this.roads.suspend();
           this.duel.suspend();
           this.expedition.suspend();
+          this.story.suspend();
           this.sendWorldChanges(now);
         }
         const stage = this.director.getCurrentStageIndex();
@@ -2106,7 +2154,7 @@ class CurseOfDimensionalityApp {
     }
 
     if (this.activeChamber) this.receiveWorldChanges(now);
-    const road = this.expedition.active ? this.expedition : this.roads.active ? this.roads : this.duel.active ? this.duel : null;
+    const road = this.story.active ? this.story : this.expedition.active ? this.expedition : this.roads.active ? this.roads : this.duel.active ? this.duel : null;
     if (road) {
       const held = this.hud.isModalOpen() || this.settings.isOpen() || this.book.isOpen() || this.lobby.isOpen();
       road.update(

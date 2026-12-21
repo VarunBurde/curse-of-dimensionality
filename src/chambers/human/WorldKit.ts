@@ -10,7 +10,40 @@ import { loadPBRSet } from '../../render/Environment';
  */
 
 export function mat(color: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.0, flatShading: true, ...opts });
+  return weather(new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.0, flatShading: true, ...opts }));
+}
+
+/** Break up a plain colour: mottled tone, fine relief and uneven sheen, fixed to the object. */
+function weather(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOwn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn=position*vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));');
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vOwn;
+        float grit(vec3 p){ p=fract(p*vec3(.1031,.103,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+        float lump(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+          return mix(mix(mix(grit(i),grit(i+vec3(1,0,0)),f.x),mix(grit(i+vec3(0,1,0)),grit(i+vec3(1,1,0)),f.x),f.y),
+            mix(mix(grit(i+vec3(0,0,1)),grit(i+vec3(1,0,1)),f.x),mix(grit(i+vec3(0,1,1)),grit(i+1.),f.x),f.y),f.z); }`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        float near=1.-smoothstep(12.,45.,length(vViewPosition));
+        float broad=lump(vOwn*.9)*.6+lump(vOwn*2.7+9.)*.4, fine=lump(vOwn*9.)*.6+lump(vOwn*23.)*.4;
+        float height=(broad*.05+fine*.016)*near;
+        vec3 ex=dFdx(-vViewPosition), ey=dFdy(-vViewPosition), r1=cross(ey,normal), r2=cross(normal,ex);
+        float det=dot(ex,r1);
+        normal=normalize(abs(det)*normal-sign(det)*(dFdx(height)*r1+dFdy(height)*r2));
+        diffuseColor.rgb*=.72+.4*broad+.2*mix(.5,fine,near);
+        roughnessFactor=clamp(roughnessFactor*(.82+.36*fine),.04,1.);`
+      );
+  };
+  m.customProgramCacheKey = () => 'weather';
+  return m;
 }
 
 export function glowMat(color: number, opacity = 1): THREE.MeshBasicMaterial {
@@ -130,16 +163,36 @@ export class Water {
       this.geo,
       new THREE.MeshStandardMaterial({
         color,
-        roughness: 0.18,
+        roughness: 0.1,
         metalness: 0.05,
         transparent: true,
         opacity,
-        flatShading: true,
       })
     );
+    // Ripples finer than the mesh, so the surface breaks up the sky it reflects.
+    (this.mesh.material as THREE.MeshStandardMaterial).onBeforeCompile = (s) => {
+      s.uniforms.uFlow = this.flow;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRip;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRip=position.xz;');
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec2 vRip; uniform float uFlow;
+          vec2 rip(vec2 p,vec2 d,float k,float v){ return d*cos(dot(p,d)*k+uFlow*v); }`
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          vec2 w=vRip+.35*sin(vRip.yx*1.3+uFlow*.4);
+          vec2 n=rip(w,vec2(.8,.6),3.1,1.7)+rip(w,vec2(-.4,.9),5.3,2.2)*.7+rip(w,vec2(.95,-.3),8.7,2.9)*.45+rip(w,vec2(-.7,-.7),14.1,3.6)*.3;
+          normal=normalize(normal+mat3(viewMatrix)*vec3(n.x,0.,n.y)*.09);`
+        );
+    };
     this.mesh.receiveShadow = true;
   }
+  private flow = { value: 0 };
   update(t: number): void {
+    this.flow.value = t;
     const pos = this.geo.attributes.position.array as Float32Array;
     for (let i = 0; i < pos.length; i += 3) {
       const x = this.base[i];
@@ -167,29 +220,91 @@ export function tree(height = 4, canopy = 0x3f8f4a, trunk = 0x7a5232, kind: 'rou
       leaf.castShadow = true;
       g.add(leaf);
     }
-  } else {
-    const n = kind === 'tall' ? 3 : 7;
-    for (let i = 0; i < n; i++) {
-      const r = height * (kind === 'tall' ? 0.28 - i * 0.06 : 0.21 - i * 0.008);
-      const c = new THREE.Mesh(
-        kind === 'tall' ? new THREE.ConeGeometry(r, height * 0.4, 7) : new THREE.IcosahedronGeometry(r, 1),
-        mat(canopy)
-      );
-      c.position.y = height * (0.62 + i * 0.18);
-      c.position.x = (i % 2 ? 1 : -1) * r * 0.25;
-      if (kind === 'round') {
-        c.position.set(Math.cos(i * 2.4) * r, height * (.54 + .049 * i), Math.sin(i * 2.4) * r);
-        c.material.color.multiplyScalar(.68 + i * .1);
-      }
-      c.castShadow = true;
-      g.add(c);
+  } else if (kind === 'round') {
+    // Limbs, then a canopy of separate leaves: light and sky show through it.
+    const wood = t.material as THREE.MeshStandardMaterial,
+      tips: THREE.Vector3[] = [],
+      from = new THREE.Vector3(0, height * 0.5, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = i * 2.4,
+        r = height * (0.13 + 0.1 * Math.random()),
+        tip = new THREE.Vector3(Math.cos(a) * r, height * (0.62 + 0.05 * i), Math.sin(a) * r),
+        limb = new THREE.Mesh(new THREE.CylinderGeometry(height * 0.008, height * 0.022, from.distanceTo(tip), 5), wood);
+      limb.position.copy(from).lerp(tip, 0.5);
+      limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(from).normalize());
+      g.add(limb);
+      tips.push(tip);
     }
+    const count = 1100,
+      leafMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.65, emissive: canopy, emissiveIntensity: 0.1 }),
+      leaves = new THREE.InstancedMesh(leafCard(), leafMat, count),
+      o = new THREE.Object3D(),
+      base = new THREE.Color(canopy),
+      c = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const tip = tips[i % tips.length],
+        a = Math.random() * 6.283,
+        u = Math.random() * 2 - 1,
+        s = Math.sqrt(1 - u * u),
+        r = height * 0.19 * Math.cbrt(Math.random());
+      o.position.set(tip.x + Math.cos(a) * s * r * 1.2, tip.y + u * r * 0.8, tip.z + Math.sin(a) * s * r * 1.2);
+      o.rotation.set(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3);
+      o.scale.setScalar(height * (0.028 + 0.03 * Math.random()));
+      o.updateMatrix();
+      leaves.setMatrixAt(i, o.matrix);
+      leaves.setColorAt(i, c.copy(base).offsetHSL((Math.random() - 0.5) * 0.05, 0, 0).multiplyScalar(0.8 + 0.6 * Math.random() + 0.35 * u));
+    }
+    leaves.castShadow = leaves.receiveShadow = true;
+    g.add(leaves);
+  } else {
+    // A conifer: whorls of drooping, needle-thin sprays.
+    const count = 900,
+      needles = new THREE.InstancedMesh(leafCard(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), count),
+      o = new THREE.Object3D(),
+      base = new THREE.Color(canopy),
+      c = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const v = i / count,
+        a = i * 2.39996,
+        reach = height * 0.27 * (1 - v) * (0.8 + 0.35 * Math.random()) + 0.05;
+      o.position.set(0, height * (0.2 + 0.82 * v), 0);
+      o.rotation.set(1.95 + 0.25 * Math.random(), a, 0, 'YXZ');
+      o.scale.set(height * 0.05, reach, height * 0.05);
+      o.updateMatrix();
+      needles.setMatrixAt(i, o.matrix);
+      needles.setColorAt(i, c.copy(base).multiplyScalar(0.7 + 0.9 * Math.random()));
+    }
+    needles.castShadow = needles.receiveShadow = true;
+    t.scale.y = 1.6;
+    t.position.y = height * 0.44;
+    g.add(needles);
   }
   return g;
 }
 
+function leafCard(): THREE.BufferGeometry {
+  const leaf = new THREE.BufferGeometry();
+  leaf.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.45, 0.45, 0.12, 0, 1, 0, -0.45, 0.45, 0.12], 3));
+  leaf.setIndex([0, 1, 2, 0, 2, 3]);
+  leaf.computeVertexNormals();
+  return leaf;
+}
 export function rock(r = 0.8, color = 0x8a8f96): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), mat(color));
+  // Split and worn: a ball with a few broken faces sliced off it.
+  const g = new THREE.IcosahedronGeometry(r, 4),
+    p = g.attributes.position,
+    v = new THREE.Vector3(),
+    cuts = Array.from({ length: 9 }, () => new THREE.Vector4(...new THREE.Vector3().randomDirection().toArray(), r * (0.68 + 0.22 * Math.random())));
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    for (const c of cuts) {
+      const over = v.x * c.x + v.y * c.y + v.z * c.z - c.w;
+      if (over > 0) v.addScaledVector(c as unknown as THREE.Vector3, -over);
+    }
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat(color));
   m.scale.set(1, 0.7, 1.1);
   m.rotation.set(Math.random(), Math.random() * 6, 0);
   m.position.y = r * 0.45;

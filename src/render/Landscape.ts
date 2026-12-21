@@ -52,7 +52,7 @@ export class Horizon {
 export function meadow(w: number, d: number, path?: (x: number, z: number) => number): THREE.Mesh {
   let seed = Math.floor(w * 479 + d * 3127);
   const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const count = Math.min(28000, Math.round(w * d * 6));
+  const count = Math.min(70000, Math.round(w * d * 14));
   const coords = new Float32Array(count * 9), rgb = new Float32Array(count * 9);
   const shade = new THREE.Color(0x6b8149);
   const olive = new THREE.Color(0x99ab66), sun = new THREE.Color(0xf8d369);
@@ -65,7 +65,7 @@ export function meadow(w: number, d: number, path?: (x: number, z: number) => nu
     const width = rnd() * .034 + .009;
     const dx = Math.sin(angle) * width, dz = Math.cos(angle) * width;
     const patch = .5 + .25 * Math.sin(x * .71 + z) + .25 * Math.cos(z * 1.8 - x);
-    const h = .032 + patch * (.06 + rnd() * .19);
+    const h = .05 + patch * (.09 + rnd() * .27);
     const k = blades++ * 9;
     coords.set([x-dx,0,z-dz,x+dx,0,z+dz,x+.035+dx,h,z+dz], k);
     shade.toArray(rgb, k);
@@ -77,7 +77,20 @@ export function meadow(w: number, d: number, path?: (x: number, z: number) => nu
   g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
   g.setDrawRange(0, blades*3);
   g.computeVertexNormals();
-  const field = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x242c0f }));
+  const turf = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x242c0f });
+  // Gusts roll across the field; roots stay put.
+  const wind = { value: 0 };
+  turf.onBeforeCompile = (s) => {
+    s.uniforms.uWind = wind;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind;').replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      float gust=sin(position.x*.35+position.z*.2-uWind*1.6)*.5+sin(position.x*1.7-position.z*1.1-uWind*3.1)*.25+.35;
+      transformed.xz+=vec2(.9,.45)*gust*position.y*.55;`
+    );
+  };
+  const field = new THREE.Mesh(g, turf);
+  field.onBeforeRender = () => { wind.value = performance.now() / 1000; };
   field.receiveShadow = true;
   return field;
 }

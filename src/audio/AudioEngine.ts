@@ -290,6 +290,83 @@ export class AudioEngine implements AudioHooks {
     osc.stop(now + 0.27);
   }
 
+  private noise: AudioBuffer | null = null;
+  private lastImpact = -1;
+
+  /** Shaped noise: the breath and crack of a blow, which no pure tone can give. */
+  private playNoise(type: BiquadFilterType, from: number, to: number, gain: number, seconds: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    if (!this.noise) {
+      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate / 2, this.ctx.sampleRate);
+      const data = this.noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const now = this.now();
+    const src = this.ctx.createBufferSource();
+    const filter = this.ctx.createBiquadFilter();
+    const env = this.ctx.createGain();
+    src.buffer = this.noise;
+    filter.type = type;
+    filter.frequency.setValueAtTime(from, now);
+    filter.frequency.exponentialRampToValueAtTime(to, now + seconds);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(gain, now + seconds * 0.08);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(this.masterGain);
+    src.start(now, Math.random() * 0.1);
+    src.stop(now + seconds);
+  }
+
+  playImpact(weight = 0.4): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.now();
+    if (now - this.lastImpact < 0.03) return; // one sweep through a crowd is one sound
+    this.lastImpact = now;
+    const length = 0.12 + 0.2 * weight;
+    this.playNoise('lowpass', 2600, 240, 0.35 + 0.35 * weight, length);
+    // The body of the blow: a low root note that drops an octave.
+    const osc = this.ctx.createOscillator();
+    const env = this.ctx.createGain();
+    osc.frequency.setValueAtTime(ROOT_HZ / 4, now);
+    osc.frequency.exponentialRampToValueAtTime(ROOT_HZ / 8, now + length);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.3 + 0.4 * weight, now + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + length + 0.05);
+    osc.connect(env);
+    env.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + length + 0.06);
+  }
+
+  playClang(clean = true): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.playNoise('highpass', 5200, 2400, clean ? 0.4 : 0.22, clean ? 0.09 : 0.06);
+    const now = this.now();
+    // The partials of a struck blade: far apart and not in tune with each other, over the 528 root.
+    const partials = clean ? [2, 5.43, 8.93] : [1, 2.76];
+    partials.forEach((ratio, i) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      const length = (clean ? 0.7 : 0.16) / (1 + i * 0.7);
+      osc.frequency.value = ROOT_HZ * ratio;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime((clean ? 0.2 : 0.14) / (i + 1), now + 0.003);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + length);
+      osc.connect(env);
+      env.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + length + 0.02);
+    });
+  }
+
+  playWhoosh(): void {
+    if (this.muted) return;
+    this.playNoise('bandpass', 500, 2100, 0.22, 0.17);
+  }
+
   dispose(): void {
     const live = this.ctx as AudioContext | null;
     if (live && typeof live.close === 'function') void live.close();

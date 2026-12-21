@@ -1,5 +1,8 @@
 import { WEAPONS, type Weapon } from '../roads/Duel';
 import { randomStream } from '../roads/Crossing';
+import { meet, raise, steady, steel, sway, type Blade, type Poise } from '../roads/Blade';
+import { MOVE, fade, flair, rankOf, sharpen, show, sting, timing, type Flair } from '../roads/Style';
+import { FOCUS_TIME, PERFECT, ROLL_TIME } from '../roads/Temple';
 import { KISSING, cross, gravityPower, loopsCanHold } from './Laws';
 import { ROOMS, actOf, offAxes, pieces, roomPlan, worldFor, type Puzzle, type World } from './Worlds';
 
@@ -42,10 +45,13 @@ export interface ExpOrders {
   dodge: boolean;
   cast: boolean;
   spell: number;
+  guard: boolean;
+  /** Strike is physically held (its rhythm sharpens a cut). */
+  hold: boolean;
 }
-export const idleExp = (): ExpOrders => ({ x: 0, z: 0, shift: 0, axis: 0, attack: false, dodge: false, cast: false, spell: 3 });
+export const idleExp = (): ExpOrders => ({ x: 0, z: 0, shift: 0, axis: 0, attack: false, dodge: false, cast: false, spell: 3, guard: false, hold: false });
 
-export interface Hero {
+export interface Hero extends Blade, Flair {
   p: number[];
   face: number;
   hp: number;
@@ -55,6 +61,8 @@ export interface Hero {
   roll: number;
   swing: number;
   combo: number;
+  /** Seconds left to land the riposte a perfect dodge earned. */
+  focus: number;
   cooldown: number;
   spell: number;
   weapon: number;
@@ -68,18 +76,19 @@ export interface Hero {
   /** Last bearing from the room's stake, for the loop puzzle. */
   orbit: number;
 }
-export interface Foe {
+export interface Foe extends Poise {
   p: number[];
   aim: number[];
   kind: number; // brute, archer, skimmer, guardian
   hp: number;
   max: number;
   wait: number;
-  wind: number;
   hit: number;
   bound: number;
   phase: number;
 }
+/** Posture each kind can lose before it breaks: brute, archer, skimmer, champion or guardian. */
+export const FOE_POISE = [55, 40, 50, 150];
 export interface Bolt {
   p: number[];
   v: number[];
@@ -139,7 +148,9 @@ export class Expedition {
   lost = false;
   /** Recent happenings for effects and sound, five numbers each: seq, type, x, z, value.
    * Types: 0 foe hit, 1 foe falls, 2 hero hurt, 3 pickup, 4 puzzle answers, 5 siddhi cast, 6 guardian shifts,
-   * 7 a champion or guardian enters a new phase (value: the phase). */
+   * 7 a champion or guardian enters a new phase (value: the phase)., 8 perfect dodge (slot),
+   * 9 deflect (slot), 10 block (slot), 11 guard broken (slot), 12 a perilous attack begins, 13 posture broken,
+   * 14 deathblow, 16 a heart won back (slot), 17 a sharpened cut (slot). */
   events: number[] = [];
   seq = 0;
   private rand: () => number;
@@ -250,8 +261,8 @@ export class Expedition {
     p[0] = this.n === 1 ? -7 + slot * 1.4 : (slot - 1) * 1.6;
     if (this.n > 1) p[1] = 4;
     return {
-      p, face: Math.PI, hp: MAX_HP, breath: BREATH, ward: 0, flash: 0, roll: 0, swing: 0, combo: 0,
-      cooldown: 0, spell: 3, weapon: 0, uses: 0, down: 0, revive: 0, axis: 0, wind: 0, orbit: 0,
+      p, face: Math.PI, hp: MAX_HP, breath: BREATH, ward: 0, flash: 0, roll: 0, swing: 0, combo: 0, focus: 0,
+      cooldown: 0, spell: 3, weapon: 0, uses: 0, down: 0, revive: 0, axis: 0, wind: 0, orbit: 0, ...steel(), ...flair(),
     };
   }
   get boss(): boolean {
@@ -545,7 +556,7 @@ export class Expedition {
     const a = this.act;
     const hp = kind === 3 ? (this.boss ? 36 + 5 * this.dim : 16 + 3 * this.dim + 6 * a) : kind === 1 ? 5 + a : kind === 2 ? 6 + a : 7 + a;
     // The first wave holds back while the room's title card plays.
-    return { p, aim: this.zero(), kind, hp, max: hp, wait: (this.wave ? 1 : 3.5) + this.rand(), wind: 0, hit: 0, bound: 0, phase: 4 };
+    return { p, aim: this.zero(), kind, hp, max: hp, wait: (this.wave ? 1 : 3.5) + this.rand(), wind: 0, hit: 0, bound: 0, phase: 4, posture: 0, broken: 0 };
   }
 
   /** How a champion fights: Act I's charges, Act II's casts from afar, Act III's shifts between
@@ -565,14 +576,43 @@ export class Expedition {
       this.line(f.p, old, f);
     }
   }
-  private harm(h: Hero, amount = 1): void {
-    if (h.flash || h.down) return;
+  private shake(f: Foe, amount: number): void {
+    if (f.hp > 0 && sway(f, amount, FOE_POISE[f.kind])) this.emit(13, f.p, f.kind);
+  }
+  /** Whether this foe's blow is a slam. A charger always slams; a shifter or guardian does up close. */
+  private slams(f: Foe): boolean {
+    const style = this.style(f);
+    return f.kind === 3 && (style === 0 || (style >= 2 && this.dist(f.p, f.aim) < 3.2));
+  }
+  /** A hero is hurt. `by` is the blow's weight and maker, when it can be met with a blade: the
+   * result is true if it was deflected. */
+  private harm(h: Hero, amount = 1, dodgeable = true, by?: { weight: number; foe?: Foe; perilous?: boolean }): boolean {
+    if (h.down) return false;
+    const slot = this.heroes.indexOf(h);
+    if (h.flash && !(by && h.parry && !by.perilous)) {
+      if (dodgeable && h.roll > ROLL_TIME - PERFECT && !h.focus) {
+        h.focus = FOCUS_TIME;
+        this.slow = Math.max(this.slow, 1);
+        this.emit(8, h.p, slot);
+        show(h, MOVE.dodge, 80);
+      }
+      return false;
+    }
+    const outcome = by ? meet(h, by.weight, !!by.perilous) : 'hit';
+    if (outcome !== 'hit') {
+      this.emit({ deflect: 9, block: 10, break: 11 }[outcome], h.p, slot);
+      if (outcome === 'deflect') show(h, MOVE.deflect, 70);
+      if (outcome === 'deflect' && by?.foe) this.shake(by.foe, 40);
+      return outcome === 'deflect';
+    }
+    if (dodgeable) sting(h, !h.ward);
     if (h.ward) h.ward--;
     else h.hp = Math.max(0, h.hp - amount);
     h.flash = 0.8;
     if (this.marks.some((m) => m.kind === STAKE && !m.lit)) h.wind = 0; // the rope is dropped
-    this.emit(2, h.p, this.heroes.indexOf(h));
+    this.emit(2, h.p, slot);
     if (!h.hp) h.down = 1;
+    return false;
   }
   /** Unit vector along the floor facing, with no hidden part. */
   private facing(h: Hero): number[] {
@@ -598,7 +638,9 @@ export class Expedition {
     h.swing = w.swing * (finisher ? 1.3 : 1);
     const near = this.nearestFoe(h.p, w.shot ? 14 : w.reach + 3);
     if (near && still && h.weapon !== BEAM) h.face = Math.atan2(this.delta(h.p, near.p, 0), this.n > 1 ? this.delta(h.p, near.p, 1) : 0);
-    const dmg = w.damage + (finisher ? 1 : 0);
+    const sharp = sharpen(h);
+    const dmg = (w.damage + (finisher ? 1 : 0) + +sharp) * (h.focus ? 2 : 1);
+    const blow = this.seq;
     let used = false;
     if (h.weapon === BEAM) {
       // The beam fires along aim × axis, both ways: sideways in 3D, into a hidden direction in 7D.
@@ -640,8 +682,20 @@ export class Expedition {
         const fl = Math.hypot(this.delta(h.p, f.p, 0), this.n > 1 ? this.delta(h.p, f.p, 1) : 0) || 1;
         const cos = (this.delta(h.p, f.p, 0) * face[0] + (this.n > 1 ? this.delta(h.p, f.p, 1) * face[1] : 0)) / fl;
         if (fl > 0.6 && cos < w.arc) continue;
-        this.hurt(f, dmg, h.p, w.knock * (finisher ? 1.6 : 1));
         used = true;
+        if (f.broken) {
+          // Its posture is broken: one blow ends it, or takes a quarter of a great foe's life.
+          f.broken = 0;
+          this.emit(14, f.p, this.heroes.indexOf(h));
+          show(h, MOVE.deathblow, 120);
+          this.hurt(f, f.kind === 3 ? Math.max(dmg, Math.ceil(f.max / 4)) : f.hp, h.p, 0);
+          h.flash = Math.max(h.flash, 0.6);
+          h.posture = 0;
+          this.slow = Math.max(this.slow, 0.5);
+          continue;
+        }
+        this.shake(f, (finisher ? 22 : 11) * (h.focus ? 2 : 1));
+        this.hurt(f, dmg, h.p, w.knock * (finisher ? 1.6 : 1));
       }
     }
     // A visitor from one dimension up can be caught only while its slice is near its widest.
@@ -652,11 +706,27 @@ export class Expedition {
       if (Math.abs(depth) < 0.6) m.lit = 1;
       else this.thin++;
     }
+    if (this.seq !== blow) {
+      // It found someone: style rises, and a heart just lost can come back.
+      const slot = this.heroes.indexOf(h);
+      show(h, finisher ? MOVE.finisher : MOVE.cut, finisher ? 55 : 35);
+      if (sharp) {
+        show(h, MOVE.edge, 50);
+        this.emit(17, h.p, slot);
+      }
+      if (h.mend) {
+        h.mend = 0;
+        h.hp = Math.min(MAX_HP, h.hp + 1);
+        this.emit(16, h.p, slot);
+      }
+    }
+    if (used) h.focus = 0;
     if (used && h.weapon && --h.uses <= 0) h.weapon = 0;
   }
 
   private cast(h: Hero, slot: number): void {
     h.cooldown = SPELL_TIME;
+    show(h, MOVE.spell, 60);
     this.emit(5, h.p, ['blast', 'heal', 'guard', 'control'].indexOf(SPELL_GROUP[h.spell] ?? 'blast'));
     switch (SPELL_GROUP[h.spell] ?? 'blast') {
       case 'blast':
@@ -683,25 +753,30 @@ export class Expedition {
   }
 
   private control(dt: number, h: Hero, o: ExpOrders, slot: number): void {
-    for (const k of ['swing', 'flash', 'roll', 'cooldown'] as const) h[k] = Math.max(0, h[k] - dt);
+    for (const k of ['swing', 'flash', 'roll', 'focus'] as const) h[k] = Math.max(0, h[k] - dt);
+    h.cooldown = Math.max(0, h.cooldown - dt * (1 + 0.25 * rankOf(h)));
+    fade(h, dt);
+    timing(h, o.hold, h.swing);
     const axisNow = this.axes.length ? Math.max(0, Math.min(this.axes.length - 1, o.axis | 0)) : 0;
     if (axisNow !== h.axis) h.wind = 0;
     h.axis = axisNow;
+    raise(h, o.guard && !h.down && h.roll <= 0.95, dt);
     if (h.down) return;
     h.breath = Math.max(0, h.breath - dt);
-    if (!h.breath && (this.time % 2.5) < dt) this.harm(h);
+    if (!h.breath && (this.time % 2.5) < dt) this.harm(h, 1, false);
+    if (h.stun) return;
     const mx = Math.sign(o.x),
       mz = this.n > 1 ? Math.sign(o.z) : 0;
     const moving = mx || mz;
     if (moving && !(h.roll > 0.95)) h.face = Math.atan2(mx, mz);
     if (o.dodge && !h.roll) {
-      h.roll = 1.15;
+      h.roll = ROLL_TIME;
       h.flash = Math.max(h.flash, 0.45);
     }
     const dash = h.roll > 0.95;
     const old = h.p[0];
     if (moving || dash) {
-      const step = (dash ? 18 : 5.8) * dt;
+      const step = (dash ? 18 : h.guard ? 2.6 : 5.8) * dt;
       h.p[0] += Math.sin(h.face) * step;
       if (this.n > 1) h.p[1] += Math.cos(h.face) * step;
     }
@@ -727,7 +802,7 @@ export class Expedition {
       h.spell = o.spell;
       this.cast(h, slot);
     }
-    if (o.attack && !h.swing && !dash) this.strike(h, !moving);
+    if (o.attack && !h.swing && !dash && !h.guard) this.strike(h, !moving);
     // Pick things up by touching them in every dimension.
     this.items = this.items.filter((it) => {
       if (this.dist(h.p, it.p) > 1.3) return true;
@@ -780,7 +855,8 @@ export class Expedition {
   private foeTurn(dt: number, f: Foe): void {
     f.hit = Math.max(0, f.hit - dt);
     f.bound = Math.max(0, f.bound - dt);
-    if (f.bound) return;
+    steady(f, dt, f.hp / f.max);
+    if (f.bound || f.broken) return;
     let target: Hero | null = null,
       best = Infinity;
     for (const h of this.heroes) {
@@ -806,7 +882,7 @@ export class Expedition {
       f.wind = Math.max(0, f.wind - dt);
       if (f.wind) return;
       // Charger: always leaps and slams. Caster: always a ring of shots. Shifter and guardian: by range.
-      const slam = f.kind === 3 && (style === 0 || (style >= 2 && this.dist(f.p, f.aim) < 3.2));
+      const slam = this.slams(f);
       if (f.kind === 3 && style === 0) {
         const old = f.p[0];
         f.p = [...f.aim];
@@ -830,7 +906,7 @@ export class Expedition {
         }
       } else {
         const r = slam ? 2.6 : f.kind === 2 ? 1.7 : 1.9;
-        for (const h of this.heroes) if (h && this.dist(h.p, f.aim) < r) this.harm(h, slam ? 2 : 1);
+        for (const h of this.heroes) if (h && this.dist(h.p, f.aim) < r) this.harm(h, slam ? 2 : 1, true, { weight: 34, foe: f, perilous: slam });
         if (f.kind === 2) f.p = [...f.aim];
       }
       f.wait = f.kind === 1 ? 2.2 : f.kind === 3 ? (f.hp < f.max / 2 ? 1.1 : 1.7) + (style === 1 ? 0.3 : 0) : 1.4;
@@ -852,6 +928,7 @@ export class Expedition {
     } else if (!f.wait) {
       f.wind = [0.8, 0.9, 0.7, 1.1][f.kind];
       f.aim = [...target.p];
+      if (this.slams(f)) this.emit(12, f.p, f.kind);
     } else if ((f.kind === 1 || (f.kind === 3 && style === 1)) && best < 4) this.move(f.p, target.p, -1.4 * dt);
     this.force = this.zero();
     this.pull(f.p, this.force, 0.12);
@@ -889,7 +966,7 @@ export class Expedition {
       if (!h) return;
       const core = this.wells.some((w) => this.dist(h.p, w.p) < 0.9);
       this.choke[i] = core ? this.choke[i] + dt : 0;
-      if (this.choke[i] > 1) (this.choke[i] = 0), this.harm(h);
+      if (this.choke[i] > 1) (this.choke[i] = 0), this.harm(h, 1, false);
     });
     this.work(dt);
     for (const m of this.marks) {
@@ -934,8 +1011,9 @@ export class Expedition {
       } else {
         const h = this.heroes.find((p) => p && !p.down && this.dist(p.p, b.p) < BODY);
         if (h) {
-          this.harm(h, b.dmg);
-          return false;
+          if (!this.harm(h, b.dmg, true, { weight: 14 })) return false;
+          Object.assign(b, { v: b.v.map((x) => -1.6 * x), friendly: 1, dmg: 2, life: 2 });
+          return true;
         }
       }
       return b.life > 0 && Math.hypot(b.p[0], this.n > 1 ? b.p[1] : 0) < this.floor + 3;
@@ -1056,7 +1134,7 @@ export class Expedition {
     const z = this.zero();
     const lists: object[][] = [];
     const templates: object[] = [
-      { p: z, aim: z, kind: 0, hp: 0, max: 0, wait: 0, wind: 0, hit: 0, bound: 0, phase: 0 },
+      { p: z, aim: z, kind: 0, hp: 0, max: 0, wait: 0, wind: 0, hit: 0, bound: 0, phase: 0, posture: 0, broken: 0 },
       { p: z, v: z, life: 0, friendly: 0, dmg: 0 },
       { p: z, kind: 0, w: 0 },
       { p: z, d: z, kind: 0, lit: 0, phase: 0 },

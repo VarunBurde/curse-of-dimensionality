@@ -7,7 +7,8 @@ import { ARMS, BREATH, CURL, Expedition, MAX_HP, REACH, ROOMS, SPELL_GROUP, WAVE
 import { WORLDS, actOf, axisName, roomPlan, worldFor } from '../core/expedition/Worlds';
 import { PROLOGUE, SAGAS } from '../core/expedition/Saga';
 import { Archipelago } from './Archipelago';
-import { INTRO, PLAY, CLEAR, RETRY, el } from './RoadHUD';
+import { INTRO, PLAY, CLEAR, RETRY, StyleMeter, el } from './RoadHUD';
+import { SwordFeel } from './SwordFeel';
 
 interface Hooks {
   onEnter: () => void;
@@ -99,11 +100,8 @@ export class ExpeditionRun {
   private note = 0;
   private gauges: HTMLElement[] = [];
   private store = getBrowserStorage();
-  /** Hit-stop: the host's simulation crawls for a moment after a blow lands. */
-  private stop = 0;
-  private seq = -1;
-  private pops: { el: HTMLElement; t: number }[] = [];
-  private spot = { x: 0, y: 0 };
+  private feel: SwordFeel;
+  private style: StyleMeter;
   /** Spoken lines waiting to be shown as subtitles, and how long the current one has left. */
   private subs: string[] = [];
   private subT = 0;
@@ -152,13 +150,9 @@ export class ExpeditionRun {
     input: InputManager,
     private hooks: Hooks
   ) {
+    this.style = new StyleMeter('expedition');
+    this.feel = new SwordFeel('exp-pops', audio, (line, time) => this.say(line, time));
     el('exp-menu').onclick = el('exp-pause').onclick = hooks.onMenu;
-    const pops = el('exp-pops');
-    for (let i = 0; i < 16; i++) {
-      const b = document.createElement('b');
-      pops.append(b);
-      this.pops.push({ el: b, t: 0 });
-    }
     el('exp-play').onclick = () => this.advance();
     el('exp-skip').onclick = () => {
       if (this.slot) return;
@@ -207,7 +201,7 @@ export class ExpeditionRun {
     this.messages = [[], [], []];
     const start = room ?? (this.slot ? 0 : Math.max(0, Math.min(ROOMS - 1, Number(this.read().rooms[this.dim]) || 0)));
     this.ex = new Expedition(this.dim, start, serial % 100000);
-    this.seq = -1;
+    this.feel.reset();
     this.room = -1;
     this.subs = [];
     this.hearts = -1;
@@ -225,7 +219,6 @@ export class ExpeditionRun {
     this.view?.dispose();
     this.view = new Archipelago(this.dim, 0, null);
     this.view.widen(this.ex!.floor);
-    this.view.deep = true;
   }
 
   close(): void {
@@ -458,7 +451,7 @@ export class ExpeditionRun {
         kind: 'any',
         get: () => this.messages[i],
         set: (v) => {
-          if (Array.isArray(v) && v.length <= 10 && v.every(Number.isFinite)) this.messages[i] = v as number[];
+          if (Array.isArray(v) && v.length <= 11 && v.every(Number.isFinite)) this.messages[i] = v as number[];
         },
       })
     );
@@ -517,6 +510,8 @@ export class ExpeditionRun {
       dodge: this.latch.dodge > 0,
       cast: this.latch.cast > 0,
       spell: this.hooks.spell.get(),
+      guard: keys.has('KeyG') || keys.has('MouseRight'),
+      hold: keys.has('Space'),
     };
   }
 
@@ -524,67 +519,36 @@ export class ExpeditionRun {
     const ex = this.ex!,
       me = this.orders(dt, keys, jp);
     if (this.slot) {
-      this.messages[this.slot] = [this.serial, me.x, me.z, me.shift, me.axis, +me.attack, +me.dodge, +me.cast, me.spell];
+      this.messages[this.slot] = [this.serial, me.x, me.z, me.shift, me.axis, +me.attack, +me.dodge, +me.cast, me.spell, +me.guard, +me.hold];
       return;
     }
     const all: (ExpOrders | null)[] = [me];
     for (let i = 1; i <= 2; i++) {
-      const [id, x, z, shift, axis, attack, dodge, cast, spell] = this.messages[i];
+      const [id, x, z, shift, axis, attack, dodge, cast, spell, guard, hold] = this.messages[i];
       if (!this.hooks.here(i)) all.push(null);
       else if (id !== this.serial || !Number.isInteger(spell) || spell < 0 || spell >= ROADS.length || !Number.isInteger(axis)) all.push(idleExp());
-      else all.push({ x: Math.sign(x), z: Math.sign(z), shift: Math.sign(shift), axis, attack: !!attack, dodge: !!dodge, cast: !!cast, spell });
+      else all.push({ x: Math.sign(x), z: Math.sign(z), shift: Math.sign(shift), axis, attack: !!attack, dodge: !!dodge, cast: !!cast, spell, guard: !!guard, hold: !!hold });
     }
-    ex.tick(this.stop > 0 ? dt * 0.08 : dt, all);
+    ex.tick(this.feel.step(dt), all);
     if (ex.won) this.show(CLEAR);
     else if (ex.lost) this.show(RETRY);
   }
 
-  /** A number or word that leaps off the arena and fades. */
-  private pop(text: string, x: number, z: number, kind: string): void {
-    const p = this.pops.find((q) => q.t <= 0) ?? this.pops[0];
-    const canvas = document.querySelector('canvas');
-    this.view!.project(x, 2.2, z, this.spot, canvas?.clientWidth ?? innerWidth, canvas?.clientHeight ?? innerHeight);
-    p.el.textContent = text;
-    p.el.className = kind;
-    p.el.style.left = this.spot.x + (Math.random() - 0.5) * 30 + 'px';
-    p.el.style.top = this.spot.y + 'px';
-    p.el.style.animation = 'none';
-    void p.el.offsetWidth; // restart the animation
-    p.el.style.animation = '';
-    p.t = 0.9;
-  }
-
-  /** Hit-stop and floating numbers from the event stream. */
-  private events(dt: number): void {
-    const ex = this.ex!,
-      e = ex.events;
-    this.stop -= dt;
-    for (const p of this.pops) p.t -= dt;
-    if (this.seq < 0 || ex.seq < this.seq) this.seq = ex.seq;
-    for (let i = 0; i < e.length; i += 5) {
-      const [seq, type, x, z, v] = e.slice(i, i + 5);
-      if (seq <= this.seq) continue;
-      this.seq = seq;
-      if (type === 0) {
-        this.pop(String(v), x, z, v >= 3 ? 'big' : '');
-        this.stop = Math.max(this.stop, 0.05);
-      } else if (type === 1) {
-        this.pop(v === 3 ? 'VANQUISHED' : '✦', x, z, v === 3 ? 'boss' : 'kill');
-        this.stop = Math.max(this.stop, v === 3 ? 0.6 : 0.09);
-      } else if (type === 3) {
-        this.pop(['+ prāṇa', '+ health', 'weapon', 'ECHO'][v] ?? '', x, z, 'gain');
-        const h = ex.heroes[this.slot];
-        if (v === 2 && h) this.found(ARMS[h.weapon].name, `${ARMS[h.weapon].uses} uses. Space to strike with it.`);
-        if (v === 3) this.found(`Echo ${Math.min(ex.relics, ROOMS - 1)} of ${ROOMS - 1}`, ex.n === 1 ? 'The far end of the line opens.' : 'The north door opens. Walk through it.');
-      }
-      else if (type === 6) this.pop('shifts', x, z, 'kill');
-      else if (type === 7) {
-        const name = ex.boss ? ex.world.guardian.split(',')[0] : SAGAS[this.dim].acts[ex.act].champion.split(',')[0];
-        this.cinematic(`Phase ${ROMAN[v] ?? v}`, name + (v > 1 ? ' is desperate' : ' rises again'), v > 1 ? 'Space bends round it. Its doubts gather.' : 'It calls its doubts to its side.');
-        this.speak(`${this.companion}: ${v > 1 ? `Careful! ${name} is pulling space itself out of shape!` : `${name} is not done. More doubts are coming!`}`);
-        this.stop = Math.max(this.stop, 0.35);
-        this.view!.shake = 0.8;
-      }
+  /** What only an expedition cares about in the event stream; SwordFeel plays the blows. */
+  private happened(type: number, x: number, z: number, v: number): void {
+    const ex = this.ex!;
+    if (type === 3) {
+      this.feel.pop(this.view!, ['+ prāṇa', '+ health', 'weapon', 'ECHO'][v] ?? '', x, z, 'gain');
+      const h = ex.heroes[this.slot];
+      if (v === 2 && h) this.found(ARMS[h.weapon].name, `${ARMS[h.weapon].uses} uses. Space to strike with it.`);
+      if (v === 3) this.found(`Echo ${Math.min(ex.relics, ROOMS - 1)} of ${ROOMS - 1}`, ex.n === 1 ? 'The far end of the line opens.' : 'The north door opens. Walk through it.');
+    } else if (type === 6) this.feel.pop(this.view!, 'shifts', x, z, 'kill');
+    else if (type === 7) {
+      const name = ex.boss ? ex.world.guardian.split(',')[0] : SAGAS[this.dim].acts[ex.act].champion.split(',')[0];
+      this.cinematic(`Phase ${ROMAN[v] ?? v}`, name + (v > 1 ? ' is desperate' : ' rises again'), v > 1 ? 'Space bends round it. Its doubts gather.' : 'It calls its doubts to its side.');
+      this.speak(`${this.companion}: ${v > 1 ? `Careful! ${name} is pulling space itself out of shape!` : `${name} is not done. More doubts are coming!`}`);
+      this.feel.hold(0.35);
+      this.view!.shake = 0.8;
     }
   }
 
@@ -594,21 +558,15 @@ export class ExpeditionRun {
       h = ex.heroes[this.slot],
       l = this.last;
     if (h) {
-      if (h.hp < l.hp) {
-        this.audio.playErrorThud();
-        this.view!.shake = 0.5;
-      }
-      if (h.swing > l.swing) this.audio.playPulse(h.combo ? 238 : 124, 0.042, 'triangle');
+      if (h.hp < l.hp) this.view!.shake = 0.5;
+      if (h.swing > l.swing) this.audio.playWhoosh();
       if (h.cooldown > l.cooldown) this.audio.playLockChime(h.spell);
       if (h.breath < 20 && Math.floor(ex.time) % 6 === 0 && this.note <= 0) this.say('Prāṇa is running out. Find green fruit: in high dimensions it waits far out along the hidden axes.', 3);
       l.hp = h.hp;
       l.swing = h.swing;
       l.cooldown = h.cooldown;
     }
-    if (ex.kills > l.kills) {
-      this.audio.playPulse(528, 0.08, 'triangle');
-      this.view!.shake = 0.25;
-    }
+    if (ex.kills > l.kills) this.view!.shake = 0.25;
     if (ex.pickups > l.pickups) this.audio.playPulse(784, 0.06, 'sine');
     if (ex.slipped > l.slipped) this.say(`The snare slips: in ${ex.n}D every loop can be pulled free.`, 3);
     if (ex.wave > l.wave && ex.room === l.room) this.say(`Wave ${ex.wave + 1}.`, 2);
@@ -709,6 +667,7 @@ export class ExpeditionRun {
         : (ex.foes.length ? `Wave ${ex.wave + 1} of ${WAVES}: ${ex.foes.length} left. ` : '') +
           (ex.items.some((i) => i.kind === 3) ? 'Take the relic.' : this.task(h?.wind ?? 0));
     if (!h) return;
+    this.style.update(h);
     if (h.hp !== this.hearts) {
       const box = el('exp-hearts');
       box.classList.toggle('hurt', h.hp < this.hearts);
@@ -769,7 +728,7 @@ export class ExpeditionRun {
     el('exp-cine').classList.toggle('bars', this.ex.rally > 0 || this.page !== PLAY);
     this.view.cine = Math.max(0, this.view.cine - dt / 2.6);
     this.react();
-    this.events(dt);
+    this.feel.update(dt, this.ex, this.view, this.slot, (type, x, z, v) => this.happened(type, x, z, v));
     this.note -= dt;
     if (this.note <= 0) el('exp-message').textContent = '';
     this.hud();

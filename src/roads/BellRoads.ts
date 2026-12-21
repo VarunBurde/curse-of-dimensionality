@@ -8,6 +8,7 @@ import { ACTIONS, ALT, ROADS } from '../core/roads/Atlas';
 import { Crossing, Step } from '../core/roads/Crossing';
 import { idleOrders, Orders, Temple } from '../core/roads/Temple';
 import { Archipelago } from './Archipelago';
+import { SwordFeel } from './SwordFeel';
 import { RoadHUD, INTRO, PLAY, CLEAR, RETRY, el } from './RoadHUD';
 
 interface Hooks {
@@ -26,12 +27,23 @@ const directions = [
   ['KeyA', 'ArrowLeft'],
 ];
 const empty = new Set<string>();
+/** One new move for each wave of the first battle. */
+const LESSONS = [
+  'R · Rise. Launch the foes around you, then strike in the air. The fourth cut slams.',
+  'E · Reach. Pull a far foe to you, or throw a close one into the others.',
+  'Edge. Tap Strike again just as a cut ends, and the next one is sharper.',
+  'Struck? Hit back within three seconds to win the heart back.',
+  'Vary your moves. Higher style brings your siddhi back sooner. T turns time back once.',
+];
 
 /** A crossing continues the dimension just completed. It has its own clock
  * so opting into the longer route leaves the chamber speedrun comparable. */
 export class BellRoads {
   readonly journal = new RoadJournal(getBrowserStorage());
   private hud = new RoadHUD();
+  private feel: SwordFeel;
+  /** Seconds since the last blow of a battle, so it can be seen before the page turns. */
+  private over = 0;
   private view?: Archipelago;
   map: Crossing | null = null;
   arena: Temple | null = null;
@@ -50,6 +62,10 @@ export class BellRoads {
   private dodge = 0;
   private cast = 0;
   private attack = 0;
+  private rise = 0;
+  private reach = 0;
+  private rewind = 0;
+  private taught = -1;
   private lastSwing = 0;
   private lastCast = 0;
   private lastRoll = 0;
@@ -67,6 +83,7 @@ export class BellRoads {
     input: InputManager,
     private hooks: Hooks
   ) {
+    this.feel = new SwordFeel('road-pops', audio, (line, time) => this.hud.message(line, time));
     el('road-menu').onclick = el('road-pause').onclick = hooks.onMenu;
     el('road-chart').onclick = () => this.zoom();
     el('road-help').onclick = () => this.help();
@@ -115,15 +132,22 @@ export class BellRoads {
     this.overview = true;
     this.zoom();
     this.hint = false;
-    this.dodge = this.attack = this.cast = this.repeat = this.recallUntil = 0;
+    this.dodge = this.attack = this.cast = this.rise = this.reach = this.rewind = this.repeat = this.recallUntil = 0;
     this.lastDir = -1;
+    this.taught = -1;
     this.party.fill(-1);
     this.messages = [[], [], []];
     const saved = this.slot ? undefined : this.journal.read(dim, leg);
     this.checkpoint = !!saved;
     this.map = dim === 3 ? null : new Crossing(dim, leg, saved?.walk, this.journal.anchor(dim));
     this.arena = dim === 3 ? new Temple(leg, saved?.wave) : null;
+    if (this.arena) {
+      this.arena.drafts = true;
+      this.arena.fighters[0]!.boons = saved?.boons ?? 0;
+    }
     this.view = new Archipelago(dim, leg, this.map);
+    this.feel.reset();
+    this.over = 0;
     this.hud.setup(dim, leg);
     this.show(finished ? CLEAR : INTRO);
     this.save();
@@ -146,6 +170,7 @@ export class BellRoads {
       leg: this.leg,
       campaign: this.campaign,
       wave: this.arena?.wave ?? 0,
+      boons: this.arena?.fighters[0]?.boons,
       walk: this.map?.state,
     });
   }
@@ -159,6 +184,7 @@ export class BellRoads {
     }
     if (page === PLAY) {
       this.hud.message(ROADS[this.dim].rule, this.arena ? 2.8 : 5);
+      if (this.arena && this.view) this.view.cine = 0.8;
       this.save();
     }
     if (page === RETRY) this.audio.playErrorThud();
@@ -172,17 +198,25 @@ export class BellRoads {
       else this.hooks.onAtlas();
       return;
     }
-    if (this.page === RETRY) this.arena = new Temple(this.leg, this.arena!.wave);
+    if (this.page === RETRY) {
+      const fallen = this.arena!;
+      this.arena = new Temple(this.leg, fallen.wave);
+      this.arena.drafts = true;
+      // The gifts you chose stay with you.
+      this.arena.fighters[0]!.boons = fallen.fighters[0]?.boons ?? 0;
+      this.feel.reset();
+      this.over = 0;
+    } else if (this.arena && !this.arena.wave) this.arena.challenge();
     this.show(PLAY);
   }
 
   private help(): void {
     if (!this.map) {
       this.hud.message(
-        'Hold Strike near a foe or its reflection. Dodge as the warning ring closes. F casts ' +
+        'Guard just as a blow lands to deflect it. Break a foe’s posture, then strike for a deathblow. Red attacks can only be dodged: do it late to slow time. R launches foes, E pulls or throws them, and T turns time back once. Vary your moves to raise your style. F casts ' +
           ROADS[this.journal.spell].spell +
           '.',
-        6
+        10
       );
       return;
     }
@@ -307,14 +341,14 @@ export class BellRoads {
         kind: 'any',
         get: () => this.messages[i],
         set: (v) => {
-          if (Array.isArray(v) && v.length <= 10 && v.every(Number.isFinite)) this.messages[i] = v as number[];
+          if (Array.isArray(v) && v.length <= 12 && v.every(Number.isFinite)) this.messages[i] = v as number[];
         },
       })
     );
     return [phase, ...players];
   }
 
-  private fight(dt: number, keys: Set<string>, jp: Set<string>): void {
+  private fight(dt: number, keys: Set<string>, jp: Set<string>, input: InputState | null): void {
     if (jp.has('KeyQ') && this.journal.spells().length > 1) {
       this.changeSpell(1);
       const active = ROADS[this.journal.spell];
@@ -327,39 +361,41 @@ export class BellRoads {
     this.dodge = jp.has('ShiftLeft') || jp.has('ShiftRight') ? 0.16 : this.dodge - dt;
     this.cast = jp.has('KeyF') ? 0.16 : this.cast - dt;
     this.attack = jp.has('Space') ? 0.16 : this.attack - dt;
+    this.rise = jp.has('KeyR') ? 0.16 : this.rise - dt;
+    this.reach = jp.has('KeyE') ? 0.16 : this.reach - dt;
+    this.rewind = jp.has('KeyT') ? 0.16 : this.rewind - dt;
     const me: Orders = {
       x: down[1] - down[3],
       z: down[2] - down[0],
       dodge: this.dodge > 0,
-      attack: keys.has('Space') || this.attack > 0,
+      attack: keys.has('Space') || !!input?.mouseDown || this.attack > 0,
       cast: this.cast > 0,
       spell,
+      guard: keys.has('KeyG') || keys.has('MouseRight'),
+      hold: keys.has('Space') || !!input?.mouseDown,
+      rise: this.rise > 0,
+      reach: this.reach > 0,
+      rewind: this.rewind > 0,
     };
     if (slot) {
-      this.messages[slot] = [this.serial, me.x, me.z, +me.attack, +me.dodge, +me.cast, spell];
+      this.messages[slot] = [this.serial, me.x, me.z, +me.attack, +me.dodge, +me.cast, spell, +me.guard, +me.hold, +me.rise, +me.reach, +me.rewind];
       return;
     }
     const orders: (Orders | null)[] = [me];
     for (let i = 1; i <= 2; i++) {
-      const [id, x, z, attack, dodge, cast, power] = this.messages[i];
+      const [id, x, z, attack, dodge, cast, power, guard, hold, rise, reach, rewind] = this.messages[i];
       if (!this.hooks.here(i)) orders.push(null);
       else if (id !== this.serial || !Number.isInteger(power) || power < 0 || power >= ROADS.length)
         orders.push(idleOrders());
       else
-        orders.push({ x: Math.sign(x), z: Math.sign(z), attack: !!attack, dodge: !!dodge, cast: !!cast, spell: power });
+        orders.push({ x: Math.sign(x), z: Math.sign(z), attack: !!attack, dodge: !!dodge, cast: !!cast, spell: power, guard: !!guard, hold: !!hold, rise: !!rise, reach: !!reach, rewind: !!rewind });
     }
     const wave = t.wave,
-      kills = t.kills,
-      hp = t.fighters[0]!.health;
-    t.tick(dt, orders);
-    if (t.wave !== wave) {
-      this.audio.playLockChime(t.wave);
-      this.save();
-    } else if (t.kills !== kills) this.audio.playPulse(528, 0.08, 'triangle');
-    else if (hp > t.fighters[0]!.health) this.audio.playErrorThud();
-
-    if (t.won) this.show(CLEAR);
-    if (t.lost) this.show(RETRY);
+      boons = t.fighters[0]?.boons;
+    t.tick(this.feel.step(dt), orders);
+    if (t.wave !== wave) this.audio.playLockChime(t.wave);
+    if (t.wave !== wave || t.fighters[0]?.boons !== boons) this.save();
+    if ((t.won || t.lost) && (this.over += dt) > 1.1) this.show(t.won ? CLEAR : RETRY);
   }
 
   /** Never leave held movement/attacks latched on the host while a guest reads a menu. */
@@ -386,11 +422,20 @@ export class BellRoads {
     } else {
       if (jp.has('KeyH')) this.help();
       if (this.arena) {
-        this.fight(dt, keys, jp);
+        this.fight(dt, keys, jp, input);
+        this.feel.update(dt, this.arena, this.view!, slot);
+        const { wave, standoff, enemies } = this.arena;
+        if (!this.leg && wave !== this.taught && !standoff && enemies.length) {
+          this.taught = wave;
+          this.hud.message(LESSONS[wave], 6);
+        }
+        // The camera hangs low for the standoff, then sweeps up into the fight.
+        if (!this.arena.standoff) this.view!.cine = Math.max(0, this.view!.cine - dt / 1.6);
+        el('roads').classList.toggle('standoff', this.arena.standoff > 0);
         const p = this.arena.fighters[slot];
         if (p) {
-          if (p.swing > this.lastSwing) this.audio.playPulse(p.combo ? 238 : 124, 0.042, 'triangle');
-          if (p.roll > this.lastRoll) this.audio.playPulse(396, 0.038, 'sine');
+          if (p.swing > this.lastSwing) this.audio.playWhoosh();
+          if (p.roll > this.lastRoll) this.audio.playWhoosh();
           if (p.cooldown > this.lastCast) this.audio.playLockChime(p.spell);
           this.lastSwing = p.swing;
           this.lastRoll = p.roll;

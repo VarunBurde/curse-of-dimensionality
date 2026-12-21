@@ -40,6 +40,7 @@ export class TravellerPose {
   private reaching = 0;
   private handedness = 1;
   private flight = 0;
+  private hang = 0;
   private landing = 0;
   private wasAirborne = false;
   private yaw?: number;
@@ -97,7 +98,7 @@ export class TravellerPose {
     bone.quaternion.slerp(this.aimRotation, weight);
   }
 
-  update(dt: number, speed: number, cast: number, airborne: boolean): number {
+  update(dt: number, speed: number, cast: number, airborne: boolean, hanging = false): number {
     this.time += dt;
     const t = this.time;
     const delta = this.group.rotation.y - (this.yaw ?? this.group.rotation.y);
@@ -123,7 +124,8 @@ export class TravellerPose {
     } else this.reaching = Math.max(0, this.reaching - dt);
     this.raise = THREE.MathUtils.damp(this.raise, this.reaching > 0 ? 1 : 0, this.reaching > 0 ? 15 : 9, dt);
     this.orbit.visible = this.raise > 0.04;
-    if (this.flight > 0.002 || this.raise > 0.002) {
+    this.hang = THREE.MathUtils.damp(this.hang, hanging ? 1 : 0, 20, dt);
+    if (this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002) {
       this.applied = true;
       for (const link of this.links) link.rest.copy(link.bone.quaternion);
       this.group.getWorldQuaternion(this.bodyRotation);
@@ -134,6 +136,11 @@ export class TravellerPose {
       this.aim(this.elbow, 0.03, 0.5 + 0.15 * Math.sin(t * 3), 1, a);
       this.aim(this.thigh, -0.13, -0.57, 0.78, f * 0.85);
       this.aim(this.shin, 0.12, -0.61, -0.83, f);
+      if (this.hang > 0.002) {
+        this.aim(this.left, 0.2, 1, 0.3, this.hang);
+        this.aim(this.right, -0.2, 1, 0.3, this.hang);
+        this.aim(this.elbow, 0.04, 1, 0.12, this.hang);
+      }
       if (this.orbit.visible) {
         this.elbow.end.getWorldPosition(this.world);
         this.orbit.position.copy(this.group.worldToLocal(this.world));

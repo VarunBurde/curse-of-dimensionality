@@ -18,6 +18,10 @@ export interface FoePose {
   speed: number;
   /** A per-creature offset so a crowd does not move in lockstep. */
   seed: number;
+  /** Guard broken: open to a deathblow. */
+  broken?: number;
+  /** Seconds since it was felled. */
+  down?: number;
 }
 export interface FoeRig {
   group: THREE.Group;
@@ -532,7 +536,7 @@ function guardian(dim: number): FoeRig {
     update(p) {
       spin(p);
       const s = 1 + p.hit * 1.2 + p.charge * 0.08;
-      g.scale.setScalar(s);
+      g.scale.multiplyScalar(s); // on top of the size the arena just set
       k.hit(p.hit);
     },
     dispose: () => k.dispose(),
