@@ -84,7 +84,19 @@ export abstract class Person extends EarthThing {
       const x = this.home.x + Math.cos(a) * r;
       const z = this.home.z + Math.sin(a) * r;
       this.restT = 2.5 + Math.random() * 4;
-      if (!inBounds(x, z) || isWater(x, z) || SOLIDS.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + this.radius + 0.3)) return; // try again later
+      // The whole straight walk must keep clear, not just where it ends; a walk that only ever
+      // moves away from a solid is fine even if home already stands within the margin.
+      const px = this.pos.x,
+        pz = this.pos.z,
+        ex = x - px,
+        ez = z - pz,
+        len2 = ex * ex + ez * ez || 1;
+      const blocked = SOLIDS.some((o) => {
+        const t = Math.max(0, Math.min(1, ((o.x - px) * ex + (o.z - pz) * ez) / len2)),
+          near = Math.hypot(px + ex * t - o.x, pz + ez * t - o.z);
+        return near < o.r + this.radius + 0.3 && near < Math.hypot(px - o.x, pz - o.z) - 1e-6;
+      });
+      if (!inBounds(x, z) || isWater(x, z) || blocked) return; // try again later
       this.goalP.x = x;
       this.goalP.z = z;
       this.goal = this.goalP;

@@ -69,9 +69,12 @@ describe('strolling', () => {
   it('a stroll target is never inside a solid', () => {
     const v = makeThing({ kind: 'villager', at: { x: 54 + 3.2, z: 6 } }); // beside a house
     v.wanders = true;
+    let far = 0;
     for (let i = 0; i < 4000; i++) {
       v.update(1 / 20);
       for (const o of SOLIDS) expect(Math.hypot(v.pos.x - o.x, v.pos.z - o.z)).toBeGreaterThan(o.r);
+      far = Math.max(far, Math.hypot(v.pos.x - v.home.x, v.pos.z - v.home.z));
     }
+    expect(far, 'still strolls, beside the house').toBeGreaterThan(0.5);
   });
 });
