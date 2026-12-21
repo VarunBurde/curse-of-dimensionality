@@ -34,6 +34,22 @@ describe('Touch buttons come from each stage’s own controls strip', () => {
 import { loadPrefs } from '../src/ui/Settings';
 describe('Settings', () => {
   it('starts with everything off when nothing is saved (or storage is unavailable)', () => {
-    expect(loadPrefs()).toEqual({ largeText: false, calm: false, readAloud: false, music: true });
+    expect(loadPrefs()).toEqual({
+      largeText: false, calm: false, readAloud: false, music: true,
+      quality: 'auto', colour: 'none', volume: 1, musicVolume: 1, lookSpeed: 1, invertY: false, keys: {},
+    });
+  });
+  it('cleans a save it cannot trust: out-of-range numbers, unknown choices, bad bindings', () => {
+    const saved = { volume: 7, lookSpeed: -3, quality: 'ultra', colour: 'deutan', invertY: 'yes', keys: { Space: 'KeyJ', KeyE: 'Escape', Nope: 'KeyK' } };
+    const g = globalThis as { window?: unknown };
+    const before = g.window;
+    g.window = { localStorage: { getItem: () => JSON.stringify(saved) } };
+    try {
+      const p = loadPrefs();
+      expect([p.volume, p.lookSpeed, p.quality, p.colour, p.invertY]).toEqual([1, 0.4, 'auto', 'deutan', false]);
+      expect(p.keys).toEqual({ Space: 'KeyJ' });
+    } finally {
+      g.window = before;
+    }
   });
 });

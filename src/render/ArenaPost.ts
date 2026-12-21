@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { DimensionalLensShader, smoothEdges } from './PostPipeline';
+import { DimensionalLensShader, lens, smoothEdges } from './PostPipeline';
 
 /** Bloom, colour grade, vignette and impact fringing for the arenas (roads, duel, expeditions). */
 export class ArenaPost {
@@ -52,6 +52,7 @@ export class ArenaPost {
     u.uTime.value = this.t;
     u.uChromatic.value = calm ? 0 : 0.0004 + this.punch * 0.006;
     u.uWarp.value = calm ? 0 : this.warp;
+    u.uCvd.value = lens.cvd;
     this.bloom.strength = 0.62 + this.punch * 0.5 + this.warp * 0.8;
     this.composer.render();
   }

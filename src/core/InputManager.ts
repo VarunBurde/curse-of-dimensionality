@@ -3,6 +3,10 @@ import { InputState } from './types';
 
 export class InputManager {
   private keys = new Set<string>();
+  /** Settings: camera turn speed, inverted vertical look, and rebound keys (physical → game key). */
+  lookScale = 1;
+  invertY = false;
+  remap = new Map<string, string>();
   private justPressed = new Set<string>();
   private mouseNDC = new THREE.Vector2(0, 0);
   private mouseDown = false;
@@ -77,7 +81,8 @@ export class InputManager {
   private onKeyDown = (e: KeyboardEvent): void => {
     // Typing in a text box (e.g. your co-op name or a room code) is not a game input
     if (e.code !== 'Escape' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
-    const code = e.code;
+    // Only a real key is rebound: a controller's presses already arrive as the game's own keys.
+    const code = (e.isTrusted && this.remap.get(e.code)) || e.code;
     // Keep Tab for splits in play. On a menu, let the browser reach and
     // activate buttons without also starting the stage underneath.
     if (code === 'Tab' && document.querySelector('.overlay:not(.hidden),dialog[open]')) return;
@@ -100,7 +105,7 @@ export class InputManager {
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
-    this.keys.delete(e.code);
+    this.keys.delete((e.isTrusted && this.remap.get(e.code)) || e.code);
   };
 
   private onBlur = (): void => {
@@ -143,6 +148,8 @@ export class InputManager {
     this.wheelDelta += Math.sign(e.deltaY);
   };
 
+  private lookFactor = new THREE.Vector2();
+
   getSnapshot(): InputState {
     return {
       keys: new Set(this.keys), // a copy: clearing it (dialogs, the book) must not forget held keys
@@ -150,7 +157,7 @@ export class InputManager {
       mouseNDC: this.mouseNDC.clone(),
       mouseDown: this.mouseDown || this.looking,
       mouseJustClicked: this.mouseJustClicked,
-      mouseDelta: this.mouseDelta.clone(),
+      mouseDelta: this.mouseDelta.clone().multiply(this.lookFactor.set(this.lookScale, this.invertY ? -this.lookScale : this.lookScale)),
       wheelDelta: this.wheelDelta,
     };
   }

@@ -1997,6 +1997,20 @@ body.touch .emote-bar kbd { display: none; }
 .settings-switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 0.2s; }
 .settings-row.on .settings-switch { background: #4ade80; }
 .settings-row.on .settings-switch span { left: 23px; }
+.settings-card { max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.settings-rows { overflow-y: auto; padding-right: 6px; gap: 8px; scrollbar-width: thin; scrollbar-color: rgba(245, 196, 81, 0.35) transparent; }
+.settings-heading { margin: 10px 2px 0; font: 700 11px 'JetBrains Mono', monospace; letter-spacing: 0.18em; color: #f5c451; }
+.settings-heading:first-child { margin-top: 0; }
+.settings-value, .settings-key kbd {
+  flex: 0 0 64px; text-align: center; font: 700 12px 'JetBrains Mono', monospace; color: #f5c451;
+}
+.settings-key kbd { padding: 5px 0; border-radius: 8px; border: 1px solid rgba(245, 196, 81, 0.45); background: rgba(245, 196, 81, 0.08); }
+.settings-key.on kbd { background: rgba(245, 196, 81, 0.22); }
+.settings-slider { cursor: default; }
+.settings-slider > span:last-child { flex: 1; }
+.settings-slider input { width: 100%; margin-top: 8px; accent-color: #f5c451; }
+.settings-reset { align-self: flex-start; margin-top: 4px; }
+.settings-reset:disabled { opacity: 0.4; cursor: default; }
 .btn-link { margin: 4px auto 0; display: block; background: none; border: none; color: #94a3b8; font: 500 12px 'Space Grotesk', sans-serif; cursor: pointer; }
 .btn-link:hover { color: #f5c451; }
 

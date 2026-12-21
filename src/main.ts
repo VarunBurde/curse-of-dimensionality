@@ -6,7 +6,8 @@ import { StageDirector } from './core/StageDirector';
 import { InputManager } from './core/InputManager';
 import { ProgressStore, getBrowserStorage } from './core/ProgressStore';
 import { Horizon } from './render/Landscape';
-import { PostPipeline } from './render/PostPipeline';
+import { PostPipeline, lens } from './render/PostPipeline';
+import { keyName, keyTable } from './core/Bindings';
 import { AudioEngine } from './audio/AudioEngine';
 import { BellRoads } from './roads/BellRoads';
 import { DuelArena } from './roads/DuelArena';
@@ -387,6 +388,18 @@ class CurseOfDimensionalityApp {
       this.audio.setMusicOn(prefs.music);
       this.showMusicButton(prefs.music);
       this.post.calm = prefs.calm;
+      this.audio.setVolume(prefs.volume, prefs.musicVolume);
+      this.input.lookScale = prefs.lookSpeed;
+      this.input.invertY = prefs.invertY;
+      this.input.remap = keyTable(prefs.keys);
+      this.post.setQuality(prefs.quality);
+      lens.cvd = ['none', 'protan', 'deutan', 'tritan'].indexOf(prefs.colour);
+      // On-screen keycaps show the key you chose, not the default.
+      for (const kbd of document.querySelectorAll<HTMLElement>('[data-press] kbd')) {
+        const code = kbd.closest<HTMLElement>('[data-press]')!.dataset.press!;
+        kbd.dataset.label ??= kbd.textContent ?? '';
+        kbd.textContent = prefs.keys[code] ? keyName(prefs.keys[code]) : kbd.dataset.label;
+      }
     });
     this.narration.onVoiceChange = (on) => this.settings.set('readAloud', on);
     this.wireMusicButton();

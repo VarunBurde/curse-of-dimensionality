@@ -6,6 +6,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ResolutionGovernor } from '../core/Resolution';
 
+/** Settings → colour filter for every view: 0 none, 1 protanopia, 2 deuteranopia, 3 tritanopia. */
+export const lens = { cvd: 0 };
+
 export const DimensionalLensShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -14,6 +17,7 @@ export const DimensionalLensShader = {
     uWarp: { value: 0.0 },
     uVignette: { value: 0.40 },
     uGrade: { value: 0 },
+    uCvd: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -30,7 +34,24 @@ export const DimensionalLensShader = {
     uniform float uWarp;
     uniform float uGrade;
     uniform float uVignette;
+    uniform float uCvd;
     varying vec2 vUv;
+
+    // Daltonize (Fidaner et al.): simulate the missing cone, then move what was lost into channels still seen.
+    vec3 daltonize(vec3 c, float kind) {
+      float L = dot(c, vec3(17.8824, 43.5161, 4.11935));
+      float M = dot(c, vec3(3.45565, 27.1554, 3.86714));
+      float S = dot(c, vec3(0.0299566, 0.184309, 1.46709));
+      if (kind < 1.5) L = 2.02344 * M - 2.52581 * S;
+      else if (kind < 2.5) M = 0.494207 * L + 1.24827 * S;
+      else S = -0.395913 * L + 0.801109 * M;
+      vec3 sim = vec3(
+        dot(vec3(L, M, S), vec3(0.0809444479, -0.130504409, 0.116721066)),
+        dot(vec3(L, M, S), vec3(-0.0102485335, 0.0540193266, -0.113614708)),
+        dot(vec3(L, M, S), vec3(-0.000365296938, -0.00412161469, 0.693511405)));
+      vec3 e = c - sim;
+      return c + vec3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b);
+    }
 
     float rand(vec2 co) {
       return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
@@ -59,6 +80,8 @@ export const DimensionalLensShader = {
       vec3 graded = col * mix(cool, warm, smoothstep(.05,.62,luma));
       graded = mix(vec3(luma),graded,1.08);
       col = mix(col, graded, uGrade);
+
+      if (uCvd > 0.5) col = max(daltonize(col, uCvd), 0.0);
 
       // Subtle cinematic grain & OLED vignette
       float grain = (rand(vUv + fract(uTime)) - 0.5) * 0.007 * min(1., luma * 9.);
@@ -91,6 +114,10 @@ export class PostPipeline {
   /** Proper tone mapping + sRGB output, for chambers with realistic (PBR) characters. */
   readonly outputPass: OutputPass;
   private governor: ResolutionGovernor;
+  /** Highest pixel ratio this screen gets (2 on desktop, 1.5 on touch). */
+  private ceiling: number;
+  /** Settings → graphics: auto (dynamic resolution), high (always full), low (1× at most). */
+  quality: 'auto' | 'high' | 'low' = 'auto';
 
   constructor(canvas: HTMLCanvasElement, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     this.renderer = new THREE.WebGLRenderer({
@@ -101,7 +128,8 @@ export class PostPipeline {
     // Phones and tablets have very dense screens but small GPUs: draw at most 1.5 pixels per point there
     const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
-    this.governor = new ResolutionGovernor(this.renderer.getPixelRatio(), Math.min(1, this.renderer.getPixelRatio()));
+    this.ceiling = this.renderer.getPixelRatio();
+    this.governor = new ResolutionGovernor(this.ceiling, Math.min(1, this.ceiling));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -146,9 +174,20 @@ export class PostPipeline {
 
   /** Once a frame: trade render resolution for a steady frame rate (every view shares this renderer). */
   adapt(dt: number): void {
-    if (!this.governor.update(dt)) return;
-    this.renderer.setPixelRatio(this.governor.scale);
-    this.composer.setPixelRatio(this.governor.scale);
+    if (this.quality !== 'high' && this.governor.update(dt)) this.scaleTo(this.governor.scale);
+  }
+
+  setQuality(quality: 'auto' | 'high' | 'low'): void {
+    if (quality === this.quality) return;
+    this.quality = quality;
+    const top = quality === 'low' ? Math.min(1, this.ceiling) : this.ceiling;
+    this.governor = new ResolutionGovernor(top, Math.min(quality === 'low' ? 0.75 : 1, top));
+    this.scaleTo(top);
+  }
+
+  private scaleTo(ratio: number): void {
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
     this.resize(window.innerWidth, Math.max(1, window.innerHeight));
   }
 
@@ -162,6 +201,7 @@ export class PostPipeline {
     this.lensPass.uniforms.uTime.value = elapsed;
     this.lensPass.uniforms.uChromatic.value = this.cleanLens || this.calm ? 0 : 0.00015 + strainLevel * 0.0016;
     this.lensPass.uniforms.uWarp.value = warpPulse;
+    this.lensPass.uniforms.uCvd.value = lens.cvd;
     const bloomBase = this.outputPass.enabled ? 0.17 : 0.47;
     this.bloomPass.strength = bloomBase + strainLevel * 0.45 + warpPulse * 0.7;
     this.composer.render();

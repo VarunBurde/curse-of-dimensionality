@@ -40,6 +40,9 @@ export class AudioEngine implements AudioHooks {
   /** Settings → music on / off: the drone (sounds stay). */
   private musicGain: GainNode | null = null;
   private musicOn = true;
+  /** Settings → volume: overall, and the music's share. */
+  private volume = 1;
+  private musicLevel = 1;
   /** Not the same note again within 40 ms (held keys can't machine-gun it). */
   private lastNoteAt = new Map<number, number>();
   /** Tests: shift "now" to place sounds on an offline timeline. */
@@ -83,7 +86,7 @@ export class AudioEngine implements AudioHooks {
   attach(ctx: BaseAudioContext): void {
     this.ctx = ctx;
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.26;
+    this.masterGain.gain.value = this.muted ? 0 : 0.26 * this.volume;
     // A safety limiter only: it does nothing unless many sounds at once would clip
     const limiter = this.ctx.createDynamicsCompressor();
     limiter.threshold.value = -3;
@@ -95,7 +98,7 @@ export class AudioEngine implements AudioHooks {
     limiter.connect(this.ctx.destination);
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.musicOn ? 1 : 0;
+    this.musicGain.gain.value = this.musicOn ? this.musicLevel : 0;
     this.musicGain.connect(this.masterGain);
     this.droneFilter = this.ctx.createBiquadFilter();
     this.droneFilter.type = 'lowpass';
@@ -125,7 +128,7 @@ export class AudioEngine implements AudioHooks {
   toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.26, this.ctx.currentTime, 0.08);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.26 * this.volume, this.ctx.currentTime, 0.08);
     }
     return this.muted;
   }
@@ -137,7 +140,16 @@ export class AudioEngine implements AudioHooks {
   /** Settings → music on / off (the drone; sound effects stay). */
   setMusicOn(on: boolean): void {
     this.musicOn = on;
-    if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.3);
+    if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(on ? this.musicLevel : 0, this.ctx.currentTime, 0.3);
+  }
+
+  /** Settings → volume sliders, each 0–1. */
+  setVolume(volume: number, music: number): void {
+    this.volume = volume;
+    this.musicLevel = music;
+    if (!this.ctx) return;
+    this.masterGain?.gain.setTargetAtTime(this.muted ? 0 : 0.26 * volume, this.ctx.currentTime, 0.08);
+    this.musicGain?.gain.setTargetAtTime(this.musicOn ? music : 0, this.ctx.currentTime, 0.08);
   }
 
   isMusicOn(): boolean {
