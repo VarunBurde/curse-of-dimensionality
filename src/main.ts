@@ -1,6 +1,7 @@
 import './style.css';
 import './ascent.css';
 import * as THREE from 'three';
+import './render/HeightFog';
 import { ChamberContext, ChamberController, InputState, SenseView, STAGE_CATALOG, StereoView } from './core/types';
 import { StageDirector } from './core/StageDirector';
 import { InputManager } from './core/InputManager';
