@@ -91,11 +91,21 @@ export class ClimbView {
       if (p.look === 'floor') {
         // The lip shows exactly where the edge is.
         b.add('block', 0xe0cda6, p.x, top - 0.1, p.z, p.a * 2 + 0.16, 0.18, p.c * 2 + 0.16);
+        // Temple mouldings (adhiṣṭhāna): a thin projecting band and a recessed dark course on deep slabs.
+        if (p.b > 0.45) {
+          b.add('block', 0xcdb995, p.x, top - 0.42, p.z, p.a * 2 + 0.1, 0.12, p.c * 2 + 0.1);
+          b.add('block', 0x8c7d6a, p.x, top - 0.7, p.z, p.a * 2 - 0.08, 0.3, p.c * 2 - 0.08);
+        }
         const wide = Math.min(p.a, p.c);
         if (wide > 1 && p.b < 3) {
-          const under = p.y - p.b;
+          const under = p.y - p.b,
+            pw = Math.min(p.a, 1.7) * 1.3,
+            pd = Math.min(p.c, 1.7) * 1.3;
           b.add('block', 0x81766a, p.x, under - 0.35, p.z, p.a * 1.7, 0.7, p.c * 1.7);
-          b.add('block', 0x6b6259, p.x, (under + this.low) / 2 - 0.5, p.z, Math.min(p.a, 1.7) * 1.3, under - this.low, Math.min(p.c, 1.7) * 1.3);
+          b.add('block', 0x6b6259, p.x, (under + this.low) / 2 - 0.5, p.z, pw, under - this.low, pd);
+          // A capital under the corbel and a necking band, so the pier reads as a pillar.
+          b.add('block', 0x8f8377, p.x, under - 0.9, p.z, pw * 1.3, 0.4, pd * 1.3);
+          b.add('block', 0x5a524a, p.x, under - 1.2, p.z, pw * 1.08, 0.12, pd * 1.08);
         }
         if (wide > 1.6)
           for (const [sx, sz] of [[-1, -1], [1, 1]]) {
