@@ -450,16 +450,7 @@ class CurseOfDimensionalityApp {
       onAtlas: () => this.hud.openChapterModal(),
       onFinish: () => {
         this.roads.journal.forgetLatest();
-        const stage = this.director.getCurrentStageIndex();
-        // Each world from 1D up ends with its expedition, the first time through.
-        if (stage >= 1 && !this.expedition.done(stage)) {
-          this.roads.close();
-          this.expedition.open(stage, true);
-          this.sendWorldChanges(performance.now());
-          return;
-        }
-        this.completeStage();
-        if (this.coop?.isHost) this.coop.broadcastStage({ type: 'advance', stage, form: this.formToMount(stage + 1) });
+        this.afterRoad();
       },
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
@@ -499,6 +490,7 @@ class CurseOfDimensionalityApp {
       },
       onMenu: () => this.setMenu(true),
       onWorld: (dim) => this.playStory(dim),
+      onChain: () => this.afterRoad(),
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
         p.stage === this.director.getCurrentStageIndex()) ?? false,
@@ -598,6 +590,8 @@ class CurseOfDimensionalityApp {
       getEarth: () => this.earthWorld,
       getScene: () => this.scene,
       jumpToStage: (idx: number) => this.jumpToStage(idx),
+      /** Testing: carry on as if this world's bell road were just finished. */
+      afterRoad: () => this.afterRoad(),
       triggerHint: () => this.fireGhostHint(),
       startNewRun: () => this.startNewRun(0),
       /** Testing: what this player's game thinks the co-op team looks like. */
@@ -940,6 +934,28 @@ class CurseOfDimensionalityApp {
     this.duel.close();
     this.expedition.open(dim, false);
     this.sendWorldChanges(performance.now());
+  }
+
+  /** A world's journey after its bell road, the first time through: its story climb, then (1D up)
+   * its expedition and guardian, then the next world. */
+  private afterRoad(): void {
+    const stage = this.director.getCurrentStageIndex();
+    if (!this.story.cleared(stage)) {
+      this.roads.close();
+      this.story.open(stage);
+      this.story.chained = true;
+      this.sendWorldChanges(performance.now());
+      return;
+    }
+    this.story.close();
+    if (stage >= 1 && !this.expedition.done(stage)) {
+      this.roads.close();
+      this.expedition.open(stage, true);
+      this.sendWorldChanges(performance.now());
+      return;
+    }
+    this.completeStage();
+    if (this.coop?.isHost) this.coop.broadcastStage({ type: 'advance', stage, form: this.formToMount(stage + 1) });
   }
 
   /** Story mode: the climb of one world, or where you left off. */

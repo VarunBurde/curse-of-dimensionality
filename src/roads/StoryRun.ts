@@ -15,6 +15,8 @@ interface Hooks {
   onMenu: () => void;
   /** Go to another world of the story (the host takes the team along). */
   onWorld: (dim: number) => void;
+  /** Part of the journey: the summit's button carries on to the world's next part instead of the next climb. */
+  onChain?: () => void;
   slot: () => number;
   here: (slot: number) => boolean;
 }
@@ -88,7 +90,14 @@ export class StoryRun {
     return this.hooks.slot();
   }
 
+  /** Opened as one part of a journey world (see hooks.onChain), not from the story menu. */
+  chained = false;
+
   // ── progress ───────────────────────────────────────────────────────────
+  /** Whether this world's climb has ever been finished. */
+  cleared(dim: number): boolean {
+    return !!this.saved().best[dim];
+  }
   saved(): Saved {
     const whole = (v: unknown, top: number) => (Number.isInteger(v) ? Math.max(-1, Math.min(top, v as number)) : -1);
     try {
@@ -135,6 +144,7 @@ export class StoryRun {
     this.show(INTRO);
   }
   close(): void {
+    this.chained = false;
     if (!this.view) return;
     this.view.dispose();
     this.view = undefined;
@@ -189,13 +199,14 @@ export class StoryRun {
       })
     );
     el('story-how').textContent = how;
-    el('story-play').textContent = guest ? 'Waiting for the host' : page === CLEAR ? (this.dim < LAST ? `Climb to ${this.dim + 1}D` : 'Home') : resumed ? 'Carry on' : 'Begin';
+    el('story-play').textContent = guest ? 'Waiting for the host' : page === CLEAR ? (this.chained ? 'Carry on' : this.dim < LAST ? `Climb to ${this.dim + 1}D` : 'Home') : resumed ? 'Carry on' : 'Begin';
     (el('story-play') as HTMLButtonElement).disabled = guest;
   }
   private advance(): void {
     if (!this.active || this.slot || this.page === PLAY) return;
     if (this.page === CLEAR) {
-      if (this.dim < LAST) this.hooks.onWorld(this.dim + 1);
+      if (this.chained && this.hooks.onChain) this.hooks.onChain();
+      else if (this.dim < LAST) this.hooks.onWorld(this.dim + 1);
       else this.hooks.onMenu();
       return;
     }
