@@ -293,11 +293,33 @@ export class ArenaWorld {
     leaf.computeVertexNormals();
     const base = new THREE.Color(foliage);
     const green = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.7, emissive: base, emissiveIntensity: 0.14 });
+    // Canopy normals: light each leaf as if it lay on a sphere round its limb tip, so a crown shades
+    // as one soft mass instead of noise; and a breeze that moves leaf tips, never stems.
+    green.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.uniforms.uTime;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 aCentre; uniform float uTime;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          float ph=uTime*2.3+dot(aCentre,vec3(.31,.17,.23))+float(gl_InstanceID)*.37;
+          transformed+=vec3(sin(ph),.5*sin(ph*1.3),cos(ph*.9))*.3*position.y;`
+        )
+        .replace(
+          '#include <defaultnormal_vertex>',
+          `#include <defaultnormal_vertex>
+          transformedNormal=normalize(normalMatrix*(normalize((instanceMatrix*vec4(0.,0.,0.,1.)).xyz-aCentre)+vec3(0.,.35,0.)));`
+        );
+      // Both faces share the canopy normal (the default flip would darken every leaf seen from behind).
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal=normalize(vNormal);');
+    };
+    green.customProgramCacheKey = () => 'canopy';
     const spots = [[-1.02, 1.7], [1.12, 1.72], [-1.62, 1.62], [1.72, 1.65], [-0.62, 1.85], [0.22, 2.0]]; // angle from north, distance
     const per = 3200,
       leaves = new THREE.InstancedMesh(leaf, green, spots.length * per),
       o = new THREE.Object3D(),
-      c = new THREE.Color();
+      c = new THREE.Color(),
+      centre = new Float32Array(spots.length * per * 3);
     let n = 0;
     for (const [from, far] of spots) {
       const a = Math.PI + from,
@@ -333,9 +355,11 @@ export class ArenaWorld {
         o.scale.setScalar(0.11 + rand() * 0.12);
         o.updateMatrix();
         leaves.setMatrixAt(n, o.matrix);
+        centre.set([l.x, l.y, l.z], n * 3);
         leaves.setColorAt(n++, c.copy(base).multiplyScalar(0.45 + 0.5 * rand() + 0.25 * u));
       }
     }
+    leaf.setAttribute('aCentre', new THREE.InstancedBufferAttribute(centre, 3));
     leaves.castShadow = true;
     this.group.add(leaves);
     this.owned.push(bark, green, leaf, leaves);
