@@ -24,6 +24,9 @@ export class TravellerPose {
   private elbow: Link;
   private thigh: Link;
   private shin: Link;
+  private leftElbow: Link;
+  private leftThigh: Link;
+  private rightShin: Link;
   private links: Link[];
   private readonly from = new THREE.Vector3();
   private readonly to = new THREE.Vector3();
@@ -41,6 +44,7 @@ export class TravellerPose {
   private handedness = 1;
   private flight = 0;
   private hang = 0;
+  private climb = 0;
   private landing = 0;
   private wasAirborne = false;
   private yaw?: number;
@@ -63,7 +67,10 @@ export class TravellerPose {
     this.elbow = link('RightForeArm', 'RightHand');
     this.thigh = link('RightUpLeg', 'RightLeg');
     this.shin = link('LeftLeg', 'LeftFoot');
-    this.links = [this.right, this.left, this.elbow, this.thigh, this.shin];
+    this.leftElbow = link('LeftForeArm', 'LeftHand');
+    this.leftThigh = link('LeftUpLeg', 'LeftLeg');
+    this.rightShin = link('RightLeg', 'RightFoot');
+    this.links = [this.right, this.left, this.elbow, this.thigh, this.shin, this.leftElbow, this.leftThigh, this.rightShin];
 
     const inner = new THREE.Mesh(this.circle, this.shine);
     const outer = new THREE.Mesh(this.circle, this.shine);
@@ -98,7 +105,7 @@ export class TravellerPose {
     bone.quaternion.slerp(this.aimRotation, weight);
   }
 
-  update(dt: number, speed: number, cast: number, airborne: boolean, hanging = false): number {
+  update(dt: number, speed: number, cast: number, airborne: boolean, hanging = false, climbing = false): number {
     this.time += dt;
     const t = this.time;
     const delta = this.group.rotation.y - (this.yaw ?? this.group.rotation.y);
@@ -125,7 +132,8 @@ export class TravellerPose {
     this.raise = THREE.MathUtils.damp(this.raise, this.reaching > 0 ? 1 : 0, this.reaching > 0 ? 15 : 9, dt);
     this.orbit.visible = this.raise > 0.04;
     this.hang = THREE.MathUtils.damp(this.hang, hanging ? 1 : 0, 20, dt);
-    if (this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002) {
+    this.climb = THREE.MathUtils.damp(this.climb, climbing ? 1 : 0, 14, dt);
+    if (this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002) {
       this.applied = true;
       for (const link of this.links) link.rest.copy(link.bone.quaternion);
       this.group.getWorldQuaternion(this.bodyRotation);
@@ -140,6 +148,26 @@ export class TravellerPose {
         this.aim(this.left, 0.2, 1, 0.3, this.hang);
         this.aim(this.right, -0.2, 1, 0.3, this.hang);
         this.aim(this.elbow, 0.04, 1, 0.12, this.hang);
+        this.aim(this.leftElbow, -0.04, 1, 0.12, this.hang);
+        // Legs hang loose and drift a little, as a body does from its hands.
+        const sway = 0.12 * Math.sin(t * 1.9);
+        this.aim(this.thigh, -0.06, -1, 0.12 + sway, this.hang * 0.8);
+        this.aim(this.leftThigh, 0.06, -1, 0.12 - sway, this.hang * 0.8);
+      }
+      if (this.climb > 0.002) {
+        // Hand over hand: one arm reaches high while the other pulls, and the opposite knee steps up.
+        const c = this.climb,
+          p = Math.sin(t * 7.5),
+          up = Math.max(0, p),
+          down = Math.max(0, -p);
+        this.aim(this.left, 0.28, 0.5 + 0.55 * p, 0.42, c);
+        this.aim(this.right, -0.28, 0.5 - 0.55 * p, 0.42, c);
+        this.aim(this.leftElbow, -0.05, 1, 0.35 + 0.4 * down, c);
+        this.aim(this.elbow, 0.05, 1, 0.35 + 0.4 * up, c);
+        this.aim(this.thigh, -0.12, -0.75 + 0.6 * up, 0.55, c);
+        this.aim(this.leftThigh, 0.12, -0.75 + 0.6 * down, 0.55, c);
+        this.aim(this.rightShin, -0.04, -1, -0.15 - 0.5 * up, c);
+        this.aim(this.shin, 0.04, -1, -0.15 - 0.5 * down, c);
       }
       if (this.orbit.visible) {
         this.elbow.end.getWorldPosition(this.world);

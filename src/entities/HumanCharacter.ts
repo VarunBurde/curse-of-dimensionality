@@ -236,7 +236,7 @@ export class HumanCharacter {
   }
 
   /** Continuously blend by gait and preserve phase through interrupted starts/stops. */
-  update(dt: number, speed: number, cast = 0, airborne = false, hanging = false): void {
+  update(dt: number, speed: number, cast = 0, airborne = false, hanging = false, climbing = false): void {
     const { idle, walk, run } = this.actions;
     this.travel = THREE.MathUtils.damp(this.travel, THREE.MathUtils.smoothstep(speed, 0.06, 1.26), 17, dt);
     this.sprint = THREE.MathUtils.damp(this.sprint, THREE.MathUtils.smoothstep(speed, 2.8, 5.15), 12, dt);
@@ -252,7 +252,7 @@ export class HumanCharacter {
     s?.body.restore();
     this.pose?.restore();
     this.mixer.update(dt);
-    const turn = this.pose?.update(dt, speed, cast, airborne, hanging) ?? 0;
+    const turn = this.pose?.update(dt, speed, cast, airborne, hanging, climbing) ?? 0;
     if (s) {
       const u = s.swing > 0 ? 1 - s.swing / s.total : 0;
       if (s.swing > 0 && u < 0.72) s.body.cut(CUTS[s.kind], 1 - (1 - Math.min(1, u * 2.4)) ** 2);

@@ -188,8 +188,9 @@ export class ClimbView {
     g.rotation.x += ((mode === 'climb' ? -0.55 : mode === 'silk' ? 0.9 : mode === 'fallen' ? 1.2 : 0) - g.rotation.x) * ease;
     g.scale.setScalar(THREE.MathUtils.damp(g.scale.x, k, 12, dt));
     const hanging = mode === 'ledge' || mode === 'vine' || mode === 'silk',
-      running = mode === 'wall' || mode === 'climb';
-    hero.update(dt, running ? 7 : hanging ? 0 : f.speed, 0, f.side === 2 || hanging || mode === 'pull', hanging);
+      climbing = mode === 'climb';
+    // Climbing has its own hand-over-hand pose; a wall-run keeps the run cycle, leaning into the wall.
+    hero.update(dt, mode === 'wall' ? 7 : hanging || climbing ? 0 : f.speed, 0, f.side === 2 || hanging || mode === 'pull', hanging, climbing);
   }
   private load(id: string, done: (h: HumanCharacter) => void): void {
     if (this.loading.has(id)) return;
