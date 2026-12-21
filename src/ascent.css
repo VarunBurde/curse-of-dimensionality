@@ -44,10 +44,10 @@ button { touch-action: manipulation; }
   content: ''; height: 1px; flex: 1; background: linear-gradient(90deg, transparent, #f5d598);
 }
 .wordmark span::after { transform: scaleX(-1); }
-.front-nav { margin: clamp(30px,7.5vh,110px) 2% 0; }
+.front-nav { margin: clamp(30px,7.5vh,110px) 2% 0; --row: clamp(43px,6.5vh,77px); min-height: calc(5 * var(--row)); }
 .front-nav button {
   position: relative; display: flex; align-items: center; gap: 16px;
-  text-align: left; width: 100%; min-height: clamp(43px,6.5vh,77px);
+  text-align: left; width: 100%; min-height: var(--row);
   cursor: pointer; border: none; padding: 0 0 0 14%; background: none;
   font: 500 clamp(18px,min(1.62vw,2.85vh),30px) var(--display);
   letter-spacing: .058em; color: #e2e3df;
@@ -68,6 +68,15 @@ button { touch-action: manipulation; }
 .front-nav button.chosen { padding-left: 16%; color: #ffe3a4; text-shadow: 0 0 16px #ffb93370; }
 .front-nav button.chosen::before, .front-nav button.chosen::after { opacity: 1; transform: none; }
 .front-nav button:focus-visible { outline: 1px solid #efc7796e; outline-offset: 2px; }
+/* Two levels: the top list, or one group (Journey / Battle) with its Back entry. */
+.front-nav:not([data-sub]) button[data-group],
+.front-nav[data-sub="journey"] button:not([data-group~="journey"]),
+.front-nav[data-sub="battle"] button:not([data-group~="battle"]) { display: none; }
+.front-nav button { animation: front-in .32s cubic-bezier(.2,.7,.2,1) both; }
+.front-nav button[data-sub] > small::after { content: ' ›'; }
+.front-nav .front-back { color: #b9b4aa; }
+@keyframes front-in { from { opacity: 0; transform: translateX(-14px); } }
+@media (prefers-reduced-motion: reduce) { .front-nav button { animation: none; } }
 .front-nav small {
   color: var(--gold); border-bottom: 1px solid var(--gold-line); padding-bottom: 2px;
   font: 500 .54em var(--ui); letter-spacing: .14em;
@@ -300,7 +309,8 @@ body:has(#hud[data-stage="0"][data-form=being]) .touch-buttons { direction: ltr;
 @media (max-height: 590px) and (orientation: landscape) {
   .front-stage { margin-left: 7vw; width: max(200px,min(36vw,68vh)); padding: 4vh 0 6vh; }
   .front-nav { margin-top: 4.5vh; }
-  .front-nav button { min-height: max(30px,9.8vh); font-size: clamp(14px,4vh,20px); }
+  .front-nav { --row: max(30px,9.8vh); }
+  .front-nav button { min-height: var(--row); font-size: clamp(14px,4vh,20px); }
   .front-nav:has(#btn-continue:not(.hidden),#btn-earth:not(.hidden)) button { min-height: max(28px,8.4vh); }
   .wordmark span { font-size: min(1.45vw,3.1vh); }
   .front-foot { justify-content: flex-end; bottom: 2vh; font-size: 10px; gap: 22px; left: auto; }

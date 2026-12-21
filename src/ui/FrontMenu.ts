@@ -1,6 +1,6 @@
 /** Ambient sparks live in front of the landscape. Static artwork never gets stretched by motion. */
 export class FrontMenu {
-  private nav = document.querySelector('.front-nav')!;
+  private nav = document.querySelector<HTMLElement>('.front-nav')!;
   private canvas = document.getElementById('embers') as HTMLCanvasElement;
   private ctx = this.canvas.getContext('2d')!;
   private points = Array.from({ length: 112 }, () => ({
@@ -12,12 +12,32 @@ export class FrontMenu {
     this.nav.querySelectorAll('button').forEach((button) => {
       button.addEventListener('pointerenter', () => this.select(button));
       button.addEventListener('focus', () => this.select(button));
+      const sub = button.dataset.sub;
+      if (sub) button.addEventListener('click', () => this.open(sub));
+      if (button.classList.contains('front-back')) button.addEventListener('click', () => this.open(null));
     });
     this.reset();
   }
 
   reset(): void {
-    this.select(this.nav.querySelector('button:not(.hidden)')!);
+    this.open(null, false);
+  }
+
+  /** Show one group (`journey`, `battle`) or the top list, choosing the group's opener on the way back. */
+  private open(sub: string | null, focus = true): void {
+    const from = this.nav.dataset.sub;
+    if (sub) this.nav.dataset.sub = sub;
+    else delete this.nav.dataset.sub;
+    const list = this.shown();
+    const pick = (!sub && from && list.find((b) => b.dataset.sub === from)) || list[0];
+    if (!pick) return;
+    this.select(pick);
+    if (focus) pick.focus({ preventScroll: true });
+  }
+
+  /** Buttons on screen now: not hidden by the game, and in the open level. */
+  private shown(): HTMLButtonElement[] {
+    return [...this.nav.querySelectorAll<HTMLButtonElement>('button:not(.hidden)')].filter((b) => getComputedStyle(b).display !== 'none');
   }
 
   private select(button: Element): void {
@@ -26,12 +46,23 @@ export class FrontMenu {
   }
 
   keys(keys: Set<string>): void {
-    const dir = Number(keys.has('ArrowDown') || keys.has('KeyS')) - Number(keys.has('ArrowUp') || keys.has('KeyW'));
-    if (!dir && !keys.has('Enter') && !keys.has('NumpadEnter') && !keys.has('Space')) return;
-    const list = [...this.nav.querySelectorAll<HTMLButtonElement>('button:not(.hidden)')];
-    const i = Math.max(0, list.findIndex((b) => b.classList.contains('chosen')));
-    if (dir) list[(i + dir + list.length) % list.length].focus({ preventScroll: true });
-    else list[i].click();
+    if (this.nav.dataset.sub && (keys.has('Escape') || keys.has('Backspace'))) {
+      this.open(null);
+      keys.clear();
+      return;
+    }
+    const dir = Number(keys.has('ArrowDown') || keys.has('KeyS')) - Number(keys.has('ArrowUp') || keys.has('KeyW')),
+      press = keys.has('Enter') || keys.has('NumpadEnter') || keys.has('Space');
+    if (!dir && !press) return;
+    const list = this.shown();
+    let i = Math.max(0, list.findIndex((b) => b.classList.contains('chosen')));
+    if (dir) {
+      i = (i + dir + list.length) % list.length;
+      list[i].focus({ preventScroll: true });
+      this.select(list[i]);
+    }
+    // A slow frame can carry a move and a press together: press what the move reached.
+    if (press) list[i].click();
     keys.clear();
   }
 

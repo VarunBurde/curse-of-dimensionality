@@ -29,14 +29,17 @@
           </h1>
           <nav class="front-nav" aria-label="Main menu">
             <button id="btn-continue" class="hidden">Continue</button>
-            <button id="btn-story">Story mode <small>0D–11D, solo or co-op</small></button>
-            <button id="btn-begin">Begin journey</button>
-            <button id="btn-earth" class="hidden">Walk on Earth</button>
-            <button id="btn-chapters-title">Chapter select</button>
-            <button id="btn-temple">Temple combat <small>3D</small></button>
-            <button id="btn-duel">Duel 1v1 <small>bot or online</small></button>
-            <button id="btn-expedition">Expeditions <small>1D–11D</small></button>
-            <button id="btn-trials">Shadow trials <small id="title-trial-count"></small></button>
+            <button data-sub="journey">Journey <small>story · chapters</small></button>
+            <button data-sub="battle">Battle <small>arenas · duels · trials</small></button>
+            <button id="btn-story" data-group="journey">Story mode <small>0D–11D, solo or co-op</small></button>
+            <button id="btn-begin" data-group="journey">Begin journey</button>
+            <button id="btn-earth" data-group="journey" class="hidden">Walk on Earth</button>
+            <button id="btn-chapters-title" data-group="journey">Chapter select</button>
+            <button id="btn-temple" data-group="battle">Temple combat <small>3D</small></button>
+            <button id="btn-duel" data-group="battle">Duel 1v1 <small>bot or online</small></button>
+            <button id="btn-expedition" data-group="battle">Expeditions <small>1D–11D</small></button>
+            <button id="btn-trials" data-group="battle">Shadow trials <small id="title-trial-count"></small></button>
+            <button class="front-back" data-group="journey battle">Back <small>Esc</small></button>
             <button id="btn-coop">Online co-op</button>
             <button id="btn-settings-title">Settings</button>
           </nav>
