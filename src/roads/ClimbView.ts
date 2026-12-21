@@ -26,6 +26,8 @@ export interface Figure {
 }
 
 /** Story mode's picture: stone stairs over the sea, seen from behind the traveller's shoulder. */
+const INTRO = 4.6;
+
 export class ClimbView {
   readonly scene = new THREE.Scene();
   readonly cam = new THREE.PerspectiveCamera(56, 1, 0.12, 420);
@@ -50,6 +52,11 @@ export class ClimbView {
   private floor = 0;
   /** Where the aim leans, toward the next stone on the way. */
   private lead = new THREE.Vector2();
+  /** Establishing shot: seconds left of the sweep from the goal down to the traveller (0 once done). */
+  private intro = INTRO;
+  private readonly introFrom = new THREE.Vector3();
+  private readonly introAt = new THREE.Vector3();
+  private readonly introStart = new THREE.Vector2();
   private want = new THREE.Vector3();
   private near = 1;
   private t = 0;
@@ -76,6 +83,17 @@ export class ClimbView {
     this.build();
     this.yaw = this.heading();
     this.snap();
+    // Open high over the traveller's shoulder, looking up the course toward the goal, so the way ahead
+    // is read before the climb begins. Kept near: the world is a disc round the traveller.
+    const g = climb.course.exit,
+      r = climb.me,
+      far = Math.max(1, Math.hypot(g.x - r.x, g.z - r.z)),
+      ux = (g.x - r.x) / far,
+      uz = (g.z - r.z) / far,
+      look = Math.min(far, 30);
+    this.introAt.set(r.x + ux * look, THREE.MathUtils.lerp(r.y, g.y, look / far) + 1, r.z + uz * look);
+    this.introFrom.set(r.x - ux * 5 - uz * 3, r.y + 9, r.z - uz * 5 + ux * 3);
+    this.introStart.set(r.x, r.z);
   }
 
   /** Stone that never moves: slabs with a lip, piers down to the sea, lamps on the corners. */
@@ -459,6 +477,16 @@ export class ClimbView {
     this.want.set(hx + this.lead.x, hy, hz + this.lead.y);
     if (this.aim.distanceToSquared(this.want) > 260) this.aim.copy(this.want);
     else this.aim.lerp(this.want, k);
+    if (this.intro > 0) {
+      // Moving (or calm mode) cuts the shot short; the follow camera simply takes over from there.
+      if (calm || Math.hypot(r.x - this.introStart.x, r.z - this.introStart.y) > 0.3) this.intro = 0;
+      else this.intro = Math.max(0, this.intro - dt);
+      // Hold the view up the course while the fade from black ends, then settle behind the shoulder.
+      const u = Math.min(1, Math.max(0, (INTRO - this.intro - 0.9) / (INTRO - 0.9))),
+        e = u * u * (3 - 2 * u);
+      this.cam.position.lerpVectors(this.introFrom, this.cam.position, e);
+      this.aim.lerpVectors(this.introAt, this.aim, e);
+    }
     const jolt = calm ? 0 : this.shake * 0.12;
     this.shake *= Math.exp(-8 * dt);
     this.cam.aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
