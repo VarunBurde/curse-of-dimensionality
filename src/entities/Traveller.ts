@@ -542,6 +542,33 @@ function limbs(b: Tailor, side: number): void {
 }
 
 let wardrobe: THREE.BufferGeometry | undefined;
+
+/** Cloth dyes per co-op player (midnight, indigo, teal); the first is the traveller's own. Same cut,
+ * so friends read as different people at a glance without new art. */
+const DYES = [
+  [midnight, indigo, teal],
+  [0x3b1420, 0x7a2430, 0xd0782a], // maroon and saffron
+  [0x14301f, 0x2f6a3e, 0xe8dcc0], // forest and ivory
+];
+const dyed: THREE.BufferGeometry[] = [];
+
+/** The traveller's costume in player `look`'s dyes (shared per look). Call after dressTraveller. */
+export function dyedWardrobe(look: number): THREE.BufferGeometry | undefined {
+  if (!wardrobe || !DYES[look]) return wardrobe;
+  if (!look) return wardrobe;
+  if (dyed[look]) return dyed[look];
+  const g = wardrobe.clone(),
+    colours = g.getAttribute('color') as THREE.BufferAttribute,
+    from = DYES[0].map((h) => new THREE.Color(h)),
+    to = DYES[look].map((h) => new THREE.Color(h)),
+    c = new THREE.Color();
+  for (let i = 0; i < colours.count; i++) {
+    c.fromBufferAttribute(colours, i);
+    const k = from.findIndex((f) => Math.abs(f.r - c.r) + Math.abs(f.g - c.g) + Math.abs(f.b - c.b) < 1e-4);
+    if (k >= 0) colours.setXYZ(i, to[k].r, to[k].g, to[k].b);
+  }
+  return (dyed[look] = g);
+}
 const woven = new THREE.MeshStandardMaterial({
   vertexColors: true,
   metalness: 0.08,

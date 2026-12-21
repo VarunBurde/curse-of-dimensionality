@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TravellerPose } from './TravellerPose';
-import { dressTraveller } from './Traveller';
+import { dressTraveller, dyedWardrobe } from './Traveller';
+import { PLAYER_COLORS } from '../net/CoopSession';
 import { WindSash } from './WindSash';
 import { CUTS, disposeMeshes, forgeSword, GUARD, REST, SlashArc, SwordBody } from './Swordplay';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -186,6 +187,7 @@ export class HumanCharacter {
   private head: THREE.Object3D | null = null;
   private readonly headWorld = new THREE.Vector3();
   private model: THREE.Object3D;
+  private costume?: THREE.SkinnedMesh;
   private sword?: { body: SwordBody; blade: THREE.Group; arc: SlashArc; last: number; total: number; count: number; kind: number; swing: number; guard: boolean };
 
   constructor(assets: HumanAssets, height = 2.05) {
@@ -196,6 +198,7 @@ export class HumanCharacter {
     body.scale.setScalar(scale);
     this.group.add(body);
     this.model = body;
+    this.costume = costume;
     if (costume) this.pose = new TravellerPose(this.group, body, costume);
     body.traverse((o) => {
       if (o.name === 'mixamorigHead') this.head = o;
@@ -265,6 +268,10 @@ export class HumanCharacter {
 
   setAccent(colour: string): void {
     this.sash?.setAccent(colour);
+    // Each co-op player's colour also dyes the costume, so friends are told apart by more than a sash.
+    const look = PLAYER_COLORS.indexOf(colour.toLowerCase());
+    const g = this.costume && look >= 0 ? dyedWardrobe(look) : undefined;
+    if (g && this.costume) this.costume.geometry = g;
   }
 
   /** World-space position between the eyes (falls back to an estimate before the first frame). */
