@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ResolutionGovernor } from '../core/Resolution';
 
 export const DimensionalLensShader = {
   uniforms: {
@@ -89,6 +90,7 @@ export class PostPipeline {
   readonly lensPass: ShaderPass;
   /** Proper tone mapping + sRGB output, for chambers with realistic (PBR) characters. */
   readonly outputPass: OutputPass;
+  private governor: ResolutionGovernor;
 
   constructor(canvas: HTMLCanvasElement, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     this.renderer = new THREE.WebGLRenderer({
@@ -99,6 +101,7 @@ export class PostPipeline {
     // Phones and tablets have very dense screens but small GPUs: draw at most 1.5 pixels per point there
     const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
+    this.governor = new ResolutionGovernor(this.renderer.getPixelRatio(), Math.min(1, this.renderer.getPixelRatio()));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -139,6 +142,14 @@ export class PostPipeline {
     this.lensPass.uniforms.uGrade.value = enabled ? 1 : 0;
     this.bloomPass.threshold = enabled ? 1.2 : 0.5;
     this.renderer.toneMappingExposure = enabled ? 0.82 : 1.15;
+  }
+
+  /** Once a frame: trade render resolution for a steady frame rate (every view shares this renderer). */
+  adapt(dt: number): void {
+    if (!this.governor.update(dt)) return;
+    this.renderer.setPixelRatio(this.governor.scale);
+    this.composer.setPixelRatio(this.governor.scale);
+    this.resize(window.innerWidth, Math.max(1, window.innerHeight));
   }
 
   resize(width: number, height: number): void {

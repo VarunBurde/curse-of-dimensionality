@@ -46,6 +46,10 @@ export class ClimbView {
   private twin?: HumanCharacter;
   private veil = new THREE.MeshBasicMaterial({ color: 0x86d8ff, transparent: true, opacity: 0.3, depthWrite: false });
   private aim = new THREE.Vector3();
+  /** Height the camera rides at: held through an ordinary leap (platform snapping). */
+  private floor = 0;
+  /** Where the aim leans, toward the next stone on the way. */
+  private lead = new THREE.Vector2();
   private want = new THREE.Vector3();
   private near = 1;
   private t = 0;
@@ -130,6 +134,8 @@ export class ClimbView {
     const r = this.climb.me;
     this.yaw = this.heading();
     this.aim.set(r.x, r.y + 1.4, r.z);
+    this.floor = r.y;
+    this.lead.set(0, 0);
     this.cam.position.set(r.x + Math.sin(this.yaw) * 5, r.y + 3, r.z + Math.cos(this.yaw) * 5);
   }
   look(dx: number, dy: number, dt: number): void {
@@ -405,9 +411,26 @@ export class ClimbView {
     const sx = Math.sin(this.yaw) * Math.cos(this.pitch),
       sy = Math.sin(this.pitch),
       sz = Math.cos(this.yaw) * Math.cos(this.pitch);
+    // Hold height through a leap; follow on landing, a real rise (over 2.2 m) or any fall.
+    const ride = r.mode === 'free' && !r.grounded ? THREE.MathUtils.clamp(this.floor, r.y - 2.2, r.y) : r.y;
+    this.floor = THREE.MathUtils.damp(this.floor, ride, ride < this.floor ? 9 : 5, dt);
     const hx = r.x + r.nx * wall * 0.9,
-      hy = r.y + (r.small ? 0.8 : 1.55),
+      hy = this.floor + (r.small ? 0.8 : 1.55),
       hz = r.z + r.nz * wall * 0.9;
+    // Look a little ahead, toward the next stone, so the way on is in frame (not while looking about).
+    const route = c.course.route,
+      next = route[Math.min(route.length - 1, c.step + 1)];
+    let lx = 0,
+      lz = 0;
+    if (!this.free && next) {
+      lx = next.x - r.x;
+      lz = next.z - r.z;
+      const far = Math.hypot(lx, lz),
+        reach = Math.min(far, 2.5) * 0.4 / Math.max(far, 1e-3);
+      lx *= reach;
+      lz *= reach;
+    }
+    this.lead.set(THREE.MathUtils.damp(this.lead.x, lx, 2.5, dt), THREE.MathUtils.damp(this.lead.y, lz, 2.5, dt));
     let fit = 1;
     for (let i = 2; i <= 12; i++) {
       const d = (back * i) / 12;
@@ -422,7 +445,7 @@ export class ClimbView {
     const k = 1 - Math.exp(-(calm ? 30 : 13) * dt);
     if (this.cam.position.distanceToSquared(this.want) > 260) this.cam.position.copy(this.want);
     else this.cam.position.lerp(this.want, k);
-    this.want.set(hx, hy, hz);
+    this.want.set(hx + this.lead.x, hy, hz + this.lead.y);
     if (this.aim.distanceToSquared(this.want) > 260) this.aim.copy(this.want);
     else this.aim.lerp(this.want, k);
     const jolt = calm ? 0 : this.shake * 0.12;

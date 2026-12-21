@@ -1957,6 +1957,7 @@ class CurseOfDimensionalityApp {
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    this.post.adapt(dt);
     this.pad.poll(dt, this.story.active ? 'story' : this.duel.active ? 'duel' : this.roads.arena ? 'temple' : this.expedition.active ? 'expedition' : this.onRoad ? 'road' : 'world');
     if (this.awaitingHost) this.keepGuestInSync(now);
     // Pause the chamber entirely, including its clocks and camera. In a

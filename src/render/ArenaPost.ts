@@ -27,7 +27,7 @@ export class ArenaPost {
     this.composer = new EffectComposer(renderer);
     smoothEdges(this.composer, renderer);
     this.composer.addPass(new RenderPass(scene, camera));
-    renderer.getSize(this.size);
+    renderer.getDrawingBufferSize(this.size);
     this.bloom = new UnrealBloomPass(this.size.clone(), 0.62, 0.55, 0.82);
     this.composer.addPass(this.bloom);
     this.lens = new ShaderPass(DimensionalLensShader);
@@ -38,11 +38,12 @@ export class ArenaPost {
   }
 
   render(dt: number, calm: boolean): void {
-    const s = this.renderer.getSize(this.next);
+    // Buffer size, not CSS size: dynamic resolution changes the pixel ratio alone.
+    const s = this.renderer.getDrawingBufferSize(this.next);
     if (!s.equals(this.size)) {
       this.size.copy(s);
       this.composer.setPixelRatio(this.renderer.getPixelRatio());
-      this.composer.setSize(s.x, s.y);
+      this.composer.setSize(s.x / this.renderer.getPixelRatio(), s.y / this.renderer.getPixelRatio());
     }
     this.t += dt;
     this.punch *= Math.exp(-7 * dt);

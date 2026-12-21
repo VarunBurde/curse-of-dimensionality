@@ -85,6 +85,7 @@ type Shape = keyof ReturnType<typeof shapes>;
 export class Batch {
   private meshes = new Map<Shape, THREE.InstancedMesh>();
   private lit = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+  private edged = new THREE.MeshStandardMaterial({ roughness: 0.8 });
   private canopy = new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide });
   private bright = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
   private sheer = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.16, depthWrite: false, toneMapped: false });
@@ -94,6 +95,7 @@ export class Batch {
   private colour = new THREE.Color();
   constructor(private scene: THREE.Scene) {
     stoneSkin(this.lit);
+    stoneSkin(this.edged, undefined, true);
   }
 
   begin(): void {
@@ -104,10 +106,10 @@ export class Batch {
     let mesh = this.meshes.get(key);
     if (!mesh) {
       const material =
-        key === 'spray' ? this.canopy : key === 'glass' ? this.sheer : key === 'disc' ? this.shade : ['ring', 'dash', 'ember', 'blade'].includes(key) ? this.bright : this.lit;
+        key === 'spray' ? this.canopy : key === 'glass' ? this.sheer : key === 'disc' ? this.shade : ['ring', 'dash', 'ember', 'blade'].includes(key) ? this.bright : key === 'block' ? this.edged : this.lit;
       mesh = new THREE.InstancedMesh(this.parts[key], material, key === 'spray' ? 65536 : key === 'block' ? 4096 : 2048);
       mesh.frustumCulled = false;
-      mesh.receiveShadow = mesh.castShadow = material === this.lit || material === this.canopy;
+      mesh.receiveShadow = mesh.castShadow = material === this.lit || material === this.edged || material === this.canopy;
       mesh.count = 0;
       this.scene.add(mesh);
       this.meshes.set(key, mesh);
@@ -138,6 +140,7 @@ export class Batch {
     for (const m of this.meshes.values()) m.dispose();
     for (const g of Object.values(this.parts)) g.dispose();
     this.lit.dispose();
+    this.edged.dispose();
     this.canopy.dispose();
     this.bright.dispose();
     this.shade.dispose();

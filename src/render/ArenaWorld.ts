@@ -54,14 +54,15 @@ const SKY = /* glsl */ `
     return c;
   }`;
 
-/** Weathered stone over any mesh, instanced or not: world-space colour, relief and wear. */
-export function stoneSkin(material: THREE.MeshStandardMaterial, floor?: number): void {
+/** Weathered stone over any mesh, instanced or not: world-space colour, relief and wear.
+ * `edges` (unit boxes only): worn, lighter arrises and a contact shadow at each face's foot. */
+export function stoneSkin(material: THREE.MeshStandardMaterial, floor?: number, edges = false): void {
   const set = loadPBRSet('concrete_wall_008', 1);
   material.onBeforeCompile = (s) => {
     s.uniforms.tDiff = { value: set.map };
     s.uniforms.tNor = { value: set.normalMap };
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vAt;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAt;' + (edges ? '\nvarying vec3 vEdge; varying float vFoot;' : ''))
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
@@ -69,13 +70,13 @@ export function stoneSkin(material: THREE.MeshStandardMaterial, floor?: number):
         #ifdef USE_INSTANCING
           at=instanceMatrix*at;
         #endif
-        vAt=(modelMatrix*at).xyz;`
+        vAt=(modelMatrix*at).xyz;${edges ? EDGE_VERTEX : ''}`
       );
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec3 vAt; uniform sampler2D tDiff,tNor; ${NOISE}
+        varying vec3 vAt; uniform sampler2D tDiff,tNor; ${NOISE}${edges ? '\nvarying vec3 vEdge; varying float vFoot;' : ''}
         float line(float d,float w){ float p=fwidth(d); return 1.-smoothstep(w-p,w+p,abs(d)); }`
       )
       .replace(
@@ -89,11 +90,29 @@ export function stoneSkin(material: THREE.MeshStandardMaterial, floor?: number):
         normal=normalize(normal+mat3(viewMatrix)*bump*.75);
         float wear=fbm(vAt.xz*.45+vAt.y*.6);
         diffuseColor.rgb*=grain*1.75*(.62+.7*wear);
+        ${edges ? EDGE_FRAGMENT : ''}
         ${floor ? FLOOR.replace(/RADIUS/g, floor.toFixed(2)) : ''}`
       );
   };
-  material.customProgramCacheKey = () => 'stone' + (floor ?? '');
+  material.customProgramCacheKey = () => 'stone' + (floor ?? '') + (edges ? 'e' : '');
 }
+
+/** Per-axis distance (world units) from this point to the box's faces, and its height above the foot
+ * in units of the contact shadow's reach (half a metre, or half the block on thin ones). */
+const EDGE_VERTEX = /* glsl */ `
+        vec3 sc=vec3(1.);
+        #ifdef USE_INSTANCING
+          sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        #endif
+        vEdge=(.5-abs(position))*sc; vFoot=(position.y+.5)*sc.y/min(.5,.5*sc.y);`;
+
+/** On a face one distance is ~0; the middle one is the distance to the nearest arris. */
+const EDGE_FRAGMENT = /* glsl */ `
+        { float e=max(min(vEdge.x,vEdge.y),min(max(vEdge.x,vEdge.y),vEdge.z));
+          float rim=1.-smoothstep(.015,.11,e+(wear-.5)*.05);
+          diffuseColor.rgb*=1.+rim*.42;
+          diffuseColor.rgb*=1.-.4*(1.-smoothstep(0.,.012,e));
+          diffuseColor.rgb*=mix(.58,1.,smoothstep(0.,1.,vFoot)); }`;
 
 /** Ring-laid slabs, a lotus of inlaid brass, and rain still lying in the low places. */
 const FLOOR = /* glsl */ `
