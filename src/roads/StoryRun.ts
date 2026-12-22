@@ -372,8 +372,11 @@ export class StoryRun {
         rumble(0.6, 400);
         v.shake = 2;
         v.warp = 0.35;
-        this.say('Saṃśaya’s tide is rising. Run for the summit!', 4);
-        this.speak('Nārada: Do not look back, Ajita. Forgetting is coming up the stair behind you. Run!');
+        {
+          const ch = TALES[this.dim].chase;
+          this.say(`${ch.name[0].toUpperCase()}${ch.name.slice(1)} is coming. Run for the summit!`, 4);
+          this.speak(ch.warning);
+        }
         break;
       case 'fall': case 'axe': case 'thorns': case 'tide':
         a.playErrorThud();
@@ -383,7 +386,7 @@ export class StoryRun {
         v.shake = 2.5;
         this.subs.length = 0;
         this.subT = 0;
-        this.speak(e === 'tide' ? 'Nārada: The tide took you. Forgetting is patient, Ajita. Be quicker than it.' : FALLS[c.falls % FALLS.length]);
+        this.speak(e === 'tide' ? `Nārada: ${TALES[this.dim].chase.name[0].toUpperCase()}${TALES[this.dim].chase.name.slice(1)} took you. Forgetting is patient, Ajita. Be quicker than it.` : FALLS[c.falls % FALLS.length]);
         break;
       case 'return':
         this.subs.length = 0;
