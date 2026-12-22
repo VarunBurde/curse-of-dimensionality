@@ -18,6 +18,8 @@ interface Hooks {
   onWorld: (dim: number) => void;
   /** Part of the journey: the summit's button carries on to the world's next part instead of the next climb. */
   onChain?: () => void;
+  /** Drops of amṛta to carry (sādhana, solo only). */
+  amrta?: () => number | undefined;
   slot: () => number;
   here: (slot: number) => boolean;
 }
@@ -127,7 +129,7 @@ export class StoryRun {
     this.serial = serial;
     this.messages = [[], [], []];
     this.figures = [null, null, null];
-    const c = (this.climb = new Climb(this.dim));
+    const c = (this.climb = new Climb(this.dim, this.hooks.amrta?.()));
     if (tirtha >= 0 && tirtha < c.course.tirthas.length) {
       c.tirtha = tirtha;
       c.comeBack();

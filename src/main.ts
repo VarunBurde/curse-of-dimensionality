@@ -57,6 +57,8 @@ import { Earth } from './earth/Earth';
 import { isEarthUnlocked, unlockEarth } from './earth/EarthUnlock';
 import { objectives, partsOf, type Part } from './core/Campaign';
 import { Objectives } from './ui/Objectives';
+import { Sadhana, punyaEarned } from './core/Sadhana';
+import { SadhanaPanel } from './ui/SadhanaPanel';
 import type { SiddhiId } from './earth/SiddhiEvent';
 import { ABILITIES, GATE_COUNT, GATE_STAGES, abilitiesFor, abilitiesGrantedBy, endsGate, gateOfStage } from './overworld/OverworldRules';
 import { BOONS } from './overworld/Villagers';
@@ -310,6 +312,8 @@ class CurseOfDimensionalityApp {
   private front = new FrontMenu();
   private hints = new LearnedHints();
   private mission = new Objectives();
+  private sadhana = new Sadhana(getBrowserStorage());
+  private sadhanaPanel = new SadhanaPanel(this.sadhana, () => this.punya(), () => this.audio.playLockChime(3));
   private portraits = new Incarnations();
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private menu = document.getElementById('pause-menu')!;
@@ -483,6 +487,7 @@ class CurseOfDimensionalityApp {
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
         p.stage === this.director.getCurrentStageIndex()) ?? false,
       spells: () => this.roads.journal.spells(),
+      edge: () => (this.coop ? null : this.sadhana.edge),
       spell: { get: () => this.roads.journal.spell, set: (v) => { this.roads.journal.spell = v; } },
     });
     this.story = new StoryRun(this.audio, this.input, {
@@ -495,6 +500,7 @@ class CurseOfDimensionalityApp {
       onMenu: () => this.setMenu(true),
       onWorld: (dim) => this.playStory(dim),
       onChain: () => this.afterRoad(),
+      amrta: () => (this.coop ? undefined : this.sadhana.edge.amrta),
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
         p.stage === this.director.getCurrentStageIndex()) ?? false,
@@ -940,6 +946,17 @@ class CurseOfDimensionalityApp {
     this.sendWorldChanges(performance.now());
   }
 
+  /** Puṇya earned so far, worked out from every save (see core/Sadhana). */
+  private punya(): number {
+    const dims = Array.from({ length: 12 }, (_, d) => d);
+    return punyaEarned({
+      chambers: isEarthUnlocked(getBrowserStorage()) ? 12 : this.progress.getFurthestStage(),
+      legs: dims.reduce((n, d) => n + [0, 1, 2].filter((l) => this.roads.journal.done(d, l)).length, 0),
+      climbs: dims.filter((d) => this.story.cleared(d)).length,
+      expeditions: dims.filter((d) => this.expedition.done(d)).length,
+    });
+  }
+
   /** The mission card as a part of a world's chapter begins (`at`), or once it is complete (null). */
   private chapterAt(stage: number, at: Part | null): void {
     const order = partsOf(stage),
@@ -1000,6 +1017,7 @@ class CurseOfDimensionalityApp {
     button('btn-temple').onclick = () => this.playRoad(3, 0);
     button('btn-duel').onclick = () => this.playDuel();
     button('btn-story').onclick = () => this.playStory();
+    button('btn-sadhana').onclick = () => this.sadhanaPanel.open();
     button('btn-expedition').onclick = () => this.playExpedition();
     button('btn-shadows').onclick = () => this.book.open('shadows');
     button('cc-map').onclick = () => this.hud.openChapterModal();
@@ -2122,7 +2140,7 @@ class CurseOfDimensionalityApp {
     if (this.hud.isMapOpen()) {
       this.hud.mapKeys(snapshot.justPressed);
       snapshot.keys.clear();
-    } else if (this.attractMode && !this.lobby.isOpen() && !this.book.isOpen() && !this.settings.isOpen()) {
+    } else if (this.attractMode && !this.lobby.isOpen() && !this.book.isOpen() && !this.settings.isOpen() && !this.sadhanaPanel.isOpen()) {
       this.front.keys(snapshot.justPressed);
     }
 

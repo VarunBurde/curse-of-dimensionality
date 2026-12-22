@@ -159,7 +159,10 @@ export class Expedition {
   constructor(
     readonly dim: number,
     public room = 0,
-    seed = 1
+    seed = 1,
+    /** Hearts and breath, raised by sādhana in a solo game (co-op always plays the base values). */
+    readonly maxHp = MAX_HP,
+    readonly maxBreath = BREATH
   ) {
     this.world = worldFor(dim);
     this.n = this.world.space;
@@ -261,7 +264,7 @@ export class Expedition {
     p[0] = this.n === 1 ? -7 + slot * 1.4 : (slot - 1) * 1.6;
     if (this.n > 1) p[1] = 4;
     return {
-      p, face: Math.PI, hp: MAX_HP, breath: BREATH, ward: 0, flash: 0, roll: 0, swing: 0, combo: 0, focus: 0,
+      p, face: Math.PI, hp: this.maxHp, breath: this.maxBreath, ward: 0, flash: 0, roll: 0, swing: 0, combo: 0, focus: 0,
       cooldown: 0, spell: 3, weapon: 0, uses: 0, down: 0, revive: 0, axis: 0, wind: 0, orbit: 0, ...steel(), ...flair(),
     };
   }
@@ -498,7 +501,7 @@ export class Expedition {
         const h = live.find((o) => this.dist(o.p, m.p) < 1);
         if (h) {
           m.lit = 1;
-          h.breath = Math.min(BREATH, h.breath + 12);
+          h.breath = Math.min(this.maxBreath, h.breath + 12);
           this.emit(3, m.p, 0);
         }
       } else if (m.kind === ARROW) {
@@ -716,7 +719,7 @@ export class Expedition {
       }
       if (h.mend) {
         h.mend = 0;
-        h.hp = Math.min(MAX_HP, h.hp + 1);
+        h.hp = Math.min(this.maxHp, h.hp + 1);
         this.emit(16, h.p, slot);
       }
     }
@@ -733,8 +736,8 @@ export class Expedition {
         for (const f of this.foes) if (this.dist(h.p, f.p) < 5) this.hurt(f, 4, h.p, 2);
         break;
       case 'heal':
-        h.hp = Math.min(MAX_HP, h.hp + 4);
-        h.breath = Math.min(BREATH, h.breath + 30);
+        h.hp = Math.min(this.maxHp, h.hp + 4);
+        h.breath = Math.min(this.maxBreath, h.breath + 30);
         this.heroes.forEach((o, i) => {
           if (o && i !== slot && o.down && this.dist(o.p, h.p) < 4) Object.assign(o, { down: 0, hp: 4, revive: 0 });
         });
@@ -808,8 +811,8 @@ export class Expedition {
       if (this.dist(h.p, it.p) > 1.3) return true;
       this.pickups++;
       this.emit(3, it.p, it.kind);
-      if (it.kind === 0) h.breath = Math.min(BREATH, h.breath + 40);
-      else if (it.kind === 1) h.hp = Math.min(MAX_HP, h.hp + 4);
+      if (it.kind === 0) h.breath = Math.min(this.maxBreath, h.breath + 40);
+      else if (it.kind === 1) h.hp = Math.min(this.maxHp, h.hp + 4);
       else if (it.kind === 2) {
         h.weapon = it.w;
         h.uses = ARMS[it.w].uses;
@@ -1050,8 +1053,8 @@ export class Expedition {
       for (const h of this.heroes) {
         if (!h) continue;
         if (h.down) Object.assign(h, { down: 0, hp: 4 });
-        h.hp = Math.min(MAX_HP, h.hp + 3);
-        h.breath = Math.min(BREATH, h.breath + 30);
+        h.hp = Math.min(this.maxHp, h.hp + 3);
+        h.breath = Math.min(this.maxBreath, h.breath + 30);
       }
     }
   }

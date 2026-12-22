@@ -133,7 +133,8 @@ export class Climb {
   private since = 0;
   private spent = 0;
 
-  constructor(readonly dim: number) {
+  /** `amrtaMax`: drops of amṛta you can carry, raised by sādhana in a solo game. */
+  constructor(readonly dim: number, readonly amrtaMax = AMRTA_MAX) {
     this.course = course(dim);
     this.lit = this.course.gates.flatMap((g) => g.plates.map(() => 0));
     this.crumble = new Float32Array(this.course.pieces.length);
@@ -769,7 +770,7 @@ export class Climb {
     c.drops.forEach((d, i) => {
       if (this.taken & (1 << i) || Math.hypot(d.x - r.x, d.z - r.z) > 1 || Math.abs(d.y - r.y - 0.8) > 1.6) return;
       this.taken |= 1 << i;
-      this.amrta = Math.min(AMRTA_MAX, this.amrta + 1);
+      this.amrta = Math.min(this.amrtaMax, this.amrta + 1);
       this.events.push('drop');
     });
     this.shared();

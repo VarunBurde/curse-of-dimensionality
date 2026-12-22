@@ -2392,3 +2392,4 @@ body.calm .lock-pip.active, body.calm .game-title, body.calm .js-glyph { animati
   .juice-siddhi.on { animation: banner-still 4.6s linear both !important; }
   @keyframes banner-still { 0%, 100% { opacity: 0; } 5%, 90% { opacity: 1; } }
 }
+.sadhana-punya { font: 400 13px/1.5 var(--ui, system-ui); opacity: .78; margin: 0 0 12px; }

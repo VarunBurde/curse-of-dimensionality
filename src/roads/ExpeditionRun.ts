@@ -20,6 +20,8 @@ interface Hooks {
   here: (slot: number) => boolean;
   /** Road siddhis the player has earned, and the one chosen. */
   spells: () => number[];
+  /** Sādhana's hearts and breath for a solo game, or null (co-op plays the base values). */
+  edge?: () => { hp: number; breath: number } | null;
   spell: { get: () => number; set: (s: number) => void };
 }
 const SAVE = 'cod.expeditions';
@@ -201,12 +203,13 @@ export class ExpeditionRun {
     this.axis = 0;
     this.messages = [[], [], []];
     const start = room ?? (this.slot ? 0 : Math.max(0, Math.min(ROOMS - 1, Number(this.read().rooms[this.dim]) || 0)));
-    this.ex = new Expedition(this.dim, start, serial % 100000);
+    const e = this.hooks.edge?.();
+    this.ex = new Expedition(this.dim, start, serial % 100000, e?.hp, e?.breath);
     this.feel.reset();
     this.room = -1;
     this.subs = [];
     this.hearts = -1;
-    Object.assign(this.last, { hp: MAX_HP, kills: 0, relics: start, room: start, pickups: 0, slipped: 0, wave: 0, cooldown: 0, swing: 0, solved: false, thin: 0 });
+    Object.assign(this.last, { hp: this.ex.maxHp, kills: 0, relics: start, room: start, pickups: 0, slipped: 0, wave: 0, cooldown: 0, swing: 0, solved: false, thin: 0 });
     this.stage();
     this.remember();
     this.buildGauges();
@@ -437,8 +440,9 @@ export class ExpeditionRun {
       return;
     }
     if (this.page === RETRY) {
-      this.ex = new Expedition(this.dim, this.ex!.room, Date.now() % 100000);
-      Object.assign(this.last, { kills: 0, pickups: 0, slipped: 0, wave: 0, thin: 0, solved: false, hp: MAX_HP });
+      const e = this.hooks.edge?.();
+      this.ex = new Expedition(this.dim, this.ex!.room, Date.now() % 100000, e?.hp, e?.breath);
+      Object.assign(this.last, { kills: 0, pickups: 0, slipped: 0, wave: 0, thin: 0, solved: false, hp: this.ex.maxHp });
     }
     this.show(PLAY);
   }
@@ -693,7 +697,7 @@ export class ExpeditionRun {
       const box = el('exp-hearts');
       box.classList.toggle('hurt', h.hp < this.hearts);
       box.replaceChildren(
-        ...Array.from({ length: MAX_HP / 2 }, (_, i) => {
+        ...Array.from({ length: Math.ceil(this.ex!.maxHp / 2) }, (_, i) => {
           const heart = document.createElement('i');
           heart.className = h.hp >= 2 * i + 2 ? 'full' : h.hp === 2 * i + 1 ? 'half' : '';
           return heart;
@@ -701,7 +705,7 @@ export class ExpeditionRun {
       );
       this.hearts = h.hp;
     }
-    el('exp-breath').style.width = (100 * h.breath) / BREATH + '%';
+    el('exp-breath').style.width = (100 * h.breath) / this.ex!.maxBreath + '%';
     el('exp-arm').textContent = (h.down ? 'Fallen: a friend can stand on you to revive you' : ARMS[h.weapon].name + (h.weapon ? ` · ${h.uses} uses` : '')) + (h.cooldown ? ` · siddhi in ${Math.ceil(h.cooldown)} s` : '');
     el('exp-spell').textContent = ROADS[this.hooks.spell.get()]?.spell ?? 'Siddhi';
     // The gauges: you (gold), the nearest foe (red) and the next goal (green), along each hidden axis.
