@@ -240,7 +240,12 @@ body.touch .duel-quick { right:auto; left:2vw; bottom:auto; top:24vh; }
 .exp-scene p { font:400 clamp(15px,2vh,20px)/1.5 var(--ui); margin:6px 0; opacity:0; animation:exp-line .6s ease forwards; }
 .exp-scene b { color:var(--gold); font-weight:600; margin-right:4px; }
 @keyframes exp-line { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
-@media (prefers-reduced-motion: reduce) { .exp-scene p { animation:none; opacity:1; } }
+.exp-teachers { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:12px; }
+.exp-teachers span { display:flex; flex-direction:column; padding:5px 7px; border:1px solid rgba(255,214,120,.25); border-radius:6px; font:600 11px/1.25 var(--ui); color:#fff3d0; opacity:.18; animation:exp-wake .5s ease forwards; }
+.exp-teachers i { font-style:normal; font-size:9px; letter-spacing:.12em; color:var(--gold); }
+.exp-teachers small { font-weight:400; font-size:10px; color:rgba(255,243,208,.7); }
+@keyframes exp-wake { to { opacity:1; border-color:rgba(255,214,120,.85); box-shadow:0 0 14px rgba(255,200,90,.35); } }
+@media (prefers-reduced-motion: reduce) { .exp-scene p, .exp-teachers span { animation:none; opacity:1; } }
 .hit-pops b { position:absolute; transform:translate(-50%,-50%); font:700 22px var(--display); color:#fff3c8;
   text-shadow:0 0 10px #ff9a3c, 0 2px 3px #000; animation:exp-pop .9s ease-out forwards; pointer-events:none; white-space:nowrap; }
 .hit-pops b:empty { display:none; }

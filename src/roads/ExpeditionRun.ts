@@ -6,6 +6,7 @@ import { ROADS } from '../core/roads/Atlas';
 import { ARMS, BREATH, CURL, Expedition, MAX_HP, REACH, ROOMS, SPELL_GROUP, WAVES, idleExp, type ExpOrders } from '../core/expedition/Expedition';
 import { WORLDS, actOf, axisName, roomPlan, worldFor } from '../core/expedition/Worlds';
 import { PROLOGUE, SAGAS } from '../core/expedition/Saga';
+import { TALES } from '../core/story/Tale';
 import { Archipelago } from './Archipelago';
 import { INTRO, PLAY, CLEAR, RETRY, StyleMeter, el } from './RoadHUD';
 import { SwordFeel } from './SwordFeel';
@@ -265,6 +266,7 @@ export class ExpeditionRun {
     else lines = [...(opensAct ? act.scene : []), ...this.roomLines()];
     if (first) lines = [...(this.read().done.length ? [] : PROLOGUE), `Nārada: Your companion here is ${saga.companion}.`, ...lines];
     this.scene(lines);
+    if (this.dim === 11 && plan.kind === 'guardian' && page === INTRO) this.reckoning(lines.length);
     const laws = el('exp-laws');
     laws.replaceChildren(
       ...(first || page === CLEAR ? w.laws : []).map((t) => {
@@ -406,6 +408,25 @@ export class ExpeditionRun {
         return p;
       })
     );
+  }
+
+  /** 11D, before the last guardian: every power and the person who learned it lights up in turn. */
+  private reckoning(after: number): void {
+    const row = document.createElement('div');
+    row.className = 'exp-teachers';
+    const serial = this.serial,
+      start = after * 0.7 + 0.4;
+    TALES.forEach((t, d) => {
+      const chip = document.createElement('span');
+      chip.title = `${d}D · ${t.power}, learned by ${t.teacher}`;
+      chip.innerHTML = `<i>${d}D</i>${t.power}<small>${t.teacher}</small>`;
+      const at = start + d * 0.22;
+      chip.style.animationDelay = at + 's';
+      row.append(chip);
+      // Each world's chime as its power wakes (not if the card has moved on).
+      setTimeout(() => this.serial === serial && this.page === INTRO && this.audio.playLockChime(d), at * 1000);
+    });
+    el('exp-story').append(row);
   }
 
   private advance(): void {
