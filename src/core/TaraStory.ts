@@ -182,7 +182,7 @@ export function taraHome(): { moment: TaraMoment; lines: string[] } {
     moment: { age, scene: 'home', night: false, line: `Tārā is ${age}.` },
     lines: [
       `You come home. The mango tree is enormous now, heavy with fruit. Under it sits Tārā, ${age} years old${slow ? ', a great-grandmother' : ', a grandmother'}.`,
-      'She claps: clap · clap-clap · pause · clap. You ring the little bell.',
+      'She claps: clap · clap-clap · pause · clap. The bell is long gone, so you clap it back, the way she taught you. She laughs: you were always slow on the second clap.',
       state.bell
         ? '“I heard you every night,” she says, “even that first night, when I was crying by the gate. You were a little late for the mangoes.”'
         : '“I heard you every night,” she says. “You were a little late for the mangoes.”',

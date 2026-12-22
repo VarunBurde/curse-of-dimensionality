@@ -110,6 +110,16 @@ that starts in the middle of the action, before the title. Examples:
 - **10D end:** the lotus opens on an empty seat. Mahā-Viṣṇu is waiting for *you*.
 - **11D end:** the reveal, the loop, and home under the mango tree.
 
+## AAA beats (written in)
+
+- **Midpoint, 6D:** Saṃśaya steps out in person and offers Ajita the branch where he never left.
+  He refuses. Nārada warns that it won't offer twice.
+- **Set piece, every climb:** from the second-last tīrtha, Saṃśaya's tide drowns the way behind you.
+  It's a race to the summit (`Climb.chase`).
+- **Loss, 10D:** the cracked bell takes the guardian's last blow and shatters. Only the red thread is left.
+- **Payoff, 11D:** with no bell, Ajita answers Saṃśaya by clapping Tārā's rhythm. Every teacher's power lights up at once.
+- **Home:** Tārā claps, and he claps back. She laughs that he was always slow on the second clap.
+
 ## Relatable core
 
 Under the cosmology, the story is about a sibling who promised to be home in time and isn't.

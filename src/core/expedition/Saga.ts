@@ -314,6 +314,9 @@ export const SAGAS: Record<number, Saga> = {
           'Mayūra: Fifteen planes to turn in! I can spin like a wheel in every one of them.',
           'Nārada: Most of a ball lies near its skin now. Supplies and doubts wait far out along the axes.',
           'Nārada: In the north they tell of Yggdrasil, the ash tree whose branches hold nine worlds (Poetic Edda, Völuspá). Every branch from one root, and every root from one seed.',
+          'Saṃśaya: At last, face to face. Look down that branch, Ajita. There you never left. Tārā is eight, and the mangoes are ripe, and you are home.',
+          'Saṃśaya: Step onto it and I will stop following you. That is all I ever wanted: for you to stop.',
+          'Mayūra: It is a branch of the tree, not the tree. Do not let it make you small.',
         ],
         rooms: [
           'Mayūra: Two lamps out where the marsh is deep.',
@@ -357,6 +360,7 @@ export const SAGAS: Record<number, Saga> = {
     ending: [
       'Mayūra: The echo was waiting at the edge, where most of everything is.',
       'Nārada: High dimensions keep their treasures near the skin.',
+      'Nārada: You turned down a home that was not yours to take. That is harder than any guardian. Saṃśaya will not offer twice. It will try force.',
     ],
   },
   7: {
@@ -569,10 +573,13 @@ export const SAGAS: Record<number, Saga> = {
       'Kuṇḍalī: I hide inside the curls, where your eyes cannot follow.',
       'Saṃśaya: One drop in an endless sea. Who would miss it?',
       'Vīṇā: Eyes no. Gauges yes!',
+      'Nārada: Ajita, your bell! It is ringing on its own, louder and louder. It is standing between you and the blow.',
     ],
     ending: [
       'Vīṇā: The coil unwound and I can sing again.',
       'Nārada: Tārā’s echo hums at the size of a string.',
+      'Nārada: But the bell… It took the guardian’s last blow for you. There is only a red thread on your wrist now, and a little brass dust.',
+      'Nārada: She tied it so that you could be found. It found you. Now you will have to be the bell.',
     ],
   },
   11: {
@@ -621,8 +628,9 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Mahā-Brahmāṇḍa: I leap from brane to brane. Follow me along M, if you can.',
-      'Saṃśaya: Forget her. Forget the bell.',
-      'Ajita: I remember.',
+      'Saṃśaya: Your bell is dust. Without it she cannot hear you. Forget her.',
+      'Ajita: I remember. She taught me with her hands first.',
+      'Nārada: Clap · clap-clap · (pause) · clap. Listen, Ajita: every world just went quiet to hear it.',
       'Nārada: Then remember them all. Kabīr’s unstruck sound, Gautama Svāmī on the sunbeams, Liezi on the wind, Ramaṇa’s stillness, Joseph rising in prayer. Each of them learned one piece of you.',
       'Ajita: I hold what they held. All of it, at once.',
     ],
