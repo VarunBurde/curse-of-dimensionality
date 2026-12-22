@@ -540,3 +540,58 @@ body.calm :is(.front-stage,.front-nav button) { animation: none; transition: non
 #objectives.complete small { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { #objectives { transition: opacity .2s; transform: none; } }
 #objectives .objectives-foot { margin: 8px 0 0; font-size: 12px; color: #ffd27a; letter-spacing: .04em; }
+
+/* The end of a chapter shares the acts' panoramas. */
+#chapter-end { --pan-x: 0%; --pan-y: 0%; isolation: isolate; background: #030a10; backdrop-filter: none; z-index: 53; justify-content: flex-start; padding: 0 8vw; overflow: auto; }
+#chapter-end:is([data-act="1"],[data-act="3"]) { --pan-x: 100%; }
+#chapter-end:is([data-act="2"],[data-act="3"]) { --pan-y: 100%; }
+#chapter-end::before {
+  content: ''; position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: -2; width: max(100vw,177.78vh); aspect-ratio: 16 / 9;
+  background: url('/assets/ascent/acts.webp') var(--pan-x) var(--pan-y) / 200.8% 200.8% no-repeat; animation: end-drift 14s ease-out both;
+}
+#chapter-end::after { content: ''; position: fixed; inset: 0; z-index: -1; background: linear-gradient(90deg,#030b14f2,#06121ec9 34%,transparent 78%), linear-gradient(0deg,#020911d9,transparent 40%); }
+@keyframes end-drift { from { scale: 1.09; } }
+.chapter-end { width: min(600px,100%); margin: auto 0; padding: 5vh 0; text-shadow: 0 3px 10px #000; }
+.chapter-end h2 { font: 500 clamp(34px,min(4.6vw,8.4vh),92px)/1.05 var(--display); color: var(--ivory); margin: .3em 0; text-wrap: balance; }
+#end-next { color: #f1eee7; font: 400 clamp(15px,2.2vh,20px) var(--ui); margin: 2vh 0 3vh; }
+#end-sadhana { color: var(--gold); }
+
+/* Save slots: each one shows the act it has come to. */
+.campaign-card { width: min(1180px,100%); background: none !important; border: 0 !important; box-shadow: none !important; }
+#campaign-modal { background: linear-gradient(#030b14e6,#030b14f5); }
+#campaign-modal .book-title { font: 500 clamp(28px,5vh,52px) var(--display); color: var(--ivory); }
+.slot-row { gap: 18px; }
+.slot { --pan-x: 0%; --pan-y: 0%; position: relative; isolation: isolate; overflow: hidden; border-radius: 3px; padding: 20px; min-height: min(62vh,520px); border-color: var(--gold-line); }
+.slot:is([data-act="1"],[data-act="3"]) { --pan-x: 100%; }
+.slot:is([data-act="2"],[data-act="3"]) { --pan-y: 100%; }
+.slot[data-act]::before { content: ''; position: absolute; inset: 0; z-index: -2; background: url('/assets/ascent/acts.webp') var(--pan-x) var(--pan-y) / auto 200.8% no-repeat; opacity: .8; }
+.slot[data-act]::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#030b1440,#030b14d9 48%,#030b14f5); }
+.slot > small { margin-bottom: auto; text-shadow: 0 1px 6px #000; }
+.slot > b { font: 500 clamp(19px,2.8vh,27px)/1.15 var(--display); color: var(--ivory); text-shadow: 0 2px 8px #000; }
+.slot > p { flex: none; }
+.slot.on { border-color: var(--gold); box-shadow: 0 0 34px #f6bc5733; }
+
+/* A quiet frame while you play. Everything hidden here is also in the menu (Esc) or on its key. */
+.hud::before { background: linear-gradient(#020a153a, transparent 16%, transparent 84%, #020812a8); }
+#hud:not([data-stage="0"]) .hud-top-left::before { background: radial-gradient(ellipse at 0 0,#030c17d9,#030c1780 55%,transparent 78%); inset: -30px -70px -36px -40px; mask-image: none; }
+@media (pointer: fine) {
+  #hud .hud-top-right > :not(#btn-pause,#btn-hint,#btn-pov,#btn-cartesian) { opacity: 0; transition: opacity .25s; }
+  #hud .hud-top-right:is(:hover,:has(:focus-visible)) > * { opacity: 1; }
+}
+#hud .hud-btn { background: #030d1859; }
+#hud .controls-strip { background: none; border: 0; text-shadow: 0 1px 5px #000, 0 0 2px #000; }
+/* How to do it is read once, then only the goal stays. H brings it back. */
+body:not(.large-text) #hud .goal-new .goal-how { overflow: hidden; animation: goal-fold 1s 20s ease-in-out both; }
+@keyframes goal-fold { from { opacity: 1; max-height: 240px; } to { opacity: 0; max-height: 0; margin-top: 0; } }
+/* Nārada speaks as a subtitle. */
+#hud .narration { position: static; order: -1; margin: 0; padding: 6px 26px; max-width: min(760px,100%); text-align: center; border: 0; background: radial-gradient(closest-side,#020b15c9,#020b1580 60%,transparent); pointer-events: auto; cursor: pointer; }
+#hud .narration-head { justify-content: center; }
+#hud .narration-text { font-size: clamp(15px,2.1vh,19px); color: #fffaf0; text-shadow: 0 1px 5px #000, 0 0 2px #000; text-wrap: balance; }
+@media (max-height: 590px) and (orientation: landscape) { #hud .narration { padding: 2px 12px; } #hud .narration-text { font-size: 12px; } }
+@media (max-width: 760px) { .slot { min-height: 0; } }
+body:has(.talking) #objectives { opacity: 0; }
+@media (pointer: fine) { #hud .hud-top-right > :not(#btn-pause,#btn-hint,#btn-pov,#btn-cartesian) { order: -1 !important; } }
+#sadhana-modal { z-index: 62; }
+.gold-action:focus-visible { outline: none; filter: drop-shadow(0 0 12px #ffd98a); }
+@media (max-width: 1140px) { #hud .narration { max-width: min(760px, calc(100vw - 350px)); } }
+@media (max-height: 430px) { #road-list em { display: none; } }

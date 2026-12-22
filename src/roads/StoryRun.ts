@@ -10,6 +10,7 @@ import { FALLS, RETURNS, TALES } from '../core/story/Tale';
 import { ClimbView, type Figure } from './ClimbView';
 import { CLEAR, el, INTRO, PLAY } from './RoadHUD';
 import { chapterHeading, storyInto } from '../core/Campaign';
+import { Cutscene, results, spoken } from '../ui/Cutscene';
 
 interface Hooks {
   onEnter: () => void;
@@ -72,6 +73,7 @@ export class StoryRun {
   private run = 0;
   private runT = 0;
   private shownSparks = -1;
+  private scene = new Cutscene(el('story-slate'));
 
   constructor(
     private audio: AudioHooks,
@@ -169,6 +171,7 @@ export class StoryRun {
   // ── cards ──────────────────────────────────────────────────────────────
   private show(page: number): void {
     this.page = page;
+    this.scene.stop();
     const tale = TALES[this.dim],
       c = this.climb!,
       guest = !!this.slot,
@@ -186,13 +189,22 @@ export class StoryRun {
     const best = this.saved().best[this.dim];
     let lines: string[];
     let how: string;
+    let card: HTMLElement[] = [];
     if (page === CLEAR) {
       const rank = climbRank(c.time, PARS[this.dim], c.falls);
       lines = [tale.ending];
-      how = `${RANKS[rank]} · ${RANK_NAMES[rank]}. ${clock(c.time)}, ${c.falls} ${c.falls === 1 ? 'fall' : 'falls'}, the wheel turned ${c.turns} ${c.turns === 1 ? 'time' : 'times'}, ${c.sparks} of ${c.course.sparks.length} sparks.`;
+      how = '';
+      card = [
+        results(RANKS[rank], RANK_NAMES[rank], [
+          ['Time', clock(c.time)],
+          ['Falls', String(c.falls)],
+          ['Turns of the wheel', String(c.turns)],
+          ['Sparks', `${c.sparks} of ${c.course.sparks.length}`],
+        ]),
+      ];
       if (!best || rank > best[0] || (rank === best[0] && c.time < best[1])) {
         this.write({ best: { ...this.saved().best, [this.dim]: [rank, Math.round(c.time)] } });
-        if (best) how += ' Your best yet.';
+        if (best) how = 'Your best yet.';
       }
       if (this.dim < LAST) this.write({ reached: Math.max(this.saved().reached, this.dim + 1), at: [this.dim + 1, -1] });
       else this.write({ at: [0, -1] });
@@ -203,19 +215,21 @@ export class StoryRun {
       how = `E · ${tale.power}, lent by ${tale.lender}. ${tale.how}` + (best ? ` Best: ${RANKS[best[0]] ?? ''}, ${clock(best[1])}.` : '');
     }
     el('story-lines').replaceChildren(
-      ...lines.map((line, i) => {
-        const p = document.createElement('p');
-        p.append(...speech(line));
-        p.style.animationDelay = i * 0.8 + 's';
-        return p;
-      })
+      ...(resumed && page !== CLEAR
+        ? lines.map((line) => {
+            const p = document.createElement('p');
+            p.append(...speech(line));
+            return p;
+          })
+        : card)
     );
+    if (!resumed || page === CLEAR) this.scene.play(lines);
     el('story-how').textContent = how;
     el('story-play').textContent = guest ? 'Waiting for the host' : page === CLEAR ? (this.chained ? 'Carry on' : this.dim < LAST ? `Climb to ${this.dim + 1}D` : 'Home') : resumed ? 'Carry on' : 'Begin';
     (el('story-play') as HTMLButtonElement).disabled = guest;
   }
   private advance(): void {
-    if (!this.active || this.slot || this.page === PLAY) return;
+    if (!this.active || this.slot || this.page === PLAY || this.scene.talking) return;
     if (this.page === CLEAR) {
       if (this.chained && this.hooks.onChain) this.hooks.onChain();
       else if (this.dim < LAST) this.hooks.onWorld(this.dim + 1);
@@ -420,7 +434,7 @@ export class StoryRun {
     const c = this.climb!,
       r = c.me,
       tale = TALES[this.dim];
-    el('story-small').textContent = `Story mode · ${this.dim}D`;
+    el('story-small').textContent = `${this.dim}D · The climb`;
     el('story-title').textContent = tale.title;
     if (c.amrta !== this.drops) {
       this.drops = c.amrta;
@@ -482,6 +496,8 @@ export class StoryRun {
         this.report();
         this.show(CLEAR);
       }
+    } else if (this.scene.update(dt, jp)) {
+      // the scene has the keys
     } else if (!this.slot) {
       const turn = +jp.has('ArrowRight') - +jp.has('ArrowLeft');
       if (turn && this.page === INTRO && !this.chained) return this.hooks.onWorld((this.dim + turn + TALES.length) % TALES.length);
@@ -502,9 +518,9 @@ export class StoryRun {
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function speech(line: string): (string | HTMLElement)[] {
-  const cut = line.indexOf(': ');
-  if (cut < 0 || cut > 24) return [line];
+  const [name, words] = spoken(line);
+  if (!name) return [words];
   const who = document.createElement('b');
-  who.textContent = line.slice(0, cut);
-  return [who, ' ' + line.slice(cut + 2)];
+  who.textContent = name;
+  return [who, ' ' + words];
 }

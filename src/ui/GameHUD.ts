@@ -17,6 +17,11 @@ import { CHAPTERS, actOf, chapterLabel } from '../core/Chapters';
 export interface HUDCallbacks {
   journal: RoadJournal;
   onRoad: (dim: number, leg: number) => void;
+  /** Carry on with this level (`now`), or play a finished one again. */
+  onLevel: (level: Level, now: boolean) => void;
+  levelState: (level: Level) => 'done' | 'now' | 'locked';
+  /** "Finished", with its rank when it has one. */
+  levelRank: (level: Level) => string;
   onBeginRun: () => void;
   onContinueRun: () => void;
   onWalkEarth: () => void;
@@ -181,23 +186,42 @@ export class GameHUD {
     document.getElementById('map-act')!.textContent = chapterLabel(index);
     document.getElementById('map-name')!.textContent = beat.name;
     document.getElementById('map-story')!.textContent = beat.preview;
-    document.getElementById('map-stats')!.textContent = `${stage.lockTitles.length} puzzles   ·   3 stages   ·   ${index === 3 ? 'Human' : 'Two forms'}`;
+    document.getElementById('map-stats')!.textContent = `${stage.lockTitles.length} puzzles   ·   ${LEVELS.filter((l) => l.stage === index).length} levels   ·   ${index === 3 ? 'Human' : 'Two forms'}`;
     document.getElementById('map-go')!.textContent = `Enter ${stage.dimTag}`;
-    const journal = this.callbacks.journal;
-    const road = ROADS[index];
-    document.getElementById('road-label')!.textContent = index === 3 ? 'Temple combat' : 'The Bell Roads  ·  ' + road.power;
-    document.getElementById('road-list')!.replaceChildren(...road.names.map((name, leg) => {
+    const journal = this.callbacks.journal,
+      list = document.getElementById('road-list')!;
+    list.replaceChildren(...LEVELS.filter((l) => l.stage === index).map((l) => {
+      const state = this.callbacks.levelState(l),
+        button = document.createElement('button'),
+        badge = document.createElement('small'),
+        text = document.createElement('span'),
+        note = document.createElement('em');
+      button.className = state;
+      button.disabled = state === 'locked';
+      badge.textContent = String(l.n);
+      note.textContent = state === 'now' ? 'You are here' : state === 'locked' ? 'Not reached yet' : this.callbacks.levelRank(l);
+      text.append(l.title, note);
+      button.append(badge, text);
+      button.onclick = () => {
+        this.closeChapterModal();
+        this.callbacks.onLevel(l, state === 'now');
+      };
+      return button;
+    }));
+    const legs = document.createElement('div');
+    legs.className = 'road-legs';
+    legs.append(index === 3 ? 'Temple combat' : 'Bell roads', ...ROADS[index].names.map((name, leg) => {
       const button = document.createElement('button');
-      button.dataset.road = String(leg);
-      const badge = document.createElement('small');
-      badge.textContent = journal.read(index, leg) ? 'Resume' : journal.done(index, leg) ? '✓' : ['I', 'II', 'III'][leg];
-      button.append(badge, name);
+      button.textContent = ['I', 'II', 'III'][leg] + (journal.done(index, leg) ? ' ✓' : '');
+      button.title = name + (journal.read(index, leg) ? ' · Resume' : '');
+      button.setAttribute('aria-label', name);
       button.onclick = () => {
         this.closeChapterModal();
         this.callbacks.onRoad(index, leg);
       };
       return button;
     }));
+    list.append(legs);
     const seen = this.callbacks.getStoriesSeen();
     for (const el of this.chapterGridEl.querySelectorAll('button')) {
       const i = Number(el.dataset.stageIndex);
@@ -383,9 +407,7 @@ export class GameHUD {
     document.getElementById('hud-goal-who')!.textContent = `YOU ARE ${youAre(stage)}`;
     document.getElementById('hud-goal-text')!.textContent = goal.goal;
     document.getElementById('hud-goal-how')!.textContent = goal.how;
-    card.classList.remove('goal-new');
-    void card.offsetWidth; // restart the animation
-    card.classList.add('goal-new');
+    this.recallGoal();
   }
 
   setLockProgress(meta: StageMetadata, lockIndex: number): void {
@@ -411,6 +433,14 @@ export class GameHUD {
       else if (i === lockIndex) pip.classList.add('active');
     });
     this.lockTitleEl.textContent = meta.lockTitles[Math.min(meta.lockTitles.length - 1, lockIndex)];
+  }
+
+  /** How to do it folds away after a while (see .goal-how); this brings it back. */
+  recallGoal(): void {
+    const card = document.getElementById('hud-goal')!;
+    card.classList.remove('goal-new');
+    void card.offsetWidth;
+    card.classList.add('goal-new');
   }
 
   /** The pip of the stage just solved gives a little hop. */

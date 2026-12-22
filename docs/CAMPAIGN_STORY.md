@@ -158,3 +158,16 @@ The world is modelled in depth; the play is flat.
 - **Chambers, roads, arenas and duels** are played on a floor seen from a fixed, raised angle. Keys move you up,
   down, left and right in the picture; dragging only glances aside. Walls and trees in front of you are cut away
   (`HumanStage.cutaway`). In 3D, C still gives you your own eyes, and the golden feet need them.
+
+## How the campaign is staged
+
+- **Scenes, not pages.** On climbs and expeditions a story of more than one line plays as a cutscene
+  (`ui/Cutscene.ts`): black bars, one spoken line at a time over the living world, then the card with its button.
+  Space goes on, Enter skips, and it moves on by itself, so guests in a room are never stuck. Write lines to be
+  read in one breath, as `Name: words`.
+- **Every climb and guardian ends on its figures** (`results`), and every chapter, solo, on a full-screen ending
+  (`ui/ChapterEnd.ts`): the power kept, who taught it, and puṇya to spend.
+- **Levels are in Chapter select**; Saves holds only the three slots.
+- **A quiet frame.** While playing, only the goal, the hint, the view and the menu show. The rest of the toolbar
+  appears when the pointer goes to it, and how to solve a puzzle folds away after 20 s (H brings it back; it stays
+  with large text on).

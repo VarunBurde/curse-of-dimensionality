@@ -1,4 +1,5 @@
-import { chapterHeading, LEVELS, levelOf, partsOf, storyInto, type Level } from '../core/Campaign';
+import { chapterHeading, LEVELS, levelOf, storyInto, type Level } from '../core/Campaign';
+import { actOf } from '../core/Chapters';
 import { ProgressStore } from '../core/ProgressStore';
 import { SLOTS, type SaveSlots } from '../core/SaveSlots';
 import { isEarthUnlocked } from '../earth/EarthUnlock';
@@ -8,8 +9,6 @@ interface Hooks {
   onContinue: () => void;
   /** Change to another slot, or start over in one. */
   onSlot: (slot: number, fresh: boolean) => void;
-  /** Replay a finished level. */
-  onLevel: (level: Level) => void;
 }
 
 /** "3 h 05 min" */
@@ -18,7 +17,7 @@ export function playTime(seconds: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`;
 }
 
-/** The campaign on one page: three save slots, then every level of the game being played. */
+/** Three save slots, each with the art of the act it is in. (Levels are in Chapter select.) */
 export class CampaignPanel {
   private root = document.createElement('div');
 
@@ -34,11 +33,10 @@ export class CampaignPanel {
     this.root.innerHTML = `
       <div class="settings-card campaign-card">
         <div class="book-head">
-          <div><div class="dimension-badge">CAMPAIGN</div><h2 class="book-title" id="campaign-title">SAVES &amp; LEVELS</h2></div>
+          <div><div class="dimension-badge">CAMPAIGN</div><h2 class="book-title" id="campaign-title">Choose a journey</h2></div>
           <button class="hud-btn campaign-close">ESC · CLOSE</button>
         </div>
         <div class="slot-row"></div>
-        <div class="settings-rows"></div>
       </div>`;
     document.getElementById('app')!.appendChild(this.root);
     this.root.querySelector('.campaign-close')!.addEventListener('click', () => this.close());
@@ -63,7 +61,6 @@ export class CampaignPanel {
     this.render();
     this.root.classList.remove('hidden');
     this.root.querySelector<HTMLButtonElement>('.slot.on button')?.focus();
-    this.root.querySelector('.level.now')?.scrollIntoView({ block: 'center' });
   }
 
   close(): void {
@@ -74,17 +71,6 @@ export class CampaignPanel {
     const games = this.slots.games(),
       active = this.slots.active;
     this.root.querySelector('.slot-row')!.replaceChildren(...games.map((g, i) => this.slot(i, !!g, i === active)));
-    const { level, complete } = this.where(active);
-    this.root.querySelector('.settings-rows')!.replaceChildren(
-      ...LEVELS.flatMap((l) => {
-        const row = this.level(l, complete || l.n < level.n, l.n === level.n);
-        if (l.part !== partsOf(l.stage)[0]) return [row];
-        const h = document.createElement('div');
-        h.className = 'settings-heading';
-        h.textContent = chapterHeading(l.stage).chapter;
-        return [h, row];
-      })
-    );
   }
 
   private where(slot: number): { level: Level; lock: number; seconds: number; complete: boolean } {
@@ -102,6 +88,7 @@ export class CampaignPanel {
     tag.textContent = `Slot ${i + 1}${active ? ' · playing' : ''}`;
     if (used) {
       const { level, lock, seconds, complete } = this.where(i);
+      box.dataset.act = String(actOf(level.stage));
       name.textContent = complete && level.n === 1 ? 'Journey complete' : chapterHeading(level.stage).chapter;
       detail.textContent = `Level ${level.n} of ${LEVELS.length}${lock ? ` · puzzle ${lock + 1}` : ''} · ${playTime(seconds)}`;
       story.textContent = storyInto(level.stage, level.part).replace(/^Nārada: /, '');
@@ -131,17 +118,5 @@ export class CampaignPanel {
       });
     }
     return box;
-  }
-
-  private level(l: Level, done: boolean, now: boolean): HTMLElement {
-    const b = document.createElement('button');
-    b.className = 'settings-row level' + (now ? ' now' : done ? ' done' : '');
-    b.disabled = !done && !now;
-    b.innerHTML = '<span class="settings-value"></span><span><b></b><small></small></span>';
-    b.querySelector('.settings-value')!.textContent = String(l.n);
-    b.querySelector('b')!.textContent = l.title;
-    b.querySelector('small')!.textContent = now ? 'You are here' : done ? 'Finished · play again' : 'Not reached yet';
-    b.addEventListener('click', () => (now ? this.hooks.onContinue() : this.hooks.onLevel(l)));
-    return b;
   }
 }

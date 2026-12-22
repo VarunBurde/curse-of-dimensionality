@@ -371,3 +371,60 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
   #story-sub { bottom:22vh; } #story .exp-keys { max-width:58vw; }
 }
 @media (max-width:640px) { #story .exp-keys { max-width:46vw; } #story-sub { bottom:36vh; } #story-message { top:27vh; } }
+
+/* Cutscenes: black bars, one spoken line at a time, then the card. */
+:is(#exp-slate,#story-slate)::before, :is(#exp-slate,#story-slate)::after {
+  content:''; position:absolute; left:0; right:0; height:0; background:#000; transition:height .7s cubic-bezier(.6,0,.2,1);
+}
+:is(#exp-slate,#story-slate)::before { top:0; }
+:is(#exp-slate,#story-slate)::after { bottom:0; }
+:is(#exp-slate,#story-slate).talking { background:none; backdrop-filter:none; cursor:pointer; }
+:is(#exp-slate,#story-slate).talking::before, :is(#exp-slate,#story-slate).talking::after { height:12vh; }
+.talking .road-copy, :is(#exp-slate,#story-slate):not(.talking) .cutscene { display:none; }
+:is(#exp-slate,#story-slate) .road-copy { animation:exp-line .6s ease both; }
+.cutscene { position:absolute; inset:0; z-index:1; }
+.cutscene > div {
+  position:absolute; left:50%; bottom:15vh; translate:-50% 0; width:min(82vw,900px); text-align:center; opacity:0;
+  text-shadow:0 0 14px #000, 0 2px 5px #000, 0 0 3px #000;
+}
+.cutscene > div::before { content:''; position:absolute; inset:-40px -14%; z-index:-1; background:radial-gradient(closest-side,#02060dcc,transparent); }
+.cutscene > div.on { animation:exp-line .5s ease forwards; }
+.cutscene b { display:block; color:var(--gold); font:500 clamp(15px,2vh,20px) var(--display); letter-spacing:.16em; margin-bottom:6px; }
+.cutscene b:empty { display:none; }
+.cutscene p { margin:0; color:#fffaf0; font:400 clamp(18px,2.9vh,30px)/1.4 var(--ui); text-wrap:balance; }
+.cutscene > button { position:absolute; right:3vw; bottom:0; height:12vh; opacity:.75; }
+#expedition.reading > :not(#exp-slate,#exp-cine) { visibility:hidden; }
+
+/* What a level came to. */
+.results { display:flex; align-items:center; gap:clamp(20px,3vw,48px); margin:2.4vh 0; }
+.results > div { text-align:center; flex:none; animation:rank-in .6s .15s cubic-bezier(.2,1.4,.4,1) backwards; }
+.results > div b { display:block; font:500 clamp(64px,13vh,130px)/.95 var(--display); color:#ffe6ad; text-shadow:0 0 46px #f6bc57aa, 0 4px 14px #000; }
+.results > div small { font:600 11px var(--ui); letter-spacing:.2em; text-transform:uppercase; color:var(--gold); }
+.results dl { margin:0; flex:1; max-width:420px; }
+.results dl div { display:flex; justify-content:space-between; gap:24px; padding:9px 0; border-top:1px solid var(--gold-line); animation:exp-line .5s ease backwards; }
+.results dt { color:#cdd6df; font:400 clamp(13px,1.9vh,17px) var(--ui); }
+.results dd { margin:0; text-align:right; color:var(--ivory); font:600 clamp(14px,2vh,18px) var(--ui); }
+@keyframes rank-in { from { opacity:0; transform:scale(2.2); } }
+
+/* Levels in Chapter select */
+#road-list span { flex:1; }
+#road-list em { display:block; font:400 12px var(--ui); color:#a9b6c4; margin-top:2px; }
+#road-list button.now { color:#ffe2a4; background:linear-gradient(90deg,#ffca6126,transparent); }
+#road-list button.now em { color:var(--gold); }
+#road-list button:disabled { opacity:.42; cursor:default; color:var(--ivory); }
+.road-legs { display:flex; align-items:center; gap:8px; border-top:1px solid var(--gold-line); padding-top:10px; font:400 12px var(--ui); color:#a9b6c4; }
+#road-list .road-legs button { width:auto; min-height:32px; padding:4px 12px; border:1px solid var(--gold-line); font:500 12px var(--ui); }
+#road-list .road-legs button:first-of-type { margin-left:auto; }
+
+/* Keys on a mouse-and-keyboard screen are captions, not a row of boxes. */
+@media (pointer:fine) {
+  :is(#story,#expedition) .exp-keys { gap:4px 14px; opacity:.82; }
+  :is(#story,#expedition) .exp-keys button { background:none; border-color:transparent; padding:4px 0; text-shadow:0 1px 5px #000, 0 0 2px #000; box-shadow:none; backdrop-filter:none; }
+  :is(#story,#expedition) .exp-keys button:hover { color:var(--gold); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cutscene > div { opacity:1; }
+  :is(.results > div, .results dl div, .cutscene > div.on, .road-copy) { animation:none !important; }
+}
+.results > div b { font-size:clamp(44px,9vh,92px); }
+#exp-laws { font-size:clamp(13px,1.8vh,15px); }

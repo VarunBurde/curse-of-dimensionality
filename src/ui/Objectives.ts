@@ -39,7 +39,18 @@ export class Objectives {
     void this.root.offsetWidth;
     this.root.classList.add('on');
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.root.classList.remove('on'), seconds * 1000);
+    // While a story scene plays the card waits (its CSS hides it), and its time to be read starts after.
+    const away = () => {
+      if (document.querySelector('.talking')) {
+        waited = true;
+        this.timer = window.setTimeout(away, 500);
+      } else if (waited) {
+        waited = false;
+        this.timer = window.setTimeout(away, seconds * 1000);
+      } else this.root.classList.remove('on');
+    };
+    let waited = false;
+    this.timer = window.setTimeout(away, seconds * 1000);
   }
 
   hide(): void {

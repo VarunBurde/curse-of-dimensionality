@@ -11,6 +11,7 @@ import { Archipelago } from './Archipelago';
 import { INTRO, PLAY, CLEAR, RETRY, StyleMeter, el } from './RoadHUD';
 import { storyInto } from '../core/Campaign';
 import { SwordFeel } from './SwordFeel';
+import { Cutscene, results, spoken } from '../ui/Cutscene';
 
 interface Hooks {
   onEnter: () => void;
@@ -116,6 +117,7 @@ export class ExpeditionRun {
   private beats = { half: false, low: false };
   private hearts = -1;
   private getT = 0;
+  private cut = new Cutscene(el('exp-slate'));
   /** Build the map of this world's ten rooms. */
   private drawMap(): void {
     const ex = this.ex!,
@@ -254,7 +256,9 @@ export class ExpeditionRun {
     this.page = page;
     const w = worldFor(this.dim),
       ex = this.ex!;
+    this.cut.stop();
     el('exp-slate').classList.toggle('hidden', page === PLAY);
+    el('expedition').classList.toggle('reading', page !== PLAY);
     el('exp-chapter').textContent = `Expedition · ${this.dim}D${this.campaign ? '' : '  ·  ← → another world'}`;
     const first = page === INTRO && ex.room === 0 && !ex.time;
     const saga = SAGAS[this.dim],
@@ -271,8 +275,18 @@ export class ExpeditionRun {
     else if (plan.kind === 'champion') lines = [act.taunt, `Nārada: ${act.champion} guards the echo of this act. Defeat it.`];
     else lines = [...(opensAct ? act.scene : []), ...this.roomLines()];
     if (first) lines = [...(this.campaign ? [storyInto(this.dim, 'expedition')] : []), ...(this.read().done.length ? [] : PROLOGUE), `Nārada: Your companion here is ${saga.companion}.`, ...lines];
-    this.scene(lines);
-    if (this.dim === 11 && plan.kind === 'guardian' && page === INTRO) this.reckoning(lines.length);
+    // One line stays on the card; more than one is a scene of its own, and the card comes after it.
+    const scene = page !== PLAY && (lines.length > 1 || page === CLEAR);
+    this.scene(scene ? [] : lines);
+    if (page === CLEAR)
+      el('exp-story').append(results('', '', [
+        ['Echoes', `${Math.min(ex.relics, ROOMS - 1)} of ${ROOMS - 1}`],
+        ['Doubts undone', String(ex.kills)],
+        ['Hearts left', `${(ex.heroes[this.slot]?.hp ?? 0) / 2} of ${ex.maxHp / 2}`],
+      ]));
+    const reckon = this.dim === 11 && plan.kind === 'guardian' && page === INTRO;
+    if (scene) this.cut.play(lines, reckon ? () => this.reckoning(0) : undefined);
+    else if (reckon) this.reckoning(lines.length);
     const laws = el('exp-laws');
     laws.replaceChildren(
       ...(first || page === CLEAR ? w.laws : []).map((t) => {
@@ -288,7 +302,8 @@ export class ExpeditionRun {
         ? 'A and D are the only ways to go. Nothing passes anything here, not even a friend.'
         : 'The whole world is the floor. Snares hold: a closed loop fences anything in.';
     el('exp-play').textContent = page === CLEAR ? (this.campaign ? 'Continue the journey' : 'Back') : page === RETRY ? 'Try again' : first ? 'Begin' : 'Continue';
-    if (!first) el('exp-how').textContent = PUZZLE_HELP[plan.puzzle ?? (plan.kind === 'guardian' ? 'guardian' : 'champion' + plan.act)];
+    if (page === CLEAR) el('exp-how').textContent = '';
+    else if (!first) el('exp-how').textContent = PUZZLE_HELP[plan.puzzle ?? (plan.kind === 'guardian' ? 'guardian' : 'champion' + plan.act)];
     el('exp-play').classList.toggle('hidden', !!this.slot);
     el('exp-skip').classList.toggle('hidden', !!this.slot || page === CLEAR);
     if (page === CLEAR) {
@@ -405,12 +420,10 @@ export class ExpeditionRun {
     el('exp-story').replaceChildren(
       ...lines.map((line, i) => {
         const p = document.createElement('p'),
-          cut = line.indexOf(': ');
-        if (cut > 0 && cut < 24) {
-          const who = document.createElement('b');
-          who.textContent = line.slice(0, cut);
-          p.append(who, ' ' + line.slice(cut + 2));
-        } else p.textContent = line;
+          [name, words] = spoken(line),
+          who = document.createElement('b');
+        who.textContent = name;
+        p.append(who, ' ' + words);
         p.style.animationDelay = i * 0.7 + 's';
         return p;
       })
@@ -437,7 +450,7 @@ export class ExpeditionRun {
   }
 
   private advance(): void {
-    if (!this.active || this.slot || this.page === PLAY) return;
+    if (!this.active || this.slot || this.page === PLAY || this.cut.talking) return;
     if (this.page === CLEAR) {
       if (this.campaign) this.hooks.onFinish();
       else this.hooks.onMenu();
@@ -744,8 +757,9 @@ export class ExpeditionRun {
         this.open(((this.dim - 1 + (jp.has('ArrowLeft') ? -1 : 1) + WORLDS.length) % WORLDS.length) + 1, false);
         return;
       }
-      if (jp.has('Enter') || jp.has('Space')) this.advance();
+      if (!this.cut.update(dt, jp) && (jp.has('Enter') || jp.has('Space'))) this.advance();
     } else this.run(dt, keys, jp);
+    if (!this.ex) return; // that press left the expedition
     if (this.ex.room !== this.room) this.entered();
     if (!this.ex || !this.view) return;
     this.beatsOf();
@@ -755,7 +769,8 @@ export class ExpeditionRun {
     if (this.getT <= 0) el('exp-get').classList.remove('on');
     if (this.cineT <= 0) el('exp-cine').classList.remove('on');
     el('exp-cine').classList.toggle('bars', this.ex.rally > 0 || this.page !== PLAY);
-    this.view.cine = Math.max(0, this.view.cine - dt / 2.6);
+    // While someone speaks the camera stays low and drifts; then it settles into play.
+    this.view.cine = this.cut.talking ? 0.8 + 0.12 * Math.sin(this.subT * 0.2) : Math.max(0, this.view.cine - dt / 2.6);
     this.react();
     this.feel.update(dt, this.ex, this.view, this.slot, (type, x, z, v) => this.happened(type, x, z, v));
     this.note -= dt;
