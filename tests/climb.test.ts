@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AMRTA, Climb, climbRank, idle, PARS } from '../src/core/story/Climb';
 import { ClimbBot } from './climbBot';
+import { course } from '../src/core/story/Course';
+import { TALES } from '../src/core/story/Tale';
 
 export function play(dim: number, limit = 400) {
   const c = new Climb(dim),
@@ -115,6 +117,9 @@ describe('The courses', () => {
     expect(climbRank(100, 100, 0)).toBe(7);
     expect(climbRank(100, 100, 2)).toBeLessThan(7);
     expect(climbRank(9999, 100, 40)).toBe(1);
+  });
+  it('give Nārada a line at every tīrtha', () => {
+    for (let dim = 0; dim < 12; dim++) expect(TALES[dim].tirthas.length, `${dim}D`).toBe(course(dim).tirthas.length);
   });
   it('take the par times the tables say', () => {
     for (let dim = 0; dim < 12; dim++) {

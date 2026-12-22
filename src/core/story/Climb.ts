@@ -838,4 +838,4 @@ export function climbRank(seconds: number, par: number, falls: number): number {
 }
 
 /** Seconds a perfect traveller takes for each climb (kept true by the tests). */
-export const PARS = [43, 47, 59, 69, 52, 59, 59, 51, 53, 60, 60, 73];
+export const PARS = [79, 86, 103, 126, 95, 107, 111, 93, 97, 111, 109, 138];

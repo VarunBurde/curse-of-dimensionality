@@ -423,7 +423,11 @@ export function course(dim: number): Course {
   const b = new Builder(dim);
   b.box(-3, 0, -2.2, 2.2, -1.2, 0, 'floor');
   let wide = 0;
-  for (const s of PLANS[dim]) {
+  // Then a second half: the same moves again from the first tīrtha on, turning the other way, so the
+  // climb goes on rising instead of doubling back (the courses test checks it never crosses itself).
+  const plan = PLANS[dim],
+    mid = plan.slice(plan.indexOf('+') + 1, -1).replace(/[<>]/g, (t) => (t === '>' ? '<' : '>'));
+  for (const s of plan + 'f' + mid + 'T') {
     switch (s) {
       case 'f': b.floor(4 + (wide++ % 3)); break;
       case 'g': b.gap(); break;
