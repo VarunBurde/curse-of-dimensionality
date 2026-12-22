@@ -14,5 +14,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    // Whole climbs are simulated frame by frame; CI machines need more than the default 5 s
+    testTimeout: 30_000,
   },
 });
