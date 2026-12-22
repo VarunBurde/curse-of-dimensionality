@@ -546,7 +546,12 @@ export class Being10D_Lotus extends BeingStage {
         this.ctx.audio.playPulse(330 + this.sel * 90, 0.14);
       }
       const tune = this.axis(input, ['KeyQ'], ['KeyE']) + input.wheelDelta * 0.25;
-      if (tune !== 0) {
+      if (tune !== 0 && !isMyPart(this.sel, this.team)) {
+        if (this.pressed(input, 'KeyQ') || this.pressed(input, 'KeyE')) {
+          this.ctx.audio.playErrorThud();
+          this.ctx.notifyCenterToast(`THIS PROBE IS ${partName(this.sel, this.team)}`, 1.4);
+        }
+      } else if (tune !== 0) {
         this.tunes[this.sel] = clamp01(this.tunes[this.sel] + tune * TUNE_SPEED * dt);
         this.focusGlow = 0.8;
       }
@@ -593,6 +598,8 @@ export class Being10D_Lotus extends BeingStage {
       ? 'THE LOTUS IS OPENING…'
       : over
         ? `OVER BUDGET (${used.toFixed(2)} OF ${BUDGET}): EVERY PROBE GOES DARK · TAKE ENERGY FROM SOMEWHERE (Q)`
+        : !isMyPart(this.sel, this.team)
+          ? `${name} IS ${partName(this.sel, this.team)} · TELL YOUR FRIEND HOW LITTLE IT NEEDS · A / D FOR YOURS`
         : inTune[this.sel]
           ? `${name} IS SEEN! · COULD IT BE SEEN WITH LESS? (Q) · A / D FOR ANOTHER PAIR`
           : `${name}: ITS WAVE IS STILL TOO LONG TO SEE IT · HOLD E FOR MORE ENERGY`;
@@ -829,6 +836,7 @@ export class Being10D_Lotus extends BeingStage {
   }
 
   teamPart(): string | null {
+    if (this.lockIndex === 0) return `You power the probe${this.team.size === 2 && this.team.rank === 0 ? 's' : ''} for ${ROMAN.filter((_, i) => isMyPart(i, this.team)).map((n) => `pair ${n}`).join(' and ')} (Q / E). You all spend one budget.`;
     if (this.lockIndex !== 2) return super.teamPart();
     const mine = SHAPES10.filter((_, i) => isMyPart(i, this.team)).map((s) => s.name.toLowerCase());
     return mine.length ? `You fold ${mine.join(' and ')} (Q / E).` : 'Work out which shape can be folded down to three families, and say it.';

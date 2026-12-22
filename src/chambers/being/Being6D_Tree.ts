@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ChamberUpdateResult, InputState, PowerId, SharedField } from '../../core/types';
 import { cubeEdges } from '../../core/FiveDirections';
 import { APART, BEATS, MAP_H, MAP_ROUNDS, MAP_W, SPACES, SPIN_MAX, SPIN_ROUNDS, facingBeat, mapFree, mapJoined, moveArrow } from '../../core/SixDirections';
-import { isMyPart, partColourHex } from '../../core/TeamParts';
+import { isMyPart, partColourHex, type TeamInfo } from '../../core/TeamParts';
 import { BeingStage } from './BeingStage';
 import { keepsTime } from '../human/Pushes';
 import { Polytope, cubeCorners } from '../human/five/Polytope';
@@ -201,10 +201,19 @@ export class Being6D_Tree extends BeingStage {
     this.round = round;
     this.drawn.fill(false);
     this.mapWon = 0;
-    // Together, each starts from another end, and the lines must meet
+    this.toOwnEnd();
+  }
+  /** Together, each starts from another end, and the lines must meet. */
+  private toOwnEnd(): void {
     const r = this.team.size > 1 ? this.team.rank : 0;
     [this.a, this.b] = r === 0 ? [0, 0] : r === 1 ? [MAP_W - 1, MAP_H - 1] : [7, 7];
     this.mark();
+  }
+  setTeam(team: TeamInfo): void {
+    // (the first map is laid out before the chapter hears who is playing)
+    const moved = team.size > 1 && team.rank !== (this.team.size > 1 ? this.team.rank : 0);
+    super.setTeam(team);
+    if (moved && this.lockIndex === 0 && !this.mapWon) this.toOwnEnd();
   }
   private mark(): void {
     this.drawn[this.b * MAP_W + this.a] = true;
@@ -451,15 +460,12 @@ export class Being6D_Tree extends BeingStage {
           if (Number(x) > this.round) this.startMap(Number(x));
         },
       },
-      // (sent as the round and the cells drawn in it, so an old line never lands on a new map)
+      // Everyone draws at once, so the marks add up ('max'); each carries its round, so an old line never lands on a new map
       {
         key: 'drawn',
-        kind: 'any',
-        get: () => [this.round, ...this.drawn.flatMap((d, i) => (d ? [i] : []))],
-        set: (x) => {
-          const [r, ...cells] = x as number[];
-          if (r === this.round) for (const i of cells) if (i >= 0 && i < this.drawn.length) this.drawn[i] = true;
-        },
+        kind: 'max',
+        get: () => this.drawn.map((d) => (d ? this.round + 1 : 0)),
+        set: (x) => (x as number[]).forEach((r, i) => r === this.round + 1 && i < this.drawn.length && (this.drawn[i] = true)),
       },
       {
         key: 'spins',

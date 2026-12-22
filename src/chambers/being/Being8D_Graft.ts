@@ -534,7 +534,7 @@ export class Being8D_Graft extends BeingStage {
       return { metricText: `PAIRS MADE ${p.pairs.size}`, centerPrompt: p.aim < 0 ? undefined : p.pairs.has(p.aim) ? 'SPACE · TAKE THIS PAIR BACK' : 'Q · TWIN UP · E · TWIN DOWN' };
     }
     // Breakout: the ring of light
-    const inRing = Math.abs(this.t - RING_AT) < 0.55;
+    const inRing = this.t > RING_AT - 0.55; // (the thread ends just past it)
     const k = this.holdToSolve(dt, input, inRing, 2.5, 3);
     this.ring.scale.setScalar(1 + k * 0.7 + Math.sin(t * 3) * 0.04);
     (this.ringDisc.material as THREE.MeshBasicMaterial).opacity = 0.12 + k * 0.6;
@@ -575,6 +575,7 @@ export class Being8D_Graft extends BeingStage {
 
   teamPart(): string | null {
     if (this.lockIndex === 0) return `Mirrors ${[0, 1, 2, 3, 4, 5, 6, 7].filter((m) => isMyPart(m, this.team)).map((m) => m + 1).join(', ')} are yours. Plan the way together.`;
+    if (this.lockIndex === 1) return 'Ride different threads: what one of you finds out, everyone sees.';
     if (this.lockIndex === 2) return isMyPart(0, this.team) ? 'You make the pairs whose twin goes UP (Q).' : isMyPart(1, this.team) ? 'You make the pairs whose twin goes DOWN (E).' : 'Say where a twin would block the way, and take back a pair with SPACE.';
     return super.teamPart();
   }

@@ -42,6 +42,7 @@ export abstract class BeingStage implements ChamberController {
   /** Where the camera sits and looks (set in build()). */
   protected camPos = new THREE.Vector3(0, 4, 17);
   protected camLook = new THREE.Vector3(0, 0.6, 0);
+  private camOff = new THREE.Vector3();
   /** How bright the being's eye glows (0..1): stages raise it while something is happening. */
   protected focusGlow = 0.5;
   protected disposed = false;
@@ -258,11 +259,12 @@ export abstract class BeingStage implements ChamberController {
 
   private placeCamera(dt: number): void {
     const cam = this.ctx.camera;
-    const off = this.camPos.clone().sub(this.camLook);
+    // (a narrow window stands further back, so a puzzle is never cut off)
+    const off = this.camOff.copy(this.camPos).sub(this.camLook).multiplyScalar(THREE.MathUtils.clamp(1.6 / cam.aspect, 1, 1.9));
     off.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.lookYaw);
     const right = new THREE.Vector3().crossVectors(off, new THREE.Vector3(0, 1, 0)).normalize();
     off.applyAxisAngle(right, this.lookPitch);
-    const want = this.camLook.clone().add(off);
+    const want = off.add(this.camLook);
     cam.position.lerp(want, dt >= 1 ? 1 : Math.min(1, dt * 5));
     cam.up.set(0, 1, 0);
     cam.lookAt(this.camLook);
