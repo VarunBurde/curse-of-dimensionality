@@ -205,6 +205,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Caturā: You keep looking left and right. Look the other way, the one at right angles to all of those.',
           'Nārada: W, Ajita. Every knot slips loose here, and gravity falls as 1/r³: no stable orbits.',
+          'Nārada: In Australia the oldest peoples tell of the Dreaming, when the ancestors walked the land and sang it into shape. It never ended. It runs beneath every day, a time at right angles to time, and somewhere under it the first spark is still singing.',
         ],
         rooms: [
           'Caturā: The two lamps stand at different W. Each shrinks to nothing as you drift away from it.',
@@ -242,6 +243,7 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Caturbhuja: I fold through W and away. Chase me across the floor if you like.',
+      'Saṃśaya: There is no time beneath time. There is only now, and now you are lost.',
       'Caturā: Not across. Along W!',
     ],
     ending: [
@@ -257,6 +259,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Pañcamī: Welcome to the most spacious ball in all the dimensions. Volume 8π²/15. I measured it myself.',
           'Nārada: V joins W now. R picks which hidden direction Q and E move along.',
+          'Nārada: In Egypt they told of Nun, the still dark water, and the first mound that rose out of it. Atum stood there, and order, Maat, began. Before the mound there was one point of dry land. You know the feeling.',
         ],
         rooms: [
           'Pañcamī: Two lamps, far apart along a hidden axis. The gauges show where you stand on each.',
@@ -294,6 +297,7 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Pañcaka: I step along a different axis every time. Where will I be?',
+      'Saṃśaya: Order? Everything sinks back into the still water in the end.',
       'Pañcamī: Wherever the gauges say. Tune to it!',
     ],
     ending: [
@@ -309,6 +313,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Mayūra: Fifteen planes to turn in! I can spin like a wheel in every one of them.',
           'Nārada: Most of a ball lies near its skin now. Supplies and doubts wait far out along the axes.',
+          'Nārada: In the north they tell of Yggdrasil, the ash tree whose branches hold nine worlds (Poetic Edda, Völuspá). Every branch from one root, and every root from one seed.',
         ],
         rooms: [
           'Mayūra: Two lamps out where the marsh is deep.',
@@ -346,6 +351,7 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Ṣaḍaṅga: Six limbs, one in every direction.',
+      'Saṃśaya: Nine worlds, and not one of them is yours.',
       'Mayūra: And fifteen ways to dodge them!',
     ],
     ending: [
@@ -361,6 +367,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Aruṇa: These spires are built from octonions, numbers with seven imaginary parts. Please do not touch.',
           'Nārada: Here, and nowhere else but 3D, two arrows make a third at right angles to both.',
+          'Nārada: The K’iche’ Maya tell in the Popol Vuh how the makers tried again and again: people of mud, who melted; people of wood, who forgot them; and at last people of maize, who remembered. Every world folded from one wish to be remembered.',
         ],
         rooms: [
           'Aruṇa: Two lamps in the spires. Light them together, as the Seers do.',
@@ -398,6 +405,7 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Saptarṣi: We are seven, and we speak as one. Show us you understand our arrow.',
+      'Saṃśaya: Every people the makers made forgot them in the end. You will forget her.',
       'Aruṇa: Teachers! He does!',
     ],
     ending: [
@@ -413,6 +421,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Ratna: E8! The tightest stack there is. Every ball touches two hundred and forty others.',
           'Nārada: Maryna Viazovska proved it in 2016. The doubts crowd in like a lattice.',
+          'Nārada: The Yoruba tell how Obàtálá shaped people out of clay, and Olódùmarè breathed life into them. Light into body. Every body began as a breath, and every breath from a point.',
         ],
         rooms: [
           'Ratna: Two lamps at opposite corners of the lattice.',
@@ -450,6 +459,7 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Aṣṭamūrti: I spray in every direction.',
+      'Saṃśaya: Clay crumbles, Ajita. You are dust that got ideas.',
       'Ratna: And in 8D almost every direction misses!',
     ],
     ending: [
@@ -465,6 +475,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Dūrī: Over ninety-two parts in a hundred of this world lie in its outer quarter. I live out there.',
           'Nārada: Concentration of measure. Lamps, doubts and fruit all wait near the rim.',
+          'Nārada: Hesiod sang that first came Chaos, the yawning void, and out of it order (Theogony). Genesis begins: let there be light. Law out of the deep, light out of nothing at all, or out of something very, very small.',
         ],
         rooms: [
           'Dūrī: Two lamps, both near the edge, as everything is.',
@@ -502,6 +513,7 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Navagraha: We leap between hidden axes faster than any guardian before.',
+      'Saṃśaya: Before the light there was the void, and the void will have it back.',
       'Dūrī: Then we leap faster.',
     ],
     ending: [
@@ -517,6 +529,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Vīṇā: Six of my directions are curled into circles too small to see. That is how I hum.',
           'Nārada: Superstring theory, Ajita: consistent mathematics in 10 dimensions, unproven as nature.',
+          'Nārada: In Japan the Kojiki tells how Izanagi and Izanami stirred the sea with a jewelled spear, and one drop from its tip became the first island. A whole land from one drop. A whole world curled in one spark.',
         ],
         rooms: [
           'Vīṇā: Two lamps on the large directions.',
@@ -554,6 +567,7 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Kuṇḍalī: I hide inside the curls, where your eyes cannot follow.',
+      'Saṃśaya: One drop in an endless sea. Who would miss it?',
       'Vīṇā: Eyes no. Gauges yes!',
     ],
     ending: [
@@ -569,6 +583,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Hiraṇya: My whole universe is a thin sheet. Yours is too! There is a wall at each end of M.',
           'Nārada: M-theory: string theory’s ten and one short interval. An idea, Ajita, not yet a fact.',
+          'Nārada: Egypt and Greece drew the ouroboros, the serpent eating its own tail: the end is the beginning. The Kaṭha Upaniṣad says it plainly: smaller than the smallest, greater than the greatest. Every story I have told you, Ajita, was about the point you started from.',
         ],
         rooms: [
           'Hiraṇya: One lamp on each brane, at the two ends of M. Light them together.',
@@ -608,6 +623,8 @@ export const SAGAS: Record<number, Saga> = {
       'Mahā-Brahmāṇḍa: I leap from brane to brane. Follow me along M, if you can.',
       'Saṃśaya: Forget her. Forget the bell.',
       'Ajita: I remember.',
+      'Nārada: Then remember them all. Kabīr’s unstruck sound, Gautama Svāmī on the sunbeams, Liezi on the wind, Ramaṇa’s stillness, Joseph rising in prayer. Each of them learned one piece of you.',
+      'Ajita: I hold what they held. All of it, at once.',
     ],
     ending: [
       'Hiraṇya: The branes touched and something began.',

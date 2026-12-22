@@ -356,4 +356,29 @@ Each world's expedition tells one people's creation story. The full plan is in `
 - **1D:** Ginnungagap, from the Prose Edda (Snorri Sturluson, *Gylfaginning*, 13th century).
 - **2D:** Ranginui and Papatūānuku, pushed apart by Tāne (Māori tradition).
 - **3D:** Pangu, from Xu Zheng's *Sanwu Liji* (3rd century).
+- **4D:** the Dreaming (Aboriginal Australian traditions; "everywhen" is W. E. H. Stanner's word for it).
+- **5D:** Nun, the benben mound, Atum and Maat (Heliopolitan creation, ancient Egypt).
+- **6D:** Yggdrasil and the nine worlds (Poetic Edda, *Völuspá*).
+- **7D:** the makers' attempts at mud, wood and maize people (K'iche' Maya, *Popol Vuh*).
+- **8D:** Obàtálá shaping people from clay, given breath by Olódùmarè (Yoruba tradition).
+- **9D:** Chaos (Hesiod, *Theogony* 116); "let there be light" (Genesis 1:3).
+- **10D:** Izanagi and Izanami and the first island, Onogoro (*Kojiki*, 712).
+- **11D:** the ouroboros (Egyptian and Greek); *aṇor aṇīyān mahato mahīyān* (Kaṭha Upaniṣad 1.2.20).
+
+## The teachers: powers learned by people
+
+The gods lend each climb's power, and a person who mastered it is named beside them. These are the stories told of them, not claims:
+
+- **0D:** Kabīr and the unstruck sound, *anahad nād*.
+- **1D:** Gautama Svāmī climbing Aṣṭāpada on the sun's rays (Jain tradition).
+- **2D:** Liezi riding the wind (*Zhuangzi*, chapter 1).
+- **3D:** Padre Pio's bilocation.
+- **4D:** Hildegard of Bingen's vision of the cosmic egg (*Scivias* I.3).
+- **5D:** Ramaṇa Maharṣi's stillness in the Pātāla Liṅgam vault.
+- **6D:** Neem Karoli Baba's bilocation.
+- **7D:** *ṭayy al-arḍ*, the folding of the earth told of Sufi saints.
+- **8D:** Sai Baba of Shirdi's lamps lit with water.
+- **9D:** the levitations of Joseph of Cupertino.
+- **10D:** aṇimā among the Jain labdhis.
+- **11D:** all of them together.
 
