@@ -965,7 +965,8 @@ class CurseOfDimensionalityApp {
       order.indexOf(p) < reached ||
       (p === 'road' && [0, 1, 2].every((l) => this.roads.journal.done(stage, l))) ||
       (p === 'climb' && this.story.cleared(stage)) ||
-      (p === 'expedition' && this.expedition.done(stage))));
+      (p === 'expedition' && this.expedition.done(stage))), 6,
+      at || this.coop ? '' : `✦ ${this.punya() - this.sadhana.spent()} puṇya to spend on sādhana`);
   }
 
   /** A world's journey after its bell road, the first time through: its story climb, then (1D up)

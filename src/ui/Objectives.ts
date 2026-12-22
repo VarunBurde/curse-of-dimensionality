@@ -11,7 +11,8 @@ export class Objectives {
     this.root.setAttribute('aria-live', 'polite');
   }
 
-  show(stage: number, list: Objective[], seconds = 6): void {
+  /** `footer`, when given, is a line under the list (the puṇya a complete chapter has earned). */
+  show(stage: number, list: Objective[], seconds = 6, footer = ''): void {
     const { chapter, act } = chapterHeading(stage);
     const now = current(list);
     const head = document.createElement('header');
@@ -27,6 +28,12 @@ export class Objectives {
       ol.append(li);
     }
     this.root.replaceChildren(head, ol);
+    if (footer) {
+      const p = document.createElement('p');
+      p.className = 'objectives-foot';
+      p.textContent = footer;
+      this.root.append(p);
+    }
     this.root.classList.toggle('complete', !now);
     this.root.classList.remove('on');
     void this.root.offsetWidth;

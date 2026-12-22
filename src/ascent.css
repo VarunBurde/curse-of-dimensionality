@@ -539,3 +539,4 @@ body.calm :is(.front-stage,.front-nav button) { animation: none; transition: non
 #objectives li.now::after { content: ' ◆'; }
 #objectives.complete small { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { #objectives { transition: opacity .2s; transform: none; } }
+#objectives .objectives-foot { margin: 8px 0 0; font-size: 12px; color: #ffd27a; letter-spacing: .04em; }
