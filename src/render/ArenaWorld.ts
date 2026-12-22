@@ -135,6 +135,35 @@ const FLOOR = /* glsl */ `
 
 const COLOSSI: StatueId[] = ['shiva', 'vishnu', 'brahma', 'shiva', 'krishna', 'hanuman', 'vishnu', 'brahma', 'krishna', 'shiva', 'vishnu', 'ananta'];
 
+export interface SkyColours {
+  top: number;
+  horizon: number;
+  sun: number;
+  ridge: number;
+  stars: number;
+}
+
+/** The arenas' painted heavens (gradient, sun, drifting cloud, stars and three ridgelines) on a dome
+ * of this radius. Its uniforms are live: change uTop/uHorizon to retint it. */
+export function paintedSky(m: SkyColours, radius = 200): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
+  const colour = (hex: number) => ({ value: new THREE.Color(hex) });
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 48, 32),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: {
+        uTop: colour(m.top), uHorizon: colour(m.horizon), uSun: colour(m.sun), uRidge: colour(m.ridge),
+        uDir: { value: SUN }, uStars: { value: m.stars }, uTime: { value: 0 },
+      },
+      vertexShader: `varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `varying vec3 d; ${SKY} void main(){ gl_FragColor=vec4(heavens(normalize(d)),1.); }`,
+    })
+  );
+  sky.renderOrder = -10;
+  sky.frustumCulled = false;
+  return sky;
+}
+
 export class ArenaWorld {
   readonly group = new THREE.Group();
   readonly sun: THREE.Vector3 = KEY_FROM;
@@ -157,21 +186,8 @@ export class ArenaWorld {
     court = true
   ) {
     const m = (this.mood = MOODS[(dim + leg) % 3]);
-    const colour = (hex: number) => ({ value: new THREE.Color(hex) });
-    this.uniforms = {
-      uTop: colour(m.top), uHorizon: colour(m.horizon), uSun: colour(m.sun), uRidge: colour(m.ridge),
-      uDir: { value: SUN }, uStars: { value: m.stars }, uTime: { value: 0 },
-    };
-    this.sky = new THREE.Mesh(
-      new THREE.SphereGeometry(200, 48, 32),
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, uniforms: this.uniforms,
-        vertexShader: `varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-        fragmentShader: `varying vec3 d; ${SKY} void main(){ gl_FragColor=vec4(heavens(normalize(d)),1.); }`,
-      })
-    );
-    this.sky.renderOrder = -10;
-    this.sky.frustumCulled = false;
+    this.sky = paintedSky(m);
+    this.uniforms = this.sky.material.uniforms;
     this.sea = new THREE.Mesh(
       new THREE.CircleGeometry(195, 64).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({

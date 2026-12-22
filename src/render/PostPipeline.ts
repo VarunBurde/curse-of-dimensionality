@@ -129,7 +129,8 @@ export class PostPipeline {
     const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
     this.ceiling = this.renderer.getPixelRatio();
-    this.governor = new ResolutionGovernor(this.ceiling, Math.min(1, this.ceiling));
+    // the free-roam views see a whole island at once: let a heavy view drop to 0.75× rather than stutter
+    this.governor = new ResolutionGovernor(this.ceiling, Math.min(0.75, this.ceiling));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -168,7 +169,10 @@ export class PostPipeline {
   setRealisticOutput(enabled: boolean): void {
     this.outputPass.enabled = enabled;
     this.lensPass.uniforms.uGrade.value = enabled ? 1 : 0;
-    this.bloomPass.threshold = enabled ? 1.2 : 0.5;
+    // the realistic views share the arenas' grade: a soft highlight bloom and a cinematic vignette
+    this.lensPass.uniforms.uVignette.value = enabled ? 0.55 : 0.4;
+    this.bloomPass.threshold = enabled ? 0.82 : 0.5;
+    this.bloomPass.radius = enabled ? 0.55 : 0.48;
     this.renderer.toneMappingExposure = enabled ? 0.82 : 1.15;
   }
 
@@ -181,7 +185,7 @@ export class PostPipeline {
     if (quality === this.quality) return;
     this.quality = quality;
     const top = quality === 'low' ? Math.min(1, this.ceiling) : this.ceiling;
-    this.governor = new ResolutionGovernor(top, Math.min(quality === 'low' ? 0.75 : 1, top));
+    this.governor = new ResolutionGovernor(top, Math.min(quality === 'low' ? 0.5 : 0.75, top));
     this.scaleTo(top);
   }
 
@@ -202,7 +206,7 @@ export class PostPipeline {
     this.lensPass.uniforms.uChromatic.value = this.cleanLens || this.calm ? 0 : 0.00015 + strainLevel * 0.0016;
     this.lensPass.uniforms.uWarp.value = warpPulse;
     this.lensPass.uniforms.uCvd.value = lens.cvd;
-    const bloomBase = this.outputPass.enabled ? 0.17 : 0.47;
+    const bloomBase = this.outputPass.enabled ? 0.5 : 0.47;
     this.bloomPass.strength = bloomBase + strainLevel * 0.45 + warpPulse * 0.7;
     this.composer.render();
   }

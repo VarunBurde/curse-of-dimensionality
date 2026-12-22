@@ -5,6 +5,10 @@ import type { AudioHooks, FoldStop, PowerKeys, SiddhiBody, SiddhiWorld } from '.
 
 import { GATE_NAMES, GATE_STAGES } from './OverworldRules';
 import { buildHero, shadowed, std } from './HeroArt';
+import { RiggedPerson } from '../earth/EarthHumans';
+import { loadHumanAssets } from '../entities/HumanCharacter';
+import { paintedSky } from '../render/ArenaWorld';
+import { PLAYER_COLORS } from '../net/CoopSession';
 
 export type { AudioHooks };
 
@@ -30,7 +34,6 @@ import {
 } from './OverworldRules';
 import {
   Windy,
-  addOutline,
   buildButterflies,
   buildCloudShadows,
   buildGrass,
@@ -41,8 +44,9 @@ import {
   buildWaterMaterial,
   getGlowTexture,
   glowSprite,
-  toon,
-  ToonParams,
+  matte,
+  bake,
+  MatteParams,
 } from './IslandArt';
 import { BOONS, BoonId, GUARD_HINTS, SHRINES, ShrineGuard, TEMPLES, TRADITION_COLOR, VILLAGERS, Villager, boonInfo, boonsFrom, cooldown, isSolved, kaivalyaReady } from './Villagers';
 import { CHEST_LINE, DOUBT_TOUCH_LINES, FAINT_LINE, GATE_LINES, ICE_HINT, MEMORY_STONES, NOT_YET, SAINT_STONES, TWELFTH_LINES } from './GuideScript';
@@ -97,6 +101,10 @@ const RING_R = [0, 3.2, 0, 3.2, 3.4, 3.2, 0, 0];
 const RING_T = 0.32;
 /** Ajita is drawn a little larger than his collision body, so he reads well from above. */
 const HERO_LOOK = 1.3;
+/** The follow camera: low and behind, over the shoulder, as on the climbs. */
+const CAM_UP = 4.4;
+const CAM_BACK = 13;
+const DOME_TOP = new THREE.Color(0x2a5cae);
 /** How far in front of each gate you step out after a shrine: always outside its barrier, on dry land. */
 const EXIT_DIST = [2.4, 4.5, POND_OUTER + 1, 4.5, 4.7, 4.5, 5.4, 2.4];
 const CRACK_HALF = 0.09;
@@ -237,7 +245,6 @@ function buildVillagerFigure(robe: number, skin: number): THREE.Group {
   const scarf = new THREE.Mesh(new THREE.SphereGeometry(0.29, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(robe));
   scarf.position.y = 1.24;
   g.add(body, head, scarf);
-  addOutline(g, 0.03);
   return shadowed(g);
 }
 
@@ -257,7 +264,6 @@ function buildAnimal(color: number, size: number): THREE.Group {
     g.add(leg);
   }
   g.scale.setScalar(size);
-  addOutline(g, 0.03);
   return shadowed(g);
 }
 
@@ -291,6 +297,10 @@ export class Overworld {
 
   // ---- Ajita ----
   private hero = buildHero();
+  /** Ajita as the climbs show him (the traveller, his sash); the built figure keeps only its shadow once he loads. */
+  private heroRig: RiggedPerson | null = null;
+  private dome = paintedSky({ top: 0x2f62b0, horizon: 0x8fd4f5, sun: 0xfff1d0, ridge: 0x4a6278, stars: 0 }, 190);
+  private gone = false;
   private scaleNow = 1;
 
   // ---- powers ----
@@ -464,8 +474,17 @@ export class Overworld {
     this.spawnWisps();
     this.scatterPetals();
 
-    this.root.add(this.hero.root, this.glow);
+    this.root.add(this.hero.root, this.glow, this.dome);
     this.scene.add(this.root);
+    if (typeof window !== 'undefined')
+      loadHumanAssets()
+        .then((assets) => {
+          if (this.gone) return;
+          const rig = (this.heroRig = new RiggedPerson(assets, { height: 2.2, dye: 0, sash: PLAYER_COLORS[0] }, 0));
+          this.root.add(rig.group);
+          for (const c of this.hero.body.children) c.visible = false;
+        })
+        .catch(() => undefined); // the built figure stands in
     this.respawnAtStart();
     if (fromGate !== null && GATE_POS[fromGate]) {
       // Step out of the shrine you just left, facing the tree
@@ -677,7 +696,6 @@ export class Overworld {
   private addWater(geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial & Windy, y: number): THREE.Mesh {
     const m = new THREE.Mesh(geo, mat);
     m.position.y = y;
-    m.userData.noOutline = true;
     this.windies.push(mat);
     this.root.add(m);
     return m;
@@ -694,6 +712,7 @@ export class Overworld {
     this.root.add(beach);
     const rng = mulberry32(5);
     const rockMat = std(0x9d988f);
+    const shore: THREE.Mesh[] = [];
     for (let i = 0; i < 46 * S; i++) {
       const a = rng() * Math.PI * 2;
       const r = ISLAND_R + 0.6 + rng() * 3.2;
@@ -702,9 +721,9 @@ export class Overworld {
       rock.position.set(Math.cos(a) * r, -0.6, Math.sin(a) * r);
       rock.rotation.set(rng() * 3, rng() * 3, 0);
       rock.scale.y = 0.6;
-      addOutline(rock, 0.04);
-      this.root.add(shadowed(rock));
+      shore.push(rock);
     }
+    this.still(shore);
     const seaGeo = new THREE.PlaneGeometry(700, 700);
     seaGeo.rotateX(-Math.PI / 2);
     this.addWater(seaGeo, buildWaterMaterial({ mode: 'sea', shape: [ISLAND_R + 4.4] }), -0.78);
@@ -740,7 +759,6 @@ export class Overworld {
       const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22 + rng() * 0.12, 0), rockMat);
       st.position.set(px + Math.cos(a) * (POND_OUTER + 0.25), 0.05, pz + Math.sin(a) * (POND_OUTER + 0.25));
       st.scale.y = 0.55;
-      addOutline(st, 0.03);
       this.root.add(st);
     }
 
@@ -787,7 +805,6 @@ export class Overworld {
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.08, 0.1, 8), std(0xc98a3a));
       bowl.position.y = 0.74;
       lamp.add(post, bowl);
-      addOutline(lamp, 0.025);
       const flame = glowSprite(0xffb24a, 0.7, 0.9);
       flame.position.y = 0.92;
       lamp.add(flame);
@@ -841,7 +858,6 @@ export class Overworld {
       const v = new THREE.Vector3(rng() - 0.5, rng() - 0.2, rng() - 0.5).normalize().multiplyScalar(r * 1.0);
       const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 0), flowerMat);
       f.position.set(x + v.x, y + v.y, z + v.z);
-      f.userData.noOutline = true;
       this.blossoms.add(f);
     }
     const blooms = treeBlooms(this.cleared);
@@ -849,7 +865,6 @@ export class Overworld {
     this.treeGlow = glowSprite(0xffd0ea, 12, blooms ? 0.55 : 0);
     this.treeGlow.position.y = 4.6;
     shadowed(tree);
-    addOutline(tree, 0.045);
     tree.add(this.blossoms, this.treeGlow);
     this.fallingPetals = buildMotes(60, 0xffc6e2, 0.32, [9, 6, 9], false, true);
     this.fallingPetals.visible = blooms;
@@ -896,14 +911,12 @@ export class Overworld {
       key.position.y = 4.12;
       solid.add(arch, key);
       shadowed(solid);
-      addOutline(solid, 0.035);
       g.add(solid);
 
       const portalMat = buildPortalMaterial(accent, sealed);
       this.windies.push(portalMat);
       const portal = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 2.55), portalMat);
       portal.position.y = 1.72;
-      portal.userData.noOutline = true;
       g.add(portal);
 
       const crystal = new THREE.Mesh(
@@ -912,7 +925,6 @@ export class Overworld {
       );
       crystal.position.y = 4.95;
       crystal.visible = state !== 'cleared';
-      if (!sealed) addOutline(crystal, 0.03);
       this.crystals.push(crystal);
       g.add(crystal);
 
@@ -964,6 +976,7 @@ export class Overworld {
     this.rings.push({ gate, cx, cz, R, gapAngle });
     const count = Math.ceil((Math.PI * 2 * R) / 0.62);
     const mat = std(color);
+    const wall: THREE.Mesh[] = [];
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
       let d = a - gapAngle;
@@ -972,9 +985,9 @@ export class Overworld {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, height * (0.9 + ((i * 37) % 10) / 50), 0.62), mat);
       b.position.set(cx + Math.cos(a) * R, height / 2, cz + Math.sin(a) * R);
       b.rotation.y = -a;
-      addOutline(b, 0.03);
-      this.root.add(shadowed(b));
+      wall.push(b);
     }
+    this.still(wall);
   }
 
   private buildBarriers(): void {
@@ -1021,7 +1034,6 @@ export class Overworld {
         );
         m.position.set(p.x, 0.06, p.y);
         m.receiveShadow = true;
-        addOutline(m, 0.03);
         this.plates.push({ pos: p, mesh: m });
         this.root.add(m);
       }
@@ -1031,15 +1043,24 @@ export class Overworld {
   private hedgeRing(cx: number, cz: number, R: number): void {
     const count = Math.ceil((Math.PI * 2 * R) / 0.55);
     const mat = std(0x35a043);
+    const hedge: THREE.Mesh[] = [];
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
       const h = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), mat);
       h.scale.set(1, 0.85, 1);
       h.position.set(cx + Math.cos(a) * R, 0.36, cz + Math.sin(a) * R);
       h.rotation.y = a * 3;
-      addOutline(h, 0.03);
-      this.root.add(shadowed(h));
+      hedge.push(h);
     }
+    this.still(hedge);
+  }
+
+  /** Still decoration (placed in island coordinates) baked into one draw. */
+  private still(parts: THREE.Mesh[]): void {
+    const space = new THREE.Group();
+    space.add(...parts);
+    this.root.add(bake(parts, space));
+    for (const p of parts) p.geometry.dispose();
   }
 
   private buildCaskets(): void {
@@ -1053,8 +1074,6 @@ export class Overworld {
       const shine = glowSprite(0xffd27a, 1.6, 0.6);
       shine.position.y = 0.8;
       g.add(shadowed(box), shadowed(lid), shine);
-      addOutline(box, 0.03);
-      addOutline(lid, 0.03);
       g.position.set(c.x, 0, c.z);
       g.rotation.y = Math.atan2(-c.x, -c.z);
       const hidden = c.need === 'echo' && !this.has('seeall') && !this.boons.has('siddhadarsana');
@@ -1098,7 +1117,6 @@ export class Overworld {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.7 * (0.9 + ((i * 37) % 10) / 50), 0.62), mat);
       b.position.set(cx + Math.cos(a) * R, 0.85, cz + Math.sin(a) * R);
       b.rotation.y = -a;
-      addOutline(b, 0.03);
       this.root.add(shadowed(b));
     }
   }
@@ -1112,7 +1130,6 @@ export class Overworld {
       const p = new THREE.Vector2(cx + Math.cos(a) * 1.7, cz + Math.sin(a) * 1.7);
       m.position.set(p.x, r * 0.8, p.y);
       m.rotation.set(i, i * 2, 0);
-      addOutline(m, 0.04);
       this.root.add(shadowed(m));
       this.boulders.push({ mesh: m, pos: p, r });
     }
@@ -1131,7 +1148,6 @@ export class Overworld {
       const rune = new THREE.Mesh(new THREE.CircleGeometry(0.22, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(color) }));
       rune.position.set(0, 1.45, 0.18);
       g.add(shadowed(slab), shadowed(base), rune);
-      addOutline(slab, 0.03);
       const glow = glowSprite(new THREE.Color(color).getHex(), 2.2, 0.5);
       glow.position.y = 1.5;
       g.add(glow);
@@ -1157,7 +1173,6 @@ export class Overworld {
     this.windies.push(portalMat);
     const portal = new THREE.Mesh(new THREE.CircleGeometry(1.25, 40), portalMat);
     portal.position.y = 1.9;
-    portal.userData.noOutline = true;
     const label = labelSprite('12D', Overworld.twelfthWalked ? 'WALKED' : 'THE TWELFTH DIRECTION', '#fff6e0');
     label.position.y = 4.2;
     g.add(arch, portal, label, glowSprite(0xfff6e0, 7, 0.45));
@@ -1367,7 +1382,6 @@ export class Overworld {
         bell.position.set(0, 3.4, 1);
         g.add(hall, roof, bell);
       }
-      addOutline(g, 0.035);
       shadowed(g);
       const label = labelSprite(t.name, t.keeper.toUpperCase().slice(0, 34), `#${tint.toString(16).padStart(6, '0')}`);
       label.position.y = 5.4;
@@ -1552,8 +1566,8 @@ export class Overworld {
   private buildDecor(): void {
     const rng = mulberry32(42);
     const trunkMat = std(0x8a5a32);
-    const leafMats = [std(0x3fa64a), std(0x2f8a40), std(0x63bf4e), std(0x87cc50)];
-    const pineMat = std(0x237a4a);
+    const leafMats = [std(0x3f7a34), std(0x2f6a30), std(0x5a8a3a), std(0x6f8f3e)];
+    const pineMat = std(0x24543a);
     let trees = 0;
     for (let tries = 0; tries < 3600 && trees < 280; tries++) {
       const a = rng() * Math.PI * 2;
@@ -1588,14 +1602,18 @@ export class Overworld {
       }
       t.position.set(x, 0, z);
       t.rotation.y = rng() * Math.PI * 2;
-      shadowed(t);
-      addOutline(t, 0.04);
+      const one = bake(t.children as THREE.Mesh[], t); // a whole tree is one draw
+      t.children.forEach((c) => (c as THREE.Mesh).geometry.dispose());
+      t.clear();
+      t.add(one);
       this.root.add(t);
+      this.groves.push(t);
       this.trunks.push({ x, z, r: 0.35 * s });
       trees++;
     }
-    // bushes and rocks
-    const bushMat = std(0x4caf45);
+    // bushes, rocks and flowers: built one by one, then baked into a single draw
+    const still = new THREE.Group();
+    const bushMat = std(0x4a7a34);
     const rockMat = std(0xa29d94);
     for (let i = 0, placed = 0; i < 1800 && placed < 200; i++) {
       const a = rng() * Math.PI * 2;
@@ -1608,8 +1626,7 @@ export class Overworld {
       m.position.set(x, rock ? 0.15 : 0.25, z);
       m.scale.y = rock ? 0.6 : 0.75;
       m.rotation.y = rng() * 6;
-      addOutline(m, 0.035);
-      this.root.add(shadowed(m));
+      still.add(m);
       this.trunks.push({ x, z, r: rock ? 0.4 : 0.45 });
       placed++;
     }
@@ -1631,8 +1648,13 @@ export class Overworld {
       head.scale.y = 0.6;
       f.add(stem, head);
       f.position.set(x, 0, z);
-      this.root.add(f);
+      still.add(f);
     }
+    const parts: THREE.Mesh[] = [];
+    still.traverse((o) => (o as THREE.Mesh).isMesh && parts.push(o as THREE.Mesh));
+    const field = bake(parts, still);
+    for (const p of parts) p.geometry.dispose();
+    this.root.add(field);
     // swaying grass
     const paths = this.pathSegments();
     const grass = buildGrass(44000, () => {
@@ -1651,7 +1673,6 @@ export class Overworld {
       for (const [gx, gz] of GATE_POS) if (Math.abs(x - gx) < 1.8 && Math.abs(z - gz) < 1.8) return null;
       return [x, z];
     });
-    grass.userData.noOutline = true;
     this.windies.push(grass);
     this.root.add(grass);
 
@@ -1735,7 +1756,6 @@ export class Overworld {
   private dropPetal(x: number, z: number): void {
     const g = new THREE.Group();
     const p = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.36, 5), std(0xffb3d4, { emissive: 0xff6aa8, emissiveIntensity: 0.9 }));
-    addOutline(p, 0.025);
     p.rotation.x = Math.PI;
     g.add(p, glowSprite(0xff9ac8, 0.9, 0.6));
     g.position.set(x, 0.5, z);
@@ -2454,6 +2474,17 @@ export class Overworld {
     this.hero.arms[0].rotation.x = -swing * 0.8;
     this.hero.arms[1].rotation.x = swing * 0.8;
     this.hero.body.visible = this.arcade.grace <= 0 || Math.floor(elapsed * 14) % 2 === 0;
+    const rig = this.heroRig;
+    if (rig) {
+      const b = this.kit.body,
+        v = b.vel.length();
+      rig.group.position.copy(this.hero.root.position);
+      rig.group.rotation.y = this.hero.root.rotation.y;
+      rig.group.scale.setScalar(this.scaleNow);
+      rig.group.visible = this.hero.root.visible && this.hero.body.visible;
+      rig.play(b.sitting ? 'sneak' : v > 4.2 ? 'run' : v > 0.35 ? 'walk' : 'idle');
+      rig.update(dt, v);
+    }
 
     // power effects
     this.kit.animate(dt, elapsed);
@@ -2464,6 +2495,11 @@ export class Overworld {
     const bg = SKY.dawn.bg.clone().lerp(SKY.dusk.bg, m);
     (this.scene.background as THREE.Color).copy(bg);
     if (this.scene.fog) this.scene.fog.color.copy(bg);
+    const u = this.dome.material.uniforms;
+    (u.uHorizon.value as THREE.Color).copy(bg);
+    (u.uTop.value as THREE.Color).copy(bg).lerp(DOME_TOP, 0.7 - m * 0.2);
+    u.uStars.value = m;
+    u.uTime.value = elapsed;
     this.hemi.color.copy(SKY.dawn.hemiSky).lerp(SKY.dusk.hemiSky, m);
     this.hemi.groundColor.copy(SKY.dawn.hemiGround).lerp(SKY.dusk.hemiGround, m);
     const lit = this.boons.has('clearlight') ? m * 0.3 : m; // Clear Light: dusk never gets dark
@@ -2489,7 +2525,7 @@ export class Overworld {
       blob.scale.setScalar(1 - Math.min(0.5, this.hero.root.position.y * 0.3));
     }
     for (const s of this.stones) {
-      const mat = s.mesh.material as THREE.MeshToonMaterial;
+      const mat = s.mesh.material as THREE.MeshStandardMaterial;
       mat.opacity = Math.min(1, mat.opacity + dt * 1.5);
       mat.emissiveIntensity = 0.4 + Math.sin(elapsed * 3 + s.pos.x) * 0.3;
     }
@@ -2561,6 +2597,42 @@ export class Overworld {
   }
 
   private camTarget = new THREE.Vector3();
+  /** The trees, so one standing between the low camera and Ajita can turn see-through. */
+  private groves: THREE.Group[] = [];
+  private screened = new Set<THREE.Group>();
+  private seeThrough = new Map<THREE.Material, THREE.Material>();
+  private glassOf(m: THREE.Material): THREE.Material {
+    let g = this.seeThrough.get(m);
+    if (!g) {
+      g = m.clone();
+      g.transparent = true;
+      g.opacity = 0.22;
+      g.depthWrite = false;
+      this.seeThrough.set(m, g);
+      g.userData.solid = m;
+    }
+    return g;
+  }
+  /** Trees on the line from the camera to Ajita go see-through; the rest stay (or turn back) solid. */
+  private screenTrees(): void {
+    const hx = this.kit.body.pos.x,
+      hz = this.kit.body.pos.y,
+      reach = 9 * this.zoomNow;
+    for (const t of this.groves) {
+      const dz = t.position.z - hz,
+        block = dz > 0.4 && dz < reach && Math.abs(t.position.x - hx) < 1.8;
+      if (block === this.screened.has(t)) continue;
+      if (block) this.screened.add(t);
+      else this.screened.delete(t);
+      for (const c of t.children) {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) m.material = block ? this.glassOf(m.material as THREE.Material) : ((m.material as THREE.Material).userData.solid ?? m.material);
+      }
+    }
+  }
+  private camLook = new THREE.Vector3();
+  private camWant = new THREE.Vector3();
+  private camOff = new THREE.Vector3();
   private updateCamera(dt: number): void {
     const want0 = (this.kit.body.size === 'giant' ? 1.3 : this.kit.body.size === 'tiny' ? 0.75 : 1) * (this.kit.body.farsight ? (this.boons.has('dibbacakkhu') ? 3.8 : 2.6) : 1);
     this.zoomNow += (want0 - this.zoomNow) * Math.min(1, dt * 3);
@@ -2570,18 +2642,20 @@ export class Overworld {
       fog.near = 34 * zoom;
       fog.far = 90 * zoom;
     }
-    const look = new THREE.Vector3(this.kit.body.pos.x, 0.6, this.kit.body.pos.y - 1.2);
-    this.camTarget.lerp(look, Math.min(1, dt * 6));
-    const want = this.camTarget.clone().add(new THREE.Vector3(0, 11.5 * zoom, 9.2 * zoom));
-    this.camera.position.lerp(want, Math.min(1, dt * 5));
+    this.camLook.set(this.kit.body.pos.x, 1.6, this.kit.body.pos.y - 3);
+    this.camTarget.lerp(this.camLook, Math.min(1, dt * 6));
+    this.camWant.copy(this.camTarget).add(this.camOff.set(0, CAM_UP * zoom, CAM_BACK * zoom));
+    this.camera.position.lerp(this.camWant, Math.min(1, dt * 5));
     this.camera.lookAt(this.camTarget);
+    this.dome.position.copy(this.camera.position);
+    this.screenTrees();
     this.sun.position.set(this.kit.body.pos.x + 18, 30, this.kit.body.pos.y + 14);
     this.sun.target.position.set(this.kit.body.pos.x, 0, this.kit.body.pos.y);
   }
 
   private snapCamera(): void {
-    this.camTarget.set(this.kit.body.pos.x, 0.6, this.kit.body.pos.y - 1.2);
-    this.camera.position.copy(this.camTarget).add(new THREE.Vector3(0, 11.5 * this.zoomNow, 9.2 * this.zoomNow));
+    this.camTarget.set(this.kit.body.pos.x, 1.6, this.kit.body.pos.y - 3);
+    this.camera.position.copy(this.camTarget).add(this.camOff.set(0, CAM_UP * this.zoomNow, CAM_BACK * this.zoomNow));
     this.camera.lookAt(this.camTarget);
   }
 
@@ -2653,6 +2727,20 @@ export class Overworld {
     this.listeners = [];
     this.hud.classList.add('hidden');
     this.toastEl.classList.add('hidden');
+    this.gone = true;
+    for (const t of [...this.screened]) {
+      this.screened.delete(t); // back to the solid materials, so the root's sweep disposes those
+      for (const c of t.children) {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) m.material = (m.material as THREE.Material).userData.solid ?? m.material;
+      }
+    }
+    for (const g of this.seeThrough.values()) g.dispose();
+    if (this.heroRig) {
+      this.heroRig.group.removeFromParent(); // the shared model's skin: never disposed here
+      this.heroRig.dispose();
+      this.heroRig = null;
+    }
     this.kit.dispose();
     this.scene.remove(this.root);
     this.root.traverse((obj) => {

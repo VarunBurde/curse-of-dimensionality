@@ -549,7 +549,16 @@ const DYES = [
   [midnight, indigo, teal],
   [0x3b1420, 0x7a2430, 0xd0782a], // maroon and saffron
   [0x14301f, 0x2f6a3e, 0xe8dcc0], // forest and ivory
+  // Earth's villagers wear the same cut in their own village colours (never a co-op player's).
+  [0x4a2a16, 0xa8682e, 0xf0e2c0], // ochre and homespun
+  [0x1d2a4a, 0x3a5aa0, 0xe0c060], // indigo and turmeric
+  [0x4a1a3a, 0xa03a6a, 0xf2d0a0], // rose
+  [0x2a2622, 0xe8e2d0, 0xc0402a], // white with a red border
+  [0x2a3a1a, 0x7a8a3a, 0xe8c87a], // olive and wheat
+  [0x3a1a10, 0xc0502a, 0xf4e0b0], // terracotta
 ];
+/** The first village dye (looks VILLAGE … VILLAGE+5). */
+export const VILLAGE = 3;
 const dyed: THREE.BufferGeometry[] = [];
 
 /** The traveller's costume in player `look`'s dyes (shared per look). Call after dressTraveller. */

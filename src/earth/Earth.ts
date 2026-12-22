@@ -16,7 +16,9 @@ import { resetDimState, ruleFor, rule10D, type Dim, type MoveBody, type Rule, ty
 import { makeThing } from './things';
 import { loadHumanAssets } from '../entities/HumanCharacter';
 import { loadStudioEnvironment } from '../render/Environment';
+import { paintedSky } from '../render/ArenaWorld';
 import { RiggedPerson, type RigMotion } from './EarthHumans';
+import { PLAYER_COLORS } from '../net/CoopSession';
 import { talk, talkVerb } from './Talk';
 import { lensBody } from './dims/looks/high';
 import { LOOKS, type CameraMode, type Look } from './dims/looks/Look';
@@ -296,7 +298,7 @@ export class Earth {
     this.applyDim(3); // every visit starts in 3D, with no lens state left from the last one
     this.lookBlend = 1;
     this.fromLook = this.toLook = LOOKS[3];
-    this.root.add(this.hero.root, this.mark);
+    this.root.add(this.hero.root, this.mark, this.dome);
 
     this.prevBackground = this.scene.background as THREE.Color | THREE.Texture | null;
     this.prevFog = this.scene.fog;
@@ -645,7 +647,7 @@ export class Earth {
       .then((assets) => {
         if (this.disposed) return;
         this.art.attachRigs(assets);
-        const rig = (this.heroRig = new RiggedPerson(assets, { height: HERO_HEIGHT, tint: 0xf08a24, tintK: 0.3 }, 0));
+        const rig = (this.heroRig = new RiggedPerson(assets, { height: HERO_HEIGHT, dye: 0, sash: PLAYER_COLORS[0] }, 0));
         rig.group.traverse((o) => (o.userData.shared = true));
         this.root.add(rig.group);
         // the toon hero keeps only his shadow
@@ -1102,8 +1104,9 @@ export class Earth {
       case 'follow': {
         // Phowa lifts the view straight up over the village
         const l = this.liftNow;
-        off.set(0, (11.5 * zoom + l * 55) * CAM_K, 9.2 * zoom * (1 - l) * CAM_K + 0.1);
-        look.set(0, 0.6, -1.2);
+        // a three-quarter view over the shoulder (horizon and sky in frame), rising to straight down for phowa
+        off.set(0, (2.6 * zoom + l * 60) * CAM_K, 10 * zoom * (1 - l) * CAM_K + 0.1);
+        look.set(0, 1.6, -3 * (1 - l));
         break;
       }
       case 'side': off.set(0, 5.5, 30 * zoom * CAM_K); look.set(0, 5, 0); break; // looks along −z, so screen-right is +x (D); framed to fit the mango
@@ -1125,9 +1128,19 @@ export class Earth {
     if (!this.toLook.tint?.(t, this.skyB.copy(sky))) this.skyB.copy(sky);
     bg.copy(this.skyA).lerp(this.skyB, this.lookBlend);
     (this.scene.fog as THREE.Fog | null)?.color.copy(bg);
+    // the dome only where the camera can see a horizon; its foot is the fog colour, so the land melts into it
+    const u = this.dome.material.uniforms;
+    this.dome.visible = this.fromLook.camera === 'follow' && this.toLook.camera === 'follow';
+    (u.uHorizon.value as THREE.Color).copy(bg);
+    (u.uTop.value as THREE.Color).copy(bg).lerp(Earth.ZENITH, this.rule.dim === 3 ? 0.7 : 0.35);
+    u.uTime.value = t;
+    this.dome.position.copy(this.camera.position);
   }
   private elapsedNow = 0;
   private skyTmp = new THREE.Color();
+  /** The climbs' painted heavens over the village, retinted by tintSky and carried with the camera. */
+  private dome = paintedSky({ top: 0x2f62b0, horizon: SKY, sun: 0xfff1d0, ridge: 0x5a7086, stars: 0 }, 190);
+  private static readonly ZENITH = new THREE.Color(0x2a5cae);
 
   private snapCamera(): void {
     const b = this.kit.body;

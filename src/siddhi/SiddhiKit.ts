@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { InputState } from '../core/types';
 import { AbilityId, hopSeconds } from '../overworld/OverworldRules';
 import { BoonId, cooldown } from '../overworld/Villagers';
-import { addOutline, glowSprite, toon } from '../overworld/IslandArt';
+import { glowSprite, matte } from '../overworld/IslandArt';
 import type { AudioHooks, FoldStop, PowerKeys, SiddhiBody, SiddhiWorld } from './SiddhiWorld';
 
 /** The second self's look. Injected: the hero's model lives with the world's art, not in the kit. */
@@ -91,10 +91,9 @@ export class SiddhiKit {
     this.blinkFlash = glowSprite(0xc070ff, 3, 0);
     this.wardGlow = glowSprite(0xffe08a, 4.2, 0);
     this.rainbowGlow = glowSprite(0xffffff, 6, 0);
-    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), toon(0x4caf45));
+    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), matte(0x4caf45));
     leaves.scale.y = 0.8;
     leaves.position.y = 0.45;
-    addOutline(leaves, 0.035);
     this.bush.add(leaves);
     this.bush.visible = false;
     root.add(this.pulseRing, this.echoRing, this.blinkFlash, this.wardGlow, this.rainbowGlow, this.bush);

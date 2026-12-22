@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { addOutline, toon, ToonParams } from './IslandArt';
+import { matte, MatteParams } from './IslandArt';
 
-export function std(color: number, extra: ToonParams = {}): THREE.MeshToonMaterial {
-  return toon(color, extra);
+export function std(color: number, extra: MatteParams = {}): THREE.MeshStandardMaterial {
+  return matte(color, extra);
 }
 
 export function shadowed<T extends THREE.Object3D>(o: T): T {
@@ -48,7 +48,6 @@ export function buildHero(ghost = false): { root: THREE.Group; body: THREE.Group
     const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), eyeMat);
     e.scale.set(0.8, 1.25, 0.6);
     e.position.set(x, 1.1, 0.27);
-    e.userData.noOutline = true;
     return e;
   });
   const cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9a8a, transparent: true, opacity: 0.6 });
@@ -99,7 +98,6 @@ export function buildHero(ghost = false): { root: THREE.Group; body: THREE.Group
   body.add(robe, hem, sash, head, hair, bun, bunGem, ...eyes, ...cheeks, ...ears, mala, ...arms, ...feet);
   if (!ghost) {
     shadowed(root);
-    addOutline(root, 0.022);
     // a soft blob shadow keeps him readable mid-hop
     const blob = new THREE.Mesh(
       new THREE.CircleGeometry(0.5, 20),

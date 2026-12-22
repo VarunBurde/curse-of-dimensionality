@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HumanAssets, HumanGesture, HumanMotion } from '../entities/HumanCharacter';
 import type { Anim } from './SiddhiEvent';
+import { dressTraveller, dyedWardrobe } from '../entities/Traveller';
+import { WindSash } from '../entities/WindSash';
 
 /**
  * Earth's people as real rigged humans, animated like the 3D stage's: the walk cycle under every stroll,
@@ -41,9 +43,10 @@ export function motionFor(anim: Anim | null, speed: number): RigMotion {
 export interface RigLook {
   /** Standing height in metres. */
   height: number;
-  /** Clothes colour, mixed into the body by `tintK` (0 keeps Michelle's own colours). */
-  tint: number;
-  tintK: number;
+  /** The traveller's costume in this dye (see Traveller DYES): 0 is Ajita's own. */
+  dye: number;
+  /** Ajita's wind sash, in this colour. */
+  sash?: string;
   /** A hat, turban or cap built in metres about the top of the head; worn on the head bone. */
   hat?: THREE.Object3D;
 }
@@ -58,6 +61,7 @@ export class RiggedPerson {
   readonly materials: THREE.MeshStandardMaterial[] = [];
   private mixer: THREE.AnimationMixer;
   private actions: Record<RigMotion, THREE.AnimationAction>;
+  private sash?: WindSash;
   current: RigMotion = 'idle';
 
   constructor(assets: HumanAssets, look: RigLook, phase = 0) {
@@ -65,18 +69,22 @@ export class RiggedPerson {
     body.scale.setScalar(look.height / MICHELLE_HEIGHT);
     this.group.add(body);
     let head: THREE.Object3D | null = null;
-    const tint = new THREE.Color(look.tint);
+    const costume = dressTraveller(body);
+    if (costume) costume.geometry = dyedWardrobe(look.dye) ?? costume.geometry;
     body.traverse((o) => {
       if (o.name === 'mixamorigHead') head = o;
       const mesh = o as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
-      mesh.userData.noOutline = true; // an ink hull would not follow the skin
-      mesh.castShadow = false;
-      const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-      mat.color.lerp(tint, look.tintK);
+      mesh.castShadow = true;
+      const mat = (mesh.material as THREE.MeshStandardMaterial).clone(); // its own, so it can fade with its look
       mesh.material = mat;
       this.materials.push(mat);
     });
+    const neck = body.getObjectByName('mixamorigNeck');
+    if (look.sash && neck) {
+      this.sash = new WindSash(this.group, neck, look.height);
+      this.sash.setAccent(look.sash);
+    }
     if (look.hat && head) {
       // undo the bone's own scale, so the hat is built at Michelle's size and grows with the body
       this.group.updateMatrixWorld(true);
@@ -117,11 +125,13 @@ export class RiggedPerson {
     if (this.current === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 1.5);
     if (this.current === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 5, 0.7, 1.4);
     this.mixer.update(dt);
+    this.sash?.update(dt, speed);
   }
 
   dispose(): void {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
     for (const m of this.materials) m.dispose();
+    this.sash?.dispose();
   }
 }

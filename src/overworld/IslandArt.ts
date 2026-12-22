@@ -2,66 +2,44 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
- * The island's look: cel (toon) shading with ink outlines, stylised water with foam and wave
+ * The island's look: physically lit surfaces, stylised water with foam and wave
  * glints, wind-blown grass, swirling gate portals, and small living things (butterflies,
  * fireflies at dusk, drifting pollen, cloud shadows).
  */
 
-// ───────────── Toon materials and ink outlines ─────────────
+// ───────────── Materials ─────────────
 
-let ramp: THREE.DataTexture | null = null;
-/** Three hard light bands: shadow, mid, lit. */
-export function toonRamp(): THREE.DataTexture {
-  if (ramp) return ramp;
-  const tones = new Uint8Array([90, 90, 90, 255, 170, 170, 170, 255, 235, 235, 235, 255, 255, 255, 255, 255]);
-  ramp = new THREE.DataTexture(tones, 4, 1, THREE.RGBAFormat);
-  ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
-  ramp.generateMipmaps = false;
-  ramp.needsUpdate = true;
-  return ramp;
+export type MatteParams = THREE.MeshStandardMaterialParameters;
+
+/** The physically lit surface every free-roam area shares with the arenas and climbs (no cel bands, no ink). */
+export function matte(color: number | THREE.Color, extra: MatteParams = {}): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0, ...extra });
 }
 
-export type ToonParams = THREE.MeshToonMaterialParameters & { roughness?: number; metalness?: number; flatShading?: boolean };
-
-export function toon(color: number | THREE.Color, extra: ToonParams = {}): THREE.MeshToonMaterial {
-  const { roughness: _r, metalness: _m, flatShading: _f, ...rest } = extra;
-  return new THREE.MeshToonMaterial({ color, gradientMap: toonRamp(), ...rest });
-}
-
-const outlineMats = new Map<number, THREE.MeshBasicMaterial>();
-function outlineMaterial(thickness: number): THREE.MeshBasicMaterial {
-  const key = Math.round(thickness * 1000);
-  let m = outlineMats.get(key);
-  if (m) return m;
-  m = new THREE.MeshBasicMaterial({ color: 0x1d1530, side: THREE.BackSide });
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>\n transformed += normalize(normal) * ${thickness.toFixed(4)};`
-    );
-  };
-  m.customProgramCacheKey = () => `outline-${key}`;
-  outlineMats.set(key, m);
-  return m;
-}
-
-/** Inked edges: a slightly fattened back-face copy of every solid mesh. */
-export function addOutline(obj: THREE.Object3D, thickness = 0.035): void {
-  const meshes: THREE.Mesh[] = [];
-  obj.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || m.userData.noOutline || m.userData.isOutline) return;
-    const mat = m.material as THREE.Material;
-    if (mat.transparent) return;
-    meshes.push(m);
+let baked: THREE.MeshStandardMaterial | null = null;
+/**
+ * Many small still meshes as one draw: each part's geometry moved by its transform relative to `space`
+ * (or its own parent chain up to it) and painted with its material's colour as vertex colour.
+ */
+export function bake(parts: THREE.Mesh[], space: THREE.Object3D): THREE.Mesh {
+  space.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(space.matrixWorld).invert(),
+    m = new THREE.Matrix4(),
+    c = new THREE.Color();
+  const geos = parts.map((p) => {
+    const g = (p.geometry.index ? p.geometry.toNonIndexed() : p.geometry.clone()).applyMatrix4(m.multiplyMatrices(inv, p.matrixWorld));
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    c.copy((p.material as THREE.MeshStandardMaterial).color ?? c.set(0xffffff));
+    const n = g.getAttribute('position').count,
+      col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(col, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
   });
-  for (const m of meshes) {
-    const hull = new THREE.Mesh(m.geometry, outlineMaterial(thickness));
-    hull.userData.isOutline = true;
-    hull.castShadow = false;
-    hull.receiveShadow = false;
-    m.add(hull);
-  }
+  const mesh = new THREE.Mesh(mergeGeometries(geos)!, (baked ??= matte(0xffffff, { vertexColors: true })));
+  geos.forEach((g) => g.dispose());
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
 }
 
 // ───────────── Glow sprites ─────────────
@@ -88,11 +66,6 @@ export function glowSprite(color: number, size: number, opacity = 1): THREE.Spri
   );
   s.scale.set(size, size, 1);
   return s;
-}
-
-export function disposeArtCaches(): void {
-  for (const m of outlineMats.values()) m.dispose();
-  outlineMats.clear();
 }
 
 // ───────────── Noise ─────────────
@@ -146,12 +119,12 @@ export function buildTerrain(spec: TerrainSpec): THREE.Mesh {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
-  const grassA = new THREE.Color(0x6fcf4f);
-  const grassB = new THREE.Color(0x4fae3e);
-  const grassC = new THREE.Color(0x9ddc5e);
-  const dirt = new THREE.Color(0xe0c48a);
-  const dirtEdge = new THREE.Color(0xb99a5c);
-  const damp = new THREE.Color(0x3f8f3a);
+  const grassA = new THREE.Color(0x587f32);
+  const grassB = new THREE.Color(0x46702a);
+  const grassC = new THREE.Color(0x7d8f44);
+  const dirt = new THREE.Color(0xb89a6a);
+  const dirtEdge = new THREE.Color(0x8a7048);
+  const damp = new THREE.Color(0x355f2a);
   const sand = new THREE.Color(0xf1dca4);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
@@ -180,7 +153,7 @@ export function buildTerrain(spec: TerrainSpec): THREE.Mesh {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, toon(0xffffff, { vertexColors: true }));
+  const mesh = new THREE.Mesh(geo, matte(0xffffff, { vertexColors: true }));
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -209,27 +182,32 @@ export function buildGrass(count: number, place: () => [number, number] | null):
   const geo = mergeGeometries(blades)!;
   blades.forEach((b) => b.dispose());
   const uniforms = { uTime: { value: 0 } };
-  const mat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; varying float vBlade;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vBlade = clamp(position.y * 2.0, 0.0, 1.0);
         vec4 gpos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float sway = sin(uTime * 1.8 + gpos.x * 0.45 + gpos.z * 0.3) * 0.5 + sin(uTime * 3.1 + gpos.x * 1.3) * 0.2;
         transformed.x += sway * 0.14 * position.y * 2.0;
         transformed.z += sway * 0.06 * position.y * 2.0;`
       );
+    // dark at the root where blades crowd out the light, sunlit at the tip
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vBlade;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.38, 1.12, vBlade);');
   };
-  mat.customProgramCacheKey = () => 'island-grass';
+  mat.customProgramCacheKey = () => 'island-grass-2';
   const mesh = new THREE.InstancedMesh(geo, mat, count) as unknown as THREE.InstancedMesh & Windy;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const s = new THREE.Vector3();
   const color = new THREE.Color();
-  const greens = [0x5cc046, 0x79d651, 0x4aa83c, 0x9be06a];
+  const greens = [0x5b8a34, 0x6f9a3c, 0x4a7a2e, 0x8f9c4a]; // meadow greens, a few dry tips
   let n = 0;
   for (let tries = 0; tries < count * 3 && n < count; tries++) {
     const p = place();
@@ -514,7 +492,6 @@ export function buildCloudShadows(count: number, radius: number): THREE.Group & 
     m.scale.set(s, s * 0.7, 1);
     m.position.y = 0.06;
     m.renderOrder = 1;
-    m.userData.noOutline = true;
     items.push({ m, x: (Math.random() - 0.5) * radius * 2, z: (Math.random() - 0.5) * radius * 2, s: 0.6 + Math.random() * 0.6 });
     group.add(m);
   }

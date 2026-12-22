@@ -686,7 +686,7 @@ describe('Earth controller', () => {
       const snap = () => {
         const o: unknown[] = [(a.waters[1].uniforms.uDeep.value as THREE.Color).getHex()];
         statics.traverse((x) => { const m = x as THREE.Mesh; o.push([x.visible, m.material && !Array.isArray(m.material) ? [m.material.opacity, m.material.transparent] : 0]); });
-        for (const r of a.recs.values()) o.push([r.g.visible, r.body.visible, r.op, r.mats.map((m) => [m.opacity, m.transparent, (m as THREE.MeshToonMaterial).emissive?.getHex()])]);
+        for (const r of a.recs.values()) o.push([r.g.visible, r.body.visible, r.op, r.mats.map((m) => [m.opacity, m.transparent, (m as THREE.MeshStandardMaterial).emissive?.getHex()])]);
         return o;
       };
       const before = snap();
@@ -804,20 +804,6 @@ describe('Earth controller', () => {
       expect(reaches.every((r) => r === 7)).toBe(true);
     });
 
-    it('4D: a faded thing loses its ink outline; back in 3D it has it again', () => {
-      const { earth } = make();
-      earth.enter();
-      earth.setDim(4);
-      pose(earth, 2);
-      const recs = (art(earth) as unknown as { recs: Map<EarthThing, { hulls: THREE.Object3D[]; op: number }> }).recs;
-      const [, r] = [...recs].find(([t, x]) => rule4D.wOf(t) !== 0 && x.hulls.length > 0)!;
-      expect(r.op).toBeLessThan(0.5);
-      expect(r.hulls.every((h) => !h.visible)).toBe(true);
-      earth.setDim(3);
-      pose(earth, 2);
-      expect(r.hulls.every((h) => h.visible)).toBe(true);
-    });
-
     it.each([9, 11] as const)('3D to %iD and back restores the river, lamps and every thing', (dim) => {
       const { earth } = make();
       earth.enter();
@@ -828,7 +814,7 @@ describe('Earth controller', () => {
         statics: (() => { const o: unknown[] = []; statics.traverse((x) => { const m = x as THREE.Mesh; o.push([x.visible, m.material && !Array.isArray(m.material) ? [m.material.opacity, m.material.transparent] : 0]); }); return o; })(),
         extras: [...a.recs.values()].map((r) => [0, r.ghosts?.map((g) => g.g.visible), r.trail?.map((x) => x.visible)]),
         river: [(a.waters[1].uniforms.uDeep.value as THREE.Color).getHex(), (a.waters[1].uniforms.uShallow.value as THREE.Color).getHex()],
-        things: [...a.recs.values()].map((r) => [r.g.visible, r.body.visible, r.op, r.mats.map((m) => [m.opacity, m.transparent, (m as THREE.MeshToonMaterial).color?.getHex(), (m as THREE.MeshToonMaterial).emissive?.getHex()])]),
+        things: [...a.recs.values()].map((r) => [r.g.visible, r.body.visible, r.op, r.mats.map((m) => [m.opacity, m.transparent, (m as THREE.MeshStandardMaterial).color?.getHex(), (m as THREE.MeshStandardMaterial).emissive?.getHex()])]),
       });
       const before = snap();
       earth.setDim(dim);
