@@ -1,11 +1,11 @@
-import { AHEAD, BEAT, course, DROP, type Course, type Mirror, type Piece } from './Course';
+import { AHEAD, BEAT, course, DROP, LANE, type Course, type Mirror, type Piece } from './Course';
 
 /**
  * Story mode's rules: running, walls, ledges, roots, and a wheel of time that turns back.
  * Every player moves their own traveller; the host keeps the drum, the gates and the tīrthas.
  */
 export interface Orders {
-  /** Which way to go, in the world (length ≤ 1). */
+  /** Which way to go, in the world (length ≤ 1). Only the part along the rail counts. */
   x: number;
   z: number;
   /** Pressed this frame. */
@@ -28,6 +28,8 @@ export interface Runner {
   vy: number;
   vz: number;
   face: number;
+  /** Which stretch of the rail the feet are on. */
+  leg: number;
   mode: Mode;
   /** Seconds in this mode. */
   t: number;
@@ -84,12 +86,15 @@ const MEND = 3.5;
 export type Happening =
   | 'jump' | 'land' | 'wall' | 'kick' | 'ledge' | 'vine' | 'fall' | 'axe' | 'thorns'
   | 'drop' | 'tirtha' | 'plate' | 'gate' | 'power' | 'deny' | 'rewind' | 'return' | 'crumble' | 'end'
-  | 'surge' | 'tide';
+  | 'surge' | 'tide' | 'spark' | 'full';
 
 /** The last stretch is a chase: Saṃśaya's tide follows the way at this share of a perfect pace,
  * after this many seconds' start. */
 const TIDE_PACE = 0.6,
   TIDE_GRACE = 4;
+
+/** This many sparks make a drop of amṛta. */
+export const SPARKS_A_DROP = 40;
 
 interface Moment {
   r: Runner;
@@ -102,7 +107,7 @@ interface Stone {
 }
 
 const born = (x: number, y: number, z: number, face: number): Runner => ({
-  x, y, z, vx: 0, vy: 0, vz: 0, face, mode: 'free', t: 0, grounded: true, coyote: 0, buffer: 0, nx: 0, nz: 0, on: -1, last: -1, fling: 0, busy: 0,
+  x, y, z, vx: 0, vy: 0, vz: 0, face, leg: 0, mode: 'free', t: 0, grounded: true, coyote: 0, buffer: 0, nx: 0, nz: 0, on: -1, last: -1, fling: 0, busy: 0,
   tx: 0, ty: 0, tz: 0, layer: 0, ring: 0, wing: true, still: 0, light: false, small: false, stones: 3, cool: 0,
 });
 
@@ -127,6 +132,9 @@ export class Climb {
   /** The next step of the way, for the camera and for hints. */
   step = 0;
   falls = 0;
+  /** Sparks of light gathered along the way, one flag each, and how many in all. */
+  readonly got: Uint8Array;
+  sparks = 0;
   /** How far along the way Saṃśaya's tide has come (a route step), or -1 when it is not rising. */
   tide = -1;
   turns = 0;
@@ -146,6 +154,7 @@ export class Climb {
     this.course = course(dim);
     this.lit = this.course.gates.flatMap((g) => g.plates.map(() => 0));
     this.crumble = new Float32Array(this.course.pieces.length);
+    this.got = new Uint8Array(this.course.sparks.length);
     const [fx, fz] = AHEAD[0];
     this.me = born(0, 0, 0, angleOf(fx, fz));
   }
@@ -212,6 +221,75 @@ export class Climb {
     return this.inside(r.x + dx * reach, r.y + 0.5 * k, r.z + dz * reach, this.half, 0.7 * k);
   }
 
+  // ── the rail ───────────────────────────────────────────────────────────
+  /** The stretch of rail nearest a place. */
+  legAt(x: number, z: number): number {
+    let best = 0,
+      near = Infinity;
+    this.course.legs.forEach((l, i) => {
+      const [fx, fz] = AHEAD[l.dir],
+        f = (x - l.x) * fx + (z - l.z) * fz,
+        off = Math.abs((x - l.x) * fz) + Math.abs((z - l.z) * fx),
+        d = off + Math.max(0, -f, f - l.len);
+      if (d < near) (near = d), (best = i);
+    });
+    return best;
+  }
+  /** Which way "on" is: → on the keys, right in the picture. */
+  get ahead(): readonly [number, number] {
+    return AHEAD[this.course.legs[this.me.leg].dir];
+  }
+  /** Between two facing walls every push carries on the way the last kick sent you. */
+  private facing(): boolean {
+    const r = this.me;
+    if (r.mode !== 'free' || r.grounded || r.last < 0) return false;
+    const [fx, fz] = this.ahead;
+    if (Math.abs(r.nx * fx + r.nz * fz) < 0.5) return false;
+    for (let d = 0.4; d < 3.4; d += 0.5) {
+      const i = this.face(r.nx, r.nz, d);
+      if (i >= 0) return i !== r.last && !this.piece(i).slick;
+    }
+    return false;
+  }
+  /** Orders cut down to the one line there is to walk. */
+  private onRail(o: Orders): Orders {
+    const [fx, fz] = this.ahead,
+      f = o.x * fx + o.z * fz;
+    if (Math.abs(f) > 0.1 && this.facing()) return { ...o, x: this.me.nx, z: this.me.nz };
+    return { ...o, x: fx * f, z: fz * f };
+  }
+  /** Feet back on the line: speed across it is lost, and at a corner speed along it turns with it. */
+  private rail(): void {
+    const r = this.me,
+      legs = this.course.legs;
+    let l = legs[r.leg],
+      [fx, fz] = AHEAD[l.dir],
+      f = (r.x - l.x) * fx + (r.z - l.z) * fz;
+    const v = r.vx * fx + r.vz * fz,
+      look = Math.sin(r.face) * fx + Math.cos(r.face) * fz;
+    let side = (r.z - l.z) * fx - (r.x - l.x) * fz;
+    const past = f > l.len ? 1 : f < 0 && r.leg ? -1 : 0;
+    if (past) {
+      f = past > 0 ? f - l.len : f + legs[r.leg - 1].len;
+      r.leg += past;
+      l = legs[r.leg];
+      [fx, fz] = AHEAD[l.dir];
+      side = 0;
+      if (r.mode === 'free') r.face = angleOf(fx * Math.sign(look || 1), fz * Math.sign(look || 1));
+    }
+    let lane = 0;
+    for (const m of this.course.mirrors) {
+      if (m.leg !== r.leg || f <= m.from || f >= m.to) continue;
+      const out = Math.min(1, (f - m.from) / 1.4, (m.to - f) / 1.4);
+      const s = out < 1 ? (f - m.from < m.to - f ? m.first : m.last) : Math.sign(side) || m.first;
+      lane = LANE * s * out;
+    }
+    r.x = l.x + fx * f - fz * lane;
+    r.z = l.z + fz * f + fx * lane;
+    r.vx = fx * v;
+    r.vz = fz * v;
+  }
+
   // ── time ───────────────────────────────────────────────────────────────
   private remember(dt: number): void {
     this.since += dt;
@@ -247,6 +325,7 @@ export class Climb {
     const s = this.tirtha < 0 ? null : this.course.tirthas[this.tirtha];
     const [fx, fz] = AHEAD[s?.dir ?? 0];
     this.me = born(s ? s.x - fx * 0.9 : 0, s?.y ?? 0, s ? s.z - fz * 0.9 : 0, angleOf(fx, fz));
+    this.me.leg = this.legAt(this.me.x, this.me.z);
     this.crumble.fill(0);
     this.stones.length = 0;
     this.past.length = 0;
@@ -355,14 +434,16 @@ export class Climb {
     r.ring = Math.max(0, r.ring - h);
     r.still = Math.max(0, r.still - h);
     r.buffer = o.jump ? 0.14 : Math.max(0, r.buffer - h);
+    o = this.onRail(o);
     if (o.power) this.power(o);
     if (r.mode === 'free') this.free(h, o);
     else if (r.mode === 'wall') this.wall(h, o);
     else if (r.mode === 'climb') this.climb(h, o);
-    else if (r.mode === 'ledge') this.ledge(h, o);
+    else if (r.mode === 'ledge') this.ledge(o);
     else if (r.mode === 'pull') this.pull(h);
     else if (r.mode === 'vine') this.vine(o);
     else if (r.mode === 'silk') this.silk(h);
+    this.rail();
     this.dangers();
   }
 
@@ -546,7 +627,7 @@ export class Climb {
     this.to('pull');
   }
 
-  private ledge(h: number, o: Orders): void {
+  private ledge(o: Orders): void {
     const r = this.me,
       p = this.piece(r.on),
       into = -(o.x * r.nx + o.z * r.nz);
@@ -560,18 +641,7 @@ export class Climb {
       r.busy = 0.25;
       return this.leap(r.nx * 6, r.nz * 6, LEAP, 'kick');
     }
-    const s = this.sway(p),
-      ex = p.x + (p.sway ? p.sway.x * s : 0),
-      ez = p.z + (p.sway ? p.sway.z * s : 0);
     if ((r.buffer || (into > 0.5 && r.t > 0.18)) && r.t > 0.08) return this.over(p.y + p.b);
-    // Hand over hand along the edge.
-    const move = 2.3 * h;
-    const x = r.x + (r.nx ? 0 : o.x * move),
-      z = r.z + (r.nz ? 0 : o.z * move);
-    if (Math.abs(x - ex) < p.a + HALF && Math.abs(z - ez) < p.c + HALF && this.inside(x, r.y, z) < 0) {
-      r.x = x;
-      r.z = z;
-    }
   }
   private pull(h: number): void {
     const r = this.me,
@@ -764,6 +834,8 @@ export class Climb {
       if (Math.abs(h.x - r.x) > 4 || Math.abs(h.z - r.z) > 4 || Math.abs(h.y - r.y) > 4) continue;
       const s = this.hazard(i);
       if (h.kind === 'axe') {
+        // A blade that time holds cannot cut: there is no way round it on a line.
+        if (r.still || this.held) continue;
         const x = h.x + Math.sign(h.a) * h.a * s,
           z = h.z + Math.sign(h.c) * h.c * s;
         if (Math.hypot(x - r.x, z - r.z) < 0.62 + this.half * 0.5 && r.y < h.y + 0.6 && r.y + this.height > h.y - 0.7) return this.fall('axe');
@@ -804,6 +876,14 @@ export class Climb {
       this.taken |= 1 << i;
       this.amrta = Math.min(this.amrtaMax, this.amrta + 1);
       this.events.push('drop');
+    });
+    c.sparks.forEach((s, i) => {
+      if (this.got[i] || Math.abs(s.x - r.x) > 1.1 || Math.abs(s.z - r.z) > 1.1 || Math.abs(s.y - r.y - 0.9) > 1.4) return;
+      this.got[i] = 1;
+      this.events.push('spark');
+      if (++this.sparks % SPARKS_A_DROP || this.amrta >= this.amrtaMax) return;
+      this.amrta++;
+      this.events.push('full');
     });
     this.shared();
     // Follow the way.
@@ -871,4 +951,4 @@ export function climbRank(seconds: number, par: number, falls: number): number {
 }
 
 /** Seconds a perfect traveller takes for each climb (kept true by the tests). */
-export const PARS = [79, 86, 103, 126, 95, 107, 111, 93, 97, 111, 109, 138];
+export const PARS = [74, 82, 98, 118, 89, 95, 106, 85, 92, 107, 104, 133];

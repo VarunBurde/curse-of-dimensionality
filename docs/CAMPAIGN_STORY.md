@@ -125,6 +125,17 @@ that starts in the middle of the action, before the title. Examples:
 Under the cosmology, the story is about a sibling who promised to be home in time and isn't.
 Every hook comes back to the promise: the bell, the mango tree, her age on the screen.
 
+## One playthrough: levels and saves
+
+- **47 levels**, numbered across the 12 chapters. Each chapter runs chamber, bell road, climb, then
+  guardian (0D has no guardian). The list is `LEVELS` in `src/core/Campaign.ts`.
+- **The thread:** `src/core/Thread.ts` has one line per level saying why Ajita goes on into it. It
+  picks up the last level's cliffhanger, opens the level's card, and is the recap on Continue.
+- **Checkpoints** (`src/core/ProgressStore.ts`): Continue returns to the chamber's puzzle, the road's
+  stage, the climb's last tīrtha or the guardian's room. Replaying an old level never moves it back.
+- **Three save slots** (`src/core/SaveSlots.ts`). A new key that belongs to one campaign must be
+  added to `CAMPAIGN_KEYS`, or it will be shared between slots.
+
 ## Where it goes in the code
 
 - Chapter hooks and previews: `src/core/Chapters.ts`.
@@ -132,3 +143,18 @@ Every hook comes back to the promise: the bell, the mango tree, her age on the s
 - Tārā's clues: one line in each letter in `src/core/Keepsakes.ts`.
 - Origin stories: `src/core/expedition/Saga.ts`, in the companion's act-one lines and the guardian scenes.
 - Sources: every new quote is cited in the text and listed in `docs/STORY.md`.
+
+## Played in 2.5D
+
+The world is modelled in depth; the play is flat.
+
+- **Climbs** run on a rail (`Course.legs`, `Climb.rail`). → is on along the way, ← is back, Space leaps. Speed
+  across the rail is always zero, and at a corner the rail, and the picture with it, turns. Everything on a climb
+  must work on that line: walls to run on stand just behind it (`LANE_WALL`), ferries row along it, a court's
+  plates sit on blocks you climb over. The one exception is 6D, whose power swaps two lanes (`LANE`).
+- **Sparks** (`Course.sparks`) mark the line a good climb takes. Forty make a drop of amṛta.
+- **Behind and in front of the rail** nothing can be touched, so it is all scenery (`ClimbScenery`), and each world
+  has its own sky (`MOODS` in `ArenaWorld`), trees, rock and buildings.
+- **Chambers, roads, arenas and duels** are played on a floor seen from a fixed, raised angle. Keys move you up,
+  down, left and right in the picture; dragging only glances aside. Walls and trees in front of you are cut away
+  (`HumanStage.cutaway`). In 3D, C still gives you your own eyes, and the golden feet need them.

@@ -55,7 +55,7 @@ export class TaraMeeting {
     this.root.className = 'overlay hidden';
     this.root.innerHTML = `
       <div class="tara-card">
-        <canvas class="tara-canvas" width="640" height="360"></canvas>
+        <canvas class="tara-canvas" width="1280" height="720"></canvas>
         <div class="tara-who"></div>
         <p class="tara-line"></p>
         <div class="tara-dots">${TARA_RHYTHM.map(() => '<span></span>').join('')}</div>

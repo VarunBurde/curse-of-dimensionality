@@ -9,6 +9,7 @@ import { PROLOGUE, SAGAS } from '../core/expedition/Saga';
 import { TALES } from '../core/story/Tale';
 import { Archipelago } from './Archipelago';
 import { INTRO, PLAY, CLEAR, RETRY, StyleMeter, el } from './RoadHUD';
+import { storyInto } from '../core/Campaign';
 import { SwordFeel } from './SwordFeel';
 
 interface Hooks {
@@ -16,6 +17,8 @@ interface Hooks {
   onMenu: () => void;
   /** Campaign: the expedition was the last part of this world. */
   onFinish: () => void;
+  /** Part of the journey: the guardian has fallen (saved before the card is closed). */
+  onVictory: () => void;
   slot: () => number;
   here: (slot: number) => boolean;
   /** Road siddhis the player has earned, and the one chosen. */
@@ -267,7 +270,7 @@ export class ExpeditionRun {
     else if (plan.kind === 'guardian') lines = saga.guardian;
     else if (plan.kind === 'champion') lines = [act.taunt, `Nārada: ${act.champion} guards the echo of this act. Defeat it.`];
     else lines = [...(opensAct ? act.scene : []), ...this.roomLines()];
-    if (first) lines = [...(this.read().done.length ? [] : PROLOGUE), `Nārada: Your companion here is ${saga.companion}.`, ...lines];
+    if (first) lines = [...(this.campaign ? [storyInto(this.dim, 'expedition')] : []), ...(this.read().done.length ? [] : PROLOGUE), `Nārada: Your companion here is ${saga.companion}.`, ...lines];
     this.scene(lines);
     if (this.dim === 11 && plan.kind === 'guardian' && page === INTRO) this.reckoning(lines.length);
     const laws = el('exp-laws');
@@ -290,6 +293,7 @@ export class ExpeditionRun {
     el('exp-skip').classList.toggle('hidden', !!this.slot || page === CLEAR);
     if (page === CLEAR) {
       this.remember();
+      if (this.campaign && !this.slot) this.hooks.onVictory();
       this.audio.playLockChime(this.dim);
     }
     if (page === RETRY) this.audio.playErrorThud();

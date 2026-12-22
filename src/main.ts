@@ -55,9 +55,11 @@ import { lockIntro } from './core/LockStory';
 import { Overworld } from './overworld/Overworld';
 import { Earth } from './earth/Earth';
 import { isEarthUnlocked, unlockEarth } from './earth/EarthUnlock';
-import { objectives, partsOf, type Part } from './core/Campaign';
+import { levelOf, nextPart, objectives, partsOf, storyInto, type Level, type Part } from './core/Campaign';
 import { Objectives } from './ui/Objectives';
 import { Sadhana, punyaEarned } from './core/Sadhana';
+import { CampaignPanel } from './ui/CampaignPanel';
+import { SaveSlots } from './core/SaveSlots';
 import { SadhanaPanel } from './ui/SadhanaPanel';
 import type { SiddhiId } from './earth/SiddhiEvent';
 import { ABILITIES, GATE_COUNT, GATE_STAGES, abilitiesFor, abilitiesGrantedBy, endsGate, gateOfStage } from './overworld/OverworldRules';
@@ -114,6 +116,8 @@ const COLOSSAL_DAY_PLACEMENT: [number, number, number, number] = [0.12, 0.7, 88,
 /** A being's world: a dimmer presence off to the right, so the puzzle in front reads clearly. */
 const COLOSSAL_BEING_PLACEMENT: [number, number, number, number] = [0.6, 0.42, 150, 0.72];
 /** From 4D up the sky also shows Earth (home): smaller and faster each stage. */
+/** Set across the reload that follows a change of save slot. */
+const AUTOPLAY = 'ajita.autoplay';
 const FIRST_EARTH_STAGE = 4;
 /** Human-form worlds dark enough to see Earth in (the others are daylight on Earth itself). */
 const EARTH_IN_HUMAN_WORLDS = new Set([8, 10, 11]);
@@ -313,6 +317,22 @@ class CurseOfDimensionalityApp {
   private hints = new LearnedHints();
   private mission = new Objectives();
   private sadhana = new Sadhana(getBrowserStorage());
+  private slots = new SaveSlots(getBrowserStorage());
+  private campaignPanel = new CampaignPanel(this.slots, {
+    onContinue: () => {
+      this.campaignPanel.close();
+      this.continueJourney();
+    },
+    onSlot: (slot, fresh) => this.useSlot(slot, fresh),
+    onLevel: (level) => {
+      this.campaignPanel.close();
+      this.replayLevel(level);
+    },
+  });
+  /** A saved chamber is being brought to its puzzle: no fanfares, and nothing to save. */
+  private restoring = false;
+  /** Seconds played and not yet added to the save. */
+  private played = 0;
   private sadhanaPanel = new SadhanaPanel(this.sadhana, () => this.punya(), () => this.audio.playLockChime(3));
   private portraits = new Incarnations();
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -458,7 +478,7 @@ class CurseOfDimensionalityApp {
       onAtlas: () => this.hud.openChapterModal(),
       onFinish: () => {
         this.roads.journal.forgetLatest();
-        this.afterRoad();
+        this.afterPart('road');
       },
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
@@ -478,11 +498,8 @@ class CurseOfDimensionalityApp {
         enterRoad();
       },
       onMenu: () => this.setMenu(true),
-      onFinish: () => {
-        const stage = this.director.getCurrentStageIndex();
-        this.completeStage();
-        if (this.coop?.isHost) this.coop.broadcastStage({ type: 'advance', stage, form: this.formToMount(stage + 1) });
-      },
+      onFinish: () => this.afterPart('expedition'),
+      onVictory: () => this.savePartDone('expedition'),
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
         p.stage === this.director.getCurrentStageIndex()) ?? false,
@@ -499,7 +516,8 @@ class CurseOfDimensionalityApp {
       },
       onMenu: () => this.setMenu(true),
       onWorld: (dim) => this.playStory(dim),
-      onChain: () => this.afterRoad(),
+      onChain: () => this.afterPart('climb'),
+      onSummit: () => this.savePartDone('climb'),
       amrta: () => (this.coop ? undefined : this.sadhana.edge.amrta),
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
@@ -509,7 +527,8 @@ class CurseOfDimensionalityApp {
       journal: this.roads.journal,
       onRoad: (dim, leg) => this.playRoad(dim, leg),
       onBeginRun: () => {
-        // BEGIN THE JOURNEY (not CONTINUE): the story starts again
+        // BEGIN THE JOURNEY (not CONTINUE): the story starts again, in a save slot of its own
+        if (!this.coop && this.progress.begun()) return this.campaignPanel.open();
         if (!this.coop || this.coop.isHost) this.narration.clearLog();
         this.beginJourney();
       },
@@ -538,7 +557,7 @@ class CurseOfDimensionalityApp {
     const furthest = this.progress.getFurthestStage();
     this.refreshEarthButtons();
     document.getElementById('btn-earth-home')?.addEventListener('click', () => this.closeEarth());
-    this.hud.setContinueTarget(stageMeta(furthest, formAvailable(furthest) ? preferredForm(furthest) : defaultForm(furthest)));
+    this.refreshContinue();
 
     this.front.reset();
     this.wireMenus();
@@ -565,6 +584,11 @@ class CurseOfDimensionalityApp {
     window.addEventListener('resize', this.onResize);
     this.exposeDebugAPI();
     requestAnimationFrame(this.loop);
+    // A save slot was just chosen: go straight into it
+    if (sessionStorage.getItem(AUTOPLAY)) {
+      sessionStorage.removeItem(AUTOPLAY);
+      this.continueJourney();
+    }
   }
 
   /** The always-visible music button: the same switch as Settings → Music (sound effects stay on). */
@@ -601,7 +625,9 @@ class CurseOfDimensionalityApp {
       getScene: () => this.scene,
       jumpToStage: (idx: number) => this.jumpToStage(idx),
       /** Testing: carry on as if this world's bell road were just finished. */
-      afterRoad: () => this.afterRoad(),
+      afterRoad: () => this.afterPart('road'),
+      afterClimb: () => this.afterPart('climb'),
+      checkpoint: () => this.progress.checkpoint(),
       triggerHint: () => this.fireGhostHint(),
       startNewRun: () => this.startNewRun(0),
       /** Testing: what this player's game thinks the co-op team looks like. */
@@ -864,7 +890,7 @@ class CurseOfDimensionalityApp {
     }
   }
 
-  private startNewRun(startIdx = 0, fromNetwork = false, form?: StageForm): void {
+  private startNewRun(startIdx = 0, fromNetwork = false, form?: StageForm, lock = 0): void {
     if (this.guestMustWait(fromNetwork)) return;
     if (this.coop?.isHost && !fromNetwork) this.coop.broadcastStage({ type: 'start', stage: startIdx, form: this.formToMount(startIdx) });
     this.closeOverworld();
@@ -876,13 +902,14 @@ class CurseOfDimensionalityApp {
     this.powers.reset();
     // A journey from 0D is a new story: the book's "story so far" starts empty (everyone in a room),
     // and Tārā hasn't met you yet
-    if (startIdx === 0) {
+    if (startIdx === 0 && !lock) {
       this.narration.clearLog();
       resetTara();
     }
     this.hud.showGameplayHUD();
     this.mountStage(startIdx, form);
-    this.showCreatureCard(startIdx);
+    if (lock) this.restoreLock(startIdx, lock);
+    else this.showCreatureCard(startIdx);
     this.worldChanged(0.85);
   }
 
@@ -935,9 +962,9 @@ class CurseOfDimensionalityApp {
   }
 
   /** An n-dimensional expedition from the menu: the furthest world reached (←/→ on its card picks another). */
-  private playExpedition(): void {
+  private playExpedition(world?: number): void {
     if (this.guestMustWait(false)) return;
-    const dim = Math.max(1, Math.min(11, this.progress.getFurthestStage()));
+    const dim = world ?? Math.max(1, Math.min(11, this.progress.getFurthestStage()));
     this.journeyMode = false;
     this.jumpToStage(dim);
     this.roads.close();
@@ -958,39 +985,56 @@ class CurseOfDimensionalityApp {
   }
 
   /** The mission card as a part of a world's chapter begins (`at`), or once it is complete (null). */
-  private chapterAt(stage: number, at: Part | null): void {
+  private chapterAt(stage: number, at: Part | null, resumed = false): void {
     const order = partsOf(stage),
       reached = at ? order.indexOf(at) : order.length;
     this.mission.show(stage, objectives(stage, (p) =>
-      order.indexOf(p) < reached ||
+      order.indexOf(p) < reached || (p !== at && (
       (p === 'road' && [0, 1, 2].every((l) => this.roads.journal.done(stage, l))) ||
       (p === 'climb' && this.story.cleared(stage)) ||
-      (p === 'expedition' && this.expedition.done(stage))), 6,
-      at || this.coop ? '' : `✦ ${this.punya() - this.sadhana.spent()} puṇya to spend on sādhana`);
+      (p === 'expedition' && this.expedition.done(stage))))), resumed ? 12 : 6,
+      resumed && at ? storyInto(stage, at).replace(/^Nārada: /, '') : at || this.coop ? '' : `✦ ${this.punya() - this.sadhana.spent()} puṇya to spend on sādhana`);
   }
 
-  /** A world's journey after its bell road, the first time through: its story climb, then (1D up)
-   * its expedition and guardian, then the next world. */
-  private afterRoad(): void {
+  /** Whether a part of a world's chapter has ever been finished. */
+  private partDone(stage: number, part: Part): boolean {
+    return part === 'climb' ? this.story.cleared(stage) : part === 'expedition' && this.expedition.done(stage);
+  }
+
+  /** The journey after one part of a chapter: the next part, or the next world. A world you are only
+   * replaying skips the climb and guardian you have already beaten. */
+  private afterPart(part: Part): void {
     const stage = this.director.getCurrentStageIndex();
-    if (!this.story.cleared(stage)) {
-      this.chapterAt(stage, 'climb');
-      this.roads.close();
-      this.story.chained = true; // before open: its card is drawn as a chapter part
-      this.story.open(stage);
-      this.sendWorldChanges(performance.now());
-      return;
-    }
-    this.story.close();
-    if (stage >= 1 && !this.expedition.done(stage)) {
-      this.chapterAt(stage, 'expedition');
-      this.roads.close();
-      this.expedition.open(stage, true);
-      this.sendWorldChanges(performance.now());
-      return;
-    }
+    let next = nextPart(stage, part);
+    while (next && stage < this.progress.getFurthestStage() && this.partDone(stage, next)) next = nextPart(stage, next);
+    if (next) return this.openPart(stage, next);
     this.completeStage();
     if (this.coop?.isHost) this.coop.broadcastStage({ type: 'advance', stage, form: this.formToMount(stage + 1) });
+  }
+
+  /** Begin (or carry on) one part of the chapter, after its chamber. */
+  private openPart(stage: number, part: Part, resumed = false): void {
+    const leg = [0, 1, 2].find((i) => !this.roads.journal.done(stage, i)) ?? 0;
+    this.progress.recordPart(stage, part);
+    this.chapterAt(stage, part, resumed && (part !== 'road' || leg > 0)); // (a road's first card tells the story so far)
+    if (!resumed) this.narration.remember(storyInto(stage, part));
+    if (part !== 'road') this.roads.close();
+    if (part !== 'climb') this.story.close();
+    if (part === 'road') this.roads.open(stage, leg, true);
+    else if (part === 'climb') {
+      const [dim, tirtha] = this.story.saved().at;
+      this.story.chained = true; // before open: its card is drawn as a chapter part
+      this.story.open(stage, resumed && dim === stage ? tirtha : -1);
+    } else this.expedition.open(stage, true);
+    this.sendWorldChanges(performance.now());
+  }
+
+  /** The summit or the guardian is done: saved now, in case the game is closed on its last card. */
+  private savePartDone(part: Part): void {
+    const stage = this.director.getCurrentStageIndex(),
+      next = nextPart(stage, part);
+    if (next) this.progress.recordPart(stage, next);
+    else if (stage === this.progress.getFurthestStage() && stage + 1 < STAGE_CATALOG.length) this.progress.recordReached(stage + 1);
   }
 
   /** Story mode: the climb of one world, or where you left off. */
@@ -1003,14 +1047,73 @@ class CurseOfDimensionalityApp {
     this.sendWorldChanges(performance.now());
   }
 
+  /** Pick the campaign up exactly where it was left: the puzzle, the tīrtha, the room. */
   private continueJourney(): void {
-    const resume = this.roads.journal.latest;
-    if (resume) {
-      this.playRoad(resume.dim, resume.leg, resume.campaign, resume.finished);
-      return;
-    }
+    if (this.guestMustWait(false)) return;
+    const at = this.progress.checkpoint(),
+      road = this.roads.journal.latest;
     this.journeyMode = false;
-    this.startNewRun(this.progress.getFurthestStage());
+    // (Saves from before levels were recorded know only that a road was under way)
+    if (road?.campaign && road.dim === at.stage && ((at.part === 'chamber' && !at.lock) || at.part === 'road')) {
+      this.progress.recordPart(at.stage, 'road');
+      this.playRoad(road.dim, road.leg, true, road.finished);
+      this.chapterAt(at.stage, 'road', road.leg > 0); // (the first leg's own card tells the story so far)
+    } else if (at.part === 'chamber') {
+      this.startNewRun(at.stage, false, at.lock ? at.form : undefined, at.lock);
+    } else {
+      this.jumpToStage(at.stage);
+      this.openPart(at.stage, at.part, true);
+    }
+  }
+
+  /** Bring a chamber to puzzle `lock`, the way a friend who joins late is brought to it, without the fanfares. */
+  private restoreLock(stage: number, lock: number): void {
+    const field = this.activeChamber?.sharedFields?.().find((f) => f.kind === 'lock');
+    if (!field) return;
+    this.restoring = true;
+    field.set(Math.min(lock, stageMeta(stage).lockTitles.length - 1));
+    this.restoring = false;
+    this.activeChamber?.standAtCheckpoint?.();
+    this.director.setLockIndex(Number(field.get())); // (not every chamber reports a puzzle solved for it)
+    this.hud.setLockProgress(stageMeta(stage), this.director.getCurrentLockIndex());
+    this.guide.close();
+    this.narration.discardQueued();
+    const intro = lockIntro(stage, this.director.getCurrentLockIndex());
+    if (intro) this.narration.say([intro]);
+    this.chapterAt(stage, 'chamber', true);
+  }
+
+  /** Play a level again. It never moves the campaign's own save back. */
+  private replayLevel({ stage, part }: Level): void {
+    this.journeyMode = false;
+    if (part === 'chamber') this.jumpToStage(stage);
+    else if (part === 'road') this.playRoad(stage, 0);
+    else if (part === 'climb') this.playStory(stage);
+    else this.playExpedition(stage);
+  }
+
+  /** Change save slot. The page reloads so nothing of the old game stays in memory, then plays on. */
+  private useSlot(slot: number, fresh: boolean): void {
+    if (this.coop) return this.hud.showToast('LEAVE THE ROOM TO CHANGE SAVES', 2.5);
+    this.savePlayTime();
+    if (!this.slots.use(slot, fresh)) return this.hud.showToast('THIS BROWSER HAS NO ROOM FOR ANOTHER SAVE', 3);
+    sessionStorage.setItem(AUTOPLAY, '1');
+    window.location.reload();
+  }
+
+  private savePlayTime(): void {
+    const whole = Math.floor(this.played);
+    this.progress.addTime(whole);
+    this.played -= whole;
+  }
+
+  /** Put the level Continue goes to on the title, or hide it when the journey has not begun. */
+  private refreshContinue(): void {
+    const at = this.progress.checkpoint(),
+      road = this.roads.journal.latest,
+      onRoad = at.part === 'chamber' && !at.lock && road?.campaign && road.dim === at.stage,
+      level = levelOf(at.stage, onRoad ? 'road' : at.part);
+    this.hud.setContinueTarget(level.n > 1 || at.lock > 0 ? level : null);
   }
 
   private wireMenus(): void {
@@ -1020,6 +1123,7 @@ class CurseOfDimensionalityApp {
     button('btn-story').onclick = () => this.playStory();
     button('btn-sadhana').onclick = () => this.sadhanaPanel.open();
     button('btn-expedition').onclick = () => this.playExpedition();
+    button('btn-saves').onclick = () => this.campaignPanel.open();
     button('btn-shadows').onclick = () => this.book.open('shadows');
     button('cc-map').onclick = () => this.hud.openChapterModal();
     button('btn-island').onclick = () => {
@@ -1050,6 +1154,7 @@ class CurseOfDimensionalityApp {
     }
     button('pause-home').onclick = () => this.goHome();
     document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.savePlayTime();
       if (document.hidden && !this.coop && (this.activeChamber || this.overworld)) this.setMenu(true);
     });
   }
@@ -1071,7 +1176,7 @@ class CurseOfDimensionalityApp {
     document.getElementById('pause-goal')!.textContent = this.overworld ? 'Find the next shrine.' : goalFor(stage, lock)?.how ?? '';
     document.getElementById('pause-note')!.textContent = this.coop
       ? 'Returning to the main menu leaves the room.'
-      : 'Progress saves between chapters. Leaving now resets this chapter.';
+      : stage === this.progress.getFurthestStage() ? 'Saved. Continue brings you back to this puzzle.' : 'A replay. Your place in the campaign is safe.';
     for (const selector of ['#pause-letter', '#pause-trials', '#pause-friends', '[data-target="btn-reset-lock"]', '[data-target="btn-book"]']) {
       this.menu.querySelector(selector)!.classList.toggle('hidden', !!this.overworld);
     }
@@ -1110,6 +1215,7 @@ class CurseOfDimensionalityApp {
   }
 
   private goHome(): void {
+    this.savePlayTime();
     this.setMenu(false);
     this.leaveRoom();
     this.closeOverworld();
@@ -1127,7 +1233,7 @@ class CurseOfDimensionalityApp {
     this.attractMode = true;
     this.juice.clear();
     this.hud.showTitleScreen();
-    this.hud.setContinueTarget(STAGE_CATALOG[this.progress.getFurthestStage()]);
+    this.refreshContinue();
     this.front.reset();
     this.refreshEarthButtons();
   }
@@ -1304,11 +1410,13 @@ class CurseOfDimensionalityApp {
     this.guide.say(lines, () => {
       unlockEarth(getBrowserStorage());
       this.refreshEarthButtons();
+      this.savePlayTime();
+      const seconds = this.progress.checkpoint().seconds;
       this.progress.clear();
-      this.hud.setContinueTarget(null);
+      this.refreshContinue();
       this.cleared = 0;
       this.guide.setChipVisible(false);
-      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits(), undefined, taraHome());
+      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits(), undefined, taraHome(), seconds);
     });
   }
 
@@ -1497,6 +1605,7 @@ class CurseOfDimensionalityApp {
       // (The poem belongs to the stage's own form: a human visiting 2D isn't the flatworm)
       ...(formFor(stage) === defaultForm(stage) || hasBeingForm(stage) ? [`“${STAGE_CATALOG[stage].poeticScript}”`] : []),
     ]);
+    if (stage === this.progress.getFurthestStage()) this.chapterAt(stage, 'chamber');
     // 3D: your little sister finds you (once a journey)
     if (stage === 3 && !metTara()) this.taraMeeting.open(() => (this.swallowInputFrame = true));
   }
@@ -1643,7 +1752,7 @@ class CurseOfDimensionalityApp {
         selfLight: statueSpec.selfLight ?? (chamber.realisticOutput ? 0.12 : 0.6),
         neon: !chamber.realisticOutput,
         cosmic: true,
-        daylight: !darkWorld,
+        daylight: darkWorld ? undefined : fog?.color ?? new THREE.Color(0xe9d3ae),
         dim: colossal && lineWorld ? 0.42 : undefined,
       });
       void this.skyStatue.place(this.camera, sx, sy, sdist, ssize).catch((err) => console.warn('Statue failed to load', err));
@@ -1737,6 +1846,8 @@ class CurseOfDimensionalityApp {
     const next = Math.min(lastLock, c + 1);
     this.director.setLockIndex(next);
     this.hud.setLockProgress(meta, next);
+    if (this.restoring) return;
+    if (c < lastLock) this.progress.recordLock(stage, next, formFor(stage));
     // A moment to enjoy it (the breakout of the last stage has its own fanfare)
     if (c < lastLock) {
       this.hud.popLockPip(c);
@@ -1942,10 +2053,7 @@ class CurseOfDimensionalityApp {
   }
 
   private crossingAfterBreakout(stage: number): void {
-    this.chapterAt(stage, 'road');
-    const leg = [0, 1, 2].find((i) => !this.roads.journal.done(stage, i)) ?? 0;
-    this.roads.open(stage, leg, true);
-    this.sendWorldChanges(performance.now());
+    this.openPart(stage, 'road');
   }
 
   /** Finish the current stage: next stage (with its creature card), or the ending after 11D. */
@@ -1966,7 +2074,7 @@ class CurseOfDimensionalityApp {
       if (newlyCleared) this.cleared += 1;
       const nextStage = GATE_STAGES[Math.min(this.cleared, GATE_COUNT - 1)][0];
       this.progress.recordReached(nextStage);
-      this.hud.setContinueTarget(stageMeta(nextStage));
+      this.refreshContinue();
       if (newlyCleared && abilitiesGrantedBy(gate).length > 0) this.audio.playLockChime(finishedStage);
       this.openOverworld({ returnedFrom: gate, newlyCleared });
       return;
@@ -1976,18 +2084,20 @@ class CurseOfDimensionalityApp {
       // The loop is closed: back to the spark, and the ending
       unlockEarth(getBrowserStorage());
       this.refreshEarthButtons();
+      this.savePlayTime();
+      const seconds = this.progress.checkpoint().seconds;
       this.progress.clear();
-      this.hud.setContinueTarget(null);
+      this.refreshContinue();
       // Nārada's last word, from the 11D you just played (human or being), before 0D is built
       const lastLines = getStageStory(STAGE_CATALOG.length - 1).narada.locks;
       this.mountStage(0);
-      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits(), lastLines[lastLines.length - 1], taraHome());
+      this.hud.showCompletionScreen(this.director.getTotalRunSeconds(), this.director.getSplits(), lastLines[lastLines.length - 1], taraHome(), seconds);
     } else {
       const prevLines = getStageStory(outcome.nextStage.index - 1).narada.locks;
       const breakoutLine = prevLines[prevLines.length - 1];
       this.progress.recordReached(outcome.nextStage.index);
       this.mountStage(outcome.nextStage.index, form);
-      this.hud.setContinueTarget(stageMeta(outcome.nextStage.index)); // (now in the form it is built in)
+      this.refreshContinue(); // (now in the form it is built in)
       this.narration.remember(breakoutLine);
       this.showCreatureCard(outcome.nextStage.index, breakoutLine);
       this.worldChanged(1.0);
@@ -2043,6 +2153,7 @@ class CurseOfDimensionalityApp {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.post.adapt(dt);
+    if (!this.attractMode && !this.menuOpen && !document.hidden) this.played += dt;
     this.pad.poll(dt, this.story.active ? 'story' : this.duel.active ? 'duel' : this.roads.arena ? 'temple' : this.expedition.active ? 'expedition' : this.onRoad ? 'road' : 'world');
     if (this.awaitingHost) this.keepGuestInSync(now);
     // Pause the chamber entirely, including its clocks and camera. In a
@@ -2141,7 +2252,7 @@ class CurseOfDimensionalityApp {
     if (this.hud.isMapOpen()) {
       this.hud.mapKeys(snapshot.justPressed);
       snapshot.keys.clear();
-    } else if (this.attractMode && !this.lobby.isOpen() && !this.book.isOpen() && !this.settings.isOpen() && !this.sadhanaPanel.isOpen()) {
+    } else if (this.attractMode && !this.lobby.isOpen() && !this.book.isOpen() && !this.settings.isOpen() && !this.sadhanaPanel.isOpen() && !this.campaignPanel.isOpen()) {
       this.front.keys(snapshot.justPressed);
     }
 

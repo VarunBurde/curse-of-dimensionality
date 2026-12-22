@@ -1,4 +1,4 @@
-import { AudioHooks } from '../core/types';
+import { AudioHooks, Footing } from '../core/types';
 
 /** Every sound in the game is tuned to this root (and its octaves): 528 Hz. */
 export const ROOT_HZ = 528;
@@ -34,6 +34,15 @@ export function tuneTo528(freq: number): number {
  * no dimension sounds thicker or brighter than the original did.
  */
 const ORIGINAL_STAGE = [0, 1, 2, 3, 4, 5, 5, 6, 6, 6, 7, 7];
+
+/** Footsteps: filter, sweep from → to (Hz), gain, seconds. */
+const STEPS: Record<Footing, [BiquadFilterType, number, number, number, number]> = {
+  stone: ['bandpass', 1900, 700, 0.13, 0.05],
+  wood: ['bandpass', 620, 240, 0.24, 0.08],
+  grass: ['highpass', 2600, 1700, 0.05, 0.11],
+  sand: ['bandpass', 1500, 900, 0.09, 0.12],
+  snow: ['bandpass', 3200, 1100, 0.12, 0.16],
+};
 
 export class AudioEngine implements AudioHooks {
   private ctx: BaseAudioContext | null = null;
@@ -377,6 +386,15 @@ export class AudioEngine implements AudioHooks {
   playWhoosh(): void {
     if (this.muted) return;
     this.playNoise('bandpass', 500, 2100, 0.22, 0.17);
+  }
+
+  playFootstep(footing: Footing, weight = 0.3): void {
+    if (this.muted) return;
+    const [type, from, to, gain, seconds] = STEPS[footing];
+    const vary = 0.85 + 0.3 * Math.random(); // no two steps alike
+    this.playNoise(type, from * vary, to * vary, gain * (0.6 + weight), seconds * (0.9 + 0.5 * weight));
+    // the heel's weight under the scuff
+    this.playNoise('lowpass', 190 * vary, 60, 0.3 * (0.4 + weight), 0.07);
   }
 
   dispose(): void {

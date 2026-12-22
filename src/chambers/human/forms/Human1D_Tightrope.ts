@@ -154,6 +154,8 @@ export class Human1D_Tightrope extends HumanStage {
   // ───────────── the world ─────────────
 
   protected build(): void {
+    this.footing = 'wood';
+    this.shoulder = 0; // a line has no sideways
     const r = this.root;
     r.add(starField(500, 150, 0xffffff, 0.5));
     // The only floor: the rope (you can never step off it; the breakout bends it sideways)

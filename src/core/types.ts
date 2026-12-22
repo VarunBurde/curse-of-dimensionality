@@ -93,6 +93,9 @@ export interface HigherView {
  */
 export type PowerId = 'hop' | 'size' | 'blink' | 'time' | 'echo' | 'branch' | 'fold' | 'matter' | 'law' | 'curl' | 'brane';
 
+/** What the ground is made of, for footsteps. */
+export type Footing = 'stone' | 'grass' | 'snow' | 'wood' | 'sand';
+
 export interface AudioHooks {
   playPulse: (freq?: number, gain?: number, type?: OscillatorType) => void;
   /** Two exact notes together (for hearing "beats" when they are nearly the same). */
@@ -106,6 +109,8 @@ export interface AudioHooks {
   playClang: (clean?: boolean) => void;
   /** A blade or a body cutting the air. */
   playWhoosh: () => void;
+  /** A foot landing: 0 a soft step, 1 a jump's landing. */
+  playFootstep: (footing: Footing, weight?: number) => void;
   setDimensionAmbience: (dimIndex: number) => void;
   setTensionModulation: (amount: number, wOffset?: number) => void;
 }
@@ -186,6 +191,8 @@ export interface ChamberController {
   readonly meta: StageMetadata;
   enter(ctx: ChamberContext): void;
   update(dt: number, elapsed: number, input: InputState): ChamberUpdateResult;
+  /** A saved game: stand where this puzzle begins, not at the door. */
+  standAtCheckpoint?(): void;
   resetCurrentLock(): void;
   triggerGhostHint(): string;
   /** Chambers that support the Two-Eyes view return what the creature currently senses. */
@@ -313,7 +320,7 @@ export const STAGE_CATALOG: StageMetadata[] = [
       'LOCK VIII · ONLY FIVE PERFECT SOLIDS',
       'BREAKOUT · HANUMĀN’S LEAP (3D → 4D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Look · <strong>C</strong> Camera · <strong>SPACE</strong> Pick up / Place · <strong>Q / E</strong> Turn · <strong>Z / X</strong> Tiny / Giant · <strong>F</strong> W-Blink',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>C</strong> Your own eyes · <strong>SPACE</strong> Pick up / Place · <strong>Q / E</strong> Turn · <strong>Z / X</strong> Tiny / Giant · <strong>F</strong> W-Blink',
   },
   {
     index: 4,
@@ -358,7 +365,7 @@ export const STAGE_CATALOG: StageMetadata[] = [
       'LOCK VI · THE BELL ACROSS TIME',
       'BREAKOUT · THE ROAD SPLITS (5D → 6D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>Q</strong> Rewind · <strong>E</strong> Fast-forward · <strong>T</strong> Time Echo · <strong>SPACE</strong> Use',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q</strong> Rewind · <strong>E</strong> Fast-forward · <strong>T</strong> Time Echo · <strong>SPACE</strong> Use',
   },
   {
     index: 6,

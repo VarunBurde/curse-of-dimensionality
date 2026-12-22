@@ -1,4 +1,4 @@
-import { chapterHeading, current, type Objective } from '../core/Campaign';
+import { chapterHeading, current, LEVELS, levelOf, type Objective } from '../core/Campaign';
 
 /** The mission card: chapter, act and objectives, shown when a part of the chapter begins or the
  * chapter is complete, then tucked away so it never sits over play. */
@@ -11,13 +11,13 @@ export class Objectives {
     this.root.setAttribute('aria-live', 'polite');
   }
 
-  /** `footer`, when given, is a line under the list (the puṇya a complete chapter has earned). */
+  /** `footer`, when given, is a line under the list (the puṇya a chapter earned, or the story so far). */
   show(stage: number, list: Objective[], seconds = 6, footer = ''): void {
     const { chapter, act } = chapterHeading(stage);
     const now = current(list);
     const head = document.createElement('header');
     head.innerHTML = `<small></small><b></b><em></em>`;
-    head.children[0].textContent = now ? 'New objective' : 'Chapter complete';
+    head.children[0].textContent = now ? `Level ${levelOf(stage, now.part).n} of ${LEVELS.length}` : 'Chapter complete';
     head.children[1].textContent = chapter;
     head.children[2].textContent = act;
     const ol = document.createElement('ol');

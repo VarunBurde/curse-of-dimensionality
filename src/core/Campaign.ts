@@ -2,6 +2,7 @@ import { ACTS, CHAPTERS, actOf } from './Chapters';
 import { ROADS } from './roads/Atlas';
 import { TALES } from './story/Tale';
 import { WORLDS } from './expedition/Worlds';
+import { THREADS } from './Thread';
 
 /** The parts of one world's chapter, in the order the journey plays them. */
 export type Part = 'chamber' | 'road' | 'climb' | 'expedition';
@@ -35,6 +36,32 @@ export function objectives(stage: number, done: (part: Part) => boolean): Object
     expedition: `Defeat ${guardian ?? 'the guardian'}`,
   };
   return partsOf(stage).map((part) => ({ part, label: label[part], done: done(part) }));
+}
+
+/** One level of the campaign: a part of a chapter, numbered through the whole journey from 1. */
+export interface Level {
+  n: number;
+  stage: number;
+  part: Part;
+  title: string;
+}
+
+export const LEVELS: Level[] = CHAPTERS.flatMap((_, stage) => objectives(stage, () => false).map((o) => ({ stage, part: o.part, title: o.label })))
+  .map((l, i) => ({ n: i + 1, ...l }));
+
+export function levelOf(stage: number, part: Part): Level {
+  return LEVELS.find((l) => l.stage === stage && l.part === part) ?? LEVELS.find((l) => l.stage === stage)!;
+}
+
+/** The chapter's part after this one, or null when the chapter is complete. */
+export function nextPart(stage: number, part: Part): Part | null {
+  const parts = partsOf(stage);
+  return parts[parts.indexOf(part) + 1] ?? null;
+}
+
+/** What brings Ajita into this level. */
+export function storyInto(stage: number, part: Part): string {
+  return part === 'chamber' ? CHAPTERS[stage].hook : THREADS[stage][part];
 }
 
 /** The first objective not yet done, or null when the chapter is complete. */

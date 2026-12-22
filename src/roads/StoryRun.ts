@@ -4,12 +4,12 @@ import type { InputManager } from '../core/InputManager';
 import { rumble } from '../core/PadInput';
 import { getBrowserStorage } from '../core/ProgressStore';
 import { RANKS, RANK_NAMES } from '../core/roads/Style';
-import { AMRTA_MAX, Climb, climbRank, idle, MODES, PARS, type Happening, type Orders } from '../core/story/Climb';
+import { AMRTA_MAX, Climb, SPARKS_A_DROP, climbRank, idle, MODES, PARS, type Happening, type Orders } from '../core/story/Climb';
 import type { Node } from '../core/story/Course';
 import { FALLS, RETURNS, TALES } from '../core/story/Tale';
 import { ClimbView, type Figure } from './ClimbView';
 import { CLEAR, el, INTRO, PLAY } from './RoadHUD';
-import { chapterHeading } from '../core/Campaign';
+import { chapterHeading, storyInto } from '../core/Campaign';
 
 interface Hooks {
   onEnter: () => void;
@@ -18,6 +18,8 @@ interface Hooks {
   onWorld: (dim: number) => void;
   /** Part of the journey: the summit's button carries on to the world's next part instead of the next climb. */
   onChain?: () => void;
+  /** Part of the journey: the summit is reached (saved before its card is closed). */
+  onSummit?: () => void;
   /** Drops of amṛta to carry (sādhana, solo only). */
   amrta?: () => number | undefined;
   slot: () => number;
@@ -36,14 +38,14 @@ const empty = new Set<string>();
 
 /** Said the first time each move is needed. */
 const LESSONS: Partial<Record<Node['act'], string>> = {
-  jump: 'Space to leap. Steer in the air; hold on toward a ledge to catch it.',
-  run: 'Leap beside the painted wall and keep going: you run along it. Space springs off.',
+  jump: 'Space to leap. Keep → held toward a ledge to catch it.',
+  run: 'Leap in front of the painted wall and hold →: you run along it. Space springs off.',
   climb: 'Run at the face and leap. You climb it, catch the edge and pull yourself up.',
-  kick: 'Two walls: run up one, press Space to kick to the other, and again.',
+  kick: 'Two walls: run up one, press Space to kick to the other, and again. Keep → held.',
   vine: 'Leap for the hanging root. Space lets go and carries you on; push back to turn round.',
   axe: 'Paraśurāma’s axes. Watch the swing, then go.',
   thorns: 'Śālmali thorns. They shiver before they rise.',
-  ferry: 'The stone rows itself across. Time your leap.',
+  ferry: 'The stone rows from bank to bank. Leap as it comes to you.',
   plate: 'Lotus plates open the toraṇa. They must all burn at once.',
 };
 
@@ -66,6 +68,10 @@ export class StoryRun {
   private jumped = false;
   private drops = -1;
   private stuck = 0;
+  /** Sparks gathered without a pause, and how long the run still counts. */
+  private run = 0;
+  private runT = 0;
+  private shownSparks = -1;
 
   constructor(
     private audio: AudioHooks,
@@ -140,7 +146,7 @@ export class StoryRun {
     this.subT = 0;
     this.say('', 0);
     this.lastStep = -1;
-    this.drops = -1;
+    this.drops = this.shownSparks = -1;
     this.guide = this.stuck = 0;
     document.body.classList.add('on-road');
     el('story').classList.remove('hidden');
@@ -183,16 +189,17 @@ export class StoryRun {
     if (page === CLEAR) {
       const rank = climbRank(c.time, PARS[this.dim], c.falls);
       lines = [tale.ending];
-      how = `${RANKS[rank]} · ${RANK_NAMES[rank]}. ${clock(c.time)}, ${c.falls} ${c.falls === 1 ? 'fall' : 'falls'}, the wheel turned ${c.turns} ${c.turns === 1 ? 'time' : 'times'}.`;
+      how = `${RANKS[rank]} · ${RANK_NAMES[rank]}. ${clock(c.time)}, ${c.falls} ${c.falls === 1 ? 'fall' : 'falls'}, the wheel turned ${c.turns} ${c.turns === 1 ? 'time' : 'times'}, ${c.sparks} of ${c.course.sparks.length} sparks.`;
       if (!best || rank > best[0] || (rank === best[0] && c.time < best[1])) {
         this.write({ best: { ...this.saved().best, [this.dim]: [rank, Math.round(c.time)] } });
         if (best) how += ' Your best yet.';
       }
       if (this.dim < LAST) this.write({ reached: Math.max(this.saved().reached, this.dim + 1), at: [this.dim + 1, -1] });
       else this.write({ at: [0, -1] });
+      if (this.chained && !guest) this.hooks.onSummit?.();
       this.audio.playBreakoutRiser(this.dim);
     } else {
-      lines = resumed ? [`Nārada: ${this.dim}D again. The water kept your place.`] : tale.opening;
+      lines = resumed ? [`Nārada: ${this.dim}D again. The water kept your place.`] : this.chained ? [storyInto(this.dim, 'climb'), ...tale.opening] : tale.opening;
       how = `E · ${tale.power}, lent by ${tale.lender}. ${tale.how}` + (best ? ` Best: ${RANKS[best[0]] ?? ''}, ${clock(best[1])}.` : '');
     }
     el('story-lines').replaceChildren(
@@ -302,26 +309,19 @@ export class StoryRun {
   private orders(keys: Set<string>, jp: Set<string>): Orders {
     const o = idle(),
       any = (...codes: string[]) => codes.some((k) => keys.has(k));
-    let x = +any('KeyD', 'ArrowRight') - +any('KeyA', 'ArrowLeft'),
-      z = +any('KeyS', 'ArrowDown') - +any('KeyW', 'ArrowUp');
-    const n = Math.hypot(x, z);
-    if (n) {
-      x /= n;
-      z /= n;
-      const a = this.view!.yaw;
-      let wx = x * Math.cos(a) + z * Math.sin(a),
-        wz = -x * Math.sin(a) + z * Math.cos(a);
-      // Stairs run square to the world: a push that is nearly straight goes straight.
-      if (Math.abs(wx) < 0.27) (wx = 0), (wz = Math.sign(wz));
-      else if (Math.abs(wz) < 0.27) (wz = 0), (wx = Math.sign(wx));
-      o.x = wx;
-      o.z = wz;
-    }
+    // 2.5D: → is on along the way, ← back along it, whichever way the stairs run.
+    const c = this.climb!,
+      [fx, fz] = c.ahead,
+      up = any('KeyW', 'ArrowUp') && (c.me.mode === 'ledge' || c.me.mode === 'climb');
+    let go = +any('KeyD', 'ArrowRight') - +any('KeyA', 'ArrowLeft');
+    if (up) go = -Math.sign(c.me.nx * fx + c.me.nz * fz);
+    o.x = fx * go;
+    o.z = fz * go;
     // The press that closed a card must not also leap.
     o.jump = jp.has('Space') && !this.jumped;
     this.jumped = false;
     o.power = jp.has('KeyE');
-    o.letGo = jp.has('ShiftLeft') || jp.has('ShiftRight');
+    o.letGo = ['ShiftLeft', 'ShiftRight', 'KeyS', 'ArrowDown'].some((k) => jp.has(k));
     o.rewind = keys.has('KeyQ');
     return o;
   }
@@ -348,9 +348,17 @@ export class StoryRun {
       v = this.view!,
       a = this.audio;
     switch (e) {
-      case 'jump': a.playWhoosh(); break;
-      case 'kick': a.playWhoosh(); a.playImpact(0.12); break;
-      case 'land': a.playImpact(0.1); break;
+      case 'jump': a.playWhoosh(); v.puff(5); break;
+      case 'kick': a.playWhoosh(); a.playImpact(0.12); v.puff(6); break;
+      case 'land': a.playImpact(0.1); v.puff(9); break;
+      case 'spark':
+        // A run of sparks climbs the scale; stop, and it starts again.
+        this.run = this.runT > 0 ? Math.min(14, this.run + 1) : 0;
+        this.runT = 0.9;
+        a.playPulse(523 * 2 ** ([0, 2, 4, 7, 9][this.run % 5] / 12 + Math.floor(this.run / 5)), 0.045, 'sine');
+        v.puff(4, 0xffd884, 0.8);
+        break;
+      case 'full': a.playPulse(1046, 0.1, 'sine'); this.say(`${SPARKS_A_DROP} sparks: a drop of amṛta.`, 2.5); break;
       case 'wall': a.playPulse(196, 0.05, 'triangle'); break;
       case 'ledge': case 'vine': a.playPulse(262, 0.07, 'triangle'); rumble(0.2, 60); break;
       case 'crumble': a.playPulse(92, 0.08, 'sawtooth'); break;
@@ -425,6 +433,7 @@ export class StoryRun {
       );
       el('story-drops').setAttribute('aria-label', `${c.amrta} drops of amṛta`);
     }
+    if (c.sparks !== this.shownSparks) el('story-sparks').textContent = `✦ ${(this.shownSparks = c.sparks)}`;
     el('story-way').style.width = (100 * c.step) / (c.course.route.length - 1) + '%';
     const state =
       this.dim === 0 ? (r.ring ? `held ${r.ring.toFixed(1)}` : r.cool ? 'resting' : 'ready')
@@ -483,6 +492,7 @@ export class StoryRun {
     this.subtitles(dt);
     this.note -= dt;
     this.guide -= dt;
+    this.runT -= dt;
     if (this.note <= 0) el('story-message').textContent = '';
     this.hud();
     this.view.draw(renderer, dt, this.slot, this.figures, this.guide, calm);

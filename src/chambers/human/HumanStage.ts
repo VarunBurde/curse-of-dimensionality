@@ -5,12 +5,14 @@ import {
   ChamberUpdateResult,
   HigherView,
   InputState,
+  Footing,
   PowerId,
   SharedField,
   StageMetadata,
 } from '../../core/types';
 import { castingDirection } from '../../entities/TravellerPose';
 import { HumanCharacter, loadHumanAssets } from '../../entities/HumanCharacter';
+import { steer } from '../../core/Steer';
 import { SOLO, TeamInfo } from '../../core/TeamParts';
 import { Beacon, disposeTree, glowMat, mat, skyDome } from './WorldKit';
 
@@ -20,7 +22,8 @@ import { Beacon, disposeTree, glowMat, mat, skyDome } from './WorldKit';
  * curled dimensions, whole universes). This base class does everything those stages share:
  *
  *  - a third-person human (the same rigged human as 3D) walking on floors you can see
- *  - a follow camera you can turn (drag the mouse, or ← →)
+ *  - a 2.5D camera: a fixed, raised angle on the room, like a stage set. Walking is up, down, left and
+ *    right in the picture; only the stage itself turns the view (dragging just peeks, and springs back)
  *  - "spots" you can use with SPACE (the nearest one shows its prompt)
  *  - locks, checkpoints, a beacon that shows where to go, co-op sharing
  *  - the "view from one dimension up" drawn into the side panel (drawHigherView)
@@ -54,9 +57,14 @@ export interface Spot {
   use?: () => void;
 }
 
+/** Lines of sight kept clear: feet, head, and an arm's length to each side. */
+const SIGHT = [[0, 0.3], [0, 1.6], [-0.9, 1], [0.9, 1]] as const;
 const STEP_UP = 0.65;
 const WALK_SPEED = 4.6;
 const RUN_SPEED = 7.2;
+/** m/s²: about an eighth of a second to a full walk, or to a stop; far less grip in the air. */
+const GRIP = 36;
+const AIR_GRIP = 14;
 
 export abstract class HumanStage implements ChamberController {
   abstract readonly meta: StageMetadata;
@@ -75,8 +83,10 @@ export abstract class HumanStage implements ChamberController {
   protected grounded = true;
   protected heading = 0;
   protected camYaw = 0;
-  protected camPitch = 0.2;
-  protected camDist = 5.6;
+  protected camPitch = 0.44;
+  protected camDist = 10.5;
+  /** How far a drag has the camera glancing aside; it springs back. */
+  private peek = new THREE.Vector2();
   protected checkpoint = new THREE.Vector3();
   protected checkpointYaw = 0;
   protected team: TeamInfo = SOLO;
@@ -92,6 +102,10 @@ export abstract class HumanStage implements ChamberController {
   protected gravity = 24;
   protected jumpSpeed = 0;
   protected speedScale = 1;
+  /** What the ground is, for the sound of your steps. */
+  protected footing: Footing = 'stone';
+  /** How far the camera stands to your right, so you never hide what you are walking to. */
+  protected shoulder = 0;
 
   private human: HumanCharacter | null = null;
   private stand: THREE.Group;
@@ -107,6 +121,10 @@ export abstract class HumanStage implements ChamberController {
   protected disposed = false;
   private toldIntro = false;
   private speed = 0;
+  private velocity = new THREE.Vector2();
+  /** Metres since the last footfall. */
+  private stride = 0;
+  private wasGrounded = true;
   private fallTimer = 0;
 
   constructor() {
@@ -197,7 +215,7 @@ export abstract class HumanStage implements ChamberController {
     this.pointer.position.set(0, .115, .9);
     this.direction.add(this.pointer);
     this.root.add(this.stand, this.myRing, this.beacon.group, this.direction);
-    const rim = new THREE.DirectionalLight(0xb5d9ff, .78);
+    const rim = new THREE.DirectionalLight(0xb5d9ff, .5);
     rim.position.set(-8, 7, -14);
     this.root.add(rim);
     void loadHumanAssets()
@@ -264,6 +282,7 @@ export abstract class HumanStage implements ChamberController {
     this.sun.position.set(this.pos.x + 18, this.pos.y + 30, this.pos.z + 12);
     this.sun.target.position.copy(this.pos);
     this.placeCamera(dt);
+    this.cutaway(dt);
 
     return {
       lockIndex: this.lockIndex,
@@ -281,6 +300,11 @@ export abstract class HumanStage implements ChamberController {
     this.resetLockState();
     this.respawn();
     this.ctx.notifyCenterToast('BACK TO THE START OF THIS PUZZLE', 1.6);
+  }
+
+  standAtCheckpoint(): void {
+    this.respawn();
+    this.placeCamera(1);
   }
 
   triggerGhostHint(): string {
@@ -369,19 +393,17 @@ export abstract class HumanStage implements ChamberController {
     this.pos.copy(this.checkpoint);
     this.lastPos.copy(this.checkpoint);
     this.vy = 0;
+    this.velocity.set(0, 0);
     this.heading = this.checkpointYaw;
-    this.camYaw = this.checkpointYaw;
   }
 
-  /** Teleport (keeps the camera behind you). */
+  /** Teleport (the picture keeps its angle). */
   protected moveTo(p: THREE.Vector3, yaw?: number): void {
     this.pos.copy(p);
     this.lastPos.copy(p);
     this.vy = 0;
-    if (yaw !== undefined) {
-      this.heading = yaw;
-      this.camYaw = yaw;
-    }
+    this.velocity.set(0, 0);
+    if (yaw !== undefined) this.heading = yaw;
   }
 
   protected near(p: THREE.Vector3, r: number): boolean {
@@ -469,31 +491,36 @@ export abstract class HumanStage implements ChamberController {
     // (Drag movement only builds up while a mouse button or finger is down, so a quick swipe that
     // ends before this frame still turns the camera.)
     if (input.mouseDown || input.mouseDelta.lengthSq() > 0) {
-      this.camYaw -= input.mouseDelta.x * 0.0055;
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch + input.mouseDelta.y * 0.004, 0.08, 1.2);
-    }
-    if (input.keys.has('ArrowLeft')) this.camYaw += dt * 2.1;
-    if (input.keys.has('ArrowRight')) this.camYaw -= dt * 2.1;
-    if (input.wheelDelta) this.camDist = THREE.MathUtils.clamp(this.camDist + input.wheelDelta * 0.8, 4, 16);
+      this.peek.x = THREE.MathUtils.clamp(this.peek.x - input.mouseDelta.x * 0.004, -0.6, 0.6);
+      this.peek.y = THREE.MathUtils.clamp(this.peek.y + input.mouseDelta.y * 0.003, -0.35, 0.45);
+    } else this.peek.multiplyScalar(Math.exp(-3 * dt));
+    if (input.wheelDelta) this.camDist = THREE.MathUtils.clamp(this.camDist + input.wheelDelta * 0.8, 6, 16);
   }
 
   private walk(dt: number, input: InputState): void {
     const k = input.keys;
     const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
-    const side = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
-    const f = this.camForward();
-    const r = new THREE.Vector2(-f.y, f.x); // right of the camera
-    const dir = new THREE.Vector2(f.x * fwd + r.x * side, f.y * fwd + r.y * side);
-    const moving = dir.lengthSq() > 0.01;
+    const side = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw);
+    let dx = fx * fwd - fz * side; // (right of the camera is (-fz, fx))
+    let dz = fz * fwd + fx * side;
+    const len = Math.hypot(dx, dz);
     const speed = (k.has('ShiftLeft') || k.has('ShiftRight') ? RUN_SPEED : WALK_SPEED) * this.speedScale;
-    if (moving) {
-      dir.normalize();
-      const targetHeading = Math.atan2(-dir.x, -dir.y);
-      let dh = targetHeading - this.heading;
+    if (len > 0.1) {
+      dx /= len;
+      dz /= len;
+      let dh = Math.atan2(-dx, -dz) - this.heading;
       dh = Math.atan2(Math.sin(dh), Math.cos(dh));
       this.heading += dh * Math.min(1, dt * 12);
-      const step = speed * dt;
-      this.tryMove(dir.x * step, dir.y * step);
+    } else dx = dz = 0;
+    const v = this.velocity;
+    steer(v, dx * speed, dz * speed, (this.grounded ? GRIP : AIR_GRIP) * dt);
+    if (v.x || v.y) {
+      const x = this.pos.x, z = this.pos.z;
+      this.tryMove(v.x * dt, v.y * dt);
+      // A wall takes the speed that ran into it
+      if (this.pos.x === x) v.x = 0;
+      if (this.pos.z === z) v.y = 0;
     }
 
     // Jumping (only in stages that allow it) and gravity
@@ -563,6 +590,7 @@ export abstract class HumanStage implements ChamberController {
     const moved = Math.hypot(this.pos.x - this.lastPos.x, this.pos.z - this.lastPos.z);
     this.speed = THREE.MathUtils.lerp(this.speed, moved / Math.max(dt, 1e-4), Math.min(1, dt * 10));
     this.lastPos.copy(this.pos);
+    this.footfalls(moved);
     const g = this.human ? this.human.group : this.stand;
     g.position.copy(this.pos);
     g.rotation.y = this.heading + Math.PI;
@@ -570,17 +598,24 @@ export abstract class HumanStage implements ChamberController {
     this.myRing.position.set(this.pos.x, this.pos.y + 0.03, this.pos.z);
   }
 
-  /** Would the camera at this point be inside something solid? */
-  protected cameraBlocked(x: number, y: number, z: number): boolean {
-    for (const w of this.walls) {
-      if (w.on && !w.on()) continue;
-      const [x0, x1, z0, z1] = w.rect;
-      if (x < x0 - 0.2 || x > x1 + 0.2 || z < z0 - 0.2 || z > z1 + 0.2) continue;
-      if (w.top !== undefined && y > w.top + 0.3) continue;
-      // Walls without a top: assume they stand ~4 m above the floor you're on
-      if (w.top === undefined && y > this.pos.y + 4.2) continue;
-      return true;
+  /** A step every stride, quicker and firmer at a run, and a heavier one on landing. */
+  private footfalls(moved: number): void {
+    if (this.grounded && !this.wasGrounded) {
+      this.ctx.audio.playFootstep(this.footing, 1);
+      this.stride = 0;
+    } else if (this.grounded && this.speed > 0.6 && moved < 1) {
+      this.stride += moved;
+      const running = this.speed > 5.5;
+      if (this.stride > (running ? 1.35 : 0.85)) {
+        this.stride = 0;
+        this.ctx.audio.playFootstep(this.footing, running ? 0.6 : 0.3);
+      }
     }
+    this.wasGrounded = this.grounded;
+  }
+
+  /** Would the camera at this point be inside the ground? (Walls are cut away instead: see cutaway.) */
+  protected cameraBlocked(x: number, y: number, z: number): boolean {
     // Under a floor that is higher than the camera (a terrace edge, a cliff)
     for (const f of this.floors) {
       if (f.on && !f.on()) continue;
@@ -594,11 +629,71 @@ export abstract class HumanStage implements ChamberController {
     return false;
   }
 
+  private readonly ray = new THREE.Raycaster();
+  private readonly rayFrom = new THREE.Vector3();
+  private readonly rayTo = new THREE.Vector3();
+  private readonly ball = new THREE.Sphere();
+  private readonly maybe: THREE.Mesh[] = [];
+  private readonly hits: THREE.Intersection[] = [];
+  private cut = new Set<THREE.Object3D>();
+  private cutIn = 0;
+  /** Like the open side of a doll's house: walls (and trees, and roofs) between you and the lens go. */
+  private cutaway(dt: number): void {
+    this.cutIn -= dt;
+    if (this.cutIn > 0) return;
+    this.cutIn = 0.15;
+    const cam = this.ctx.camera.position,
+      seen = new Set<THREE.Object3D>();
+    const over = (x: number, z: number, pad: number) =>
+      this.walls.some((w) => (!w.on || w.on()) && x > w.rect[0] - pad && x < w.rect[1] + pad && z > w.rect[2] - pad && z < w.rect[3] + pad);
+    // What could hide you: walls, and things small enough not to be the land. Never the meadow, never the sky.
+    this.maybe.length = 0;
+    this.root.traverseVisible((m) => {
+      if (!(m instanceof THREE.Mesh) || m === this.myRing) return;
+      const g = m.geometry as THREE.BufferGeometry;
+      if (m instanceof THREE.InstancedMesh ? m.count > 64 : (m.material as THREE.Material).transparent) return;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const heavy = (g.index?.count ?? g.attributes.position.count) > 9000;
+      this.ball.copy(g.boundingSphere!).applyMatrix4(m.matrixWorld);
+      if (heavy && this.ball.radius > 7) return;
+      if (!(m instanceof THREE.InstancedMesh) && this.ball.center.distanceTo(cam) - this.ball.radius > this.pos.distanceTo(cam) + 2) return;
+      this.maybe.push(m);
+    });
+    const mine = this.human?.group ?? this.stand;
+    for (const [side, up] of SIGHT) {
+      this.rayTo.set(this.pos.x + side, this.pos.y + up, this.pos.z);
+      this.ray.far = this.rayTo.distanceTo(cam) - 0.6;
+      this.ray.set(this.rayFrom.copy(cam), this.rayTo.sub(cam).normalize());
+      for (const m of this.maybe) {
+        if (seen.has(m)) continue;
+        this.ball.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld);
+        const lone = !(m instanceof THREE.InstancedMesh);
+        if (lone && !this.ray.ray.intersectsSphere(this.ball)) continue;
+        const small = lone && this.ball.radius < 7;
+        if (small && (m.geometry.index?.count ?? m.geometry.attributes.position.count) > 9000) {
+          // A crown of leaves: its ball is shape enough.
+          this.ball.radius *= 0.7;
+          if (this.ray.ray.intersectsSphere(this.ball) && this.ball.center.y > this.pos.y + 0.4) seen.add(m);
+          continue;
+        }
+        this.hits.length = 0;
+        m.raycast(this.ray, this.hits);
+        if (this.hits.some((h) => h.distance < this.ray.far && h.point.y > this.pos.y + 0.4 && (small || over(h.point.x, h.point.z, 0.8)))) seen.add(m);
+      }
+    }
+    for (const m of seen) for (let o: THREE.Object3D | null = m; o; o = o.parent) if (o === mine) seen.delete(m);
+    for (const o of this.cut) if (!seen.has(o)) o.layers.set(0);
+    for (const o of seen) o.layers.set(1); // the lens draws layer 0
+    this.cut = seen;
+  }
+
   private camShrink = 1;
   private skyLight?: THREE.WebGLRenderTarget;
 
   private placeCamera(dt: number): void {
-    const cam = this.ctx.camera;
+    const cam = this.ctx.camera,
+      yaw = this.camYaw + this.peek.x,
+      pitch = THREE.MathUtils.clamp(this.camPitch + this.peek.y, 0.06, 1.3);
     // Pull the camera in front of walls and cliffs between it and you
     let d = this.camDist;
     const steps = 14;
@@ -606,9 +701,9 @@ export abstract class HumanStage implements ChamberController {
     for (let i = 1; i <= steps; i++) {
       const k = i / steps;
       const dd = this.camDist * k;
-      const x = this.pos.x + Math.sin(this.camYaw) * dd * Math.cos(this.camPitch);
-      const y = this.pos.y + 1.5 + dd * Math.sin(this.camPitch);
-      const z = this.pos.z + Math.cos(this.camYaw) * dd * Math.cos(this.camPitch);
+      const x = this.pos.x + Math.sin(yaw) * dd * Math.cos(pitch);
+      const y = this.pos.y + 1.5 + dd * Math.sin(pitch);
+      const z = this.pos.z + Math.cos(yaw) * dd * Math.cos(pitch);
       if (this.cameraBlocked(x, y, z)) {
         fit = Math.max(0.22, (i - 1) / steps);
         break;
@@ -617,11 +712,15 @@ export abstract class HumanStage implements ChamberController {
     // Pull in fast, ease back out slowly
     this.camShrink = fit < this.camShrink ? fit : this.camShrink + (fit - this.camShrink) * Math.min(1, (dt >= 1 ? 1 : dt) * 2.5);
     d *= this.camShrink;
-    const target = this.cameraAim.set(this.pos.x, this.pos.y + 1.5, this.pos.z);
+    const side = this.shoulder * this.camShrink;
+    const sx = Math.cos(yaw) * side, sz = -Math.sin(yaw) * side;
+    // Aim a little past you, so the picture shows more of where you are going than where you were.
+    const on = 0.16 * d;
+    const target = this.cameraAim.set(this.pos.x + sx - Math.sin(yaw) * on, this.pos.y + 1.5, this.pos.z + sz - Math.cos(yaw) * on);
     const want = this.cameraGoal.set(
-      this.pos.x + Math.sin(this.camYaw) * d * Math.cos(this.camPitch),
-      this.pos.y + 1.5 + d * Math.sin(this.camPitch),
-      this.pos.z + Math.cos(this.camYaw) * d * Math.cos(this.camPitch)
+      target.x + Math.sin(yaw) * d * Math.cos(pitch),
+      this.pos.y + 1.5 + d * Math.sin(pitch),
+      target.z + Math.cos(yaw) * d * Math.cos(pitch)
     );
     const k = dt >= 1 ? 1 : Math.min(1, dt * 7);
     cam.position.lerp(want, k);

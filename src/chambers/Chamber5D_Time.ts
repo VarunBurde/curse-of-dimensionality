@@ -4,7 +4,7 @@ import { shrineTrim } from '../render/Ornament';
 import { Villager } from '../entities/Villager';
 import { HumanStage } from './human/HumanStage';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
-import { Plate, Water, clamp01, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, well } from './human/WorldKit';
+import { foliage, hedge, Plate, Water, clamp01, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree, well } from './human/WorldKit';
 import { ASLEEP_AT, GROVE_BOUNDS, GROVE_GATE, GROVE_HEDGES, HOLLOWS, girlAt, timeLabel } from './human/time/Grove';
 import { RHYTHM_WORDS, RhythmTaps, playBellTap, playTaraRhythm, setBellRung, taraOnDay } from '../core/TaraStory';
 import { drawTaraScene } from '../ui/TaraArt';
@@ -173,6 +173,7 @@ export class Chamber5D_Time extends HumanStage {
   // ───────────── the world ─────────────
 
   protected build(): void {
+    this.footing = 'grass';
     const r = this.root;
     // Ground: south bank (village), north bank (temple), and the terrace
     // The footpath turns by the broken pot, then curves back to the bridge.
@@ -464,12 +465,9 @@ export class Chamber5D_Time extends HumanStage {
     r.add(stairSign);
 
     // The hedge grove (a little maze) and its three hollow trees
-    const hedgeMat = mat(0x2f6b34);
     for (const [x0, x1, z0, z1] of GROVE_HEDGES) {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 1.8, z1 - z0), hedgeMat);
+      const h = hedge(x1 - x0, 1.8, z1 - z0);
       h.position.set((x0 + x1) / 2, 0.9, (z0 + z1) / 2);
-      h.castShadow = true;
-      h.receiveShadow = true;
       r.add(h);
       this.walls.push({ rect: [x0, x1, z0, z1], top: 1.8 });
     }
@@ -494,9 +492,8 @@ export class Chamber5D_Time extends HumanStage {
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 3.2, 10), mat(0x5b3a1e));
       trunk.position.y = 1.6;
       trunk.castShadow = true;
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1), mat(i === 0 ? 0x2f7d32 : 0x3a8a3c));
+      const crown = foliage([[0, 0.2, 0, 1.5], [1.1, 0, 0.3, 1.1], [-0.9, 0.1, 0.7, 1.1], [0.1, -0.1, -1.1, 1.1]], i === 0 ? 0x4a7a2e : 0x557f3a, 380, 0.26);
       crown.position.y = 3.9;
-      crown.castShadow = true;
       // The dark hole, facing into the grove
       const hole = new THREE.Mesh(new THREE.CircleGeometry(0.42, 18), new THREE.MeshBasicMaterial({ color: 0x0b0704 }));
       const face = new THREE.Vector3(-20 - hx, 0, -36 - hz).normalize();

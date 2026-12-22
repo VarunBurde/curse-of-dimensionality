@@ -136,12 +136,9 @@ export class Human0D_Bells extends HumanStage {
   private lamps: { light: THREE.PointLight; base: number; seed: number }[] = [];
   private glowTex!: THREE.Texture;
   /** Turn the camera to face a station once per lock, when you arrive and stand still. */
-  private assistYaw: number | null = null;
-  private assistT = 0;
-  private assistedLock = -1;
 
   protected sky() {
-    return { top: 0x050a24, horizon: 0x2e2456, bottom: 0x0a0814, fog: 0x171032, fogNear: 34, fogFar: 120, sun: 0xc9d6ff, sunI: 1.25, amb: 0x9fb0e8, ambI: 0.75 };
+    return { top: 0x050a24, horizon: 0x2e2456, bottom: 0x0a0814, fog: 0x171032, fogNear: 34, fogFar: 120, sun: 0xc9d6ff, sunI: 2.3, amb: 0x9fb0e8, ambI: 1.15 };
   }
 
   protected startPose() {
@@ -227,12 +224,18 @@ export class Human0D_Bells extends HumanStage {
       [WALL, 0, WALL * 2, Math.PI / 2],
     ];
     for (const [x, z, len, ry] of sides) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(len + 0.6, 1.5, 0.6), stone);
-      wall.position.set(x, 0.75, z);
+      // The side the lens looks over is only a kerb, like the open front of a stage.
+      const front = z === WALL,
+        high = front ? 0.3 : 1.5;
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(len + 0.6, high, 0.6), stone);
+      wall.position.set(x, high / 2, z);
       wall.rotation.y = ry;
       wall.castShadow = true;
       wall.receiveShadow = true;
       r.add(wall);
+      const half = len / 2 + 0.3;
+      this.walls.push({ rect: ry === 0 ? [x - half, x + half, z - 0.3, z + 0.3] : [x - 0.3, x + 0.3, z - half, z + half], top: front ? 0.3 : undefined });
+      if (front) continue;
       const beam = new THREE.Mesh(new THREE.BoxGeometry(len + 1.2, 0.35, 1.3), dark);
       beam.position.set(x, 3.9, z);
       beam.rotation.y = ry;
@@ -260,8 +263,6 @@ export class Human0D_Bells extends HumanStage {
           this.flame(new THREE.Vector3(fx, 1.7, fz), 0.32);
         }
       }
-      const half = len / 2 + 0.3;
-      this.walls.push({ rect: ry === 0 ? [x - half, x + half, z - 0.3, z + 0.3] : [x - 0.3, x + 0.3, z - half, z + half] });
     }
 
     // The temple tower (gopuram) beyond the north wall, and palms outside
@@ -640,7 +641,6 @@ export class Human0D_Bells extends HumanStage {
   }
 
   protected tick(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
-    this.assistCamera(dt, input);
     let prompt: string | undefined;
     let metric = '';
     let strain = 0.04;
@@ -653,7 +653,6 @@ export class Human0D_Bells extends HumanStage {
 
     if (this.lockIndex === 0) {
       const at = this.near(BELL_SPOT, BELL_REACH);
-      if (at) this.arrive(BELL_YAW);
       const down = this.held(input, 'KeyQ');
       const up = this.held(input, 'KeyE');
       if (at && down !== up) {
@@ -693,7 +692,6 @@ export class Human0D_Bells extends HumanStage {
       strain = 0.06 + this.stringGlow * 0.15;
     } else if (this.lockIndex === 2) {
       const at = this.near(POOL_SPOT, 2.6) || Math.hypot(this.pos.x - POOL.x, this.pos.z - POOL.z) < POOL_R + 1.4;
-      if (at) this.arrive(POOL_YAW);
       const earlier = this.held(input, 'KeyQ');
       const later = this.held(input, 'KeyE');
       let amp = Math.abs(Math.cos(this.phase / 2));
@@ -727,7 +725,6 @@ export class Human0D_Bells extends HumanStage {
       strain = 0.05 + amp * 0.2;
     } else {
       const at = this.near(VEENA_SPOT, VEENA_REACH);
-      if (at) this.arrive(0);
       this.stretching = at && this.aHeld && this.dHeld;
       if (this.stretching) this.stretch = Math.min(1, this.stretch + dt / STRETCH_SECONDS);
       else this.stretch = Math.max(0, this.stretch - dt * 0.5);
@@ -766,7 +763,6 @@ export class Human0D_Bells extends HumanStage {
       }
       return { prompt: 'GO BACK TO YOUR BELL TO HEAR NĀRADA’S RHYTHM', metric };
     }
-    this.arrive(BELL_YAW);
     if (this.rPhase === 'wait') this.startListening(t + 1.2);
     if (this.rPhase === 'listen') {
       const lt = t - this.rStart;
@@ -842,29 +838,6 @@ export class Human0D_Bells extends HumanStage {
     const r = this.ripples.find((p) => p.age > 1.3) ?? this.ripples[0];
     r.age = 0;
     r.mesh.visible = true;
-  }
-
-  /** The first time you reach this lock's station (and stand still), turn the camera to face it. */
-  private arrive(yaw: number): void {
-    if (this.assistedLock === this.lockIndex) return;
-    this.assistedLock = this.lockIndex;
-    this.assistYaw = yaw;
-    this.assistT = 1.4;
-  }
-
-  private assistCamera(dt: number, input: InputState): void {
-    if (this.assistYaw === null) return;
-    const walking = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown'].some((k) => input.keys.has(k));
-    if (input.mouseDown || input.keys.has('ArrowLeft') || input.keys.has('ArrowRight')) {
-      this.assistYaw = null;
-      return;
-    }
-    if (walking) return;
-    const raw = this.assistYaw - this.camYaw;
-    const d = Math.atan2(Math.sin(raw), Math.cos(raw)); // the short way round (−π..π)
-    this.camYaw += d * Math.min(1, dt * 4);
-    this.assistT -= dt;
-    if (this.assistT <= 0 || Math.abs(d) < 0.01) this.assistYaw = null;
   }
 
   // ───────────── animation ─────────────
@@ -1069,7 +1042,6 @@ export class Human0D_Bells extends HumanStage {
       this.calmHold = 0;
     }
     if (this.lockIndex === 3) this.stretch = 0;
-    this.assistedLock = -1;
   }
 
   protected stageShared(): SharedField[] {

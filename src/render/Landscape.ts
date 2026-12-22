@@ -52,9 +52,9 @@ export class Horizon {
 export function meadow(w: number, d: number, path?: (x: number, z: number) => number): THREE.Mesh {
   let seed = Math.floor(w * 479 + d * 3127);
   const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const count = Math.min(70000, Math.round(w * d * 14));
+  const count = Math.min(90000, Math.round(w * d * 30));
   const coords = new Float32Array(count * 9), rgb = new Float32Array(count * 9);
-  const shade = new THREE.Color(0x6b8149);
+  const shade = new THREE.Color(0x5c7038);
   const olive = new THREE.Color(0x99ab66), sun = new THREE.Color(0xf8d369);
   const tip = new THREE.Color();
   let blades = 0;
@@ -62,7 +62,7 @@ export function meadow(w: number, d: number, path?: (x: number, z: number) => nu
     const x = (rnd() - .5) * w, z = (rnd() - .5) * d;
     if (path && path(x,z) > rnd()) continue;
     const angle = rnd() * Math.PI;
-    const width = rnd() * .034 + .009;
+    const width = rnd() * .018 + .008;
     const dx = Math.sin(angle) * width, dz = Math.cos(angle) * width;
     const patch = .5 + .25 * Math.sin(x * .71 + z) + .25 * Math.cos(z * 1.8 - x);
     const h = .05 + patch * (.09 + rnd() * .27);
@@ -76,7 +76,10 @@ export function meadow(w: number, d: number, path?: (x: number, z: number) => nu
   g.setAttribute('position', new THREE.BufferAttribute(coords, 3));
   g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
   g.setDrawRange(0, blades*3);
-  g.computeVertexNormals();
+  // Lit like the ground they stand on, not as thousands of tiny walls facing every way
+  const up = new Float32Array(coords.length);
+  for (let i = 1; i < up.length; i += 3) up[i] = 1;
+  g.setAttribute('normal', new THREE.BufferAttribute(up, 3));
   const turf = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x242c0f });
   // Gusts roll across the field; roots stay put.
   const wind = { value: 0 };
@@ -95,36 +98,47 @@ export function meadow(w: number, d: number, path?: (x: number, z: number) => nu
   return field;
 }
 
-/** Continuous ridges with two distances, one mesh and snow that collects on flatter slopes. */
+/** Two continuous ranges on a ring: eroded spurs and gullies, scrub at the foot, snow on high, gentle slopes. */
 export function peaks(count: number, radius: number, color: number): THREE.Mesh {
-  const columns = count * 18;
-  const rows = 12;
+  const hash = (x: number, y: number) => { const n = Math.sin(x * 127.1 + y * 311.7 + count) * 43758.5453; return n - Math.floor(n); };
+  const noise = (x: number, y: number) => {
+    const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j;
+    const u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
+    return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+  };
+  /** 0…1, sharp along crests. Sampled on the ground plane, so it closes round the ring. */
+  const ridged = (x: number, y: number) => {
+    let sum = 0, amp = 0.55;
+    for (let o = 0; o < 5; o++, x = x * 2.07 + 5.3, y = y * 2.07 - 3.1, amp *= 0.48) sum += amp * (1 - Math.abs(noise(x, y) * 2 - 1));
+    return sum;
+  };
+  const columns = 420, rows = 26;
   const pos: number[] = [], colors: number[] = [], faces: number[] = [];
-  const rock = new THREE.Color(color), snow = new THREE.Color(0xffedd2), tone = new THREE.Color();
+  const rock = new THREE.Color(color), scrub = new THREE.Color(0x5d6644), snow = new THREE.Color(0xdde3ec), tone = new THREE.Color();
   for (let layer = 0; layer < 2; layer++) {
-    const base = pos.length / 3;
+    const base = pos.length / 3, tall = layer ? 20 : 40;
     for (let i = 0; i <= columns; i++) {
-      const a = i / columns * Math.PI * 2;
-      const h = (21 + 7 * Math.sin(a * 7 + layer) + 5 * Math.cos(a * 18 - layer) +
-        2.5 * Math.cos(a * 37) + 2.6 * Math.sin(a * 81 + layer)) * (1 - layer * .53);
+      const a = ((i % columns) / columns) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+      const crest = tall * (0.3 + 0.75 * ridged(cx * 2.6 + layer * 9, cz * 2.6));
       for (let j = 0; j <= rows; j++) {
-        const v = j/rows, r = radius * (0.64 + .38 * v - .22 * layer) + Math.cos(a * 33) * 3;
-        const y = h * v + (1 - v) * (-6 + Math.cos(a * 54 + j) * 2.9);
-        pos.push(r * Math.cos(a), y, r * Math.sin(a));
-        const frost = THREE.MathUtils.smoothstep(y + Math.sin(a * 121)*2, 19, 25);
-        tone.copy(rock).multiplyScalar(.54 + .15 * Math.sin(a * 29) - .2 * layer).lerp(snow,frost);
+        const v = j / rows, r = radius * (0.64 + 0.38 * v - 0.22 * layer);
+        const spur = ridged((cx * r) / 13 + layer * 4, (cz * r) / 13);
+        const y = crest * Math.pow(v, 1.25) * (0.55 + 0.6 * spur) - 5 * (1 - v);
+        pos.push(r * cx, y, r * cz);
+        const frost = THREE.MathUtils.smoothstep(y + spur * 8, 25, 31);
+        tone.copy(scrub).lerp(rock, THREE.MathUtils.smoothstep(y, 2, 12)).multiplyScalar(0.45 + 0.55 * spur).lerp(snow, frost);
         colors.push(tone.r, tone.g, tone.b);
         if (i < columns && j < rows) {
           const k = base + i * (rows + 1) + j, next = k + rows + 1;
-          faces.push(k,next,k+1, k+1,next,next+1);
+          faces.push(k, next, k + 1, k + 1, next, next + 1);
         }
       }
     }
   }
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(faces);
   geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,side:THREE.DoubleSide}));
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
 }

@@ -1,3 +1,4 @@
+import { storyInto } from '../core/Campaign';
 import { ACTIONS, ALT, ROADS, ROAD_KEYS, TONES } from '../core/roads/Atlas';
 import { Crossing } from '../core/roads/Crossing';
 import type { Archipelago } from './Archipelago';
@@ -152,7 +153,7 @@ export class RoadHUD {
           : 'A clear note reaches the other side. Tārā has heard you.'
         : retry
           ? 'The temple remembers each wave you survived. Guard just as a blow lands to deflect it, and dodge the red ones.'
-          : r.story[leg]
+          : (campaign && !leg ? storyInto(dim, 'road').replace(/^Nārada: /, '') + ' ' : '') + r.story[leg]
     );
     label('road-power', end ? (battle ? r.names[leg] + ' cleared' : 'Temple spell earned  ·  ' + r.spell) : r.power);
     label(

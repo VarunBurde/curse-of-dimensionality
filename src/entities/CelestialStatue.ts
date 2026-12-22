@@ -116,6 +116,45 @@ function cosmicMaterial(glow: number, size: number, opts: { alpha: number; brigh
   });
 }
 
+/**
+ * The daylit form: a colossus of weathered stone, as far off as the mountains. The air between turns
+ * it the haze's colour, thickest at its feet, so it stands in the landscape instead of over it.
+ */
+function hazeMaterial(haze: THREE.Color, feet: { value: number }, height: { value: number }): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    fog: false,
+    uniforms: { uHaze: { value: haze }, uFeet: feet, uHeight: height, uSun: { value: new THREE.Vector3(-0.48, 0.5, 0.35).normalize() } },
+    vertexShader: /* glsl */ `
+      varying vec3 vN; varying vec3 vW;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vW = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      varying vec3 vN; varying vec3 vW;
+      uniform vec3 uHaze; uniform vec3 uSun; uniform float uFeet; uniform float uHeight;
+      float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float noise(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      void main() {
+        vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
+        float up = clamp((vW.y - uFeet) / uHeight, 0.0, 1.0);
+        float worn = noise(vW * 0.55) * 0.6 + noise(vW * vec3(1.9, 0.5, 1.9)) * 0.4; // rain runs down the stone
+        vec3 stone = vec3(0.4, 0.35, 0.29) * (0.7 + 0.55 * worn);
+        vec3 c = stone * (0.38 + 1.15 * max(dot(n, uSun), 0.0) + 0.2 * max(n.y, 0.0));
+        c += vec3(0.3, 0.22, 0.11) * pow(1.0 - abs(dot(n, v)), 4.0) * step(0.0, n.y + 0.4) * 0.5;
+        c = mix(c, uHaze * 0.42, mix(0.9, 0.42, smoothstep(0.05, 0.75, up))); // (well under the bloom threshold)
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+}
+
 function radianceTexture(): THREE.CanvasTexture {
   const S = 512;
   const canvas = document.createElement('canvas');
@@ -182,8 +221,8 @@ export interface StatueOptions {
   neon?: boolean;
   /** The cosmic form: a body of stars and nebulae, colossal, with a turning halo of stars. */
   cosmic?: boolean;
-  /** Cosmic form in a daylit sky: shown faint, like a vision in the clouds. */
-  daylight?: boolean;
+  /** Cosmic form in a daylit sky: a stone colossus in haze of this colour instead. */
+  daylight?: THREE.Color;
   /** Cosmic form brightness (e.g. dimmer behind a being's puzzle so the puzzle reads). */
   dim?: number;
 }
@@ -193,6 +232,9 @@ export class CelestialStatue {
   private body = new THREE.Group();
   private rimMats: THREE.ShaderMaterial[] = [];
   private cosmicMats: THREE.ShaderMaterial[] = [];
+  private dayMat?: THREE.ShaderMaterial;
+  private feet = { value: 0 };
+  private tall = { value: 1 };
   private starRing: THREE.Points | null = null;
   private radiance: THREE.Sprite;
   private baseScale = 1;
@@ -269,9 +311,12 @@ export class CelestialStatue {
     clouds.position.set(0, -height * 0.48, size.z * s * 0.6);
     clouds.renderOrder = -4;
     this.group.add(clouds);
-    if (this.options.cosmic) {
+    this.feet.value = centre.y - height / 2;
+    this.tall.value = height;
+    if (this.options.daylight) clouds.visible = false;
+    else if (this.options.cosmic) {
       // The cosmic form: a cool radiance, and a slowly turning ring of stars behind the head
-      (this.radiance.material as THREE.SpriteMaterial).color.set(this.options.daylight ? 0xfff2d6 : 0xb9c8ff);
+      (this.radiance.material as THREE.SpriteMaterial).color.set(0xb9c8ff);
       clouds.visible = false;
       const n = 260;
       const pts = new Float32Array(n * 3);
@@ -290,7 +335,7 @@ export class CelestialStatue {
           color: this.options.glow ?? 0xffd27a,
           size: height * 0.012,
           transparent: true,
-          opacity: this.options.daylight ? 0.5 : 0.85,
+          opacity: 0.85,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
           fog: false,
@@ -318,10 +363,14 @@ export class CelestialStatue {
     });
     for (const mesh of meshes) {
       mesh.renderOrder = -5;
+      if (this.options.daylight) {
+        mesh.material = this.dayMat ??= hazeMaterial(this.options.daylight, this.feet, this.tall);
+        continue;
+      }
       if (this.options.cosmic) {
         const cm = cosmicMaterial(glow, modelHeight, {
-          alpha: this.options.daylight ? 0.6 : 1,
-          bright: this.options.dim ?? (this.options.daylight ? 1.3 : this.options.neon ? 0.85 : 1),
+          alpha: 1,
+          bright: this.options.dim ?? (this.options.neon ? 0.85 : 1),
         });
         this.cosmicMats.push(cm);
         mesh.material = cm;
@@ -351,7 +400,7 @@ export class CelestialStatue {
   update(elapsed: number): void {
     if (!this.ready) return;
     const m = this.radiance.material as THREE.SpriteMaterial;
-    m.opacity = Math.min(this.options.neon ? 0.42 : 0.85, m.opacity + 0.01);
+    m.opacity = Math.min(this.options.daylight ? 0.12 : this.options.neon ? 0.42 : 0.85, m.opacity + 0.01);
     this.radiance.material.rotation = elapsed * 0.03;
     for (const r of this.rimMats) r.uniforms.uTime.value = elapsed;
     for (const c of this.cosmicMats) c.uniforms.uTime.value = elapsed;
@@ -369,6 +418,7 @@ export class CelestialStatue {
     this.disposed = true;
     this.rimMats.forEach((m) => m.dispose());
     this.cosmicMats.forEach((m) => m.dispose());
+    this.dayMat?.dispose();
     if (this.starRing) {
       this.starRing.geometry.dispose();
       (this.starRing.material as THREE.Material).dispose();

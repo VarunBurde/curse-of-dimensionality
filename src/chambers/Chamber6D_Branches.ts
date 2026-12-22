@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
 import { loadPBRSet } from '../render/Environment';
+import { floraMaterials, growTree, treeMeshes } from '../render/Flora';
 import { Villager } from '../entities/Villager';
 import { HumanStage } from './human/HumanStage';
 import { roundDot } from './human/fold/roundDot';
-import { glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree } from './human/WorldKit';
+import { foliage, hedge, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree } from './human/WorldKit';
 
 /**
  * 6D · THE TREE OF CHOICES. Every choice splits the world into branches, side by side. You can
@@ -208,6 +209,7 @@ export class Chamber6D_Branches extends HumanStage {
   // ───────────── the world ─────────────
 
   protected build(): void {
+    this.footing = 'sand';
     const r = this.root;
     const lanes = [...AREAS, [-1.5,1.5,...RIVER6]];
     const road = (x: number, z: number) => Number(lanes.some(([l,r,s,n]) =>
@@ -346,10 +348,8 @@ export class Chamber6D_Branches extends HumanStage {
   }
 
   private hedge(x0: number, x1: number, z0: number, z1: number, h = 1.3): THREE.Mesh {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.6, x1 - x0), h, Math.max(0.6, z1 - z0)), mat(0x2f6b34));
+    const m = hedge(Math.max(0.6, x1 - x0), h, Math.max(0.6, z1 - z0));
     m.position.set((x0 + x1) / 2, h / 2, (z0 + z1) / 2);
-    m.castShadow = true;
-    m.receiveShadow = true;
     this.root.add(m);
     return m;
   }
@@ -497,7 +497,7 @@ export class Chamber6D_Branches extends HumanStage {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 5, 8), mat(0x6b4423));
     trunk.rotation.x = Math.PI / 2;
     trunk.position.set(10, 0.5, -10);
-    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 0), mat(0x3a9440));
+    const leaves = foliage([[0, 0, 0, 1.2], [0.7, -0.2, -0.6, 0.8], [-0.7, 0.1, -0.5, 0.8]], 0x4a7a2e);
     leaves.position.set(10, 1.0, -12.4);
     felled.add(trunk, leaves);
     const flood = new THREE.Group();
@@ -902,24 +902,20 @@ export class Chamber6D_Branches extends HumanStage {
   private buildBanyan(): void {
     const make = () => {
       const g = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.4, 6, 10), mat(0x6b4423));
-      trunk.position.y = 3;
-      g.add(trunk);
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const c = new THREE.Mesh(new THREE.IcosahedronGeometry(3.2, 1), mat(i % 2 ? 0x2f7d32 : 0x3a9440));
-        c.position.set(Math.cos(a) * 3.2, 6.8 + (i % 2) * 0.8, Math.sin(a) * 3.2);
-        c.scale.y = 0.6;
-        g.add(c);
-        // Aerial roots
-        const root = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6, 5), mat(0x7c5a3a));
-        root.position.set(Math.cos(a + 0.5) * 4.6, 3, Math.sin(a + 0.5) * 4.6);
-        g.add(root);
+      // One great spreading tree, the same in every branch, on its hanging roots
+      const { bark, leaves } = floraMaterials();
+      g.add(...treeMeshes(growTree('mango', 6, 11, 0x4a7a2e, 0x6b4e34), bark, leaves));
+      const drop = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.12, 6, 6), mat(0x7c5a3a), 14);
+      const o = new THREE.Object3D();
+      for (let i = 0; i < 14; i++) {
+        const a = i * 2.4, reach = 2.2 + (i % 4) * 0.75;
+        o.position.set(Math.cos(a) * reach, 3, Math.sin(a) * reach);
+        o.rotation.set(Math.sin(i * 3.1) * 0.05, 0, Math.cos(i * 1.7) * 0.05);
+        o.scale.set(1 + (i % 3) * 0.3, 1, 1 + (i % 3) * 0.3);
+        o.updateMatrix();
+        drop.setMatrixAt(i, o.matrix);
       }
-      const top = new THREE.Mesh(new THREE.IcosahedronGeometry(3.4, 1), mat(0x357f38));
-      top.position.y = 8.6;
-      top.scale.y = 0.55;
-      g.add(top);
+      g.add(drop);
       return g;
     };
     const main = make();

@@ -8,8 +8,11 @@ import { softDot } from './softDot';
  * whose fall follows the laws you set (how strong gravity is, how much space bends).
  */
 
+/** Snow in full sun: any whiter and the whole plain blooms out. */
+export const SNOW = 0xa9b6c9;
+
 /** A cliff block whose top surface is at `top` and which reaches far down. */
-export function cliff(x0: number, x1: number, z0: number, z1: number, top: number, color = 0x8b94a3, snow = 0xf1f5f9): THREE.Group {
+export function cliff(x0: number, x1: number, z0: number, z1: number, top: number, color = 0x8b94a3, snow = SNOW): THREE.Group {
   const g = new THREE.Group();
   const depth = 40;
   const body = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, depth, z1 - z0), mat(color));

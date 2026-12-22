@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { villageTrim } from '../../render/Ornament';
 import { meadow, peaks } from '../../render/Landscape';
 import { loadPBRSet } from '../../render/Environment';
+import { crown, floraMaterials, growTree, treeMeshes } from '../../render/Flora';
+import { mudHut } from '../../render/Buildings';
 
 /**
  * Small, cheap, stylised props for the human-scale worlds (5D and up): skies, ground, water,
- * trees, huts, rocks, plates, beacons and floating labels. Everything is low-poly and flat
- * shaded so a dozen of them stay fast in the browser.
+ * trees, huts, rocks, plates, beacons and floating labels. Trees and round huts are the same ones
+ * Earth and the island use.
  */
 
 export function mat(color: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial {
@@ -69,25 +71,33 @@ export function skyDome(top: number, horizon: number, bottom: number, radius = 1
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uBottom;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(173.3, 211.7))) * 43758.53); }
+      varying vec3 vDir;
+      float hash(vec2 p) { p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
       float mist(vec2 p) {
         vec2 i = floor(p), f = fract(p);
         f = f*f*(3.-2.*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
       }
-      varying vec3 vDir;
+      float fbm(vec2 p) { return mist(p)*.5 + mist(p*2.03+7.)*.26 + mist(p*4.1+3.)*.14 + mist(p*8.3)*.07 + mist(p*17.)*.03; }
       void main() {
-        float h = vDir.y;
-        vec3 c = h > 0.0 ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(uHorizon, uBottom, pow(clamp(-h, 0.0, 1.0), 0.6));
         vec3 ray = normalize(vDir);
+        float h = ray.y;
+        vec3 c = h > 0.0 ? mix(uHorizon, uTop, pow(clamp(h * 1.5, 0.0, 1.0), 0.5)) : mix(uHorizon, uBottom, pow(clamp(-h, 0.0, 1.0), 0.6));
         if (h > 0.) {
           float day = smoothstep(.11,.65,uHorizon.r + uHorizon.g);
-          vec2 uv = ray.xz / (.13 + h) * 1.5;
-          float cloud = mist(uv) * .53 + mist(uv*2.2) * .28 + mist(uv*5.2) * .13 + mist(uv*11.) * .06;
-          float amount = smoothstep(.43,.8,cloud) * smoothstep(.0,.1,h);
-          c = mix(c, uHorizon * 1.65 + uTop * .15, amount * .67);
-          float sun = max(0.,dot(ray,normalize(vec3(-.48,.22,-1.))));
-          c += vec3(1.0,.66,.31) * day * (.46*pow(sun,12.) + 2.3*pow(sun,120.) + 4.*pow(sun,1500.));
+          vec3 sunDir = normalize(vec3(-.48,.22,-1.));
+          float sun = max(0.,dot(ray,sunDir));
+          vec3 warm = vec3(1.0,.66,.34);
+          // Kept under the bloom's threshold everywhere but the disc, so the horizon never whites out
+          c += warm * day * (.12*pow(sun,8.) + .3*pow(sun,70.));
+          vec2 uv = ray.xz / (h + .16) * vec2(1.,1.7);
+          float cloud = fbm(uv), toSun = fbm(uv + normalize(sunDir.xz) * .22);
+          float amount = smoothstep(.46,.74,cloud) * smoothstep(.0,.14,h);
+          float lit = clamp(.5 + (cloud - toSun) * 3.2, 0., 1.);
+          vec3 shade = mix(uTop, uHorizon, .45) * .72;
+          vec3 bright = mix(uHorizon, vec3(max(max(uHorizon.r,uHorizon.g),uHorizon.b)), .35) * 1.02;
+          c = mix(c, mix(shade, bright, lit) + warm * day * .3 * pow(sun,6.), amount * .82);
+          c += warm * day * 5. * smoothstep(.9986,.9992,sun) * (1.-amount*.8);
         }
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -122,7 +132,8 @@ export function starField(count: number, radius: number, color = 0xffffff, size 
 export function slab(w: number, d: number, color: number, top = 0, thick = 0.6, path?: (x: number, z: number) => number): THREE.Mesh {
   const grass = color === 0x7da35a || color === 0x86a85e || color === 0x7fa35a;
   const set = color ? loadPBRSet(grass ? 'concrete_wall_008' : 'marble_01', w / 6, d / 6) : {};
-  const surface = mat(grass ? 0xffffff : color, set);
+  // (no roughness map: these scans are polished, and a low light turned whole floors to foil)
+  const surface = mat(grass ? 0xffffff : color, { ...set, roughnessMap: null, roughness: grass ? 1 : 0.78 });
   surface.normalScale.setScalar(grass ? .58 : .4);
   const grain = grass ? Math.min(2, 144 / Math.max(w, d)) : 0;
   const geo = new THREE.BoxGeometry(w, thick, d, Math.max(1,w*grain), 1, Math.max(1,d*grain));
@@ -204,91 +215,45 @@ export class Water {
   }
 }
 
+/** A tree about `height` metres tall: children are [bark, leaves]. Every call grows a different one. */
 export function tree(height = 4, canopy = 0x3f8f4a, trunk = 0x7a5232, kind: 'round' | 'tall' | 'palm' = 'round'): THREE.Group {
   const g = new THREE.Group();
-  const t = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * height * 0.25, 0.2 * height * 0.25, height * 0.55, 6), mat(trunk));
-  t.position.y = height * 0.275;
-  t.castShadow = true;
-  g.add(t);
-  if (kind === 'palm') {
-    for (let i = 0; i < 6; i++) {
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.25, height * 0.5, 4), mat(canopy));
-      leaf.position.set(0, height * 0.58, 0);
-      leaf.rotation.z = Math.PI / 2.4;
-      leaf.rotation.y = (i / 6) * Math.PI * 2;
-      leaf.translateY(height * 0.2);
-      leaf.castShadow = true;
-      g.add(leaf);
-    }
-  } else if (kind === 'round') {
-    // Limbs, then a canopy of separate leaves: light and sky show through it.
-    const wood = t.material as THREE.MeshStandardMaterial,
-      tips: THREE.Vector3[] = [],
-      from = new THREE.Vector3(0, height * 0.5, 0);
-    for (let i = 0; i < 6; i++) {
-      const a = i * 2.4,
-        r = height * (0.13 + 0.1 * Math.random()),
-        tip = new THREE.Vector3(Math.cos(a) * r, height * (0.62 + 0.05 * i), Math.sin(a) * r),
-        limb = new THREE.Mesh(new THREE.CylinderGeometry(height * 0.008, height * 0.022, from.distanceTo(tip), 5), wood);
-      limb.position.copy(from).lerp(tip, 0.5);
-      limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(from).normalize());
-      g.add(limb);
-      tips.push(tip);
-    }
-    const count = 1100,
-      leafMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.65, emissive: canopy, emissiveIntensity: 0.1 }),
-      leaves = new THREE.InstancedMesh(leafCard(), leafMat, count),
-      o = new THREE.Object3D(),
-      base = new THREE.Color(canopy),
-      c = new THREE.Color();
-    for (let i = 0; i < count; i++) {
-      const tip = tips[i % tips.length],
-        a = Math.random() * 6.283,
-        u = Math.random() * 2 - 1,
-        s = Math.sqrt(1 - u * u),
-        r = height * 0.19 * Math.cbrt(Math.random());
-      o.position.set(tip.x + Math.cos(a) * s * r * 1.2, tip.y + u * r * 0.8, tip.z + Math.sin(a) * s * r * 1.2);
-      o.rotation.set(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3);
-      o.scale.setScalar(height * (0.028 + 0.03 * Math.random()));
-      o.updateMatrix();
-      leaves.setMatrixAt(i, o.matrix);
-      leaves.setColorAt(i, c.copy(base).offsetHSL((Math.random() - 0.5) * 0.05, 0, 0).multiplyScalar(0.8 + 0.6 * Math.random() + 0.35 * u));
-    }
-    leaves.castShadow = leaves.receiveShadow = true;
-    g.add(leaves);
-  } else {
-    // A conifer: whorls of drooping, needle-thin sprays.
-    const count = 900,
-      needles = new THREE.InstancedMesh(leafCard(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), count),
-      o = new THREE.Object3D(),
-      base = new THREE.Color(canopy),
-      c = new THREE.Color();
-    for (let i = 0; i < count; i++) {
-      const v = i / count,
-        a = i * 2.39996,
-        reach = height * 0.27 * (1 - v) * (0.8 + 0.35 * Math.random()) + 0.05;
-      o.position.set(0, height * (0.2 + 0.82 * v), 0);
-      o.rotation.set(1.95 + 0.25 * Math.random(), a, 0, 'YXZ');
-      o.scale.set(height * 0.05, reach, height * 0.05);
-      o.updateMatrix();
-      needles.setMatrixAt(i, o.matrix);
-      needles.setColorAt(i, c.copy(base).multiplyScalar(0.7 + 0.9 * Math.random()));
-    }
-    needles.castShadow = needles.receiveShadow = true;
-    t.scale.y = 1.6;
-    t.position.y = height * 0.44;
-    g.add(needles);
-  }
+  const seed = 1 + Math.floor(Math.random() * 1e5);
+  // (pines and palms read `height` as their own scale: see growTree)
+  const parts =
+    kind === 'round'
+      ? growTree('broad', seed, height, canopy, trunk, 1.5)
+      : kind === 'tall'
+        ? growTree('pine', seed, height * 0.9, canopy, trunk)
+        : growTree('palm', seed, height * 0.72, canopy, trunk);
+  const { bark, leaves } = floraMaterials();
+  g.add(...treeMeshes(parts, bark, leaves));
   return g;
 }
 
-function leafCard(): THREE.BufferGeometry {
-  const leaf = new THREE.BufferGeometry();
-  leaf.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.45, 0.45, 0.12, 0, 1, 0, -0.45, 0.45, 0.12], 3));
-  leaf.setIndex([0, 1, 2, 0, 2, 3]);
-  leaf.computeVertexNormals();
-  return leaf;
+/** Leaf cards filling these balls [x, y, z, r]: a bush, or a crown for a trunk built by hand. */
+export function foliage(balls: [number, number, number, number][], color: number, perBall = 420, leaf = 0.2): THREE.Mesh {
+  const m = new THREE.Mesh(crown(balls, perBall, leaf, color, balls.length), floraMaterials().leaves);
+  m.castShadow = m.receiveShadow = true;
+  return m;
 }
+
+/** A clipped hedge filling the box (its centre is the box's): leaves all over a dark, solid heart. */
+export function hedge(w: number, h: number, d: number): THREE.Mesh {
+  const heart = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.1, w - 0.16), h - 0.1, Math.max(0.1, d - 0.16)), mat(0x1c3318));
+  const long = Math.max(w, d), thick = Math.min(w, d), n = Math.max(2, Math.round(long / 0.42));
+  const balls: [number, number, number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const u = ((i + 0.5) / n - 0.5) * long;
+    for (let y = 0.25; y < h; y += 0.42) balls.push([w >= d ? u : 0, y - h / 2, w >= d ? 0 : u, thick * 0.62]);
+  }
+  const leaves = foliage(balls, 0x4a7236, 170, 0.15);
+  leaves.castShadow = false; // the heart's shadow is the same shape
+  heart.add(leaves);
+  heart.castShadow = heart.receiveShadow = true;
+  return heart;
+}
+
 export function rock(r = 0.8, color = 0x8a8f96): THREE.Mesh {
   // Split and worn: a ball with a few broken faces sliced off it.
   const g = new THREE.IcosahedronGeometry(r, 4),
@@ -313,22 +278,65 @@ export function rock(r = 0.8, color = 0x8a8f96): THREE.Mesh {
   return m;
 }
 
-/** A village hut: walls + pyramid roof. */
+/** A hipped roof laid in overlapping courses of clay tiles; its eaves are at y = 0. */
+function tileRoof(w: number, d: number, h: number, color: number): THREE.Mesh {
+  const pos: number[] = [], rgb: number[] = [];
+  const base = new THREE.Color(color), tone = new THREE.Color();
+  const courses = 9, run = Math.min(w, d) / 2;
+  const quad = (a: number[], b: number[], c: number[], e: number[], k: number) => {
+    pos.push(...a, ...b, ...c, ...a, ...c, ...e);
+    tone.copy(base).multiplyScalar(k);
+    for (let i = 0; i < 6; i++) rgb.push(tone.r, tone.g, tone.b);
+  };
+  for (let i = 0; i < courses; i++) {
+    const s0 = (run * i) / courses, s1 = (run * (i + 1)) / courses;
+    const y0 = (h * i) / courses, y1 = (h * (i + 1)) / courses, lip = 0.07;
+    for (let side = 0; side < 4; side++) {
+      const long = side % 2 === 0;
+      const half = (long ? w : d) / 2, out = (long ? d : w) / 2;
+      const turn = (side * Math.PI) / 2, cos = Math.round(Math.cos(turn)), sin = Math.round(Math.sin(turn));
+      const at = (x: number, y: number, z: number) => [x * cos + z * sin, y, -x * sin + z * cos];
+      const tiles = Math.max(1, Math.round(((half - s0) * 2) / 0.28));
+      for (let t = 0; t < tiles; t++) {
+        const u0 = (t / tiles) * 2 - 1, u1 = ((t + 1) / tiles) * 2 - 1, k = 0.72 + 0.5 * Math.random();
+        const b0 = u0 * (half - s0), b1 = u1 * (half - s0), t0 = u0 * (half - s1), t1 = u1 * (half - s1);
+        quad(at(b0, y0 + lip, out - s0), at(b1, y0 + lip, out - s0), at(t1, y1, out - s1), at(t0, y1, out - s1), k);
+        quad(at(b0, y0 - 0.02, out - s0), at(b1, y0 - 0.02, out - s0), at(b1, y0 + lip, out - s0), at(b0, y0 + lip, out - s0), k * 0.6);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  g.computeVertexNormals();
+  const roof = new THREE.Mesh(g, mat(0xffffff, { vertexColors: true, side: THREE.DoubleSide }));
+  roof.castShadow = roof.receiveShadow = true;
+  return roof;
+}
+
+/** A village house with its door facing +z: a round thatched hut when square, else plastered walls under a tiled roof. */
 export function hut(w = 3, d = 3, h = 2.2, wall = 0xd9b98a, roof = 0x9c4a2e): THREE.Group {
   const g = new THREE.Group();
+  if (w === d) {
+    // (the round hut's walls are 4.9 m across)
+    const round = mudHut(1 + Math.floor(Math.random() * 50), wall);
+    round.scale.setScalar((w + 0.3) / 4.9);
+    g.add(round);
+    return g;
+  }
   const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(wall));
   body.position.y = h / 2;
   body.castShadow = true;
   body.receiveShadow = true;
-  const roofGeo = new THREE.ConeGeometry(Math.SQRT1_2, h*.8, 4);
-  roofGeo.rotateY(Math.PI/4);
-  roofGeo.scale(w+.68,1,d+.68);
-  const top = new THREE.Mesh(roofGeo, mat(roof));
-  top.position.y = h + h * 0.4;
-  top.castShadow = true;
+  const top = tileRoof(w + 0.9, d + 0.9, h * 0.62, roof);
+  top.position.y = h;
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, d) - Math.min(w, d) + 0.3, 0.16, 0.22), mat(roof));
+  ridge.position.y = h * 1.62;
+  if (d > w) ridge.rotation.y = Math.PI / 2;
+  ridge.castShadow = true;
   const door = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.3, h * 0.6), mat(0x4a2f1c));
   door.position.set(0, h * 0.3, d / 2 + 0.01);
-  g.add(body, top, door, villageTrim(w,d,h));
+  g.add(body, top, ridge, door, villageTrim(w, d, h));
   return g;
 }
 

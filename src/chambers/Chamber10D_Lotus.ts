@@ -198,6 +198,7 @@ export class Chamber10D_Lotus extends HumanStage {
   // ───────────── the world ─────────────
 
   protected build(): void {
+    this.footing = 'grass';
     this.root.add(this.big, this.tinyWorld);
     this.tinyWorld.visible = false;
     this.root.add(starField(900, 150, 0xe9d5ff, 0.5));
@@ -808,7 +809,7 @@ export class Chamber10D_Lotus extends HumanStage {
     let metric = '';
     let prompt: string | undefined;
     // The keys this puzzle uses (the tiny rope, the donut world and the veena set their own below)
-    const TURN = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn';
+    const TURN = '<strong>WASD</strong> Walk';
     let controls: string | undefined = [
       `${TURN} · <strong>Z</strong> Shrink (at the end of the rope)`,
       `${TURN} · <strong>Q / E</strong> Tune a petal (hold, at its pedestal)`,
@@ -893,7 +894,7 @@ export class Chamber10D_Lotus extends HumanStage {
       if (this.inDonut) {
         if (this.morph === 0) this.wrapDonut();
         active.push('curl');
-        controls = '<strong>WASD</strong> Walk (off any edge!) · <strong>Drag / ← →</strong> Turn · <strong>SPACE</strong> Pick up a spark · <strong>Z</strong> Grow back';
+        controls = '<strong>WASD</strong> Walk (off any edge!) · <strong>SPACE</strong> Pick up a spark · <strong>Z</strong> Grow back';
         metric = `THE DONUT WORLD · SPARKS ${n} / 3 · EDGES CROSSED ${this.wraps}\nTop ↔ bottom and left ↔ right are glued: two curled dimensions`;
         if (n === 3) prompt = 'Z · GROW BACK TO THE LOTUS';
         else {
@@ -917,7 +918,7 @@ export class Chamber10D_Lotus extends HumanStage {
         let d = 0 - this.camYaw;
         d = Math.atan2(Math.sin(d), Math.cos(d));
         this.camYaw += d * Math.min(1, dt * 2.5);
-        this.camPitch += (0.22 - this.camPitch) * Math.min(1, dt * 2.5);
+        this.camPitch += (0.44 - this.camPitch) * Math.min(1, dt * 2.5);
       }
       if (at >= 0 && this.atomT < 0) {
         const step = (this.pressed(input, 'KeyE') ? 1 : 0) - (this.pressed(input, 'KeyQ') ? 1 : 0);

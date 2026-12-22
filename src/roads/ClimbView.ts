@@ -8,6 +8,7 @@ import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { TALES } from '../core/story/Tale';
 import { Batch } from './Archipelago';
+import { ClimbScenery } from './ClimbScenery';
 
 const GOLD = 0xffc65c;
 const WATER = 0x5fe3ff;
@@ -26,23 +27,34 @@ export interface Figure {
   small: boolean;
 }
 
-/** Story mode's picture: stone stairs over the sea, seen from behind the traveller's shoulder. */
 const INTRO = 4.6;
+/** The lens stands to the right of the way, a little behind square, so the stairs run left to right with a
+ * sliver of their depth showing. */
+const SIDE = 1.27;
+const PITCH = 0.17;
+const BACK = 13.5;
+const LENS = 38;
 
+/** Story mode's picture: 2.5D. The play is a line; the stairs, the islands and the sea round it are deep. */
 export class ClimbView {
   readonly scene = new THREE.Scene();
-  readonly cam = new THREE.PerspectiveCamera(56, 1, 0.12, 420);
+  readonly cam = new THREE.PerspectiveCamera(LENS, 1, 0.3, 420);
   yaw = 0;
   /** 0–1 impact and warp for the lens. */
   punch = 0;
   warp = 0;
   shake = 0;
-  private pitch = 0.27;
+  private pitch = PITCH;
   private free = 0;
   private stone = new Batch(this.scene);
   private fx = new Batch(this.scene);
   private world: ArenaWorld;
+  private scenery: ClimbScenery;
+  /** Dust and glints: x y z, velocity, life left, colour, size. */
+  private puffs: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; c: number; k: number }[] = [];
   private key = new THREE.DirectionalLight();
+  /** Keeps the traveller the brightest thing in the picture. */
+  private lamp = new THREE.PointLight(0xffe6c4, 9, 7, 1.6);
   private post?: ArenaPost;
   private heroes: (HumanCharacter | undefined)[] = [];
   private loading = new Set<string>();
@@ -78,22 +90,18 @@ export class ClimbView {
     s.right = s.top = 22;
     s.near = 1;
     s.far = 80;
-    this.scene.add(this.key, this.key.target);
+    this.scene.add(this.key, this.key.target, this.lamp);
     this.world = new ArenaWorld(this.scene, this.key, climb.dim, 0, 44, ROADS[climb.dim].foliage, false);
-    this.scene.fog = new THREE.Fog(new THREE.Color(this.world.haze).multiplyScalar(0.62), 40, 175);
+    this.scene.fog = new THREE.Fog(new THREE.Color(this.world.haze).multiplyScalar(0.8), 34, 190);
+    this.scenery = new ClimbScenery(this.scene, c, climb.dim, this.low, ROADS[climb.dim].foliage, this.stone);
     this.build();
     this.yaw = this.heading();
     this.snap();
-    // Open high over the traveller's shoulder, looking up the course toward the goal, so the way ahead
-    // is read before the climb begins. Kept near: the world is a disc round the traveller.
-    const g = climb.course.exit,
-      r = climb.me,
-      far = Math.max(1, Math.hypot(g.x - r.x, g.z - r.z)),
-      ux = (g.x - r.x) / far,
-      uz = (g.z - r.z) / far,
-      look = Math.min(far, 30);
-    this.introAt.set(r.x + ux * look, THREE.MathUtils.lerp(r.y, g.y, look / far) + 1, r.z + uz * look);
-    this.introFrom.set(r.x - ux * 5 - uz * 3, r.y + 9, r.z - uz * 5 + ux * 3);
+    // Open wide on the stairs and the islands behind them, then close in on the traveller.
+    const r = climb.me,
+      [fx, fz] = climb.ahead;
+    this.introAt.set(r.x + fx * 12, r.y + 3.5, r.z + fz * 12);
+    this.introFrom.set(r.x + fx * 9 + Math.sin(this.yaw) * 27, r.y + 9, r.z + fz * 9 + Math.cos(this.yaw) * 27);
     this.introStart.set(r.x, r.z);
   }
 
@@ -104,9 +112,31 @@ export class ClimbView {
     const painted = new THREE.Color(0xb5552f).lerp(warm, 0.25).getHex();
     this.climb.course.pieces.forEach((p, i) => {
       if (p.look !== 'floor' && p.look !== 'wall') return;
+      if (this.glass(p)) {
+        // The Aśvins' mirror: glass in a gold frame, so both lanes are seen.
+        b.add('glass', 0xa8d8ff, p.x, p.y, p.z, p.a * 2, p.b * 2, p.c * 2);
+        for (const y of [p.y + p.b, p.y + p.b - 6]) b.add('block', 0xd8a848, p.x, y, p.z, p.a * 2 + 0.1, 0.12, p.c * 2 + 0.1);
+        return;
+      }
       const top = p.y + p.b,
         shade = [0xb9aa93, 0xc4b59d, 0xad9f8b][i % 3];
       b.add('block', p.look === 'wall' ? 0xa8957d : shade, p.x, p.y, p.z, p.a * 2, p.b * 2, p.c * 2);
+      if (p.b > 1.3 && (p.look === 'floor' || p.slick)) {
+        // Tall blocks: corner piers, a plinth, and a frieze of lozenges under the cornice.
+        const foot = Math.max(p.y - p.b, top - 9);
+        for (const sx of [-1, 1])
+          for (const sz of [-1, 1]) b.add('block', 0x9a8973, p.x + sx * (p.a - 0.16), (top + foot) / 2, p.z + sz * (p.c - 0.16), 0.44, top - foot - 0.02, 0.44);
+        b.add('block', 0x8c7d6a, p.x, top - 1.02, p.z, p.a * 2 + 0.08, 0.1, p.c * 2 + 0.08);
+        b.add('block', 0xcdb995, p.x, top - 1.5, p.z, p.a * 2 + 0.1, 0.1, p.c * 2 + 0.1);
+        for (const [half, out, alongX] of [[p.a, p.c, true], [p.c, p.a, false]] as const) {
+          const n = Math.floor((half * 2 - 0.6) / 0.62);
+          for (let i = 0; i < n; i++)
+            for (const s of [-1, 1]) {
+              const f = (i - (n - 1) / 2) * 0.62;
+              b.add('jewel', 0xc89a50, p.x + (alongX ? f : s * out), top - 1.26, p.z + (alongX ? s * out : f), alongX ? 0.17 : 0.05, 0.15, alongX ? 0.05 : 0.17);
+            }
+        }
+      }
       if (p.look === 'floor') {
         // The lip shows exactly where the edge is.
         b.add('block', 0xe0cda6, p.x, top - 0.1, p.z, p.a * 2 + 0.16, 0.18, p.c * 2 + 0.16);
@@ -137,6 +167,30 @@ export class ClimbView {
         // Painted bands: this wall can be run.
         for (const u of [0.32, 0.62]) b.add('block', painted, p.x, p.y - p.b + p.b * 2 * u, p.z, p.a * 2 + 0.05, 0.42, p.c * 2 + 0.05);
         b.add('block', 0xe0cda6, p.x, top - 0.12, p.z, p.a * 2 + 0.2, 0.24, p.c * 2 + 0.2);
+        // Carving: pilasters, and a lotus niche with a lamp between each pair.
+        const long = p.a > p.c,
+          len = Math.max(p.a, p.c),
+          n = Math.max(1, Math.round((len * 2) / 2.6)),
+          foot = p.y - p.b,
+          tall = p.b * 2;
+        for (let i = 0; i <= n; i++) {
+          const f = -len + 0.2 + ((len * 2 - 0.4) * i) / n;
+          b.add('block', 0x9a8973, p.x + (long ? f : 0), foot + tall / 2, p.z + (long ? 0 : f), long ? 0.34 : p.a * 2 + 0.09, tall, long ? p.c * 2 + 0.09 : 0.34);
+          if (i === n) break;
+          const m = f + (len - 0.2) / n,
+            y = foot + tall * 0.47,
+            x = p.x + (long ? m : 0),
+            z = p.z + (long ? 0 : m);
+          const slab = (c: number, w: number, h: number, out: number, up = 0) => b.add('block', c, x, y + up, z, long ? w : p.a * 2 + out, h, long ? p.c * 2 + out : w);
+          slab(0xcdb995, 1.2, 1.7, 0.05);
+          slab(0x3e322b, 0.86, 1.36, 0.08);
+          slab(0xe0cda6, 1.4, 0.16, 0.22, 0.92);
+          slab(0xe0cda6, 1.3, 0.14, 0.26, -0.82);
+          b.add('crown', 0xd8a848, x + (long ? 0 : p.a + 0.08), y - 0.62, z + (long ? p.c + 0.08 : 0), 0.14, 0.2, 0.14);
+          b.add('crown', 0xd8a848, x - (long ? 0 : p.a + 0.08), y - 0.62, z - (long ? p.c + 0.08 : 0), 0.14, 0.2, 0.14);
+          b.add('ember', 0xffb34d, x + (long ? 0 : p.a + 0.08), y - 0.36, z + (long ? p.c + 0.08 : 0), 0.07, 0.17, 0.07);
+          b.add('ember', 0xffb34d, x - (long ? 0 : p.a + 0.08), y - 0.36, z - (long ? p.c + 0.08 : 0), 0.07, 0.17, 0.07);
+        }
       }
     });
     for (const v of this.climb.course.vines) {
@@ -152,32 +206,64 @@ export class ClimbView {
     b.commit();
   }
 
+  /** Square to the way, from its right: on is always to the right of the picture. */
   private heading(): number {
-    const route = this.climb.course.route,
-      n = route[Math.min(route.length - 1, this.climb.step + 1)],
-      [fx, fz] = AHEAD[n.dir];
-    return Math.atan2(-fx, -fz);
+    const [fx, fz] = this.climb.ahead;
+    return Math.atan2(-fx, -fz) + SIDE;
   }
-  /** Put the camera straight behind the traveller. */
+  /** A handful of dust at the feet. */
+  puff(n: number, c = 0xcdbb9c, force = 1): void {
+    const r = this.climb.me;
+    for (let i = 0; i < n && this.puffs.length < 90; i++) {
+      const a = Math.random() * 6.28,
+        v = (0.6 + Math.random()) * force,
+        life = 0.35 + Math.random() * 0.3;
+      this.puffs.push({ x: r.x, y: r.y + 0.08, z: r.z, vx: Math.cos(a) * v * 1.6, vy: v * 0.9, vz: Math.sin(a) * v * 1.6, life, max: life, c, k: 0.05 + 0.06 * Math.random() });
+    }
+  }
+  private dust(dt: number): void {
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      if ((p.life -= dt) <= 0) {
+        this.puffs[i] = this.puffs[this.puffs.length - 1];
+        this.puffs.pop();
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.vy -= 3 * dt;
+      const k = (p.life / p.max) * p.k;
+      this.fx.add('ember', p.c, p.x, p.y, p.z, k, k, k, i);
+    }
+  }
+  /** Put the camera straight at its place beside the traveller. */
   snap(): void {
     const r = this.climb.me;
     this.yaw = this.heading();
     this.aim.set(r.x, r.y + 1.4, r.z);
     this.floor = r.y;
     this.lead.set(0, 0);
-    this.cam.position.set(r.x + Math.sin(this.yaw) * 5, r.y + 3, r.z + Math.cos(this.yaw) * 5);
+    this.cam.position.set(r.x + Math.sin(this.yaw) * BACK, r.y + 4, r.z + Math.cos(this.yaw) * BACK);
   }
   look(dx: number, dy: number, dt: number): void {
     this.free = Math.max(0, this.free - dt);
     if (!dx && !dy) return;
     this.free = 1.6;
     this.yaw -= dx * 0.0052;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0036, -0.15, 1.1);
+    // A glance about, not a turn: the picture stays a side view.
+    const off = Math.atan2(Math.sin(this.yaw - this.heading()), Math.cos(this.yaw - this.heading()));
+    this.yaw = this.heading() + THREE.MathUtils.clamp(off, -0.6, 0.5);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0036, 0.02, 0.7);
   }
 
+  /** The see-through wall between the Aśvins' two lanes. */
+  private glass(p: Piece): boolean {
+    return !!p.slick && Math.min(p.a, p.c) < 0.4 && this.climb.course.mirrors.some((m) => Math.abs((m.axis === 'x' ? p.x : p.z) - m.at) < 0.01);
+  }
   private hidden(x: number, y: number, z: number): boolean {
     for (const p of this.climb.course.pieces) {
-      if (p.look === 'tile' || p.look === 'crumble' || p.look === 'mover') continue;
+      if (p.look === 'tile' || p.look === 'crumble' || p.look === 'mover' || this.glass(p)) continue;
       if (Math.abs(x - p.x) < p.a + 0.25 && Math.abs(z - p.z) < p.c + 0.25 && Math.abs(y - p.y) < p.b + 0.2 && !(p.gate !== undefined && this.climb.open & (1 << p.gate))) return true;
     }
     return false;
@@ -385,6 +471,11 @@ export class ClimbView {
       b.add('ember', 0xc9fff0, d.x, d.y + Math.sin(t * 2) * 0.1, d.z, 0.17, 0.3, 0.17, t);
       b.add('ring', WATER, d.x, d.y - 0.7, d.z, 0.4);
     });
+    k.sparks.forEach((s, i) => {
+      if (c.got[i] || !close(s, 26)) return;
+      const y = s.y + 0.06 * Math.sin(t * 3 + i * 0.7);
+      b.add('jewel', 0xffd884, s.x, y, s.z, 0.085, 0.13, 0.085, t * 2 + i * 0.5);
+    });
     const aimed = c.dim === 1 ? c.knot() : -1;
     k.knots.forEach((n, i) => {
       if (!close(n)) return;
@@ -452,33 +543,36 @@ export class ClimbView {
       r = c.me,
       me = figures[slot]!;
     this.world.update(renderer, this.t);
+    this.scenery.update(this.t);
     this.world.group.position.set(r.x, this.low, r.z);
     this.fx.begin();
     this.heroes.forEach((h) => h && (h.group.visible = false));
     figures.forEach((f, i) => f && this.figure(i, f, dt));
     this.ghost(dt, me);
     this.furniture();
+    this.dust(dt);
     this.surf();
     this.guide(show);
     this.fx.commit();
 
-    // Behind the shoulder, swinging round to face the way ahead unless you are looking about.
+    // Beside the way, swinging round with it at the corners.
     if (!this.free) {
       const turn = this.heading() - this.yaw;
       this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-3.2 * dt));
-      this.pitch += (0.27 - this.pitch) * (1 - Math.exp(-1.5 * dt));
+      this.pitch += (PITCH - this.pitch) * (1 - Math.exp(-1.5 * dt));
     }
     const wall = r.mode === 'wall' ? 1 : 0,
-      back = r.mode === 'fallen' ? 7 : 5.1 + wall * 0.8;
+      // Long flights (silk, wings, the light body) are seen from further off.
+      back = BACK + (r.mode === 'silk' || (r.light && !r.grounded) ? 3 : 0) - (r.mode === 'fallen' ? 3 : 0);
     const sx = Math.sin(this.yaw) * Math.cos(this.pitch),
       sy = Math.sin(this.pitch),
       sz = Math.cos(this.yaw) * Math.cos(this.pitch);
     // Hold height through a leap; follow on landing, a real rise (over 2.2 m) or any fall.
     const ride = r.mode === 'free' && !r.grounded ? THREE.MathUtils.clamp(this.floor, r.y - 2.2, r.y) : r.y;
     this.floor = THREE.MathUtils.damp(this.floor, ride, ride < this.floor ? 9 : 5, dt);
-    const hx = r.x + r.nx * wall * 0.9,
-      hy = this.floor + (r.small ? 0.8 : 1.55),
-      hz = r.z + r.nz * wall * 0.9;
+    const hx = r.x,
+      hy = this.floor + (r.small ? 1.2 : 1.9),
+      hz = r.z;
     // Look a little ahead, toward the next stone, so the way on is in frame (not while looking about).
     const route = c.course.route,
       next = route[Math.min(route.length - 1, c.step + 1)];
@@ -488,11 +582,11 @@ export class ClimbView {
       lx = next.x - r.x;
       lz = next.z - r.z;
       const far = Math.hypot(lx, lz),
-        reach = Math.min(far, 2.5) * 0.4 / Math.max(far, 1e-3);
+        reach = Math.min(far, 3.4) / Math.max(far, 1e-3);
       lx *= reach;
       lz *= reach;
     }
-    this.lead.set(THREE.MathUtils.damp(this.lead.x, lx, 2.5, dt), THREE.MathUtils.damp(this.lead.y, lz, 2.5, dt));
+    this.lead.set(THREE.MathUtils.damp(this.lead.x, lx, 1.6, dt), THREE.MathUtils.damp(this.lead.y, lz, 1.6, dt));
     let fit = 1;
     for (let i = 2; i <= 12; i++) {
       const d = (back * i) / 12;
@@ -503,8 +597,8 @@ export class ClimbView {
     }
     this.near = fit < this.near ? THREE.MathUtils.damp(this.near, fit, 18, dt) : THREE.MathUtils.damp(this.near, fit, 3, dt);
     const d = back * this.near;
-    this.want.set(hx + sx * d, hy + sy * d, hz + sz * d);
-    const k = 1 - Math.exp(-(calm ? 30 : 13) * dt);
+    this.want.set(hx + this.lead.x + sx * d, hy + sy * d, hz + this.lead.y + sz * d);
+    const k = 1 - Math.exp(-(calm ? 30 : 9) * dt);
     if (this.cam.position.distanceToSquared(this.want) > 260) this.cam.position.copy(this.want);
     else this.cam.position.lerp(this.want, k);
     this.want.set(hx + this.lead.x, hy, hz + this.lead.y);
@@ -523,11 +617,15 @@ export class ClimbView {
     const jolt = calm ? 0 : this.shake * 0.12;
     this.shake *= Math.exp(-8 * dt);
     this.cam.aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
-    this.cam.fov = 56 + (calm ? 0 : wall * 5 + (r.mode === 'silk' ? 12 : 0));
+    this.cam.fov = LENS + (calm ? 0 : wall * 2 + (r.mode === 'silk' ? 4 : 0));
     this.cam.updateProjectionMatrix();
     this.cam.lookAt(this.aim.x + (Math.random() - 0.5) * jolt, this.aim.y + (Math.random() - 0.5) * jolt, this.aim.z);
     this.key.target.position.set(r.x, r.y, r.z);
-    this.key.position.copy(this.key.target.position).addScaledVector(this.world.sun, 40);
+    // The light is staged with the lens: high, from the left and a little in front, so faces are always lit.
+    const cy = Math.cos(this.yaw),
+      sn = Math.sin(this.yaw);
+    this.key.position.set(r.x + (sn * 0.62 - cy * 0.5) * 40, r.y + 0.72 * 40, r.z + (cy * 0.62 + sn * 0.5) * 40);
+    this.lamp.position.set(r.x + sn * 2.2, r.y + 2.6, r.z + cy * 2.2);
     this.post ??= new ArenaPost(renderer, this.scene, this.cam);
     this.post.punch = Math.max(this.post.punch, this.punch);
     this.post.warp = Math.max(this.post.warp, this.warp, c.rewinding ? 0.5 : 0);
@@ -544,6 +642,7 @@ export class ClimbView {
     this.twin?.dispose();
     this.veil.dispose();
     this.world.dispose();
+    this.scenery.dispose();
     this.key.shadow.dispose();
     this.scene.clear();
   }

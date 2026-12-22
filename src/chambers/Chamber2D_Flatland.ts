@@ -179,8 +179,9 @@ export class Chamber2D_Flatland implements ChamberController {
     this.camPitch = 0.9;
     this.applyWatcherCamera();
 
-    this.root.add(new THREE.AmbientLight(0xdbeafe, 0.72));
-    const overheadLight = new THREE.DirectionalLight(0xffe082, 2.0);
+    // (Low: the desk studio below brings its own key, lamp and sky; more than this burns the paper white)
+    this.root.add(new THREE.AmbientLight(0xdbeafe, 0.2));
+    const overheadLight = new THREE.DirectionalLight(0xffe082, 0.3);
     overheadLight.position.set(2, 16, 3);
     this.root.add(overheadLight);
     const aquaFill = new THREE.PointLight(0x38f9d7, 1.5, 26);

@@ -1,3 +1,5 @@
+import { LEVELS, type Level } from '../core/Campaign';
+import { playTime } from './CampaignPanel';
 import { STAGE_CATALOG, StageMetadata } from '../core/types';
 import type { TaraMoment } from '../core/TaraStory';
 import { drawTaraScene } from './TaraArt';
@@ -225,20 +227,11 @@ export class GameHUD {
   }
 
   /** Shows a CONTINUE button on the title screen for the furthest chamber reached, or hides it. */
-  setContinueTarget(meta: StageMetadata | null): void {
-    const road = this.callbacks.journal.latest;
-    this.mapStart = road?.dim ?? meta?.index ?? 0;
-    if (road) {
-      this.continueBtnEl.innerHTML = `Continue <small>${road.dim}D · Stage ${road.leg + 1}</small>`;
-      this.continueBtnEl.classList.remove('hidden');
-      return;
-    }
-    if (!meta || meta.index === 0) {
-      this.continueBtnEl.classList.add('hidden');
-      return;
-    }
-    this.continueBtnEl.innerHTML = `Continue <small>${meta.dimTag}</small>`;
-    this.continueBtnEl.classList.remove('hidden');
+  /** The level Continue goes to, or null when there is nothing to continue. */
+  setContinueTarget(level: Level | null): void {
+    this.mapStart = level?.stage ?? 0;
+    this.continueBtnEl.classList.toggle('hidden', !level);
+    if (level) this.continueBtnEl.innerHTML = `Continue <small>Level ${level.n} of ${LEVELS.length} · ${level.stage}D</small>`;
   }
 
   /** The Watchers' stories, each unlocked once its creature card has been seen. */
@@ -544,7 +537,8 @@ export class GameHUD {
     totalSeconds: number,
     splits: ReadonlyArray<SplitRecord>,
     finalWord?: string,
-    home?: { moment: TaraMoment; lines: string[] }
+    home?: { moment: TaraMoment; lines: string[] },
+    playSeconds = 0
   ): void {
     this.renderLearned();
     // Coming home: Tārā, old now, under the great mango tree
@@ -570,6 +564,7 @@ export class GameHUD {
     const beatPar = totalSeconds <= totalPar;
 
     this.completeStatsEl.innerHTML = `
+      <div>THE WHOLE JOURNEY</div><div><strong>${playTime(playSeconds)}</strong></div>
       <div>TOTAL RUN TIME</div><div><strong>${StageDirector.formatTime(totalSeconds)}</strong></div>
       <div>OPTIMAL SPEEDRUN PAR</div><div>${StageDirector.formatTime(totalPar)} (${beatPar ? 'PAR BEATEN!' : 'DISCOVERY PACE'})</div>
       ${splits

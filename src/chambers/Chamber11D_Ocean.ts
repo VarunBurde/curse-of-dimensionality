@@ -972,7 +972,7 @@ export class Chamber11D_Ocean extends HumanStage {
     const active: PowerId[] = [];
 
     if (this.lockIndex === 0) {
-      controls = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · at the coupling stone: <strong>Q / E</strong> (hold) weaker / stronger';
+      controls = '<strong>WASD</strong> Walk · at the coupling stone: <strong>Q / E</strong> (hold) weaker / stronger';
       const onIsland = Math.hypot(this.pos.x - ISLAND.x, this.pos.z - ISLAND.z) < ISLAND_R - 0.6 && Math.abs(this.pos.y - DECK_Y) < 0.2;
       if (onIsland) this.solve(0);
       const atStone = this.near(COUPLE_STONE, 2.4);
@@ -1009,7 +1009,7 @@ export class Chamber11D_Ocean extends HumanStage {
       metric = `THE GAP ALONG THE 11TH DIMENSION · ${this.gap.toFixed(1)} → 0`;
       if (this.gap <= 0.25 && !this.banged) this.bigBang();
     } else if (this.lockIndex === 2) {
-      controls = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>SPACE</strong> Send your light';
+      controls = '<strong>WASD</strong> Walk · <strong>SPACE</strong> Send your light';
       this.checkArrivals();
       const n = this.windows.filter((w) => w.sent).length;
       metric = `LIGHT SENT DOWN · ${n} / 4 WORLDS\n${this.windows.map((w) => `${w.sent ? '✓' : '·'} ${w.label.split(' · ')[0]}`).join('   ')}`;
@@ -1027,12 +1027,12 @@ export class Chamber11D_Ocean extends HumanStage {
         warp = Math.max(warp, 0.12);
         prompt = 'ANANTA’S COIL IS RISING FROM THE OCEAN…';
       }
-      controls = '<strong>WASD</strong> Walk along Ananta’s coil · <strong>Drag / ← →</strong> Turn · <strong>SPACE</strong> Light a memory lamp';
+      controls = '<strong>WASD</strong> Walk along Ananta’s coil · <strong>SPACE</strong> Light a memory lamp';
       const lit = this.coil.lamps.filter((l) => l.lit).length;
       metric = `MEMORY LAMPS LIT · ${lit} / 11\n${this.coil.lamps.map((l) => `${l.lit ? '✦' : '·'}${l.dim}D`).join(' ')}`;
       if (lit === 11) this.solve(3);
     } else if (this.lockIndex === 4) {
-      controls = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>SPACE</strong> Look / take / give';
+      controls = '<strong>WASD</strong> Walk · <strong>SPACE</strong> Look / take / give';
       const looked = this.mangoBubbles.filter((m) => m.looked).length;
       metric = `CLOCKS OF OTHER UNIVERSES · LOOKED INTO ${looked} / 3\n${this.mangoBubbles
         .map((m, i) => `${'ABC'[i]}: ${m.looked ? `time ${TIME_SPEEDS[i].name.toLowerCase()}` : '?'}`)
@@ -1040,7 +1040,7 @@ export class Chamber11D_Ocean extends HumanStage {
       if (this.mangoHeld) prompt = this.near(NARADA_STONE, 2.0) ? undefined : 'BRING THE MANGO TO NĀRADA’S STONE';
       if (this.mangoGiven) this.solve(4);
     } else if (this.lockIndex === 5) {
-      controls = '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>SPACE</strong> Hold in the pool of light';
+      controls = '<strong>WASD</strong> Walk · <strong>SPACE</strong> Hold in the pool of light';
       const k = this.holdToFinish(dt, input, ISLAND, 1.8, 3.0, 5);
       this.collapse = k;
       warp = k;

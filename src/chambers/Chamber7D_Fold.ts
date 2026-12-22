@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { cactus, peak } from '../render/Buildings';
+import { crown, floraMaterials, growTree, treeMeshes } from '../render/Flora';
+import { meadow } from '../render/Landscape';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
 import { HumanStage } from './human/HumanStage';
 import { roundDot } from './human/fold/roundDot';
@@ -115,7 +118,9 @@ export class Chamber7D_Fold extends HumanStage {
 
   // ---- world pieces that change ----
   private groundMat = mat(0x6fa55a);
-  private leafMat = mat(0x3f8f4a);
+  private leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
+  /** Grass on both banks: it stands in the wet worlds and is gone in the dry and frozen ones. */
+  private grass: THREE.Mesh[] = [];
   private trees: THREE.Group[] = [];
   private cacti: THREE.Group[] = [];
   private riverWater!: Water;
@@ -209,6 +214,7 @@ export class Chamber7D_Fold extends HumanStage {
   // ───────────── the world ─────────────
 
   protected build(): void {
+    this.footing = 'grass';
     const r = this.root;
     // Banks: south (start) and north (lake, ghat, hills)
     // Ground slabs (the north bank goes round the lake, which is a deep basin)
@@ -224,6 +230,12 @@ export class Chamber7D_Fold extends HumanStage {
     ground(LAKE[1], 35, -36, RIVER[0]);
     ground(LAKE[0], LAKE[1], LAKE[3], RIVER[0]);
     ground(LAKE[0], LAKE[1], -36, LAKE[2]);
+    for (const [x0, x1, z0, z1] of [[-30, 30, RIVER[1], 28], [-30, LAKE[0], CLIFF_FRONT, RIVER[0]], [LAKE[1], 23, -30, RIVER[0]]]) {
+      const blades = meadow(x1 - x0, z1 - z0);
+      blades.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+      this.grass.push(blades);
+      r.add(blades);
+    }
     r.add(mountains(16, 115));
     this.floors.push({ rect: [-30, 30, RIVER[1], 30], y: 0 });
     const [lx0, lx1, lz0, lz1] = LAKE;
@@ -313,23 +325,14 @@ export class Chamber7D_Fold extends HumanStage {
     r.add(this.previewRiver, this.previewLake);
 
     // ---- trees and cacti (they follow the rain and the cold) ----
-    const trunkMat = mat(0x6b4a2b);
+    const trunkMat = floraMaterials().bark;
     const spots: [number, number][] = [
       [-14, 14], [-9, 22], [9, 21], [15, 12], [22, 18], [-24, 20], [-26, 8], [25, 8],
       [-16, -6], [-27, -12], [14, -28], [17, -5], [4, -30], [-4, -31],
     ];
     for (const [x, z] of spots) {
       const g = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 2.4, 6), trunkMat);
-      trunk.position.y = 1.2;
-      trunk.castShadow = true;
-      const c1 = new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 0), this.leafMat);
-      c1.position.y = 2.9;
-      c1.castShadow = true;
-      const c2 = new THREE.Mesh(new THREE.IcosahedronGeometry(1.0, 0), this.leafMat);
-      c2.position.set(0.4, 3.8, 0.2);
-      c2.castShadow = true;
-      g.add(trunk, c1, c2);
+      g.add(...treeMeshes(growTree('broad', 1 + this.trees.length, 4.6, 0xffffff, 0x6b4a2b, 1.4), trunkMat, this.leafMat));
       g.position.set(x, 0, z);
       this.trees.push(g);
       r.add(g);
@@ -337,30 +340,32 @@ export class Chamber7D_Fold extends HumanStage {
     }
     const cactusMat = mat(0x4d7c3a);
     for (const [x, z] of [[-11, 9], [11, 15], [-18, -3], [19, -22], [-6, 24]] as [number, number][]) {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 2.2, 8), cactusMat);
-      body.position.y = 1.1;
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.9, 6), cactusMat);
-      arm.position.set(0.4, 1.4, 0);
-      g.add(body, arm);
+      const g = cactus(2.4, 2);
       g.position.set(x, 0, z);
       this.cacti.push(g);
       r.add(g);
     }
 
     // ---- hills, snow caps and the ice cave ----
-    const hill = new THREE.Mesh(new THREE.ConeGeometry(8, 9, 9), mat(0x7a6f5a));
+    const rockFace = mat(0x7a6f5a, { flatShading: false }), snowFace = mat(0xb4c0d0, { flatShading: false });
+    const crag = (r: number, h: number, seed: number, face: THREE.Material) => {
+      const m = peak(r, h, seed);
+      (m.material as THREE.Material).dispose();
+      m.material = face;
+      return m;
+    };
+    const hill = crag(8, 9, 1, rockFace);
     hill.position.set(28.5, 4.5, -14);
     hill.castShadow = true;
     r.add(hill);
     this.walls.push({ rect: [23.6, 32, -20, -8] });
     for (const [x, z, rr, hh] of [[28.5, -14, 8, 9], [-34, -8, 7, 8], [-27, 2, 6, 7]] as [number, number, number, number][]) {
       if (x < 0) {
-        const h2 = new THREE.Mesh(new THREE.ConeGeometry(rr, hh, 9), mat(0x7a6f5a));
+        const h2 = crag(rr, hh, rr, rockFace);
         h2.position.set(x, hh / 2, z);
         r.add(h2);
       }
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(rr * 0.45, hh * 0.45, 9), mat(0xf8fafc));
+      const cap = crag(rr * 0.45, hh * 0.45, x < 0 ? rr : 1, snowFace);
       cap.position.set(x, hh - hh * 0.22, z);
       this.snowCaps.push(cap);
       r.add(cap);
@@ -407,8 +412,8 @@ export class Chamber7D_Fold extends HumanStage {
     bloom.position.y = 1.75;
     this.desertFlower.add(fBody, bloom);
     this.desertFlower.position.set(SEEDS[2].pos.x, 0, SEEDS[2].pos.z - 0.8);
-    const b1 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 0), mat(0x3f8f4a));
-    b1.position.y = 0.6;
+    const b1 = new THREE.Mesh(crown([[0, 0.6, 0, 0.75], [0.45, 0.45, 0.2, 0.5], [-0.4, 0.4, -0.2, 0.5]], 420, 0.2, 0x4a7a2e), floraMaterials().leaves);
+    b1.castShadow = true;
     this.bush.add(b1);
     this.bush.position.copy(this.desertFlower.position);
     r.add(this.desertFlower, this.bush);
@@ -932,16 +937,21 @@ export class Chamber7D_Fold extends HumanStage {
     const snow = smooth(clamp01((C - 0.45) / 0.4));
     // Ground and leaves
     const sand = new THREE.Color(0xd9bb7c);
-    const green = new THREE.Color(0x6fa55a);
-    const white = new THREE.Color(0xeef3f8);
+    const green = new THREE.Color(0x71894a);
+    const white = new THREE.Color(0xb4c0d0);
     this.groundMat.color.copy(sand).lerp(green, smooth(clamp01(R * 1.3 - 0.1))).lerp(white, snow * 0.9);
     this.leafMat.color.copy(new THREE.Color(0x9a8a4a)).lerp(new THREE.Color(0x2f8f3e), smooth(clamp01(R * 1.3))).lerp(white, snow * 0.8);
+    const lush = smooth(clamp01(R * 1.6 - 0.35)) * (1 - snow);
+    for (const g of this.grass) {
+      g.visible = lush > 0.02;
+      g.scale.y = lush;
+    }
     const treeScale = 0.45 + 0.75 * smooth(clamp01(R));
     this.trees.forEach((tr, i) => tr.scale.setScalar(treeScale * (0.9 + (i % 3) * 0.1)));
-    const cactus = smooth(clamp01((0.45 - R) / 0.3)) * (1 - snow);
+    const dry = smooth(clamp01((0.45 - R) / 0.3)) * (1 - snow);
     this.cacti.forEach((cc) => {
-      cc.visible = cactus > 0.02;
-      cc.scale.setScalar(Math.max(0.01, cactus));
+      cc.visible = dry > 0.02;
+      cc.scale.setScalar(Math.max(0.01, dry));
     });
     this.snowCaps.forEach((cap) => cap.scale.setScalar(0.4 + snow * 1.3));
 

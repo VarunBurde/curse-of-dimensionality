@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
 import { HumanStage } from './human/HumanStage';
 import { clamp01, glowMat, mat, mountains, rock, smooth, textSprite, tree } from './human/WorldKit';
-import { FallLaws, RiverFall, cliff, coils } from './human/laws/LawsProps';
+import { FallLaws, RiverFall, SNOW, cliff, coils } from './human/laws/LawsProps';
 import { softDot } from './human/laws/softDot';
 import { COMET_YEARS, LONG_WAY_YEARS, setTaraChoice, taraChoice, taraOnDay } from '../core/TaraStory';
 import { drawTaraScene } from '../ui/TaraArt';
@@ -246,6 +246,7 @@ export class Chamber9D_Laws extends HumanStage {
   // ───────────── the world ─────────────
 
   protected build(): void {
+    this.footing = 'snow';
     const r = this.root;
     r.add(mountains(18, 130, 0x7b8798));
 
@@ -268,7 +269,7 @@ export class Chamber9D_Laws extends HumanStage {
       b.castShadow = true;
       b.receiveShadow = true;
       r.add(b);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.05, 0.2, z1 - z0 + 0.05), mat(0xf8fafc));
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.05, 0.2, z1 - z0 + 0.05), mat(SNOW));
       cap.position.set((x0 + x1) / 2, top - 0.08, (z0 + z1) / 2);
       r.add(cap);
       this.floors.push({ rect: [x0, x1, z0, z1], y: top });
@@ -339,7 +340,7 @@ export class Chamber9D_Laws extends HumanStage {
     }
     const treeSpots: [number, number][] = [[9, -38], [22, -40], [14, -36], [10, -52], [19, -36]];
     for (const [x, z] of treeSpots) {
-      const t = tree(4.5, 0x7c5a32, 0x5c4026, 'round');
+      const t = tree(4.5, 0xffffff, 0x5c4026, 'round'); // (animateLand colours the leaves)
       t.position.set(x, PLATEAU, z);
       this.landTrees.push(t);
       this.far.add(t);
@@ -1348,6 +1349,11 @@ export class Chamber9D_Laws extends HumanStage {
   // ───────────── locks ─────────────
 
   protected onLockStart(lock: number): void {
+    if (lock >= 2 && this.bend < BEND_MAX) {
+      // The cliffs are joined from here on, also when the puzzle was solved by a save or a friend.
+      if (this.pos.z < CHASM_NEAR - 0.05 && this.pos.z <= CHASM_FAR + this.bend + 0.05) this.pos.z += BEND_MAX - this.bend;
+      this.bend = BEND_MAX;
+    }
     if (lock === 0) {
       this.ctx.grantPower('law');
       this.tellOnce([
@@ -1633,7 +1639,7 @@ export class Chamber9D_Laws extends HumanStage {
         if (i === 0) return;
         const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial;
         m.color.setRGB(0.49 + (0.22 - 0.49) * k, 0.35 + (0.6 - 0.35) * k, 0.2 + (0.25 - 0.2) * k);
-        c.scale.setScalar(0.6 + 0.4 * k);
+        c.scale.setScalar(0.85 + 0.15 * k);
       });
     });
     this.stream.scale.set(1, Math.max(0.01, k), 1);

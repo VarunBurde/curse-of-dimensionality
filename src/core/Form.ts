@@ -54,15 +54,15 @@ export function formFor(stage: number): StageForm {
 const KEY = 'curse-of-dimensionality.form.v1';
 const LOWER_KEY = 'curse-of-dimensionality.form.lower.v1';
 
-/** The form you chose last time (the default on the next card); nothing chosen yet: the stage's own. */
+/** The form you chose last time (the default on the next card); nothing chosen yet: the human, Ajita. */
 export function preferredForm(stage: number): StageForm {
   try {
     const v = window.localStorage.getItem(hasHumanForm(stage) ? LOWER_KEY : KEY);
     if (v === 'being' || v === 'human') return v;
   } catch {
-    // no storage: the stage's own form
+    // no storage: the human
   }
-  return defaultForm(stage);
+  return 'human';
 }
 
 export function rememberForm(form: StageForm, stage: number): void {

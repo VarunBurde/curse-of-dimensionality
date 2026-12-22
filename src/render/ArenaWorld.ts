@@ -14,10 +14,20 @@ interface Mood {
   power: number;
   stars: number;
 }
+/** One sky for each world, 0D to 11D. */
 const MOODS: Mood[] = [
   { top: 0x16305a, horizon: 0xf08a4a, sun: 0xffd9a0, ridge: 0x2c2a48, key: 0xffc489, power: 4.2, stars: 0.15 }, // last light
-  { top: 0x050d24, horizon: 0x2f6a86, sun: 0xcfe6ff, ridge: 0x0a1a30, key: 0xb4d2ff, power: 3.1, stars: 1 }, // moonrise
-  { top: 0x1c0a1e, horizon: 0xc8402c, sun: 0xffb27a, ridge: 0x1e0c1c, key: 0xff9a6a, power: 3.9, stars: 0.4 }, // the king's red dusk
+  { top: 0x071430, horizon: 0x35809a, sun: 0xcfe6ff, ridge: 0x0d2238, key: 0xb4d2ff, power: 3.4, stars: 1 }, // moonrise
+  { top: 0x7d9db4, horizon: 0xf2d9b8, sun: 0xfff0d0, ridge: 0x8a8e98, key: 0xffe9c8, power: 3.4, stars: 0 }, // a page of ink-wash dawn
+  { top: 0x2a68ae, horizon: 0xffc679, sun: 0xffe2a0, ridge: 0x8a5a3e, key: 0xffd79a, power: 4.2, stars: 0 }, // the Sun's own noon
+  { top: 0x140c3a, horizon: 0x9a5cc8, sun: 0xffd0f4, ridge: 0x241848, key: 0xd8c0ff, power: 3.6, stars: 1 }, // the sky inside a mouth
+  { top: 0x2c5a86, horizon: 0xc4e0ee, sun: 0xffffff, ridge: 0x5a7a94, key: 0xe2f0ff, power: 3.5, stars: 0.1 }, // a frozen morning
+  { top: 0x2f7a78, horizon: 0xe6e08c, sun: 0xfff6b8, ridge: 0x2c5a44, key: 0xfff0b4, power: 3.8, stars: 0 }, // sun through leaves
+  { top: 0x2464a8, horizon: 0xa8dcec, sun: 0xfff6e0, ridge: 0x4a7090, key: 0xfff4e0, power: 3.9, stars: 0 }, // high Himalayan day
+  { top: 0x2a1c2c, horizon: 0xe07038, sun: 0xffb27a, ridge: 0x3c2028, key: 0xffa470, power: 4.1, stars: 0.3 }, // the forge at dusk
+  { top: 0x1c1a34, horizon: 0x8a86b4, sun: 0xe8e0ff, ridge: 0x2c2a44, key: 0xd4d0f4, power: 3.5, stars: 0.5 }, // Indra's storm, breaking
+  { top: 0x5a5a9c, horizon: 0xffb4c0, sun: 0xffe6dc, ridge: 0x7a5a84, key: 0xffd8d0, power: 3.7, stars: 0.1 }, // lotus dawn
+  { top: 0x06102c, horizon: 0xd89a5a, sun: 0xffe0a8, ridge: 0x101c3c, key: 0xffd6a0, power: 3.7, stars: 1 }, // the first light on the first water
 ];
 const SUN = new THREE.Vector3(-0.42, 0.2, -1).normalize();
 /** Higher than the drawn sun, so shadows stay on the floor instead of crossing all of it. */
@@ -131,7 +141,7 @@ const FLOOR = /* glsl */ `
     float wet=smoothstep(.5,.66,fbm(p*.33+11.))*(1.-brass);
     diffuseColor.rgb*=1.-.45*wet;
     normal=normalize(mix(normal,normalize(vNormal),wet*.9));
-    roughnessFactor=mix(mix(.85,.44,wet),.62,brass); metalnessFactor=brass*.9; }`;
+    roughnessFactor=mix(mix(.85,.44,wet),.82,brass); metalnessFactor=brass*.7; }`;
 
 const COLOSSI: StatueId[] = ['shiva', 'vishnu', 'brahma', 'shiva', 'krishna', 'hanuman', 'vishnu', 'brahma', 'krishna', 'shiva', 'vishnu', 'ananta'];
 
@@ -185,7 +195,10 @@ export class ArenaWorld {
     /** False for a crossing: its own stones stand in the sea, with no court around them. */
     court = true
   ) {
-    const m = (this.mood = MOODS[(dim + leg) % 3]);
+    // Each further leg of a world is later in its day.
+    const world = MOODS[dim % MOODS.length],
+      late = (hex: number) => new THREE.Color(hex).multiplyScalar(1 - 0.16 * leg).getHex(),
+      m = (this.mood = { ...world, top: late(world.top), horizon: late(world.horizon), power: world.power * (1 - 0.06 * leg) });
     this.sky = paintedSky(m);
     this.uniforms = this.sky.material.uniforms;
     this.sea = new THREE.Mesh(

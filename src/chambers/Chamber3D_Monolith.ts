@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { steer } from '../core/Steer';
 import {
   ChamberContext,
   ChamberController,
@@ -302,9 +303,14 @@ export class Chamber3D_Monolith implements ChamberController {
   private rightEye = new THREE.PerspectiveCamera(60, 1.6, 0.05, 160);
   private playerPos = new THREE.Vector3(0, 0, 7.0);
   private prevPlayerPos = new THREE.Vector3(0, 0, 7.0);
+  private velocity = new THREE.Vector2();
+  /** Metres since the last footfall. */
+  private stride = 0;
   private camYaw = 0; // 0 = looking along -Z (toward 2D temple, 4D well & Higher Being!)
   private camPitch = -0.16; // Gently angled so 2D Flatland below AND Higher Being above are BOTH framed!
-  private thirdPersonPitch = 0.42;
+  private thirdPersonPitch = 0.6;
+  /** How far a drag has the fixed camera glancing aside; it springs back. */
+  private peek = 0;
   private headBobPhase = 0;
 
   // ---- The temple: gates into each wing, a beacon over the next thing to do ----
@@ -1456,7 +1462,7 @@ export class Chamber3D_Monolith implements ChamberController {
   private enterLock(lock: number): void {
     if (lock === L_BLOCK) {
       this.shadow.group.visible = this.beam.group.visible = false;
-      this.thirdPersonPitch = 0.38;
+      this.thirdPersonPitch = 0.6;
       this.holdingFlatRing = false;
       this.flatRingMesh.position.set(FLATLAND.socketX, FLATLAND.ringY, FLATLAND.midZ);
     } else if (lock === L_RING) {
@@ -1705,8 +1711,12 @@ export class Chamber3D_Monolith implements ChamberController {
     }
 
     // Look / Orbit controls
+    // 2.5D: the third-person view is a fixed, raised angle. Only your own eyes turn.
+    const eyes = this.perspectiveMode === 'human_pov';
+    if (!input.mouseDown) this.peek *= Math.exp(-3 * dt);
+    if (input.mouseDown && !eyes) this.peek = THREE.MathUtils.clamp(this.peek - input.mouseDelta.x * 0.004, -0.6, 0.6);
+    if (input.mouseDown && eyes) this.camYaw -= input.mouseDelta.x * 0.0055;
     if (input.mouseDown) {
-      this.camYaw -= input.mouseDelta.x * 0.0055;
       if (this.perspectiveMode === 'human_pov') {
         this.camPitch = Math.max(-0.98, Math.min(0.95, this.camPitch - input.mouseDelta.y * 0.0045));
       } else {
@@ -1718,7 +1728,7 @@ export class Chamber3D_Monolith implements ChamberController {
     }
     const arrowTurn =
       (input.keys.has('ArrowRight') ? 1 : 0) - (input.keys.has('ArrowLeft') ? 1 : 0);
-    this.camYaw -= arrowTurn * 1.75 * dt;
+    if (eyes) this.camYaw -= arrowTurn * 1.75 * dt;
 
     // ---- Hanumān's gift: tiny (Z) and giant (X) ----
     const canChangeSize = this.lockIndex >= L_RING && this.ctx.hasPower('size') && this.breakoutTimer <= 0;
@@ -1732,19 +1742,28 @@ export class Chamber3D_Monolith implements ChamberController {
     const s = this.sizeScale;
 
     // Movement basis: camera-relative in Human POV & 3rd-person, screen-aligned from Watcher in Higher-Being Gaze
-    const moveYaw = this.perspectiveMode === 'higher_being' ? 0 : this.camYaw;
+    const moveYaw = this.perspectiveMode === 'human_pov' ? this.camYaw : 0;
     const forward = new THREE.Vector3(-Math.sin(moveYaw), 0, -Math.cos(moveYaw));
     const right = new THREE.Vector3(Math.cos(moveYaw), 0, -Math.sin(moveYaw));
     const move = new THREE.Vector3();
     if (input.keys.has('KeyW') || input.keys.has('ArrowUp')) move.add(forward);
     if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) move.sub(forward);
-    if (input.keys.has('KeyD')) move.add(right);
-    if (input.keys.has('KeyA')) move.sub(right);
+    if (input.keys.has('KeyD') || (!eyes && arrowTurn > 0)) move.add(right);
+    if (input.keys.has('KeyA') || (!eyes && arrowTurn < 0)) move.sub(right);
     const speedScale = THREE.MathUtils.clamp(0.45 + 0.55 * Math.sqrt(s), 0.6, 1.5);
-    if (move.lengthSq() > 0) move.normalize().multiplyScalar(6.2 * speedScale * dt);
+    if (move.lengthSq() > 0) move.normalize();
+    steer(this.velocity, move.x * 6.2 * speedScale, move.z * 6.2 * speedScale, 40 * dt);
 
     this.prevPlayerPos.copy(this.playerPos);
-    if (this.breakoutTimer <= 0) this.tryMove(move);
+    if (this.breakoutTimer <= 0) this.tryMove(new THREE.Vector3(this.velocity.x * dt, 0, this.velocity.y * dt));
+    // A wall takes the speed that ran into it
+    if (this.playerPos.x === this.prevPlayerPos.x) this.velocity.x = 0;
+    if (this.playerPos.z === this.prevPlayerPos.z) this.velocity.y = 0;
+    this.stride += this.playerPos.distanceTo(this.prevPlayerPos) / Math.max(0.3, s);
+    if (this.stride > 1.2) {
+      this.stride = 0;
+      this.ctx.audio.playFootstep('stone', this.sizeMode === 'giant' ? 1 : this.sizeMode === 'tiny' ? 0 : 0.4);
+    }
     const moveSpeed = this.playerPos.distanceTo(this.prevPlayerPos) / Math.max(0.001, dt) / Math.max(0.3, s);
     this.headBobPhase += dt * (moveSpeed > 0.3 ? 8.2 : 1.8);
 
@@ -2088,21 +2107,15 @@ export class Chamber3D_Monolith implements ChamberController {
       // Sync luminous Human Hands right to the camera!
       this.fpRig.syncToCamera(this.ctx.camera, dt, elapsed, moveSpeed, handPose);
     } else if (this.perspectiveMode === 'third_person') {
-      // Follow camera behind and a little over the right shoulder (drag the mouse to orbit)
+      // The room seen from a fixed, raised angle, like a stage set
       const glassView = this.lockIndex === L_FLAT;
-      const dist = glassView ? Math.max(8.8, 10 / this.ctx.camera.aspect) : (this.lockIndex === L_BREAKOUT ? 3.9 : 4.4) * Math.max(0.38, s);
+      const dist = glassView ? Math.max(8.8, 10 / this.ctx.camera.aspect) : 9.2 * Math.max(0.38, s);
       const pivot = new THREE.Vector3(this.playerPos.x, 1.7 * s, this.playerPos.z);
       const cp = Math.cos(this.thirdPersonPitch);
-      const back = new THREE.Vector3(
-        Math.sin(this.camYaw) * cp,
-        Math.sin(this.thirdPersonPitch),
-        Math.cos(this.camYaw) * cp
-      );
-      const shoulder = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw)).multiplyScalar(glassView ? 0 : 0.55 * s);
-      const ahead = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw)).multiplyScalar(2.2 * s);
-      const camTarget = pivot.clone().addScaledVector(back, dist).add(shoulder);
+      const back = new THREE.Vector3(Math.sin(this.peek) * cp, Math.sin(this.thirdPersonPitch), Math.cos(this.peek) * cp);
+      const camTarget = pivot.clone().addScaledVector(back, dist);
       this.ctx.camera.position.lerp(camTarget, Math.min(1, dt * 8));
-      this.ctx.camera.lookAt(pivot.clone().add(shoulder).add(ahead).setY(glassView ? -1.25 : 1.45 * s));
+      this.ctx.camera.lookAt(pivot.x, glassView ? -1.25 : 1.1 * s, pivot.z - (glassView ? 2.2 : 1.3) * s);
     } else {
       // HIGHER-DIMENSIONAL BEING GAZE POV: peering down from +W onto the tiny 3D human, wherever it is
       const gazePos = new THREE.Vector3(this.playerPos.x * 0.85, 9.5, this.playerPos.z + 9.5);
@@ -2426,7 +2439,9 @@ export class Chamber3D_Monolith implements ChamberController {
     if (flat.lengthSq() < 1e-6) flat.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
     flat.normalize();
     let hit: THREE.Vector3 | null = null;
-    if (dir.y < -0.02) {
+    // Seen from outside, the blink goes the way the body faces; through your own eyes, where you look.
+    if (this.perspectiveMode !== 'human_pov') flat.set(Math.sin(this.facingYaw), 0, Math.cos(this.facingYaw));
+    else if (dir.y < -0.02) {
       const t = -origin.y / dir.y;
       hit = origin.clone().addScaledVector(dir, t);
     }

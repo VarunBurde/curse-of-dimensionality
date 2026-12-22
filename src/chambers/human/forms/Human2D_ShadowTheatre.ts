@@ -180,6 +180,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
   // ───────────── the world ─────────────
 
   protected build(): void {
+    this.footing = 'wood';
     // A flatter camera, so the whole screen is in view
     this.camPitch = 0.2;
     this.camDist = 9;
@@ -271,7 +272,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
   private buildBooth(): void {
     const r = this.root;
     // The screen: warm white cloth, brightest where the lamp shines
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), new THREE.MeshBasicMaterial({ map: screenTexture(), fog: false }));
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), new THREE.MeshBasicMaterial({ map: screenTexture(), color: 0xc4b8a8, fog: false })); // (lamplit cloth, below the bloom)
     screen.position.set(0, SCREEN_H / 2, S);
     r.add(screen);
     // Dark wooden frame

@@ -46,7 +46,22 @@ export interface Node extends Spot {
 export interface Gate {
   plates: Spot[];
 }
+/** One straight stretch of the rail the climb is played on. */
+export interface Leg {
+  x: number;
+  z: number;
+  dir: number;
+  len: number;
+}
+/** The one place with two lanes: this side of the glass and the other. */
 export interface Mirror {
+  leg: number;
+  /** Metres along the leg where the lanes part and where they meet. */
+  from: number;
+  to: number;
+  /** Which lane each end opens on (−1 into the picture, 1 toward you). */
+  first: number;
+  last: number;
   axis: 'x' | 'z';
   at: number;
   x0: number;
@@ -66,6 +81,10 @@ export interface Course {
   gates: Gate[];
   route: Node[];
   exit: Spot;
+  /** 2.5D: the world has depth, the play does not. Feet stay on this line; it bends at the corners. */
+  legs: Leg[];
+  /** Sparks of light along the way: arcs over the leaps, lines on the flat. */
+  sparks: { x: number; y: number; z: number }[];
 }
 
 /** 0 north (−z), 1 east, 2 south, 3 west. */
@@ -77,9 +96,13 @@ export const AHEAD: readonly [number, number][] = [
 ];
 export const BEAT = 2.6;
 export const DROP = 11;
+/** How far behind the lane a wall you can run on stands: within reach of a body on the line. */
+const LANE_WALL = 0.68;
+/** How far each lane of the twin worlds lies from the middle. */
+export const LANE = 2.2;
 
 class Builder {
-  c: Course = { pieces: [], hazards: [], tirthas: [], drops: [], vines: [], knots: [], folds: [], mirrors: [], gates: [], route: [], exit: { x: 0, y: 0, z: 0, dir: 0 } };
+  c: Course = { pieces: [], hazards: [], tirthas: [], drops: [], vines: [], knots: [], folds: [], mirrors: [], gates: [], route: [], exit: { x: 0, y: 0, z: 0, dir: 0 }, sparks: [], legs: [{ x: 0, z: 0, dir: 0, len: Infinity }] };
   private x = 0;
   private y = 0;
   private z = 0;
@@ -128,7 +151,10 @@ class Builder {
     this.box(0, 4.8, -2.4, 2.4, -1.2, 0, 'floor');
     this.node('go', 2.4);
     this.go(2.4);
+    const leg = this.c.legs[this.c.legs.length - 1];
+    leg.len = Math.abs(this.x - leg.x) + Math.abs(this.z - leg.z);
     this.d = (this.d + way + 4) % 4;
+    this.c.legs.push({ x: this.x, z: this.z, dir: this.d, len: Infinity });
     this.go(2.4);
   }
   /** Holy water: rest, and the place you come back to. */
@@ -150,22 +176,19 @@ class Builder {
   }
 
   // ── the moves ──────────────────────────────────────────────────────────
-  /** A wall beside a chasm: leap, and run along it. */
-  run(side: 1 | -1, len = 9.5): void {
-    const near = 1.1 * side,
-      far = 1.8 * side;
-    this.box(-1.4, len - 1.4, Math.min(near, far), Math.max(near, far), -4, 4.6, 'wall');
-    this.node('run', -0.6, 0.6 * side);
+  /** A wall behind a chasm: leap, and run along it. */
+  run(len = 9.5): void {
+    this.box(-1.4, len - 1.4, -1.4, -LANE_WALL, -4, 4.6, 'wall');
+    this.node('run', -0.6);
     this.go(len);
-    this.node('go', 1, 0);
+    this.node('go', 1);
   }
-  /** Run on one wall, spring to the one facing it, run on. */
-  weave(side: 1 | -1): void {
-    const wall = (f0: number, f1: number, s: number) => this.box(f0, f1, Math.min(1.5 * s, 2.2 * s), Math.max(1.5 * s, 2.2 * s), -4, 6, 'wall');
-    wall(-1.4, 7, side);
-    wall(6, 14.6, -side);
-    this.node('run', -0.6, side);
-    this.node('air', 5.4, side);
+  /** Run on one wall, spring to the next, run on. */
+  weave(): void {
+    this.box(-1.4, 6.6, -1.4, -LANE_WALL, -4, 6, 'wall');
+    this.box(8, 14.6, -1.4, -LANE_WALL, -4, 6.6, 'wall');
+    this.node('run', -0.6);
+    this.node('air', 5.4);
     this.go(16);
     this.node('go', 1.2);
   }
@@ -229,36 +252,34 @@ class Builder {
     this.go(2.3 * n);
     this.node('go', 0.8);
   }
-  /** A stone that rows itself from side to side. */
+  /** A stone that rows itself from bank to bank, along the way: from the side, that is a leap you can time. */
   ferry(period = 5): void {
     const [fx, fz] = AHEAD[this.d];
     const p = this.box(3.1, 5.9, -1.4, 1.4, -0.6, 0, 'mover');
-    p.sway = { x: -fz * 2.4, z: fx * 2.4, period, phase: this.n++ * 0.3 };
+    p.sway = { x: fx * 2.4, z: fz * 2.4, period, phase: this.n++ * 0.3 };
     this.node('ferry', -0.5);
     this.node('ferry', 4.5);
     this.go(9);
     this.node('go', 1);
   }
-  /** A torana that opens only while every lotus plate is lit at once. */
+  /** A torana that opens only while every lotus plate is lit at once: two on high blocks, one at its foot. */
   court(): void {
-    const g = this.c.gates.length;
-    this.box(0, 13, -7, 7, -1.2, 0, 'floor');
-    this.box(3.2, 6.4, -6.8, -3.8, 0, 2.7, 'floor');
-    this.box(3.2, 6.4, 3.8, 6.8, 0, 2.7, 'floor');
-    this.box(12.2, 13, -7, -1.4, 0, 6.5, 'wall', { slick: true });
-    this.box(12.2, 13, 1.4, 7, 0, 6.5, 'wall', { slick: true });
-    this.box(12.3, 12.9, -1.4, 1.4, 0, 6.5, 'gate', { gate: g, slick: true });
-    this.c.gates.push({ plates: [this.at(4.8, -5.3, 2.7), this.at(4.8, 5.3, 2.7), this.at(9.4, 0, 0)] });
-    this.node('go', 1.6);
-    this.node('climb', 4.8, -3);
-    this.node('plate', 4.8, -5.3, 2.7);
-    this.node('go', 4.8, -2.9);
-    this.node('climb', 4.8, 3);
-    this.node('plate', 4.8, 5.3, 2.7);
-    this.node('go', 8.4, 2);
-    this.node('gate', 11.2);
-    this.node('go', 13.5);
-    this.go(13);
+    const g = this.c.gates.length,
+      high = 2.7;
+    this.box(0, 16, -3, 3, -1.2, 0, 'floor');
+    this.box(3, 5.6, -2.2, 2.2, 0, high, 'floor');
+    this.box(8.4, 11, -2.2, 2.2, 0, high, 'floor');
+    this.box(15.1, 15.7, -2.4, 2.4, 0, 6.5, 'gate', { gate: g, slick: true });
+    this.c.gates.push({ plates: [this.at(4.3, 0, high), this.at(9.7, 0, high), this.at(13, 0, 0)] });
+    this.node('go', 1);
+    this.node('climb', 2.2);
+    this.node('plate', 4.3, 0, high);
+    this.node('jump', 5.2, 0, high);
+    this.node('plate', 9.7, 0, high);
+    this.node('go', 12.4);
+    this.node('gate', 14.3);
+    this.node('go', 16.5);
+    this.go(16);
   }
 
   // ── one power for each world ───────────────────────────────────────────
@@ -277,7 +298,7 @@ class Builder {
         break;
       case 1: // Ananta: silk from knot to knot
         for (let i = 0; i < n - 1; i++) {
-          this.c.knots.push(this.at(8 + 9 * i, (i % 2 ? 1 : -1) * 1.5, 3.4));
+          this.c.knots.push(this.at(8 + 9 * i, 0, 3.4));
           this.node('power', i ? 9 * i - 1 : -0.6, 0, i ? 3 : 0);
         }
         this.go(8 + 9 * (n - 2) + 3.2);
@@ -368,7 +389,14 @@ class Builder {
       b = this.at(step * n + 1.6);
     const wide = 4.5,
       across = this.d % 2 === 1;
+    const leg = this.c.legs[this.c.legs.length - 1],
+      from = Math.abs(this.x - leg.x) + Math.abs(this.z - leg.z);
     this.c.mirrors.push({
+      leg: this.c.legs.length - 1,
+      from: from - 0.4,
+      to: from + step * n + 3.2,
+      first: -1,
+      last: (n - 1) % 2 ? 1 : -1,
       axis: across ? 'z' : 'x',
       at: across ? this.z : this.x,
       x0: Math.min(a.x, b.x) - (across ? 0 : wide),
@@ -390,10 +418,30 @@ class Builder {
     this.go(4);
   }
 
+  /** They show the line a good climb takes, before you know the way. */
+  private light(): void {
+    const { route, sparks, pieces } = this.c;
+    const HOPS = ['jump', 'run', 'air', 'vine', 'forge'];
+    for (let i = 0; i + 1 < route.length; i++) {
+      const a = route[i],
+        b = route[i + 1],
+        far = Math.hypot(b.x - a.x, b.z - a.z);
+      const hop = HOPS.includes(a.act);
+      if ((!hop && a.act !== 'go') || ['plate', 'gate', 'climb', 'kick'].includes(b.act) || Math.abs(b.y - a.y) > 2 || far < 2.4 || far > 14) continue;
+      const n = Math.max(2, Math.round(far / 1.7));
+      for (let j = 1; j < n; j++) {
+        const u = j / n,
+          s = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u + 0.9 + (hop ? Math.sin(u * Math.PI) * 1.1 : 0), z: a.z + (b.z - a.z) * u };
+        if (!pieces.some((p) => Math.abs(s.x - p.x) < p.a + 0.2 && Math.abs(s.y - p.y) < p.b + 0.2 && Math.abs(s.z - p.z) < p.c + 0.2)) sparks.push(s);
+      }
+    }
+  }
+
   end(): Course {
     this.box(0, 9, -4, 4, -1.2, 0, 'floor');
     this.node('go', 6);
     this.c.exit = this.at(6);
+    this.light();
     return this.c;
   }
 }
@@ -427,13 +475,16 @@ export function course(dim: number): Course {
   // climb goes on rising instead of doubling back (the courses test checks it never crosses itself).
   const plan = PLANS[dim],
     mid = plan.slice(plan.indexOf('+') + 1, -1).replace(/[<>]/g, (t) => (t === '>' ? '<' : '>'));
+  let before = '';
   for (const s of plan + 'f' + mid + 'T') {
+    // The wall you kick from needs the straight behind it: never right on a corner.
+    if (s === 'k' && (before === '<' || before === '>')) b.floor(4);
+    before = s;
     switch (s) {
       case 'f': b.floor(4 + (wide++ % 3)); break;
       case 'g': b.gap(); break;
-      case 'r': b.run(1); break;
-      case 'l': b.run(-1); break;
-      case 'w': b.weave(wide % 2 ? 1 : -1); break;
+      case 'r': case 'l': b.run(); break;
+      case 'w': b.weave(); break;
       case 'c': b.climb(); break;
       case 'k': b.chimney(); break;
       case 'v': b.vines(2 + (dim > 5 ? 1 : 0)); break;
@@ -448,7 +499,7 @@ export function course(dim: number): Course {
       case 'T': b.tirtha(); break;
       case '>': b.turn(1); break;
       case '<': b.turn(-1); break;
-      case '+': b.drop(-0.9, 1.6, 0.9); break;
+      case '+': b.drop(-1.5, 0, 3); break;
     }
   }
   return (cache[dim] = b.end());

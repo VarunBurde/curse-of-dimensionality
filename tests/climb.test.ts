@@ -41,7 +41,7 @@ const run = (c: Climb, seconds: number, o = {}) => {
 describe('The wheel of time', () => {
   it('takes back a fall for one drop of amṛta, and the world with it', () => {
     const c = new Climb(3);
-    run(c, 2.4, { x: 1 });
+    run(c, 2.4, { z: 1 });
     expect(c.me.mode).toBe('fallen');
     expect(c.falls).toBe(1);
     const clock = c.clock;
@@ -67,7 +67,7 @@ describe('The wheel of time', () => {
 
 describe('Climbing together', () => {
   const at = (c: Climb, k: number) => c.course.gates[0].plates[k];
-  const stand = (c: Climb, k: number) => Object.assign(c.me, { x: at(c, k).x, y: at(c, k).y, z: at(c, k).z });
+  const stand = (c: Climb, k: number) => Object.assign(c.me, { leg: c.legAt(at(c, k).x, at(c, k).z), x: at(c, k).x, y: at(c, k).y, z: at(c, k).z });
   it('needs one traveller on each plate at the same moment', () => {
     for (const team of [2, 3]) {
       const c = new Climb(5);

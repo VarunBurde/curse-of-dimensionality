@@ -655,8 +655,8 @@ export class Human4D_TempleOfW extends HumanStage {
       this.camPitch += (1.05 - this.camPitch) * Math.min(1, dt * 3);
       this.raisedCam = true;
     } else if (this.raisedCam) {
-      this.camPitch += (0.32 - this.camPitch) * Math.min(1, dt * 3);
-      if (Math.abs(this.camPitch - 0.32) < 0.01) this.raisedCam = false;
+      this.camPitch += (0.44 - this.camPitch) * Math.min(1, dt * 3);
+      if (Math.abs(this.camPitch - 0.44) < 0.01) this.raisedCam = false;
     }
 
     if (this.lockIndex === 0) {

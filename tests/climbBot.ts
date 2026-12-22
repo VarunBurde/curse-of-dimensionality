@@ -25,7 +25,19 @@ export class ClimbBot {
     });
   }
 
+  /** Between corners a wish that points mostly across the rail means: on round the bend. */
   orders(): Orders {
+    const o = this.wish(),
+      r = this.c.me,
+      n = Math.hypot(o.x, o.z),
+      legs = this.c.course.legs,
+      l = legs[r.leg],
+      [fx, fz] = this.c.ahead;
+    const left = l.len - ((r.x - l.x) * fx + (r.z - l.z) * fz);
+    if (n && left < 1.6 && Math.abs(o.x * fx + o.z * fz) < 0.95 * n && this.c.course.route[this.n]?.dir !== l.dir) (o.x = fx * n), (o.z = fz * n);
+    return o;
+  }
+  private wish(): Orders {
     const { c } = this,
       o = idle(),
       r = c.me,
@@ -105,19 +117,8 @@ export class ClimbBot {
       case 'axe':
       case 'thorns':
         if (r.still) {
-          // Time stands still, but the axes still hang there: go round each one.
-          const [px, pz] = [-fz, fx];
-          let side = 0,
-            near = 3.6;
-          c.course.hazards.forEach((h, i) => {
-            const ahead = (h.x - r.x) * fx + (h.z - r.z) * fz;
-            if (ahead < -0.8 || ahead > near || Math.abs(h.y - r.y) > 2) return;
-            near = ahead;
-            const s = c.hazard(i) * (h.a + h.c) * (px + pz);
-            side = Math.abs(s) > 1.1 ? 0 : s > 0 ? -1.05 : 1.05;
-          });
-          const off = (r.x - node.x) * px + (r.z - node.z) * pz;
-          toward({ x: r.x + px * (side - off) + fx * (Math.abs(side - off) > 0.3 ? 0.1 : 1.2), z: r.z + pz * (side - off) + fz * (Math.abs(side - off) > 0.3 ? 0.1 : 1.2) });
+          o.x = fx;
+          o.z = fz;
           if ((r.x - node.x) * fx + (r.z - node.z) * fz > -0.2) this.n++;
           break;
         }
@@ -126,14 +127,17 @@ export class ClimbBot {
         break;
       case 'ferry': {
         const p = c.course.pieces.reduce((a, b) => (b.look === 'mover' && Math.hypot(b.x - node.x, b.z - node.z) < Math.hypot(a.x - node.x, a.z - node.z) ? b : a), c.course.pieces.find((q) => q.look === 'mover')!);
+        const s = c.sway(p);
         if (next.act === 'ferry') {
           toward(node);
-          if (at && Math.abs(c.sway(p, c.clock + 0.55)) < 0.25) (o.jump = true), (o.x = fx), (o.z = fz), this.n++;
+          // A full leap lands two thirds of a second later, a little short of the middle.
+          if (at && Math.abs(c.sway(p, c.clock + 0.74) + 0.18) < 0.36) (o.jump = true), (o.x = fx), (o.z = fz), this.n++;
         } else {
-          const s = c.sway(p);
-          toward({ x: p.x + p.sway!.x * s + fx * 1.1, z: p.z + p.sway!.z * s + fz * 1.1 });
-          const along = (r.x - p.x) * fx + (r.z - p.z) * fz;
-          if (r.grounded && c.course.pieces[r.on] === p && along > 0.8 && Math.abs(s) < 0.5) (o.jump = true), (o.x = fx), (o.z = fz), this.n++;
+          const f = (r.x - p.x) * fx + (r.z - p.z) * fz - s * 2.4;
+          if (r.grounded && c.course.pieces[r.on] === p) {
+            if (f < 0.7) (o.x = fx), (o.z = fz);
+            else if (s > 0.5) (o.jump = true), (o.x = fx), (o.z = fz), this.n++;
+          } else (o.x = fx), (o.z = fz);
         }
         break;
       }
@@ -158,8 +162,8 @@ export class ClimbBot {
       case 'plate':
         toward(node);
         if (at && r.grounded) {
-          if (c.dim === 3 && !c.shadow) o.power = true;
-          else if (c.dim === 3 && node.dir >= 0 && !this.pressed && next.act === 'go') (o.power = true), (this.pressed = true), this.n++;
+          // Chāyā stays on the first; you go on to the second.
+          if (c.dim === 3 && next.act === 'jump') (o.power = true), this.n++;
           else this.n++;
         }
         break;

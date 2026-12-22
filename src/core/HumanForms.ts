@@ -21,7 +21,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
       'LOCK III · STILL THE SHAKING POOL',
       'BREAKOUT · TWO NOTES MAKE A LINE (0D → 1D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>Q / E</strong> Lower / higher · <strong>SPACE</strong> Strike / use · <strong>A + D</strong> Pull the string',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Lower / higher · <strong>SPACE</strong> Strike / use · <strong>A + D</strong> Pull the string',
     youAre: 'A HUMAN IN THE TEMPLE OF BELLS · a point has no size, only sound',
     creature: {
       name: 'AJITA · WHO LISTENS TO A POINT',
@@ -62,7 +62,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
       'LOCK III · ECHOES IN THE DARK',
       'BREAKOUT · THE ROPE BUCKLES (1D → 2D)',
     ],
-    controlsHint: '<strong>W / S</strong> Forward / back · <strong>Drag / ← →</strong> Look · <strong>SPACE</strong> Clap / choose · <strong>A + D</strong> Push the ends',
+    controlsHint: '<strong>W / S</strong> Forward / back · <strong>SPACE</strong> Clap / choose · <strong>A + D</strong> Push the ends',
     youAre: 'A HUMAN ON A TIGHTROPE · you can only go forward and back',
     creature: {
       name: 'AJITA · ON THE TIGHTROPE',
@@ -103,7 +103,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
       'LOCK III · STEP OVER THE WALL (HOP)',
       'BREAKOUT · OUT OF THE SCREEN (2D → 3D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>Q / E</strong> Turn the shape · <strong>F</strong> Hop · <strong>SPACE</strong> Use',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Turn the shape · <strong>F</strong> Hop · <strong>SPACE</strong> Use',
     youAre: 'A HUMAN AT THE SHADOW THEATRE · your shadow lives in a flat world',
     creature: {
       name: 'AJITA · AND HIS SHADOW',
@@ -144,7 +144,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
       'LOCK III · LEFT SANDAL, RIGHT SANDAL',
       'BREAKOUT · MANY MOMENTS AT ONCE (4D → 5D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Drag / ← →</strong> Turn · <strong>Q / E</strong> Slide along W · <strong>SPACE</strong> Use',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Slide along W · <strong>SPACE</strong> Use',
     youAre: 'A HUMAN WHO CAN SLIDE ALONG W · a fourth direction',
     creature: {
       name: 'AJITA · WHO WALKS ALONG W',

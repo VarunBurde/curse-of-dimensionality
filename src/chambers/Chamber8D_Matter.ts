@@ -595,6 +595,7 @@ export class Chamber8D_Matter extends HumanStage {
         this.energy = Math.max(this.energy, ANTI_TOPUP);
       }
       this.resetField();
+      this.starLit = 1; // (a saved game starts on the bridge, so it must be there)
       this.setCheckpoint(new THREE.Vector3(0, 0, -33), 0);
       this.ctx.narrate([
         'Your star has lit a path toward Śiva’s ring of fire! But the last stretch of the void is full of strange shimmering blocks: antimatter.',
