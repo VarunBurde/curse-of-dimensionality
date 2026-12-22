@@ -50,6 +50,7 @@ export class WorldRun {
   private place = '';
   private map?: HTMLCanvasElement;
   private big = false;
+  private pick = -1;
   private mapT = 0;
   private seen = new Set<string>();
   private waiting = 0;
@@ -303,11 +304,13 @@ export class WorldRun {
       me = this.me,
       r = this.realm;
     me.slot = this.slot;
+    const mapping = this.big; // (the press that picks a light must not also jump there)
     if (jp.has('Tab')) this.bigMap(!this.big);
+    else if (this.big) this.choose(jp);
     if (input) this.view.turn(input.mouseDelta.x, input.mouseDelta.y, input.wheelDelta ?? 0);
     this.meet(dt);
     r.update(dt);
-    const w = input && !this.big ? this.wish(input.keys, jp) : still();
+    const w = input && !mapping && !this.big ? this.wish(input.keys, jp) : still();
     if (w.power) {
       const who = me.grounded ? folkNear(me.x, me.y, me.z) : -1;
       if (who >= 0) {
@@ -609,6 +612,8 @@ export class WorldRun {
 
   private bigMap(on: boolean): void {
     this.big = on;
+    this.pick = -1;
+    this.text('world-tip', this.realm!.lights ? 'Choose a golden light to travel there.' : 'Lights you have lit turn gold here. You can travel back to those.');
     el('world').classList.toggle('mapping', on);
     this.mapT = 0;
     if (on && document.pointerLockElement) document.exitPointerLock();
@@ -665,6 +670,14 @@ export class WorldRun {
       const s = ASCENT_SITES[d];
       dot(s.x, s.z, r.lit(d) ? '#ffc65c' : r.open(d) ? '#6fdcff' : '#5a6474', this.big ? 10 : 5, `${d}D ${LORE[d].name}`, r.open(d) && !r.lit(d));
     }
+    if (this.big && this.pick >= 0) {
+      const s = ASCENT_SITES[this.pick];
+      g.beginPath();
+      g.arc(X(s.x), Z(s.z), 18, 0, 7);
+      g.lineWidth = 4;
+      g.strokeStyle = '#fff6df';
+      g.stroke();
+    }
     QUESTS.forEach((q, n) => {
       const stage = r.questStage(n);
       if (stage === 0 || stage === 2) dot(FOLK[q.who].x, FOLK[q.who].z, stage ? '#8aff9a' : '#ffe08a', this.big ? 7 : 4, stage ? `Return: ${q.name}` : '', stage === 2);
@@ -695,8 +708,22 @@ export class WorldRun {
       x = ((e.clientX - box.left) / box.width - 0.5) * mapSpan,
       z = ((e.clientY - box.top) / box.height - 0.5) * mapSpan,
       d = ASCENT_SITES.findIndex((s) => Math.hypot(s.x - x, s.z - z) < 24);
-    if (d < 0) return;
-    if (!this.realm.lit(d)) return this.say(`${LORE[d].name} must be lit before you can travel there.`);
+    if (d >= 0) this.travelTo(d);
+  }
+  /** Without a mouse: left and right step through the lit lights, jump goes to the one picked. */
+  private choose(jp: Set<string>): void {
+    const step = +(jp.has('KeyD') || jp.has('ArrowRight')) - +(jp.has('KeyA') || jp.has('ArrowLeft')),
+      lit = ASCENT_SITES.map((_, d) => d).filter((d) => this.realm!.lit(d));
+    if (step && lit.length) {
+      const i = lit.indexOf(this.pick);
+      this.pick = lit[i < 0 ? (step > 0 ? 0 : lit.length - 1) : (i + step + lit.length) % lit.length];
+      this.text('world-tip', `Travel to ${LORE[this.pick].name}? Space goes.`);
+      this.mapT = 0;
+    }
+    if (this.pick >= 0 && (jp.has('Space') || jp.has('Enter'))) this.travelTo(this.pick);
+  }
+  private travelTo(d: number): void {
+    if (!this.realm!.lit(d)) return this.text('world-tip', `${LORE[d].name} must be lit before you can travel there.`);
     this.goTo(d);
     this.face(d);
     this.bigMap(false);
