@@ -31,6 +31,8 @@ export interface EarthCallbacks {
   /** For the studio light the rigged humans' skin needs (none in tests). */
   renderer?: THREE.WebGLRenderer;
   onLeave: () => void;
+  /** Visiting before the journey is done: only the powers earned so far (default: every siddhi). */
+  held?: ReadonlySet<SiddhiId>;
 }
 
 const CODES = new Map<SiddhiId, string[]>([...ABILITIES, ...BOONS].map((s) => [s.id, s.codes]));
@@ -285,8 +287,9 @@ export class Earth {
     this.art.build(this.things);
     this.router = new EarthRouter(this.things);
     this.kit = new SiddhiKit(this.root, this.cb.audio, (msg, s) => this.toast(msg, s), this.world, () => buildHero(true));
-    this.kit.abilities = new Set(ABILITIES.map((a) => a.id));
-    this.kit.boons = new Set(BOONS.map((b) => b.id));
+    const held = this.cb.held;
+    this.kit.abilities = new Set(ABILITIES.filter((a) => !held || held.has(a.id)).map((a) => a.id));
+    this.kit.boons = new Set(BOONS.filter((b) => !held || held.has(b.id)).map((b) => b.id));
     this.kit.reset(new THREE.Vector2(HERO_START.x, HERO_START.z), START_FACING);
     this.blob = this.hero.root.getObjectByName('blob') ?? null;
     this.ruleCtx.things = this.things;
@@ -350,6 +353,7 @@ export class Earth {
 
   /** A HUD slot was clicked: press its key next frame, or fire a keyless siddhi straight at whoever is near. */
   usePick(id: SiddhiId): void {
+    if (!this.holds(id)) return;
     if (id === 'size') {
       this.injectedNext.add(this.kit.body.size === 'normal' ? 'KeyZ' : 'KeyX');
       return;
@@ -368,9 +372,13 @@ export class Earth {
     this.clickedPassive = id;
   }
 
+  private holds(id: SiddhiId): boolean {
+    return this.kit.abilities.has(id as never) || this.kit.boons.has(id as never);
+  }
+
   private keyed(id: SiddhiId): boolean {
     const codes = CODES.get(id);
-    if (!codes) return false;
+    if (!codes || !this.holds(id)) return false;
     for (let i = 0; i < codes.length; i++) {
       if (this.jp.has(codes[i])) {
         this.pressedIds.add(id);
@@ -1163,18 +1171,19 @@ export class Earth {
       const i = INFO.get(id)!;
       return esc(`${i.name}\n${i.siddhi}\n${key ? `Key ${key} · ` : ''}click to use`);
     };
-    this.abilitiesEl.innerHTML = ABILITIES.map(
+    this.abilitiesEl.innerHTML = ABILITIES.filter((a) => this.holds(a.id)).map(
       (a) => `<div class="ow-slot${state & (on[a.id] ?? 0) ? ' active' : ''}" data-power="${a.id}" title="${tip(a.id, a.key)}">${ABILITY_ICONS[a.id]}<span class="ow-slot-key">${a.key || 'TAP'}</span></div>`
     ).join('');
-    const total = ABILITIES.length + BOONS.length;
+    const total = ABILITIES.length + BOONS.length,
+      held = this.kit.abilities.size + this.kit.boons.size;
     this.boonsEl.classList.toggle('earth-drawer', this.drawerOpen);
     this.boonsEl.innerHTML =
-      BOONS.filter((x) => x.codes.length)
+      BOONS.filter((x) => x.codes.length && this.holds(x.id))
         .map((x) => `<div class="ow-slot ow-boon${state & (on[x.id] ?? 0) ? ' active' : ''}" data-power="${x.id}" title="${tip(x.id, x.key)}"><span class="earth-boon-name">${esc(x.name.split(/[ -]/)[0].slice(0, 6))}</span><span class="ow-slot-key">${x.key}</span></div>`)
         .join('') +
-      `<div class="ow-siddhi-count earth-count" title="Show every always-on siddhi, to use any of them by hand">✦ ${total} / ${total} SIDDHIS ${this.drawerOpen ? '▲' : '▼'}</div>` +
+      `<div class="ow-siddhi-count earth-count" title="Show every always-on siddhi, to use any of them by hand">✦ ${held} / ${total} SIDDHIS ${this.drawerOpen ? '▲' : '▼'}</div>` +
       (this.drawerOpen
-        ? `<div class="earth-chips">${PASSIVE_BOONS.map((x) => `<div class="earth-chip" data-power="${x.id}" title="${tip(x.id, '')}">${esc(x.name)}</div>`).join('')}</div>`
+        ? `<div class="earth-chips">${PASSIVE_BOONS.filter((x) => this.holds(x.id)).map((x) => `<div class="earth-chip" data-power="${x.id}" title="${tip(x.id, '')}">${esc(x.name)}</div>`).join('')}</div>`
         : '');
   }
 

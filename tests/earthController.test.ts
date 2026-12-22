@@ -66,6 +66,20 @@ type Inner = {
 const inner = (e: Earth) => e as unknown as Inner;
 
 describe('Earth controller', () => {
+  it('an early visit holds only the powers earned so far, and ignores the rest', () => {
+    const scene = new THREE.Scene();
+    const earth = new Earth(scene, new THREE.PerspectiveCamera(), { audio, onLeave: () => undefined, held: new Set(['pulse', 'ward', 'mauna'] as const) });
+    earth.enter();
+    const k = inner(earth).kit;
+    expect([...k.abilities].sort()).toEqual(['mauna', 'pulse', 'ward']);
+    expect(k.boons.size).toBe(0);
+    const at = k.body.pos.clone();
+    earth.usePick('blink'); // W-Blink is a 3D power: not yet
+    earth.update(0.1, 1, input());
+    earth.update(0.1, 1.1, input('KeyE'));
+    expect(k.body.pos.distanceTo(at)).toBeLessThan(0.5);
+    earth.dispose();
+  });
   it('enter then dispose leaves the scene as it was', () => {
     const { scene, earth } = make();
     const camera = (earth as unknown as { camera: THREE.PerspectiveCamera }).camera;

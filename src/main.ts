@@ -55,7 +55,8 @@ import { lockIntro } from './core/LockStory';
 import { Overworld } from './overworld/Overworld';
 import { Earth } from './earth/Earth';
 import { isEarthUnlocked, unlockEarth } from './earth/EarthUnlock';
-import { ABILITIES, GATE_COUNT, GATE_STAGES, abilitiesGrantedBy, endsGate, gateOfStage } from './overworld/OverworldRules';
+import type { SiddhiId } from './earth/SiddhiEvent';
+import { ABILITIES, GATE_COUNT, GATE_STAGES, abilitiesFor, abilitiesGrantedBy, endsGate, gateOfStage } from './overworld/OverworldRules';
 import { BOONS } from './overworld/Villagers';
 import { codexPages } from './overworld/Codex';
 import {
@@ -1152,14 +1153,22 @@ class CurseOfDimensionalityApp {
     document.getElementById('island-menu')!.classList.add('hidden');
   }
 
-  /** WALK ON EARTH shows only once finished, and never in a co-op room (Earth is solo). */
+  /** Earth's powers: every siddhi once the journey is done, those earned so far after 0D, or null (not yet). */
+  private earthPowers(): ReadonlySet<SiddhiId> | undefined | null {
+    if (isEarthUnlocked(getBrowserStorage())) return undefined;
+    const furthest = this.progress.getFurthestStage();
+    return furthest >= 1 ? abilitiesFor(gateOfStage(furthest)) : null;
+  }
+
+  /** WALK ON EARTH shows from the end of 0D on, and never in a co-op room (Earth is solo). */
   private refreshEarthButtons(): void {
     document.getElementById('btn-island')!.classList.toggle('hidden', !!this.coop);
-    this.hud.setEarthVisible(!this.coop && isEarthUnlocked(getBrowserStorage()));
+    this.hud.setEarthVisible(!this.coop && this.earthPowers() !== null);
   }
 
   private openEarth(): void {
-    if (this.coop || !isEarthUnlocked(getBrowserStorage())) return;
+    const held = this.earthPowers();
+    if (this.coop || held === null) return;
     this.audio.unlock();
     this.closeOverworld();
     this.clearStage();
@@ -1175,7 +1184,7 @@ class CurseOfDimensionalityApp {
     this.senseView = null;
     this.touch?.setVisible(false);
     this.powerCard.setBar([], []);
-    const earth = new Earth(this.scene, this.camera, { audio: this.audio, renderer: this.post.renderer, onLeave: () => this.closeEarth() });
+    const earth = new Earth(this.scene, this.camera, { audio: this.audio, renderer: this.post.renderer, held, onLeave: () => this.closeEarth() });
     earth.enter();
     this.earthWorld = earth;
     this.post.setRealisticOutput(earth.realisticOutput);
@@ -1906,6 +1915,7 @@ class CurseOfDimensionalityApp {
   /** Finish the current stage: next stage (with its creature card), or the ending after 11D. */
   /** `form`: how to play the next stage (a co-op guest is told the host's). */
   private completeStage(form?: StageForm): void {
+    queueMicrotask(() => this.refreshEarthButtons()); // after this stage is recorded: Earth may open, or gain powers
     this.roads.close();
     this.duel.close();
     this.expedition.close();
