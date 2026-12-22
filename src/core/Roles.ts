@@ -44,11 +44,11 @@ const JOBS: [Job, Job, Job][] = [
     { title: 'CORE KEEPER', what: 'SPACE carries the core and seals the cells.', keys: ['Space'] },
     { title: 'SEER', what: 'Press H to show everyone the hint.', keys: ['KeyH'] },
   ],
-  // 5D: time (every human has their own power; puzzles give each player a part)
+  // 5D: five directions (every human has their own W and V; puzzles give each player a part)
   [
-    { title: 'TIME KEEPER', what: 'Rewind (Q) and fast-forward (E) the pot, the bridge and the mango tree.', keys: [] },
-    { title: 'PLATE HOLDER', what: 'Stand on a temple plate so the door stays open.', keys: [] },
-    { title: 'SCOUT', what: 'Find the next thing that needs mending, and call your friends.', keys: [] },
+    { title: 'W-TURNER', what: 'Light the first lamp, and turn the rod out of W.', keys: [] },
+    { title: 'V-TURNER', what: 'Light the second lamp, and turn the rod out of V.', keys: [] },
+    { title: 'STEADY HAND', what: 'Light the third lamp, and swing the rod straight ahead.', keys: [] },
   ],
   // 6D: branches
   [

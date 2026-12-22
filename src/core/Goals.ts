@@ -84,15 +84,15 @@ export const GOALS: Goal[][] = [
     { goal: 'Make the tesseract’s shadow match the shape (3 times).', how: 'Stand at the turning stone. Hold Z or C to turn the tesseract through W, and watch its 3D shadow change shape. Stop when it matches the glowing outline.' },
     { goal: 'Stand on three plates at once!', how: 'Visit each plate at its own W (blue, violet, pink) and press SPACE to leave a golden copy of yourself there: you, from that moment. Friends can hold plates too!' },
   ],
-  // 5D: time
+  // 5D: five directions
   [
-    { goal: 'Mend the old woman’s broken clay pot.', how: 'Walk up to the broken pot by the well. Hold Q to rewind it until it is whole again.' },
-    { goal: 'Cross the stream on the bridge that fell long ago.', how: 'Stand at the end of the broken bridge and hold Q to rewind it until every plank is back. Then walk across to the light.' },
-    { goal: 'Climb up to the temple terrace.', how: 'Stand by the mango seed and hold E to fast-forward it. Stop when the tree is big and its branches make steps (the green zone). Gone too far and it fell? Hold Q to go back. Then climb the branch steps.' },
-    { goal: 'Open the temple door: both plates must be pressed at the same time.', how: 'Press T to start a Time Echo, walk onto the GOLD plate, and press T again. You jump back in time, and your echo walks to the gold plate again while you stand on the BLUE one. Playing together? A friend can stand on a plate instead!' },
-    { goal: 'Find the little girl who got lost yesterday.', how: 'Stand on the glowing sand and hold Q to look back in time: a golden glow shows where she was at each moment. Follow her path through the grove (E brings the glow back toward now) until you find her, then press SPACE.' },
+    { goal: 'Light the lamp in the room with no door.', how: 'Q / E slides you along W, and the walls go on for ever that way. Hold C to slide along V until they end, then walk in and press SPACE.' },
+    { goal: 'Cross the stream on stones that change size.', how: 'Each round stone has its own place in W and V. Get closer to it with Q / E and Z / C and it swells. Find a place where the stone you are on and the next one are both big, then step across.' },
+    { goal: 'Turn the bronze rod into our space and climb it.', how: 'Only its shadow is short. Stand at its foot: Q / E turns it out of W, Z / C turns it out of V. When its whole length is here, it becomes solid.' },
+    { goal: 'Ring the three bells with lanterns that bend.', how: 'Z / C chooses how many times the lantern goes round the hidden circle, and which way. More turns bend it more. SPACE sends it.' },
+    { goal: 'Keep the moon circling the lamp for two whole orbits.', how: 'With five open directions, orbits fall apart. Q pulls the moon in, E pushes it out. Small, early nudges work best.' },
     { goal: 'Ring Tārā’s bell on the night you left.', how: 'Go to the still pool in the temple courtyard: it shows home. Hold Q / E to move along Tārā’s days until you find THE NIGHT YOU LEFT. Then tap SPACE in your rhythm: clap · clap-clap · (pause) · clap.' },
-    { goal: 'Step onto the road where time splits.', how: 'Walk to the sundial inside the temple and hold SPACE.' },
+    { goal: 'Open a sixth direction.', how: 'Walk to the sundial inside the temple and hold SPACE.' },
   ],
   // 6D: branches
   [

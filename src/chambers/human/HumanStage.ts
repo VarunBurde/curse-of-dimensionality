@@ -13,6 +13,7 @@ import {
 import { castingDirection } from '../../entities/TravellerPose';
 import { HumanCharacter, loadHumanAssets } from '../../entities/HumanCharacter';
 import { steer } from '../../core/Steer';
+import { wallStops } from '../../core/Walls';
 import { SOLO, TeamInfo } from '../../core/TeamParts';
 import { Beacon, disposeTree, glowMat, mat, skyDome } from './WorldKit';
 
@@ -477,10 +478,8 @@ export abstract class HumanStage implements ChamberController {
   protected blocked(x: number, z: number, y: number): boolean {
     for (const w of this.walls) {
       if (w.on && !w.on()) continue;
-      const [x0, x1, z0, z1] = w.rect;
-      if (x < x0 - 0.3 || x > x1 + 0.3 || z < z0 - 0.3 || z > z1 + 0.3) continue;
       if (w.top !== undefined && y >= w.top - 0.05) continue;
-      return true;
+      if (wallStops(w.rect, this.pos.x, this.pos.z, x, z)) return true;
     }
     return false;
   }

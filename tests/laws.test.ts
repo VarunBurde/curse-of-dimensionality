@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KISSING,
   ballVolume,
   cornerBallRadius,
   cross,
@@ -54,6 +55,10 @@ describe('The laws of n-dimensional space', () => {
   it('keeps orbits stable and snares holding only where the maths allows', () => {
     expect([1, 2, 3, 4, 5].filter(orbitsStable)).toEqual([2, 3]);
     expect([1, 2, 3, 4, 5].filter(loopsCanHold)).toEqual([2, 3]);
+  });
+
+  it('knows at least 604 balls can touch one in 11D', () => {
+    expect(KISSING[11]).toEqual({ value: 604, exact: false });
   });
 
   it('lets the middle ball poke out of its box from 10D on', () => {

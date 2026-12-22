@@ -4,7 +4,7 @@ Answer your sister’s bell and find a way home. This browser adventure spans fo
 12 story worlds from 0D to 11D, 36 additional stages, 12 Letters from home and 36 optional Shadow Trials. In the first
 worlds you are a creature whose senses match its dimension (sonar on a line, one eye on a flat
 sheet, two eyes in 3D). From 5D up you stay human, and each dimension gives you a new power
-over the world: time (5D), choices (6D), possibility (7D), matter (8D), the laws of nature (9D),
+over the world: two hidden directions and the gift of time (5D), choices (6D), possibility (7D), matter (8D), the laws of nature (9D),
 the hidden curled dimensions (10D) and whole universes (11D). A divine Watcher from one
 dimension higher looks down on every world, and Nārada narrates.
 
@@ -186,7 +186,7 @@ the dimension) you choose how to play it (buttons, or keys **1** / **2**). In 0D
 human visiting it** (a temple of bells, a tightrope, a shadow-puppet theatre, a temple with a
 direction W). From 5D to 11D: **as a human** who holds that dimension's power, walking the
 world at human size, or **as a being of that dimension**, who sees all of it at once from outside:
-your life as one thread of time (5D), the tree of every choice (6D), the plane of possible worlds
+a cube with 32 corners, whole (5D), the tree of every choice (6D), the plane of possible worlds
 (7D), the threads of other Big Bangs (8D), the dials of the laws (9D), the curled lotus (10D) and
 the ocean of universes (11D). The being forms keep the game's original higher-dimensional puzzles
 (Brahmā's loom, the law-fold, the breath), now one stage per dimension, with new puzzles beside

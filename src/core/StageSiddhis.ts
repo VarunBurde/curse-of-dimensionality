@@ -98,7 +98,7 @@ export const STAGE_SIDDHIS: StageSiddhi[][] = [
     s('Dibba-cakkhu', 'the divine eye', PALI),
     s('Bhuvana-jñāna', 'knowing all the worlds: the Tesseract’s gift', YS),
   ],
-  // 5D · time
+  // 5D · time (Brahmā's gift, not what the fifth dimension is)
   [
     s('Atītānāgata-jñāna', 'knowing past and future', YS),
     s('Aparānta-jñāna', 'knowing when the end will come', YS),

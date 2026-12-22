@@ -28,8 +28,8 @@ export const CHAPTERS = [
     hook: '“Before the first mango ripens,” you promised. One step through the fourth direction takes you outside the temple. A petal falls back home.',
   },
   {
-    name: 'The Night You Left', key: 'Time',
-    preview: 'Rewind a flood. Grow a tree into a staircase. Stand beside the person you were a minute ago.',
+    name: 'The Night You Left', key: 'Five',
+    preview: 'Walk into a room with no door. Cross on stones that swell and shrink as you move along two hidden directions. Keep a moon from flying away.',
     hook: 'The river carries every evening you missed. Somewhere along its banks, Tārā is listening at the window. Find a way to answer.',
   },
   {

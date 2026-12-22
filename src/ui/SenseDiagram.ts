@@ -67,41 +67,31 @@ export class SenseDiagram {
     c.lineCap = 'round';
     c.lineJoin = 'round';
     const pictures = [
-      this.spark, this.sonar, this.oneEye, this.twoEyes, this.slices, this.timeRoad,
+      this.spark, this.sonar, this.oneEye, this.twoEyes, this.slices, this.twoHidden,
       this.branches, this.foldMap, this.matterEnergy, this.dials, this.curledTube, this.bubbles,
     ];
     pictures[Math.max(0, Math.min(pictures.length - 1, this.stage))].call(this, c, t);
   }
 
-  // 5D: a seed, a sapling and a tree on one road of time; a marker walks back and forth
-  private timeRoad(c: CanvasRenderingContext2D, t: number): void {
+  // 5D: a dot wanders over the map of W and V; the round stone's slice swells as it nears the stone's place
+  private twoHidden(c: CanvasRenderingContext2D, t: number): void {
+    const w = 0.8 * Math.sin(t * 0.7), v = 0.8 * Math.cos(t * 0.9), r = Math.sqrt(Math.max(0, 1 - (w - 0.3) ** 2 - (v + 0.2) ** 2));
     c.strokeStyle = '#ffb800';
-    c.lineWidth = 2;
+    c.lineWidth = 1.5;
+    c.strokeRect(14, 26, 80, 80);
     c.beginPath();
-    c.moveTo(14, 100);
-    c.lineTo(186, 100);
+    c.arc(54 + 0.3 * 40, 66 - 0.2 * 40, 5, 0, Math.PI * 2);
     c.stroke();
-    c.fillStyle = '#ffd98a';
-    c.font = '10px sans-serif';
-    c.fillText('PAST', 14, 118);
-    c.fillText('FUTURE', 150, 118);
-    const stages: [number, number][] = [[40, 6], [100, 22], [160, 44]];
-    for (const [x, h] of stages) {
-      c.strokeStyle = '#8b5a2b';
-      c.lineWidth = 3;
-      c.beginPath();
-      c.moveTo(x, 100);
-      c.lineTo(x, 100 - h);
-      c.stroke();
-      c.fillStyle = '#4ade80';
-      c.beginPath();
-      c.arc(x, 100 - h, Math.max(3, h * 0.45), 0, Math.PI * 2);
-      c.fill();
-    }
-    const m = 40 + (Math.sin(t * 0.9) * 0.5 + 0.5) * 120;
-    this.glowDot(c, m, 100, 5, '#fff3c4');
+    this.glowDot(c, 54 + w * 40, 66 + v * 40, 4, '#fff3c4');
+    c.fillStyle = '#c8a56a';
+    c.beginPath();
+    c.arc(148, 66, 38 * r, 0, Math.PI * 2);
+    c.fill();
     c.fillStyle = '#e2e8f0';
-    c.fillText(Math.cos(t * 0.9) > 0 ? 'E · forward →' : '← Q · rewind', m - 30, 20);
+    c.font = '10px sans-serif';
+    c.fillText('W →', 44, 120);
+    c.fillText('V ↓', 14, 20);
+    c.fillText('the slice you see', 108, 120);
   }
 
   // 7D: a map of worlds folds so two far corners touch

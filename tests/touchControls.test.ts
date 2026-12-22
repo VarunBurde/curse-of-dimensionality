@@ -3,9 +3,9 @@ import { parseControls } from '../src/ui/TouchControls';
 import { STAGE_CATALOG } from '../src/core/types';
 
 describe('Touch buttons come from each stage’s own controls strip', () => {
-  it('makes the 5D buttons: rewind, fast-forward, echo, use', () => {
+  it('makes the 5D buttons: W both ways, V both ways, use', () => {
     const codes = parseControls(STAGE_CATALOG[5].controlsHint).map((b) => b.code);
-    expect(codes).toEqual(['KeyQ', 'KeyE', 'KeyT', 'Space']);
+    expect(codes).toEqual(['KeyQ', 'KeyE', 'KeyZ', 'KeyC', 'Space']);
   });
 
   it('leaves walking to the joystick, but keeps A / D where they are the actions (0D tides)', () => {

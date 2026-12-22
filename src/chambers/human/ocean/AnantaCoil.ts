@@ -31,7 +31,7 @@ export const MEMORY_LINES = [
   '2D · A flatworm on a page who could never look up, until a foot from above lifted it.',
   '3D · A person with two eyes, looking down on Flatland for the first time.',
   '4D · A fourth direction, W: you saw inside boxes and untied a knot without cutting it.',
-  '5D · Time was a road: you mended a pot and met yourself from a minute ago.',
+  '5D · A second hidden direction, V: you walked into a room with no door, and rang a bell across time.',
   '6D · Every choice grew a branch, and you stepped from one to another.',
   '7D · You folded the map of possible worlds and walked on ice from another world.',
   '8D · You made stones out of light, and seeded a universe with just the right amount.',
@@ -39,7 +39,7 @@ export const MEMORY_LINES = [
   '10D · You shrank down to the tiny curled dimensions hidden inside every point.',
 ];
 
-export const MEMORY_NAMES = ['A POINT', 'A LINE', 'A PLANE', 'SPACE', 'W', 'TIME', 'BRANCHES', 'THE FOLD', 'BEGINNINGS', 'LAWS', 'CURLED'];
+export const MEMORY_NAMES = ['A POINT', 'A LINE', 'A PLANE', 'SPACE', 'W', 'V', 'BRANCHES', 'THE FOLD', 'BEGINNINGS', 'LAWS', 'CURLED'];
 
 export class AnantaCoil {
   readonly group = new THREE.Group();

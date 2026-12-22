@@ -82,8 +82,8 @@ export interface HigherView {
  *  - hop   : Trivikrama's Hop: lift out of the paper for a moment and land past any line (2D)
  *  - size  : Hanumān's aṇimā / mahimā: become tiny or giant (3D)
  *  - blink : the W-Blink: step along W and back, appearing anywhere, even inside a sealed box (3D, 4D)
- *  - time  : Kāla's touch: rewind or fast-forward one thing (5D)
- *  - echo  : the Time Echo: your self from a few moments ago walks beside you (5D)
+ *  - time  : Kāla's touch: look back and forward along time (given in 5D; it is not what 5D is)
+ *  - echo  : the Time Echo: a you from another moment stays behind (6D, as a being)
  *  - branch: step sideways into the world where a choice went the other way (6D)
  *  - fold  : fold every possible world so any two touch (7D)
  *  - matter: create matter from energy, and destroy it back (8D)
@@ -201,6 +201,8 @@ export interface ChamberController {
   getFocusPoint?(): THREE.Vector3;
   /** 4D: your position along W (shared with co-op friends). */
   getW?(): number;
+  /** 5D: your position along V (shared with co-op friends). */
+  getV?(): number;
   /** Co-op: the parts of this stage's world that all players share and can change. */
   sharedFields?(): SharedField[];
   /** Co-op: how many players share this world (some team powers only exist with 2+). */
@@ -214,7 +216,7 @@ export interface ChamberController {
   /** Co-op: friends standing in this world, for puzzles that need several players. */
   setCoopFriends?(friends: { x: number; y: number; z: number; w: number; color?: string }[]): void;
   /** Co-op: should a friend (reporting this W) be drawn as a faint ghost? (6D: another branch) */
-  friendIsGhost?(w: number): boolean;
+  friendIsGhost?(w: number, v?: number): boolean;
   /** Co-op: where to draw a friend who is somewhere you can't see the same way (10D: tiny worlds). */
   placeFriend?(pos: THREE.Vector3, w: number): THREE.Vector3;
   /** Powers that do something in this stage (shown as key chips in the HUD). */
@@ -348,24 +350,24 @@ export const STAGE_CATALOG: StageMetadata[] = [
     index: 5,
     id: '5d-time',
     dimTag: '5D',
-    title: 'THE RIVER OF TIME',
-    axesLabel: 'X · Y · Z · W · V · FIVE DIRECTIONS · SIDDHI OF TIME',
+    title: 'FIVE DIRECTIONS',
+    axesLabel: 'X · Y · Z · W · V · FIVE DIRECTIONS',
     accentHex: '#FFB800',
-    parSeconds: 150,
-    casualMinutes: 9,
-    shortDesc: 'Stay human, but hold time in your hand: rewind a broken pot and a fallen bridge, grow a mango seed into a tree, and meet yourself from a minute ago.',
+    parSeconds: 360,
+    casualMinutes: 15,
+    shortDesc: 'Two hidden directions now, W and V. Step round a wall that never ends along W, cross on stones that swell, turn a rod that is longer than it looks, and keep a moon that will not stay.',
     poeticScript:
-      'Yesterday is not gone; it is only behind you, like the road you walked. In Brahmā’s world a song lasts an age. Turn around, and walk back.',
+      'You learned to step round a wall. Here is a wall that goes on for ever that way. Do not push. There is one more direction, and you have been standing in it all along.',
     lockTitles: [
-      'LOCK I · THE BROKEN POT (REWIND)',
-      'LOCK II · THE FALLEN BRIDGE',
-      'LOCK III · THE MANGO SEED (FAST-FORWARD)',
-      'LOCK IV · TWO OF YOU AT ONCE (TIME ECHO)',
-      'LOCK V · FOOTPRINTS OF YESTERDAY',
+      'LOCK I · THE ROOM 4D COULD NOT OPEN',
+      'LOCK II · THE STONES THAT SWELL',
+      'LOCK III · THE ROD THAT LOOKS TOO SHORT',
+      'LOCK IV · ROUND THE HIDDEN CIRCLE (AN IDEA, NOT PROVEN)',
+      'LOCK V · THE MOON THAT WILL NOT STAY',
       'LOCK VI · THE BELL ACROSS TIME',
-      'BREAKOUT · THE ROAD SPLITS (5D → 6D)',
+      'BREAKOUT · A SIXTH DIRECTION (5D → 6D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Q</strong> Rewind · <strong>E</strong> Fast-forward · <strong>T</strong> Time Echo · <strong>SPACE</strong> Use',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> W less / more · <strong>Z / C</strong> V less / more · <strong>SPACE</strong> Use',
   },
   {
     index: 6,

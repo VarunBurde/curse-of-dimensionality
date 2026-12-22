@@ -102,7 +102,7 @@ describe('online room', () => {
       expect([s.me, ...s.friends].map((p) => p.color).sort()).toEqual([...PLAYER_COLORS].sort());
     }
     vi.advanceTimersByTime(100);
-    other.publishPresence(4, true, 1, 4, [1, 2, 3], 0.4, 'being');
+    other.publishPresence(4, true, 1, 4, [1, 2, 3], 0.4, 'being', -0.3);
     network.deliver();
     host.publishPresence(4, true, 1, -1, null, null, 'being');
     network.deliver();
@@ -111,6 +111,7 @@ describe('online room', () => {
       form: 'being',
       pos: [1, 2, 3],
       w: 0.4,
+      v: -0.3,
       ready: 4,
       color: PLAYER_COLORS[2],
     });

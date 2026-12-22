@@ -295,6 +295,7 @@ export class Being6D_Tree extends BeingStage {
     this.echoT = NO_ECHO;
     if (lock === 0) {
       this.ctx.grantPower('branch');
+      this.ctx.grantPower('echo');
       this.branch = LOW;
       this.t = -6;
     } else if (lock === 1) {

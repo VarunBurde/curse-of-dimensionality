@@ -143,11 +143,12 @@ export class CreatureCard {
     document.getElementById('cc-name')!.textContent = CHAPTERS[meta.index].name;
     document.getElementById('cc-hook')!.textContent = CHAPTERS[meta.index].hook;
     document.getElementById('cc-act')!.textContent = chapterLabel(meta.index);
-    const firstPower = formFor(meta.index) === 'human' && meta.index >= 5
+    const firstPower = formFor(meta.index) === 'human' && meta.index > 5 // (5D's own directions come first; its gift comes later)
       ? Object.values(POWERS).find((entry) => entry.stage === meta.index)
       : undefined;
     document.getElementById('cc-mission')!.textContent = firstPower
       ? `${firstPower.key}   ·   ${firstPower.chip}`
+      : meta.index === 5 && formFor(5) === 'human' ? 'Q / E   ·   ALONG W        Z / C   ·   ALONG V'
       : meta.index === 3 ? creature.kidLine : '';
     this.root.style.setProperty('--card-accent', meta.accentHex);
     this.badgeEl.textContent = `ENTERING ${meta.dimTag}`;

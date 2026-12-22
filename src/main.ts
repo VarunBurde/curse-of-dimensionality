@@ -149,14 +149,14 @@ import { Chamber1D_Thread } from './chambers/Chamber1D_Thread';
 import { Chamber2D_Flatland } from './chambers/Chamber2D_Flatland';
 import { Chamber3D_Monolith } from './chambers/Chamber3D_Monolith';
 import { Chamber4D_Tesseract } from './chambers/Chamber4D_Tesseract';
-import { Chamber5D_Time } from './chambers/Chamber5D_Time';
+import { Chamber5D_Five } from './chambers/Chamber5D_Five';
 import { Chamber6D_Branches } from './chambers/Chamber6D_Branches';
 import { Chamber7D_Fold } from './chambers/Chamber7D_Fold';
 import { Chamber8D_Matter } from './chambers/Chamber8D_Matter';
 import { Chamber9D_Laws } from './chambers/Chamber9D_Laws';
 import { Chamber10D_Lotus } from './chambers/Chamber10D_Lotus';
 import { Chamber11D_Ocean } from './chambers/Chamber11D_Ocean';
-import { Being5D_Loom } from './chambers/being/Being5D_Loom';
+import { Being5D_Whole } from './chambers/being/Being5D_Whole';
 import { Human0D_Bells } from './chambers/human/forms/Human0D_Bells';
 import { Human1D_Tightrope } from './chambers/human/forms/Human1D_Tightrope';
 import { Human2D_ShadowTheatre } from './chambers/human/forms/Human2D_ShadowTheatre';
@@ -174,7 +174,7 @@ import { BeingStage } from './chambers/being/BeingStage';
 
 /** 5D–11D played as a being of that dimension (the original being chambers, one per dimension). */
 const BEING_MAKERS: Record<number, () => ChamberController> = {
-  5: () => new Being5D_Loom(),
+  5: () => new Being5D_Whole(),
   6: () => new Being6D_Tree(),
   7: () => new Being7D_Plane(),
   8: () => new Being8D_Graft(),
@@ -215,7 +215,7 @@ function createChamber(stageIndex: number, form: StageForm = defaultForm(stageIn
     () => new Chamber2D_Flatland(),
     () => new Chamber3D_Monolith(),
     () => new Chamber4D_Tesseract(),
-    () => new Chamber5D_Time(),
+    () => new Chamber5D_Five(),
     () => new Chamber6D_Branches(),
     () => new Chamber7D_Fold(),
     () => new Chamber8D_Matter(),
@@ -743,6 +743,7 @@ class CurseOfDimensionalityApp {
     }
     this.activeChamber?.setTeamSize?.(1);
     this.activeChamber?.setTeam?.(SOLO);
+    this.activeChamber?.setCoopFriends?.([]);
     document.body.classList.remove('coop-guest');
     document.getElementById('emote-bar')?.classList.add('hidden');
     this.companions.clear();
@@ -2532,7 +2533,8 @@ class CurseOfDimensionalityApp {
         this.myReadyStage,
         focus ? [focus.x, focus.y, focus.z] : null,
         coopChamber.getW?.() ?? null,
-        formFor(stage)
+        formFor(stage),
+        coopChamber.getV?.() ?? null
       );
       this.keepGuestInSync(now);
       this.followHostClock(dt);
@@ -2547,7 +2549,7 @@ class CurseOfDimensionalityApp {
             return { ...f, pos: [p.x, p.y, p.z] as [number, number, number] };
           })
         : sameStage;
-      this.companions.update(dt, this.elapsed, shown, (f) => coopChamber.friendIsGhost?.(f.w ?? 0) ?? false);
+      this.companions.update(dt, this.elapsed, shown, (f) => coopChamber.friendIsGhost?.(f.w ?? 0, f.v ?? 0) ?? false);
       coopChamber.setCoopFriends?.(
         sameStage.map((f) => ({ x: f.pos![0], y: f.pos![1], z: f.pos![2], w: f.w ?? 0, color: f.color }))
       );

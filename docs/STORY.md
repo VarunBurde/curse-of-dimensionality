@@ -17,7 +17,8 @@ remember it must climb every dimension:
 - In the temple (3D), he finds the flatworm in his own shadow. The flatworm can touch a
   ring behind a wall. Ajita can lift the ring out of the page. In 4D, a step through W
   makes his familiar human form grow or shrink in the room below.
-- From 5D up it **stays human**. Each higher dimension gives it a new power over the world:
+- From 5D up it **stays human**. 5D is played in its real directions, W and V; time is Brahmā's gift there, not
+  what the dimension is. Each higher world also brings a gift, a power over the world:
   time, choice, possibility, matter, law, the hidden curled dimensions, and whole universes.
 
 The lower creatures in this story are living projections. A projection can lose a direction
@@ -66,7 +67,7 @@ everything at any time:
 | 2D | width | a flatworm with one eye | Vāmana / Trivikrama | Trivikrama's Hop (F) |
 | 3D | height | yourself, a human with two eyes | Hanumān | Tiny / Giant (Z / X), W-Blink (F) |
 | 4D | W, a fourth direction (knots slip loose) | a 4D being | Kṛṣṇa (Time itself) | see inside, untie any knot |
-| 5D | V (the unit ball is largest here) | a human | Brahmā (Kakudmi) | rewind / fast-forward (Q / E), Time Echo (T) |
+| 5D | V (the unit ball is largest here) | a human | Brahmā (Kakudmi) | look back and forward along time (Q / E) |
 | 6D | U (15 planes of rotation) | a human | Brahmā (the hidden calves) | step into the world where you chose differently |
 | 7D | T (the octonion cross product) | a human | Gaṅgā (Tripathagā) | fold to any world from the same beginning |
 | 8D | S (the E8 lattice, 240 touching balls) | a human | Śiva Naṭarāja | create / destroy matter |
@@ -289,7 +290,7 @@ Bhāgavatam.
 - **2D:** a ten-page storybook (visitors, donut bridge, shadow doors, sun mirrors, the sealed vault, Gaṅgā's drops, paper boxes, the backwards key, three strides, lifted out)
 - **3D:** Hanumān's temple, nine trials
 - **4D:** W-slice bridges, the 8-cell cage, reach into a sealed chest, untie a knot without cutting it, the shadow of a tesseract, many moments at once
-- **5D:** the broken pot, the fallen bridge, the mango seed, two of you at once (Time Echo), footprints of yesterday, the bell across time, the sundial
+- **5D:** the room 4D could not open, the stones that swell, the rod that looks too short, round the hidden circle (an idea, not proven), the moon that will not stay, the bell across time, a sixth direction
 - **6D:** the calf and the gate, three keys in three branches, the rain festival, the bridge of three branches, the butterfly's wing, fold the tree
 - **7D:** the dry riverbed, the frozen lake, three seeds from three worlds, a dune from one world and ice from another, the rainbow bridge, Gaṅgā's ghat
 - **8D:** stones from light, the golden seed (just right), light a star, make a planet in the Goldilocks zone, matter meets antimatter, Śiva's ring

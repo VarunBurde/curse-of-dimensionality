@@ -47,7 +47,7 @@ function rimMaterial(color: number): THREE.ShaderMaterial {
       varying vec3 vN; varying vec3 vV; varying float vH;
       uniform vec3 uColor; uniform float uTime; uniform float uStrength;
       void main() {
-        float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);
+        float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 3.0);
         float pulse = 0.85 + 0.15 * sin(uTime * 1.3 + vH * 0.15);
         gl_FragColor = vec4(uColor * rim * pulse * uStrength, 1.0);
       }`,
@@ -109,7 +109,7 @@ function cosmicMaterial(glow: number, size: number, opts: { alpha: number; brigh
         vec3 nn = normalize(vN);
         float lit = 0.4 + 0.6 * max(dot(nn, uLight), 0.0);
         col *= lit;
-        float rim = pow(1.0 - abs(dot(nn, normalize(vV))), 2.4);
+        float rim = pow(max(0.0, 1.0 - abs(dot(nn, normalize(vV)))), 2.4);
         col += uGlow * rim * 0.9;
         gl_FragColor = vec4(col * uBright, uAlpha);
       }`,
@@ -148,7 +148,7 @@ function hazeMaterial(haze: THREE.Color, feet: { value: number }, height: { valu
         float worn = noise(vW * 0.55) * 0.6 + noise(vW * vec3(1.9, 0.5, 1.9)) * 0.4; // rain runs down the stone
         vec3 stone = vec3(0.4, 0.35, 0.29) * (0.7 + 0.55 * worn);
         vec3 c = stone * (0.38 + 1.15 * max(dot(n, uSun), 0.0) + 0.2 * max(n.y, 0.0));
-        c += vec3(0.3, 0.22, 0.11) * pow(1.0 - abs(dot(n, v)), 4.0) * step(0.0, n.y + 0.4) * 0.5;
+        c += vec3(0.3, 0.22, 0.11) * pow(max(0.0, 1.0 - abs(dot(n, v))), 4.0) * step(0.0, n.y + 0.4) * 0.5;
         c = mix(c, uHaze * 0.42, mix(0.9, 0.42, smoothstep(0.05, 0.75, up))); // (well under the bloom threshold)
         gl_FragColor = vec4(c, 1.0);
       }`,

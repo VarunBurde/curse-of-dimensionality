@@ -144,6 +144,17 @@ Every hook comes back to the promise: the bell, the mango tree, her age on the s
 - Origin stories: `src/core/expedition/Saga.ts`, in the companion's act-one lines and the guardian scenes.
 - Sources: every new quote is cited in the text and listed in `docs/STORY.md`.
 
+## Science rules
+
+Set while rebuilding 5D (2026-12-22); the other chapters follow as they are rebuilt.
+
+1. Proven mathematics drives the puzzles.
+2. Known laws stretched to more dimensions are told as "if our laws held here".
+3. Unproven physics carries a visible "AN IDEA, NOT PROVEN" for as long as its puzzle is up.
+4. Siddhis (time, branches, folds, matter, laws) are gifts in the story, never what a dimension is.
+5. Simplifications are written down. In 5D: the stones are flat-topped, so their slice is a ball in X, Z, W and V;
+   the moon keeps to one plane; the lantern's court has a uniform magnetic field.
+
 ## Played in 2.5D
 
 The world is modelled in depth; the play is flat.

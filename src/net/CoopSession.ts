@@ -34,6 +34,8 @@ export interface CoopPlayer {
   pos: [number, number, number] | null;
   /** Extra coordinate for 4D (position along W). */
   w: number | null;
+  /** And for 5D (position along V); missing from friends who are not there. */
+  v?: number | null;
   /** Whether this player is in a stage right now (not on the title screen). */
   running: boolean;
   /** The player's world clock (seconds) when they last reported; guests follow the host's. */
@@ -115,6 +117,8 @@ type Presence = {
   ready: number;
   pos: [number, number, number] | null;
   w: number | null;
+  /** And for 5D (position along V); missing from friends who are not there. */
+  v?: number | null;
   form?: StageForm;
 };
 type Teammate = Presence & { id: string; name: string; slot: number };
@@ -411,8 +415,8 @@ export class CoopSession {
   }
 
   private teammatePresence(p: CoopPlayer): Teammate {
-    const { id, name, stage, running, t, ready, pos, w, form } = p;
-    return { id, name, slot: this.assignedSlot.get(id)!, stage, running, t, ready, pos, w, form };
+    const { id, name, stage, running, t, ready, pos, w, v, form } = p;
+    return { id, name, slot: this.assignedSlot.get(id)!, stage, running, t, ready, pos, w, v, form };
   }
 
   private syncTeammate(other: Teammate | null): void {
@@ -446,6 +450,7 @@ export class CoopSession {
     p.ready = data.ready;
     p.pos = data.pos;
     p.w = data.w;
+    p.v = data.v ?? null;
     p.lastSeen = now;
     if (data.pos) {
       p.track.push({ at: now, pos: data.pos, w: data.w ?? 0 });
@@ -501,7 +506,8 @@ export class CoopSession {
     ready: number,
     pos: [number, number, number] | null,
     w: number | null,
-    form: StageForm = 'human'
+    form: StageForm = 'human',
+    v: number | null = null
   ): void {
     const me = this.me;
     me.stage = stage;
@@ -509,6 +515,7 @@ export class CoopSession {
     me.ready = ready;
     me.pos = pos;
     me.w = w;
+    me.v = v;
     me.form = form;
     const now = performance.now();
     if (now - this.lastPresence < 80) return;
@@ -522,6 +529,7 @@ export class CoopSession {
       pos: pos && [r(pos[0]), r(pos[1]), r(pos[2])],
       w: w === null ? null : r(w),
       form,
+      v: v === null ? null : r(v),
     };
     this.sendPresence(this.lastPresenceData);
   }

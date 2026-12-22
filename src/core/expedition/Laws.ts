@@ -37,7 +37,7 @@ export const KISSING: Record<number, { value: number; exact: boolean }> = {
   8: { value: 240, exact: true },
   9: { value: 306, exact: false },
   10: { value: 510, exact: false },
-  11: { value: 593, exact: false },
+  11: { value: 604, exact: false },
 };
 
 /** Regular polytopes: infinitely many polygons, 5 Platonic solids, 6 in 4D, only 3 from 5D up. */
