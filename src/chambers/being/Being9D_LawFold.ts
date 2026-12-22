@@ -1,23 +1,28 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, InputState, PowerId, SharedField } from '../../core/types';
 import { BeingStage } from './BeingStage';
+import { BALL_R, Peel } from './nine/Peel';
+import { CornerBall } from './nine/CornerBall';
+import { PEEL_ROUNDS, REACH_ROUNDS } from '../../core/NineDirections';
+import { isMyPart } from '../../core/TeamParts';
+import { keepsTime } from '../human/Pushes';
 import { glowMat, mat, textSprite } from '../human/WorldKit';
 import { createLawFoldSurfaceMaterial } from '../../shaders/manifoldShaders';
 import { COMET_YEARS, LONG_WAY_YEARS, setTaraChoice, taraOnDay } from '../../core/TaraStory';
 import { drawTaraScene } from '../../ui/TaraArt';
 
 /**
- * 9D as a BEING · THE LAW-FOLD. A silver plane that is a little universe of its own, with two of
- * its laws as dials: how strong GRAVITY is (Q / E, −1 pulls up … +1 pulls down) and how much
- * SPACE BENDS (Z / C). Two big needles show them; green parts of a dial are where this puzzle
- * wants the needle.
+ * 9D as a BEING · THE LAW-FOLD. A silver plane that is a little universe of its own. In lock II two
+ * of its laws are dials: how strong GRAVITY is (Q / E, −1 pulls up … +1 pulls down) and how much
+ * SPACE BENDS (Z / C). Two big needles show them; the green part is where the puzzle wants them.
  *
- *  I    Lighten the fall: the bridge stones lie at the bottom of a trench. Turn gravity past zero
- *       so they float up, lock them (SPACE) and walk across.
+ *  I    All peel: seeds fall evenly through a ball. With two directions they are everywhere; with
+ *       nine, 92.5% of them are in its outer quarter. Hold your net where they are.
  *  II   Bend around the dark: a black hole blocks the straight path. Gravity near zero and space
  *       bent a lot make the path curve round it; glide along it (SPACE in the blue ring).
- *  III  Laws that make a star: squeeze a cloud of gas (hold SPACE). Both needles in the green →
- *       a star; too strong → a black hole; too weak → it drifts apart into fog.
+ *  III  The ball that touches the walls: balls fill a box's corners, and the one squeezed in the
+ *       middle has radius √n − 1. Say how many directions it needs to reach the lamps: at nine it
+ *       touches the box itself. Then it falls in on itself and becomes a star.
  *  IV   The slow star: your star shrinks into a tiny, very heavy one. A comet on a big orbit round
  *       it comes by once every 40 years. QUICK: glide into the ring by the heavy star and hold
  *       SPACE: near it your time runs slow (gravitational time dilation, which is real), so the
@@ -42,15 +47,6 @@ const WELL = 2.4;
 const WELL_FALL = 0.06;
 const HOVER = 0.55;
 
-// Lock I
-const TRENCH = 2.6;
-const BRIDGE_Z = 1.6;
-const SINK = -3;
-const FLUSH_G = -0.5;
-const PIT_DEPTH = 3.8;
-const START1 = new THREE.Vector3(-6.2, 0, 0);
-const GOAL1 = new THREE.Vector3(6, 0, 0);
-
 // Lock II
 const RING2 = new THREE.Vector3(-5.8, 0, 0);
 const GOAL2_X = 6;
@@ -64,12 +60,8 @@ const PATH_N = 56;
 const BEADS = 18;
 
 // Lock III
-const G_ZONE: [number, number] = [0.35, 0.65];
-const K_ZONE: [number, number] = [0.35, 0.85];
-const NEAR_CLOUD = 3.9;
-/** The cloud floats above the plane (never down in the bent well, where the plane would hide it). */
+/** The star floats above the plane (never down in the bent well, where the plane would hide it). */
 const CLOUD_Y = 1.55;
-const SQUEEZE_SECONDS = 2;
 
 // Lock IV: the slow star (it sits at the bottom of the well, where your star was)
 const HEAVY_UP = 0.5;
@@ -117,14 +109,12 @@ interface Gauge {
   max: number;
 }
 
-type CloudState = 'cloud' | 'hole' | 'fog' | 'reform';
 type CometPhase = 'away' | 'coming' | 'here';
 
 export class Being9D_LawFold extends BeingStage {
   // shared (co-op)
   private G = 1;
   private K = 0;
-  private locked = false;
   private glided = false;
   private starMade = false;
   /** IV: years gone by outside (where the comet is) and which way it was caught (1 slow, 2 long). */
@@ -132,14 +122,14 @@ export class Being9D_LawFold extends BeingStage {
   private cometWay = 0;
 
   // this player only
-  private p = new THREE.Vector3(START1.x, 0, START1.z);
+  private p = new THREE.Vector3(0, 0, 0.6);
   private pos = new THREE.Vector3();
-  private monoY = SINK;
+  private peel = new Peel();
+  private corner = new CornerBall();
+  /** How far out every net is, mine first (reused each frame). */
+  private depths: number[] = [];
   private glideT = 0;
   private glideA = 0;
-  private squeezeT = 0;
-  private cloudState: CloudState = 'cloud';
-  private stateT = 0;
   private tmp = new THREE.Vector3();
   private pathPts: THREE.Vector3[] = [];
   private baseCamPos = new THREE.Vector3(-2.4, 13.5, 10.1);
@@ -148,17 +138,9 @@ export class Being9D_LawFold extends BeingStage {
 
   // scene
   private surface!: THREE.ShaderMaterial;
-  private halves = new THREE.Group();
   private full!: THREE.Mesh;
-  private g1 = new THREE.Group();
   private g2 = new THREE.Group();
-  private g3 = new THREE.Group();
   private g4 = new THREE.Group();
-  private monoliths = new THREE.Group();
-  private monoEdges: THREE.LineBasicMaterial[] = [];
-  private monoLabel!: THREE.Sprite;
-  private goalRing1!: THREE.Mesh;
-  private goal1!: THREE.Mesh;
   private gGauge!: Gauge;
   private kGauge!: Gauge;
   private hole!: THREE.Mesh;
@@ -170,12 +152,8 @@ export class Being9D_LawFold extends BeingStage {
   private blueRing!: THREE.Mesh;
   private goalRing2!: THREE.Mesh;
   private goal2!: THREE.Mesh;
-  private cloud!: THREE.Points;
-  private cloudMat!: THREE.PointsMaterial;
-  private cloudLabel!: THREE.Sprite;
   private star = new THREE.Group();
   private starLabel!: THREE.Sprite;
-  private miniHole = new THREE.Group();
   private point = new THREE.Group();
   private pointRings: THREE.Mesh[] = [];
   private pointHalo!: THREE.Sprite;
@@ -233,39 +211,30 @@ export class Being9D_LawFold extends BeingStage {
     this.camLook.copy(this.baseCamLook);
     this.dot = dotTexture();
     this.surface = createLawFoldSurfaceMaterial();
-    // Lock I: the plane in two halves with a trench between; later: one whole plane
-    for (const side of [-1, 1]) {
-      const w = PLANE_HALF_W - TRENCH;
-      const geo = new THREE.PlaneGeometry(w, PLANE_D, 24, 44);
-      geo.rotateX(-Math.PI / 2);
-      geo.translate(side * (TRENCH + w / 2), 0, 0);
-      this.halves.add(new THREE.Mesh(geo, this.surface));
-    }
     const fullGeo = new THREE.PlaneGeometry(PLANE_HALF_W * 2, PLANE_D, 72, 44);
     fullGeo.rotateX(-Math.PI / 2);
     this.full = new THREE.Mesh(fullGeo, this.surface);
-    this.root.add(this.halves, this.full);
+    this.root.add(this.full);
     const sun = new THREE.DirectionalLight(0x93c5fd, 1.6);
     sun.position.set(4, 14, 8);
     this.root.add(sun);
-    this.buildTrench();
     this.buildHorizon();
-    this.buildCloud();
+    this.buildStar();
     this.buildPoint();
     this.buildSlowStar();
     this.gGauge = this.makeGauge(-4.7, 'GRAVITY', 'Q: less · E: more', '#7dd3fc', -1, 1, ['UP', 'DOWN'], [
-      [-1, FLUSH_G],
+      null,
       [-G_CLEAR, G_CLEAR],
-      G_ZONE,
+      null,
       null,
     ]);
     this.kGauge = this.makeGauge(2.3, 'BEND SPACE', 'Z: less · C: more', '#c4b5fd', K_MIN, K_MAX, ['LESS', 'MORE'], [
       null,
       [K_CLEAR, K_MAX],
-      K_ZONE,
+      null,
       null,
     ]);
-    this.root.add(this.g1, this.g2, this.g3, this.g4, this.g5);
+    this.root.add(this.peel.group, this.corner.group, this.g2, this.g4, this.g5);
     this.stars = this.root.children.find((o) => o instanceof THREE.Points) ?? null;
   }
 
@@ -280,57 +249,6 @@ export class Being9D_LawFold extends BeingStage {
     const m = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 10, 48), glowMat(color));
     m.rotation.x = Math.PI / 2;
     return m;
-  }
-
-  private buildTrench(): void {
-    const g = this.g1;
-    const dark = (c: number) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(TRENCH * 2, PLANE_D), dark(0x050816));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -PIT_DEPTH;
-    g.add(floor);
-    for (const side of [-1, 1]) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(PLANE_D, PIT_DEPTH), dark(0x0d1428));
-      wall.rotation.y = Math.PI / 2;
-      wall.position.set(side * TRENCH, -PIT_DEPTH / 2, 0);
-      g.add(wall);
-      const edge = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(side * TRENCH, 0.03, -PLANE_D / 2), new THREE.Vector3(side * TRENCH, 0.03, PLANE_D / 2)]),
-        new THREE.LineBasicMaterial({ color: 0x67e8f9 })
-      );
-      g.add(edge);
-    }
-    // Glowing corners so you can see how deep the trench is
-    const corners: THREE.Vector3[] = [];
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) corners.push(new THREE.Vector3(sx * TRENCH, 0, (sz * PLANE_D) / 2), new THREE.Vector3(sx * TRENCH, -PIT_DEPTH, (sz * PLANE_D) / 2));
-      corners.push(new THREE.Vector3(sx * TRENCH, -PIT_DEPTH, -PLANE_D / 2), new THREE.Vector3(sx * TRENCH, -PIT_DEPTH, PLANE_D / 2));
-    }
-    for (const sz of [-1, 1]) corners.push(new THREE.Vector3(-TRENCH, -PIT_DEPTH, (sz * PLANE_D) / 2), new THREE.Vector3(TRENCH, -PIT_DEPTH, (sz * PLANE_D) / 2));
-    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(corners), new THREE.LineBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.8 })));
-    for (const zz of [-1, 1]) {
-      const end = new THREE.Mesh(new THREE.PlaneGeometry(TRENCH * 2, PIT_DEPTH), dark(0x0a1022));
-      end.position.set(0, -PIT_DEPTH / 2, (zz * PLANE_D) / 2);
-      g.add(end);
-    }
-    // The two bridge stones
-    const box = new THREE.BoxGeometry(2.4, 0.7, BRIDGE_Z * 2);
-    const edges = new THREE.EdgesGeometry(box);
-    for (const bx of [-1.3, 1.3]) {
-      const b = new THREE.Mesh(box, mat(0x334155, { emissive: 0x1e40af, emissiveIntensity: 0.7 }));
-      b.position.set(bx, -0.35, 0);
-      const em = new THREE.LineBasicMaterial({ color: 0x7dd3fc });
-      b.add(new THREE.LineSegments(edges, em));
-      this.monoEdges.push(em);
-      this.monoliths.add(b);
-    }
-    this.monoLabel = this.label(this.monoliths, 'BRIDGE STONES', '#93c5fd', 0, 1.0, 0, 2.6);
-    g.add(this.monoliths);
-    this.goalRing1 = this.flatRing(0.8, 0.09, 0x34d399);
-    this.goalRing1.position.set(GOAL1.x, 0.06, GOAL1.z);
-    g.add(this.goalRing1);
-    this.goal1 = this.goalStar();
-    g.add(this.goal1);
   }
 
   private buildHorizon(): void {
@@ -357,31 +275,8 @@ export class Being9D_LawFold extends BeingStage {
     g.add(this.goal2);
   }
 
-  private buildCloud(): void {
-    const g = this.g3;
-    const n = 720;
-    const pos = new Float32Array(n * 3);
-    const col = new Float32Array(n * 3);
-    const palette = [new THREE.Color(0xf0abfc), new THREE.Color(0xfdba74), new THREE.Color(0xc4b5fd), new THREE.Color(0xfbcfe8)];
-    for (let i = 0; i < n; i++) {
-      const r = 1.75 * Math.cbrt(Math.random());
-      const a = Math.random() * Math.PI * 2;
-      const u = Math.random() * 2 - 1;
-      const s = Math.sqrt(1 - u * u);
-      pos.set([r * s * Math.cos(a), r * u * 0.8, r * s * Math.sin(a)], i * 3);
-      const c = palette[i % palette.length];
-      col.set([c.r, c.g, c.b], i * 3);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.cloudMat = new THREE.PointsMaterial({ size: 0.28, map: this.dot, vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.cloud = new THREE.Points(geo, this.cloudMat);
-    this.cloud.frustumCulled = false;
-    this.cloud.renderOrder = 5;
-    g.add(this.cloud);
-    this.cloudLabel = this.label(g, 'CLOUD OF GAS', '#f5d0fe', 0, 0, 0, 2.6);
-    // The star it can become (it stays, shining, for the breakout too)
+  private buildStar(): void {
+    // What the ball of light becomes when it has touched the walls
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), glowMat(0xfff3b0));
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xfbbf24, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
     halo.scale.setScalar(2.4);
@@ -389,12 +284,6 @@ export class Being9D_LawFold extends BeingStage {
     this.starLabel = this.label(this.star, 'A NEW STAR!', '#fde047', 0, 1.9, 0, 2.6);
     this.star.visible = false;
     this.root.add(this.star);
-    // …or the little black hole it collapses into when the laws are too strong
-    const mh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 14), new THREE.MeshBasicMaterial({ color: 0x000000 }));
-    const mr = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.06, 8, 32), glowMat(0xff2a6d));
-    this.miniHole.add(mh, mr);
-    this.miniHole.visible = false;
-    g.add(this.miniHole);
   }
 
   private buildPoint(): void {
@@ -615,15 +504,15 @@ export class Being9D_LawFold extends BeingStage {
   }
 
   private inZone(g: Gauge, v: number, lock: number): boolean {
-    const z = g === this.gGauge ? [[-1, FLUSH_G], [-G_CLEAR, G_CLEAR], G_ZONE][lock] : [null, [K_CLEAR, K_MAX], K_ZONE][lock];
+    const z = lock !== 1 ? null : g === this.gGauge ? [-G_CLEAR, G_CLEAR] : [K_CLEAR, K_MAX];
     return !!z && v >= z[0] && v <= z[1];
   }
 
   // ───────────── laws ─────────────
 
-  /** How much the plane is bent right now (the trench puzzle keeps it flat so its edges stay put). */
+  /** How much the plane is bent right now (flat for the two balls). */
   private shownK(): number {
-    return this.lockIndex === 0 ? 0 : this.K;
+    return this.lockIndex === 0 || this.lockIndex === 2 ? 0 : this.K;
   }
 
   private surfaceY(x: number, z: number): number {
@@ -654,18 +543,16 @@ export class Being9D_LawFold extends BeingStage {
     this.camLook.copy(this.baseCamLook);
     if (lock === 0) {
       this.ctx.grantPower('law');
-      this.p.set(START1.x, 0, START1.z);
+      this.p.set(0, 0, 0.6);
     } else if (lock === 1) {
       this.glideT = 0;
       this.p.set(RING2.x, 0, RING2.z);
     } else if (lock === 2) {
       this.glideT = 0;
-      this.p.set(5.4, 0, 1.2);
-      this.cloudState = 'cloud';
-      this.squeezeT = 0;
+      this.G = 0.5;
+      this.K = 0.6;
     } else if (lock === 3) {
       this.glideT = 0;
-      this.squeezeT = 0;
       this.heavyIn = 0;
       this.onPath = false;
       this.p.copy(START4);
@@ -679,23 +566,16 @@ export class Being9D_LawFold extends BeingStage {
   }
 
   protected resetLockState(): void {
-    this.G = 1;
-    this.K = 0;
     if (this.lockIndex === 0) {
-      // Co-op: the bridge lock is shared (and only goes forward), so R keeps it for the team
-      if (this.teamSize <= 1) {
-        this.locked = false;
-        this.monoY = SINK;
-      }
-      this.p.set(START1.x, 0, START1.z);
+      if (keepsTime(this.team)) this.peel.goTo(this.peel.round);
+      this.p.set(0, 0, 0.6);
     } else if (this.lockIndex === 1) {
+      this.G = 1;
+      this.K = 0;
       this.glideT = 0;
       this.p.set(RING2.x, 0, RING2.z);
     } else if (this.lockIndex === 2) {
-      this.cloudState = 'cloud';
-      this.stateT = 0;
-      this.squeezeT = 0;
-      this.p.set(5.4, 0, 1.2);
+      this.corner.growT = -1;
     } else if (this.lockIndex === 3) {
       if (this.cometPhase !== 'away') return;
       // (Playing together the years are shared, and only go forward)
@@ -722,9 +602,9 @@ export class Being9D_LawFold extends BeingStage {
 
   protected hints(): string[] {
     return [
-      'Hold Q to turn gravity down, past zero, until the bridge stones float up level with you. Press SPACE to lock them, then walk east (D) across the bridge to the green ring.',
+      'With two directions, anywhere near the edge will do. With nine, glide out until your net lies against the rim itself, and stay there: more than nine seeds in ten fall in the outer quarter.',
       'Use Q / E to bring the gravity needle to the middle (near zero), and hold C to bend space a lot, until the blue path curves round the red ring and glows bright. Then stand in the blue ring and press SPACE.',
-      'Look at the green part of each dial. Turn gravity (Q / E) and bending (Z / C) until BOTH needles point into the green, then stand by the cloud and hold SPACE.',
+      'The ball’s radius is the square root of the number of directions, less one. Three directions reach the first lamps, four reach as far as the corner balls (√4 − 1 = 1), and nine touch the walls (√9 − 1 = 2).',
       'Two ways to catch the comet. QUICK: glide into the blue ring next to the heavy star and hold SPACE until 40 years have passed outside (you can let go and carry on later). LONG: glide onto the gold ring where the dotted path starts (just west of the heavy star) and keep gliding, all the way round, until you meet the comet.',
       'Walk east (D) to the tiny bright point and hold SPACE.',
     ];
@@ -750,16 +630,16 @@ export class Being9D_LawFold extends BeingStage {
     const dG = this.axis(input, ['KeyQ'], ['KeyE']);
     const dK = this.axis(input, ['KeyZ'], ['KeyC']);
     const busy = (lock === 1 && this.glideT > 0) || (lock === 3 && this.cometPhase !== 'away');
-    if (!busy) {
+    const dials = !busy && lock !== 0 && lock !== 2;
+    if (dials) {
       this.G = clamp(this.G + dG * G_RATE * dt, -1, 1);
       this.K = clamp(this.K + dK * K_RATE * dt, K_MIN, K_MAX);
     }
-    const tuning = !busy && (dG !== 0 || dK !== 0);
-    this.halves.visible = lock === 0;
-    this.full.visible = lock !== 0;
-    this.g1.visible = lock === 0;
+    const tuning = dials && (dG !== 0 || dK !== 0);
+    this.peel.group.visible = lock === 0;
+    this.corner.group.visible = lock === 2 && !this.starMade;
+    this.gGauge.group.visible = this.kGauge.group.visible = lock === 1;
     this.g2.visible = lock === 1;
-    this.g3.visible = lock === 2;
     this.g4.visible = lock === 4;
     this.g5.visible = lock === 3;
     const u = this.surface.uniforms;
@@ -774,9 +654,9 @@ export class Being9D_LawFold extends BeingStage {
     this.focusGlow = tuning ? 0.85 : 0.55;
 
     let r: Partial<ChamberUpdateResult>;
-    if (lock === 0) r = this.tickBridge(dt, t, input);
+    if (lock === 0) r = this.tickPeel(dt, t, input);
     else if (lock === 1) r = this.tickHorizon(dt, t, input);
-    else if (lock === 2) r = this.tickCloud(dt, t, input);
+    else if (lock === 2) r = this.tickCorner(dt, t, input);
     else if (lock === 3) r = this.tickSlowStar(dt, t, input);
     else r = this.tickPoint(dt, t, input);
     if (!busy && !this.posHeld) this.pos.set(this.p.x, this.surfaceY(this.p.x, this.p.z) + HOVER + Math.sin(t * 2.5) * 0.06, this.p.z);
@@ -795,58 +675,85 @@ export class Being9D_LawFold extends BeingStage {
       `BEND SPACE ${sgn(this.K)} · ${Math.abs(this.K) < 0.1 ? 'FLAT' : this.K > 0 ? 'BENT' : 'BENT THE OTHER WAY'}${this.inZone(this.kGauge, this.K, lock) ? ' ✓ GREEN' : ''}`;
     return {
       ...r,
-      metricText: lawText + (r.metricText ? '\n' + r.metricText : ''),
+      metricText: lock === 1 ? lawText + '\n' + (r.metricText ?? '') : r.metricText,
       activePowers: tuning ? ['law'] : [],
     };
   }
 
-  private tickBridge(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
-    if (!this.locked) {
-      const target = SINK * clamp((this.G - FLUSH_G) / (1 - FLUSH_G), 0, 1);
-      this.monoY += (target - this.monoY) * Math.min(1, dt * 3);
-    } else {
-      this.monoY += (0 - this.monoY) * Math.min(1, dt * 6);
+  /** I: seeds come up all through the ball; a net at the right depth catches them. */
+  private tickPeel(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
+    const peel = this.peel;
+    if (peel.done) {
+      this.solve(0);
+      return {};
     }
-    const flush = Math.abs(this.monoY) < 0.2;
-    this.monoliths.position.y = this.monoY;
-    this.monoEdges.forEach((m) => m.color.setHex(this.locked ? 0x4ade80 : flush ? 0xfde047 : 0x7dd3fc));
-    this.monoLabel.visible = !this.locked;
-    if (this.pressed(input, 'Space') && !this.locked) {
-      if (flush) {
-        this.locked = true;
-        this.ctx.audio.playPulse(523.25, 0.24, 'triangle');
-        this.ctx.notifyCenterToast('THE BRIDGE IS LOCKED IN PLACE · NOW WALK ACROSS (D)', 2);
-      } else {
-        this.ctx.audio.playErrorThud();
-        this.ctx.notifyCenterToast(
-          this.monoY < -0.2 ? 'NOT LEVEL YET · KEEP HOLDING Q UNTIL THE STONES ARE LEVEL WITH YOU' : 'NOT LEVEL · LET THEM SETTLE, THEN PRESS SPACE',
-          2.4
-        );
+    this.walk(dt, input, (x, z) => Math.hypot(x, z) > BALL_R);
+    const mine = Math.hypot(this.p.x, this.p.z) / BALL_R;
+    this.depths.length = 0;
+    this.depths.push(mine);
+    for (const f of this.friends) this.depths.push(Math.min(1, Math.hypot(f.x, f.z) / BALL_R));
+    const news = peel.update(dt, t, this.depths, this.team, keepsTime(this.team));
+    if (news?.seed !== undefined) this.ctx.audio.playPulse(news.seed ? 523 + peel.count * 26 : 150, news.seed ? 0.12 : 0.05, news.seed ? 'triangle' : 'sine');
+    if (news?.over === 'next') this.nextPeel(peel.round + 1);
+    if (news?.over === 'again') {
+      this.ctx.audio.playErrorThud();
+      peel.goTo(peel.round);
+    }
+    const n = peel.spec.n;
+    return {
+      metricText: `${n} DIRECTIONS · CAUGHT ${peel.count} OF ${peel.spec.need} · BALL ${peel.round + 1} / ${PEEL_ROUNDS.length}`,
+      centerPrompt: peel.clock < 0 ? `A BALL WITH ${n} DIRECTIONS` : undefined,
+      strainLevel: 0.12,
+    };
+  }
+  private nextPeel(round: number): void {
+    if (round <= this.peel.round) return;
+    this.peel.goTo(round);
+    this.ctx.audio.playLockChime(1);
+  }
+
+  /** III: how many directions until the ball in the middle reaches the lamps? */
+  private tickCorner(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
+    if (this.starMade) {
+      this.solve(2);
+      return {};
+    }
+    const c = this.corner, waits = c.growT < 0, dial = isMyPart(0, this.team), swell = isMyPart(1, this.team);
+    if (waits && dial) {
+      const by = this.pressed(input, 'KeyE') ? 1 : this.pressed(input, 'KeyQ') ? -1 : 0;
+      if (by) {
+        if (c.turn(by)) this.ctx.audio.playPulse(220 * Math.pow(2, c.n / 12), 0.1, 'triangle');
+        else this.ctx.audio.playErrorThud();
       }
     }
-    const blocked = (x: number, z: number) => Math.abs(x) < TRENCH + 0.25 && !(this.locked && Math.abs(z) < BRIDGE_Z - 0.25);
-    this.walk(dt, input, blocked);
-    this.goalRing1.rotation.z = t;
-    this.goal1.position.set(GOAL1.x, 1.0, GOAL1.z);
-    this.goal1.rotation.y = t * 2;
-    if (Math.hypot(this.p.x - GOAL1.x, this.p.z - GOAL1.z) < 1.0) this.solve(0);
-    const atEdge = !this.locked && this.p.x < -TRENCH && this.p.x > -TRENCH - 0.6;
-    const prompt = this.locked
-      ? this.p.x < -TRENCH && Math.abs(this.p.z) > BRIDGE_Z - 0.25
-        ? 'WALK ONTO THE BRIDGE STONES (W / S), THEN EAST (D)'
-        : 'WALK EAST (D) ACROSS THE BRIDGE TO THE GREEN RING'
-      : flush
-        ? 'SPACE · LOCK THE BRIDGE STONES IN PLACE'
-        : this.G > FLUSH_G
-          ? atEdge
-            ? 'TOO DEEP TO CROSS · HOLD Q: GRAVITY DOWN, PAST ZERO, SO THE STONES FLOAT UP'
-            : 'HOLD Q · TURN GRAVITY DOWN, PAST ZERO, SO THE STONES FLOAT UP'
-          : 'THEY ARE RISING… WAIT UNTIL THEY ARE LEVEL';
-    const lift = Math.round((1 - this.monoY / SINK) * 100);
+    if (waits && swell && this.pressed(input, 'Space')) {
+      c.goes++;
+      c.go();
+    }
+    const news = c.update(dt, t);
+    if (news?.step) this.ctx.audio.playPulse(196 * Math.pow(2, news.step / 6), 0.12, 'sine');
+    if (news?.grown === 'over') this.ctx.audio.playImpact(0.8);
+    if (news?.grown && news.grown !== 'right') this.ctx.audio.playErrorThud();
+    if (news?.over === 'again') c.growT = -1;
+    if (news?.over === 'next') this.nextCorner(c.round + 1);
+    // You ride on its edge
+    const a = this.team.rank * Math.PI, d = c.edge + 0.55;
+    this.p.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+    const settled = c.growT > c.n * 0.16;
     return {
-      metricText: `BRIDGE STONES: ${this.locked ? 'LOCKED ✓' : flush ? 'LEVEL · PRESS SPACE' : `${lift}% OF THE WAY UP`}`,
-      centerPrompt: prompt,
+      metricText: `${c.n} DIRECTIONS · LAMPS ${Math.min(c.round + 1, REACH_ROUNDS.length)} / ${REACH_ROUNDS.length}`,
+      centerPrompt: settled
+        ? c.grown === 'right' ? (c.n === 9 ? 'IT TOUCHES THE WALLS' : 'IT REACHES THE LAMPS') : c.grown === 'short' ? 'TOO SMALL' : c.n > 9 ? 'IT BREAKS OUT OF ITS OWN BOX' : 'TOO BIG'
+        : waits ? (dial && swell ? 'Q / E · HOW MANY DIRECTIONS? · SPACE LETS IT GROW' : dial ? 'Q / E · HOW MANY DIRECTIONS?' : swell ? 'SPACE · LET IT GROW' : 'HOW MANY DIRECTIONS WILL IT NEED?') : undefined,
+      warpPulse: settled && c.grown === 'right' ? 0.25 : 0,
+      strainLevel: 0.12 + c.r * 0.1,
     };
+  }
+  private nextCorner(round: number): void {
+    if (round <= this.corner.round) return;
+    this.corner.goTo(round);
+    this.ctx.audio.playLockChime(1);
+    if (this.corner.done) this.starMade = true;
   }
 
   private tickHorizon(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
@@ -917,101 +824,6 @@ export class Being9D_LawFold extends BeingStage {
       metricText: `THE PATH OF LIGHT: ${clear ? 'CLEAR OF THE BLACK HOLE ✓' : gWrong ? 'PULLED INTO THE BLACK HOLE' : 'CROSSES THE RED RING'}`,
       centerPrompt: prompt,
     };
-  }
-
-  private tickCloud(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
-    if (this.starMade) {
-      this.solve(2);
-      return {};
-    }
-    const cy = CLOUD_Y;
-    this.cloud.position.set(0, cy, 0);
-    this.miniHole.position.set(0, cy, 0);
-    this.cloudLabel.position.set(0, cy + 2.3, 0);
-    this.cloudLabel.visible = this.cloudState === 'cloud';
-    this.walk(dt, input, (x, z) => Math.hypot(x, z) < 1.9);
-    const near = Math.hypot(this.p.x, this.p.z) < NEAR_CLOUD;
-    const gLo = this.G < G_ZONE[0];
-    const gHi = this.G > G_ZONE[1];
-    const kLo = this.K < K_ZONE[0];
-    const kHi = this.K > K_ZONE[1];
-    const allGreen = !gLo && !gHi && !kLo && !kHi;
-    let prompt: string;
-    let metric = `THE CLOUD: ${this.cloudState === 'hole' ? 'A LITTLE BLACK HOLE!' : this.cloudState === 'fog' ? 'DRIFTING APART…' : this.cloudState === 'reform' ? 'GATHERING AGAIN…' : 'GAS, WAITING FOR THE RIGHT LAWS'}`;
-    let warp = 0;
-    if (this.cloudState === 'cloud') {
-      if (near && this.held(input, 'Space')) this.squeezeT = Math.min(SQUEEZE_SECONDS, this.squeezeT + dt);
-      else this.squeezeT = Math.max(0, this.squeezeT - dt * 1.5);
-      const k = this.squeezeT / SQUEEZE_SECONDS;
-      this.cloud.visible = true;
-      this.cloud.scale.setScalar(1 - 0.55 * k);
-      this.cloud.rotation.y += dt * (0.25 + k * 3);
-      this.cloudMat.opacity = 0.5;
-      this.miniHole.visible = false;
-      warp = k * 0.4;
-      if (k >= 1) this.squeezed(allGreen, gLo, gHi, kHi);
-      if (k > 0) {
-        prompt = 'SQUEEZING THE CLOUD…';
-      } else if (gHi) prompt = 'GRAVITY TOO STRONG · HOLD Q UNTIL ITS NEEDLE IS IN THE GREEN';
-      else if (gLo) prompt = 'GRAVITY TOO WEAK · HOLD E UNTIL ITS NEEDLE IS IN THE GREEN';
-      else if (kHi) prompt = 'SPACE BENT TOO MUCH · HOLD Z UNTIL ITS NEEDLE IS IN THE GREEN';
-      else if (kLo) prompt = 'SPACE BENT TOO LITTLE · HOLD C UNTIL ITS NEEDLE IS IN THE GREEN';
-      else prompt = near ? 'BOTH NEEDLES IN THE GREEN! · HOLD SPACE TO SQUEEZE THE CLOUD' : 'BOTH NEEDLES IN THE GREEN! · WALK TO THE CLOUD OF GAS';
-      if (!allGreen && near && k === 0) prompt += ' · OR HOLD SPACE TO SEE WHAT HAPPENS';
-    } else {
-      this.stateT += dt;
-      if (this.cloudState === 'hole') {
-        this.cloud.visible = false;
-        this.miniHole.visible = true;
-        this.miniHole.rotation.y = t * 2;
-        this.miniHole.children[1].rotation.x = Math.PI / 2 + Math.sin(t * 2) * 0.3;
-        prompt = 'TOO STRONG: IT COLLAPSED INTO A BLACK HOLE · TRY GENTLER LAWS';
-        if (this.stateT > 2.6) this.setCloud('reform');
-      } else if (this.cloudState === 'fog') {
-        const k = Math.min(1, this.stateT / 2.2);
-        this.cloud.visible = true;
-        this.cloud.scale.setScalar(1 + k * 2.4);
-        this.cloud.rotation.y += dt * 0.2;
-        this.cloudMat.opacity = 0.5 * (1 - k);
-        prompt = 'TOO WEAK: THE GAS DRIFTS APART INTO FOG · TRY STRONGER LAWS';
-        if (this.stateT > 2.4) this.setCloud('reform');
-      } else {
-        const k = Math.min(1, this.stateT / 0.9);
-        this.miniHole.visible = false;
-        this.cloud.visible = true;
-        this.cloud.scale.setScalar(0.2 + 0.8 * smooth(k));
-        this.cloudMat.opacity = 0.5 * k;
-        prompt = 'THE CLOUD GATHERS AGAIN…';
-        if (k >= 1) this.setCloud('cloud');
-      }
-    }
-    metric += `\nGREEN: GRAVITY ${G_ZONE[0]}–${G_ZONE[1]} · BEND ${K_ZONE[0]}–${K_ZONE[1]}`;
-    return { metricText: metric, centerPrompt: prompt, warpPulse: warp, strainLevel: 0.12 + warp };
-  }
-
-  private setCloud(s: CloudState): void {
-    this.cloudState = s;
-    this.stateT = 0;
-    this.squeezeT = 0;
-  }
-
-  /** The cloud has been squeezed: what do these laws make of it? */
-  private squeezed(allGreen: boolean, gLo: boolean, gHi: boolean, kHi: boolean): void {
-    if (allGreen) {
-      this.starMade = true;
-      this.cloud.visible = false;
-      this.ctx.audio.playPulse(880, 0.25, 'triangle');
-      return;
-    }
-    const strong = gHi || (!gLo && kHi);
-    this.ctx.audio.playErrorThud();
-    if (strong) {
-      this.setCloud('hole');
-      this.ctx.notifyCenterToast(gHi ? 'TOO STRONG: A BLACK HOLE! · TURN GRAVITY DOWN A LITTLE (Q)' : 'TOO STRONG: A BLACK HOLE! · SPACE IS BENT TOO MUCH (Z)', 2.8);
-    } else {
-      this.setCloud('fog');
-      this.ctx.notifyCenterToast(gLo ? 'TOO WEAK: IT DRIFTS APART INTO FOG · TURN GRAVITY UP A LITTLE (E)' : 'TOO WEAK: IT DRIFTS APART INTO FOG · BEND SPACE A LITTLE MORE (C)', 2.8);
-    }
   }
 
   /** IV · the slow star: wait in the ring (quick) or glide the dotted path round (long). */
@@ -1208,11 +1020,47 @@ export class Being9D_LawFold extends BeingStage {
     };
   }
 
+  clearSky(): boolean {
+    return this.lockIndex === 0 || this.lockIndex === 2;
+  }
+
+  teamPart(): string | null {
+    if (this.lockIndex === 0) return 'Each of you holds a thinner net. Two at the same depth catch no more than one.';
+    if (this.lockIndex === 2) return isMyPart(0, this.team) ? 'You say how many directions (Q / E).' : isMyPart(1, this.team) ? 'You let the ball grow (SPACE), once you both agree.' : 'Work out the number, and say it.';
+    return super.teamPart();
+  }
+
   protected stageShared(): SharedField[] {
     return [
       { key: 'gravity', kind: 'any', get: () => r2(this.G), set: (v) => (this.G = clamp(Number(v), -1, 1)) },
       { key: 'bend', kind: 'any', get: () => r2(this.K), set: (v) => (this.K = clamp(Number(v), K_MIN, K_MAX)) },
-      { key: 'bridgeLocked', kind: 'max', get: () => this.locked, set: (v) => (this.locked = this.locked || Boolean(v)) },
+      { key: 'peelRound', kind: 'max', get: () => this.peel.round, set: (v) => this.nextPeel(Number(v)) },
+      {
+        key: 'peel',
+        kind: 'host',
+        get: () => [this.peel.round, this.peel.caught, Math.round(this.peel.clock * 4) / 4],
+        set: (v) => {
+          const [round, caught, clock] = (v as number[]).map(Number);
+          if (round !== this.peel.round) return;
+          this.peel.caught = caught;
+          if (Math.abs(this.peel.clock - clock) > 0.6) {
+            this.peel.clock = clock;
+            this.peel.catchUp();
+          }
+        },
+      },
+      { key: 'cornerRound', kind: 'max', get: () => this.corner.round, set: (v) => this.nextCorner(Number(v)) },
+      { key: 'cornerN', kind: 'any', get: () => this.corner.n, set: (v) => (this.corner.n = Number(v)) },
+      {
+        key: 'cornerGo',
+        kind: 'max',
+        get: () => this.corner.goes,
+        set: (v) => {
+          if (Number(v) <= this.corner.goes) return;
+          this.corner.goes = Number(v);
+          this.corner.go();
+        },
+      },
       { key: 'glided', kind: 'max', get: () => this.glided, set: (v) => (this.glided = this.glided || Boolean(v)) },
       { key: 'starMade', kind: 'max', get: () => this.starMade, set: (v) => (this.starMade = this.starMade || Boolean(v)) },
       // IV: the years gone by outside (where the comet is), and which way the team caught it (first wins)

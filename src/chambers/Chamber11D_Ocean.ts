@@ -6,7 +6,12 @@ import { clamp01, glowMat, mat, smooth, starField, textSprite } from './human/Wo
 import { bubbleMaterial, coilArcs, cosmicWater, CosmicWater, miniGalaxy, radiance } from './human/ocean/Cosmic';
 import { PaperPal } from '../entities/FriendlyCreatures';
 import { Bacterium1D } from '../entities/DimensionalBeings';
-import { isMyPart, partColour, PART_NAMES } from '../core/TeamParts';
+import { isMyPart, partColour, partName, PART_NAMES } from '../core/TeamParts';
+import { keepsTime } from './human/Pushes';
+import { WidthRoad } from './human/eleven/WidthRoad';
+import { EchoPane } from './human/eleven/EchoPane';
+import { ageIn, clockRate, DOUBLINGS, kick, mangoIs, ORCHARDS, RESTS, ROAD, roadWidth, SHEET_GAP, sheetGap, STRETCHES, swingStep, WALKABLE, type Swing } from '../core/ElevenDirections';
+import { ECHOES } from '../core/ElevenEchoes';
 import { AnantaCoil, MEMORY_LINES, MEMORY_NAMES } from './human/ocean/AnantaCoil';
 import { playTaraRhythm, setLoopRevealed, TARA_RHYTHM, taraAt, TaraMoment } from '../core/TaraStory';
 import { drawTaraScene } from '../ui/TaraArt';
@@ -14,24 +19,20 @@ import { drawTaraScene } from '../ui/TaraArt';
 /**
  * 11D · THE OCEAN OF UNIVERSES. You stand outside every universe, on the Causal Ocean.
  *
- *  I    The eleventh dimension grows (Witten 1995): a hair-thin string runs from the shore to the
- *       island. At the coupling stone, hold E to make the string coupling stronger: the 11th
- *       dimension, a circle too small to see, grows with it (radius ∝ coupling), and the string turns
- *       out to be a membrane wrapped round it: a tube wide enough to walk on. Too strong, and the
- *       tube jams against the arches over the ocean. (Bubble-universes rise and fall all round.)
- *  II   Two sheets touch: two sheet-shaped universes ("branes") float apart along the 11th
- *       dimension. Push them together at the control stone (E) and a new universe is born.
+ *  I    The eleventh dimension grows (Witten 1995; the hidden dimension here is a CIRCLE): a string runs
+ *       to the island in three stretches. Its circle's size goes as (coupling)^(2/3): eight times the
+ *       coupling, four times the width. One stretch keeps still, one shrinks, one grows as you walk.
+ *  II   Two sheets touch (Hořava–Witten 1996; here the hidden dimension is an INTERVAL with a sheet at
+ *       each end): the sheets swing, each at its own beat. Push in time until they meet.
  *  III  Send your light down: four windows look into 0D, 1D, 2D and 3D, where little sparks are
  *       still climbing. Send each one your light (SPACE), as the Watchers once helped you. The 3D
  *       window shows Tārā, old now, on her porch at dusk: your light rings her bell in your rhythm.
  *       The 0D window shows a spark hearing a song for the first time: the SAME rhythm, and the
  *       spark claps it back. The song that woke you at the very start was your own light.
  *  IV   Ananta's coil: the endless serpent's coil rises from the ocean and winds round the island.
- *       Walk along its back and light a memory lamp for every world you climbed, 0D to 10D.
- *  V    Clocks of other universes: the same mango tree was planted in three bubble universes at the
- *       same moment, but time runs at a different speed in each (Kakudmi learned this in Brahmā's
- *       world). Look inside each, take a ripe mango from the fast one, and bring it to hungry
- *       Nārada (shown only by his floating veena).
+ *       Each lamp on His back asks for ten seconds of the world it remembers, 0D to 10D.
+ *  V    Clocks of other universes: clocks run slower deeper in a well (rate √(1 − depth)). Work out in
+ *       which bubble the mango is just ripe, and bring it to hungry Nārada (only his veena is shown).
  *  FINALE  In the pool of light at the centre, hold SPACE: everything folds back into one point,
  *       and you are home at 0D.
  *
@@ -40,7 +41,7 @@ import { drawTaraScene } from '../ui/TaraArt';
  */
 
 const DECK_Y = 0.5;
-const SHORE = new THREE.Vector3(0, DECK_Y, 12);
+const SHORE = new THREE.Vector3(0, DECK_Y, 26);
 const SHORE_R = 5.5;
 const ISLAND = new THREE.Vector3(0, DECK_Y, -22.5);
 const ISLAND_R = 6.2;
@@ -50,33 +51,21 @@ const N_BUBBLES = 8;
 const BUBBLE_FLOOR_R = 1.7;
 const BUBBLE_R = 2.0;
 const STONE = new THREE.Vector3(0, DECK_Y, -27.8);
-// Lock I: the string, the coupling stone, and the 11th dimension's size (radius ∝ coupling)
-const COUPLE_STONE = new THREE.Vector3(2.8, DECK_Y, 9.4);
-const TUBE_Z0 = SHORE.z - SHORE_R + 0.4;
-const TUBE_Z1 = ISLAND.z + ISLAND_R - 0.4;
-const tubeR = (g: number) => 0.04 + 2.2 * g;
-const TUBE_MIN = 0.9;
-const TUBE_MAX = 1.6;
-const ARCH_Z = [3, -4, -10];
 const SHEETS_Z = -37;
-const GAP0 = 8;
 // Lock V: three bubble universes on the island's near side, and Nārada's stone between them and the centre
 const MANGO_SPOTS = [new THREE.Vector3(-3.3, DECK_Y, -18.1), new THREE.Vector3(0, DECK_Y, -17.4), new THREE.Vector3(3.3, DECK_Y, -18.1)];
 const NARADA_STONE = new THREE.Vector3(0, DECK_Y, -21.4);
-/** Time speed inside each bubble (how fast its little clock spins, and how far its mango tree has grown). */
-const TIME_SPEEDS: { name: string; clock: number; grown: number; line: string }[] = [
-  { name: 'VERY SLOW', clock: 0.25, grown: 0.08, line: 'In this universe time crawls. The mango was planted at the same moment as in the others… and here it is still a seed. A whole day here is a blink somewhere else.' },
-  { name: 'FAST', clock: 9, grown: 1, line: 'Here time races! Seasons fly past like pages in a book. The same mango, planted at the same moment, is already a big tree, heavy with ripe fruit.' },
-  { name: 'NORMAL', clock: 1.5, grown: 0.45, line: 'Here time runs at an ordinary pace. The mango has grown into a little sapling: no fruit yet.' },
-];
-
 interface MangoBubble {
   pos: THREE.Vector3;
   group: THREE.Group;
   skin: THREE.Mesh;
   hand: THREE.Mesh;
+  clock: THREE.Group;
   tree: THREE.Group;
   fruit: THREE.Mesh[];
+  /** The bead that shows how deep in its well this universe sits. */
+  bead: THREE.Mesh;
+  shown: boolean;
   label: THREE.Sprite;
   looked: boolean;
 }
@@ -292,10 +281,7 @@ export class Chamber11D_Ocean extends HumanStage {
   private world = new THREE.Group();
   private water!: CosmicWater;
   private breath = 0;
-  /** Lock I: the string coupling (0..1); the 11th dimension's size follows it. */
-  private coupling = 0.05;
-  private tube!: THREE.Mesh;
-  private thinString!: THREE.Mesh;
+  private road = new WidthRoad(DECK_Y);
   private breathGlow!: THREE.Sprite;
   private decor!: THREE.InstancedMesh;
   private decorBase: { a: number; r: number; y: number; s: number; k: number }[] = [];
@@ -303,7 +289,12 @@ export class Chamber11D_Ocean extends HumanStage {
   private rides: Ride[] = [];
 
   // ---- the sheets ----
-  private gap = GAP0;
+  private swings: Swing[] = [[0, 0], [0, 0]];
+  /** Pushes given to each sheet, by everyone. */
+  private kicks = [0, 0];
+  private heardKicks = [0, 0];
+  private kickWait = [0, 0];
+  private arrows: THREE.Mesh[] = [];
   private banged = false;
   private sheetLow!: THREE.Mesh;
   private sheetHigh!: THREE.Mesh;
@@ -336,11 +327,14 @@ export class Chamber11D_Ocean extends HumanStage {
   // ---- Ananta's coil: the memory lamps ----
   private coil!: AnantaCoil;
   private coilRise = 0;
+  private pane = new EchoPane();
+  private orchardView = { at: new THREE.Vector3(1.2, DECK_Y + 0.9, -18.6), dist: 13, pitch: 0.5 };
+  private paneView = { at: new THREE.Vector3(), dist: 8.5, pitch: 0.32 };
 
   // ---- clocks of other universes (lock V) ----
   private mangoBubbles: MangoBubble[] = [];
+  private orchard = 0;
   private mangoHeld = false;
-  private mangoGiven = false;
   private carried!: THREE.Mesh;
   private naradaVeena = new THREE.Group();
   private naradaStone!: THREE.Mesh;
@@ -359,7 +353,7 @@ export class Chamber11D_Ocean extends HumanStage {
   }
 
   protected startPose() {
-    return { pos: new THREE.Vector3(0, DECK_Y, 14.5), yaw: 0 };
+    return { pos: new THREE.Vector3(0, DECK_Y, 28.5), yaw: 0 };
   }
 
   // ───────────── the world ─────────────
@@ -410,13 +404,13 @@ export class Chamber11D_Ocean extends HumanStage {
       this.world.add(s);
     }
     const crossSign = textSprite('A STRING TO THE ISLAND', '#f5d0fe', 4.2, 'far too thin to walk… for now');
-    crossSign.position.set(-3.2, 3.4, 6.5);
+    crossSign.position.set(-3.4, 3.4, 20.4);
     this.world.add(crossSign);
 
     // The bubbles you can ride
     for (let i = 0; i < N_BUBBLES; i++) {
-      const x = i % 2 ? 4.6 : -4.6; // (they float beside the string now)
-      const z = 5.2 - i * 2.9;
+      const x = i % 2 ? 5.4 : -5.4; // (they float beside the string now)
+      const z = 19 - i * 4.8;
       const group = new THREE.Group();
       const skin = new THREE.Mesh(new THREE.SphereGeometry(BUBBLE_R, 32, 20), bubbleMaterial(new THREE.Color().setHSL(i / N_BUBBLES, 0.7, 0.7).getHex(), 1.15));
       skin.scale.y = 0.6;
@@ -447,8 +441,7 @@ export class Chamber11D_Ocean extends HumanStage {
     const g = this.mangoGroup;
     g.visible = false;
     this.world.add(g);
-    TIME_SPEEDS.forEach((ts, i) => {
-      const pos = MANGO_SPOTS[i];
+    MANGO_SPOTS.forEach((pos, i) => {
       const group = new THREE.Group();
       group.position.set(pos.x, DECK_Y + 1.6, pos.z);
       const skin = new THREE.Mesh(new THREE.SphereGeometry(1.15, 32, 20), bubbleMaterial([0xbae6fd, 0xfde68a, 0xbbf7d0][i], 1.1));
@@ -456,34 +449,28 @@ export class Chamber11D_Ocean extends HumanStage {
       // The same mango tree inside, grown as far as this universe's time has let it
       const tree = new THREE.Group();
       tree.position.y = -0.75;
-      const k = ts.grown;
-      if (k < 0.15) {
-        const seed = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), mat(0x92400e));
-        seed.scale.set(1, 0.7, 1.3);
-        seed.position.y = 0.06;
-        tree.add(seed);
-      } else {
-        const h = 0.35 + k * 0.9;
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.03 + k * 0.05, 0.05 + k * 0.08, h, 6), mat(0x6b4423));
-        trunk.position.y = h / 2;
-        tree.add(trunk);
-        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18 + k * 0.42, 1), mat(0x3a9440));
-        crown.position.y = h + 0.1;
-        tree.add(crown);
-      }
-      const fruit: THREE.Mesh[] = [];
-      if (k >= 1) {
-        for (let f = 0; f < 5; f++) {
-          const m = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), mat(0xf59e0b, { emissive: 0x9a3412, emissiveIntensity: 0.25 }));
-          const a = (f / 5) * Math.PI * 2;
-          m.position.set(Math.cos(a) * 0.45, 1.0 + (f % 2) * 0.18, Math.sin(a) * 0.45);
-          m.scale.y = 1.3;
-          fruit.push(m);
-          tree.add(m);
-        }
-      }
+      tree.visible = false;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 1.25, 6), mat(0x6b4423)), crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 1), mat(0x3a9440));
+      trunk.position.y = 0.62;
+      crown.position.y = 1.35;
+      tree.add(trunk, crown);
+      const fruit = Array.from({ length: 5 }, (_, f) => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), mat(0xf59e0b, { emissive: 0x9a3412, emissiveIntensity: 0.25 })), a = (f / 5) * Math.PI * 2;
+        m.position.set(Math.cos(a) * 0.45, 1.0 + (f % 2) * 0.18, Math.sin(a) * 0.45);
+        m.scale.y = 1.3;
+        tree.add(m);
+        return m;
+      });
+      // Its well: the deeper the bead, the slower this universe's clock
+      const funnel = new THREE.Mesh(new THREE.LatheGeometry(Array.from({ length: 12 }, (_, k) => new THREE.Vector2(0.06 + 0.5 * (k / 11) ** 2, -1.1 + (1.1 * k) / 11)), 18), new THREE.MeshBasicMaterial({ color: 0xc4b5fd, wireframe: true, transparent: true, opacity: 0.5 }));
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), glowMat(0xfde68a));
+      funnel.position.set(0.95, 2.35, 0);
+      bead.position.set(0.95, 2.35, 0);
+      group.add(funnel, bead);
       group.add(tree);
       // A little clock that runs at this universe's speed
+      const clock = new THREE.Group();
+      clock.position.x = -0.5;
       const face = new THREE.Mesh(new THREE.CircleGeometry(0.36, 28), new THREE.MeshBasicMaterial({ color: 0xfefce8, side: THREE.DoubleSide }));
       face.position.set(0, 1.55, 0);
       const rim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.035, 8, 32), glowMat(0xfacc15));
@@ -491,12 +478,13 @@ export class Chamber11D_Ocean extends HumanStage {
       const hand = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.02), new THREE.MeshBasicMaterial({ color: 0x1f2937 }));
       hand.geometry.translate(0, 0.13, 0.01);
       hand.position.copy(face.position);
-      group.add(face, rim, hand);
+      clock.add(face, rim, hand);
+      group.add(clock);
       const label = textSprite(`UNIVERSE ${'ABC'[i]}`, '#e9d5ff', 2.0, 'SPACE · look inside');
-      label.position.set(0, i === 1 ? 3.0 : 2.4, 0);
+      label.position.set(0, i === 1 ? 3.4 : 2.8, 0);
       group.add(label);
       g.add(group);
-      const mb: MangoBubble = { pos, group, skin, hand, tree, fruit, label, looked: false };
+      const mb: MangoBubble = { pos, group, skin, hand, clock, tree, fruit, bead, shown: false, label, looked: false };
       this.mangoBubbles.push(mb);
       this.walls.push({ rect: [pos.x - 0.9, pos.x + 0.9, pos.z - 0.9, pos.z + 0.9], on: () => this.lockIndex === 4 });
       this.spots.push({
@@ -504,9 +492,9 @@ export class Chamber11D_Ocean extends HumanStage {
         radius: 2.0,
         prompt: () => {
           if (this.lockIndex !== 4) return null;
-          if (!mb.looked) return `Look inside universe ${'ABC'[i]}`;
-          if (mb.fruit.length > 0 && !this.mangoHeld && !this.mangoGiven) return 'Take a ripe mango';
-          return null;
+          if (this.mangoHeld) return null;
+          if (!mb.looked) return `Measure the well of universe ${'ABC'[i]}`;
+          return mb.shown ? null : `Pick the mango of universe ${'ABC'[i]}`;
         },
         use: () => this.useMangoBubble(i),
       });
@@ -534,13 +522,14 @@ export class Chamber11D_Ocean extends HumanStage {
     this.naradaVeena.rotation.z = 0.35;
     g.add(this.naradaVeena);
     const sign = textSprite('NĀRADA IS HUNGRY', '#fde68a', 3.0, 'bring him a ripe mango');
+    sign.name = 'want';
     sign.position.set(NARADA_STONE.x, 3.6, NARADA_STONE.z - 0.4);
     g.add(sign);
     this.walls.push({ rect: [NARADA_STONE.x - 0.6, NARADA_STONE.x + 0.6, NARADA_STONE.z - 0.6, NARADA_STONE.z + 0.6], on: () => this.lockIndex === 4 });
     this.spots.push({
       pos: NARADA_STONE,
       radius: 2.0,
-      prompt: () => (this.lockIndex === 4 && !this.mangoGiven ? (this.mangoHeld ? 'Give Nārada the ripe mango' : 'Talk to Nārada') : null),
+      prompt: () => (this.lockIndex === 4 ? (this.mangoHeld ? 'Give Nārada the ripe mango' : 'Talk to Nārada') : null),
       use: () => this.giveMango(),
     });
     // The mango you carry floats over your head
@@ -551,54 +540,84 @@ export class Chamber11D_Ocean extends HumanStage {
   }
 
   private useMangoBubble(i: number): void {
-    const mb = this.mangoBubbles[i];
-    const ts = TIME_SPEEDS[i];
+    const mb = this.mangoBubbles[i], o = ORCHARDS[this.orchard];
+    if (this.mangoHeld) return;
     if (!mb.looked) {
+      if (!isMyPart(i, this.team)) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(`UNIVERSE ${'ABC'[i]} IS ${partName(i, this.team)} TO MEASURE`, 1.5);
+        return;
+      }
       mb.looked = true;
       this.updateMangoLabel(i);
-      this.ctx.audio.playPulse(440 + i * 110, 0.14, 'sine');
-      const ripe = mb.fruit.length > 0;
-      this.ctx.notifyCenterToast(
-        `UNIVERSE ${'ABC'[i]} · TIME RUNS ${ts.name} · ${ripe ? 'A BIG TREE, AND THE MANGOES ARE RIPE!' : ts.grown < 0.15 ? 'THE MANGO IS STILL A SEED' : 'ONLY A SAPLING, NO FRUIT YET'}`,
-        2.8
-      );
-      this.ctx.narrateNow([ts.line]);
+      this.ctx.audio.playPulse(220 + 500 * clockRate(o.bubbles[i].depth), 0.16, 'sine');
       return;
     }
-    if (mb.fruit.length > 0 && !this.mangoHeld && !this.mangoGiven) {
+    if (mb.shown) return;
+    mb.shown = true;
+    this.showTree(i);
+    const is = mangoIs(o, i), days = Math.round(ageIn(o, i));
+    if (is === 'ripe') {
       this.mangoHeld = true;
-      const f = mb.fruit[0];
-      f.visible = false;
-      this.ctx.audio.playPulse(784, 0.18, 'triangle');
-      this.ctx.notifyCenterToast('YOU TOOK A RIPE MANGO FROM THE FAST UNIVERSE', 2);
+      mb.fruit[0].visible = false;
+      this.ctx.audio.playTwoTones(523, 784, 0.6, 0.18);
+      this.ctx.notifyCenterToast(`${days} DAYS OLD IN THERE · JUST RIPE!`, 2);
+    } else {
+      this.ctx.audio.playErrorThud();
+      this.ctx.notifyCenterToast(`${days} DAYS OLD IN THERE · ${is === 'sour' ? 'STILL HARD AND SOUR' : 'FAR TOO OLD'}`, 2);
     }
+  }
+  /** The mist clears: how old the tree really is, by its own clock. */
+  private showTree(i: number): void {
+    const mb = this.mangoBubbles[i], o = ORCHARDS[this.orchard], is = mangoIs(o, i);
+    mb.tree.visible = true;
+    mb.tree.scale.setScalar(Math.min(1, 0.35 + (0.65 * ageIn(o, i)) / o.ripe[0]));
+    for (const f of mb.fruit) {
+      f.visible = true;
+      (f.material as THREE.MeshStandardMaterial).color.setHex(is === 'ripe' ? 0xf59e0b : is === 'sour' ? 0x65a30d : 0x4a2c17);
+    }
+  }
+  private startOrchard(round: number): void {
+    this.orchard = round;
+    this.mangoHeld = false;
+    const o = ORCHARDS[Math.min(round, ORCHARDS.length - 1)];
+    this.mangoBubbles.forEach((mb, i) => {
+      mb.looked = mb.shown = mb.tree.visible = false;
+      mb.clock.visible = round === 0;
+      mb.bead.position.y = 2.35 - 1.05 * o.bubbles[i].depth;
+      this.updateMangoLabel(i);
+    });
+    const want = this.mangoGroup.getObjectByName('want') as THREE.Sprite;
+    const next = textSprite('NĀRADA IS HUNGRY', '#fde68a', 3.4, `ripe at ${o.ripe[0]} to ${o.ripe[1]} days old`);
+    next.name = 'want';
+    next.position.copy(want.position);
+    want.material.map?.dispose();
+    want.material.dispose();
+    this.mangoGroup.remove(want);
+    this.mangoGroup.add(next);
   }
 
   private updateMangoLabel(i: number): void {
-    const mb = this.mangoBubbles[i];
-    const ts = TIME_SPEEDS[i];
+    const mb = this.mangoBubbles[i], b = ORCHARDS[Math.min(this.orchard, ORCHARDS.length - 1)].bubbles[i];
     mb.group.remove(mb.label);
     mb.label.material.map?.dispose();
     mb.label.material.dispose();
-    const ripe = mb.fruit.length > 0;
-    mb.label = textSprite(`TIME: ${ts.name}`, ripe ? '#fde68a' : '#cbd5e1', 2.0, ripe ? 'the mango is ripe!' : ts.grown < 0.15 ? 'still a seed' : 'only a sapling');
-    mb.label.position.set(0, i === 1 ? 3.0 : 2.4, 0);
+    const rate = clockRate(b.depth);
+    mb.label = textSprite(`PLANTED ${b.planted} DAYS AGO`, '#e9d5ff', 2.3, mb.looked ? `10 days out here are ${Math.round(rate * 10)} in there` : `universe ${'ABC'[i]}: how deep is its well?`);
+    mb.label.position.set(0, i === 1 ? 3.5 : 2.9, 0);
     mb.group.add(mb.label);
   }
 
   private giveMango(): void {
-    if (this.mangoGiven) return;
     if (!this.mangoHeld) {
       this.ctx.narrate([
-        '“Nārāyaṇa, Nārāyaṇa… and also, a mango, please? The same tree was planted in all three of those little universes at the very same moment. Surely one of them has had time to grow one?”',
+        '“Nārāyaṇa, Nārāyaṇa… and also, a mango, please? They grow in all three little universes. But a clock deep in a well runs slow, and a tree grows by its own clock, not by yours.”',
       ]);
       return;
     }
-    this.mangoHeld = false;
-    this.mangoGiven = true;
-    this.carried.visible = false;
     this.ctx.audio.playLockChime(2);
     this.ctx.notifyCenterToast('NĀRADA: “MMM! NĀRĀYAṆA!”', 2.2);
+    this.startOrchard(this.orchard + 1);
   }
 
   private buildCoil(): void {
@@ -612,10 +631,20 @@ export class Chamber11D_Ocean extends HumanStage {
       this.spots.push({
         pos: lamp.pos,
         radius: 2.7,
-        prompt: () => (this.lockIndex === 3 && this.coilRise >= 1 && !lamp.lit ? `Light the lamp of ${i}D · ${MEMORY_NAMES[i]}` : null),
-        use: () => this.lightLamp(i),
+        prompt: () => (this.lockIndex === 3 && this.coilRise >= 1 && !lamp.lit && this.pane.dim < 0 ? `Remember ${i}D · ${MEMORY_NAMES[i]}` : null),
+        use: () => {
+          if (this.pane.dim >= 0 || lamp.lit) return;
+          if (!isMyPart(i, this.team)) {
+            this.ctx.audio.playErrorThud();
+            this.ctx.notifyCenterToast(`${i}D IS ${partName(i, this.team)} TO REMEMBER`, 1.5);
+            return;
+          }
+          this.pane.open(i, lamp.pos);
+          this.ctx.audio.playPulse(262 + i * 33, 0.14, 'sine');
+        },
       });
     });
+    this.world.add(this.pane.sprite);
   }
 
   private lightLamp(i: number): void {
@@ -628,38 +657,62 @@ export class Chamber11D_Ocean extends HumanStage {
     this.ctx.notifyCenterToast(`✦ ${i}D REMEMBERED · ${n} / 11`, 1.6);
   }
 
-  /** The string to the island: a membrane wrapped round the 11th dimension, sized by the coupling. */
-  private buildString(): void {
-    const len = TUBE_Z0 - TUBE_Z1;
-    const geo = new THREE.CylinderGeometry(1, 1, len, 48, 1, true);
-    geo.rotateX(Math.PI / 2);
-    this.tube = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x93c5fd, emissive: 0x1e3a8a, emissiveIntensity: 0.6, transparent: true, opacity: 0.6, side: THREE.DoubleSide, roughness: 0.4 }));
-    this.tube.position.set(0, DECK_Y, (TUBE_Z0 + TUBE_Z1) / 2);
-    this.thinString = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, len, 6), glowMat(0xfef3c7));
-    this.thinString.rotation.x = Math.PI / 2;
-    this.thinString.position.set(0, DECK_Y, (TUBE_Z0 + TUBE_Z1) / 2);
-    this.world.add(this.tube, this.thinString);
-    // Arches over the ocean: a tube wider than this jams against them
-    for (const z of ARCH_Z) {
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(TUBE_MAX + 0.15, 0.12, 10, 48, Math.PI), mat(0xe9d5ff, { emissive: 0x6d28d9, emissiveIntensity: 0.4 }));
-      arch.position.set(0, DECK_Y - (TUBE_MAX + 0.15), z);
-      arch.scale.y = 1.3;
-      this.world.add(arch);
-    }
-    // You walk on top of the tube, while the 11th dimension is the right size
-    this.floors.push({ rect: [-0.75, 0.75, TUBE_Z1, TUBE_Z0], y: DECK_Y, on: () => this.lockIndex > 0 || this.tubeOk() });
-    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, 1.1, 8), mat(0xa78bfa, { emissive: 0x4c1d95, emissiveIntensity: 0.5 }));
-    stone.position.set(COUPLE_STONE.x, DECK_Y + 0.55, COUPLE_STONE.z);
-    this.world.add(stone);
-    this.walls.push({ rect: [COUPLE_STONE.x - 0.5, COUPLE_STONE.x + 0.5, COUPLE_STONE.z - 0.5, COUPLE_STONE.z + 0.5] });
-    const sign = textSprite('COUPLING STONE', '#ddd6fe', 2.6, 'Q weaker · E stronger');
-    sign.position.set(COUPLE_STONE.x + 1.6, 2.6, COUPLE_STONE.z);
-    this.world.add(sign);
+  /** The open lamp: ten seconds of its world. */
+  private tickPane(dt: number, input: InputState): void {
+    const p = this.pane, dim = p.dim, a = this.ctx.audio;
+    if (dim < 0) return;
+    if (!this.near(this.coil.lamps[dim].pos, 3.4) || this.coil.lamps[dim].lit) return p.close();
+    const by = (this.pressed(input, 'KeyE') ? 1 : 0) - (this.pressed(input, 'KeyQ') ? 1 : 0);
+    if (by && p.turn(by)) a.playPulse(by > 0 ? 440 : 392, 0.08, 'triangle');
+    const news = this.pressed(input, 'Space') ? p.press() : null;
+    if (news === 'hit') a.playTwoTones(523, 784, 0.35, 0.16);
+    if (news === 'miss') a.playErrorThud();
+    if (p.update(dt) === 'done') this.lightLamp(dim);
   }
 
-  private tubeOk(): boolean {
-    const r = tubeR(this.coupling);
-    return r >= TUBE_MIN && r <= TUBE_MAX;
+  /** The string to the island: a membrane wrapped round the 11th dimension, sized by the coupling. */
+  private buildString(): void {
+    this.world.add(this.road.group);
+    ROAD.forEach(([z0, z1], i) => {
+      this.floors.push({ rect: [-0.75, 0.75, z1 - 0.2, z0 + 0.2], y: DECK_Y, on: () => this.lockIndex > 0 || this.road.walkable(i) });
+      for (const a of STRETCHES[i].arches) {
+        const z = z0 - a.at * (z0 - z1);
+        this.walls.push({ rect: [-1.2, 1.2, z - 0.12, z + 0.12], on: () => this.lockIndex === 0 && this.road.width(i) > a.max });
+      }
+    });
+    for (const z of RESTS) this.floors.push({ disc: [0, z, 2.25], y: DECK_Y });
+    this.road.stones.forEach((p, i) => this.walls.push({ rect: [p.x - 0.4, p.x + 0.4, p.z - 0.4, p.z + 0.4], on: () => i < 3 || this.lockIndex === 0 }));
+  }
+
+  /** The stretch a stone works: the one ahead, or the one behind while a friend still has to cross it. */
+  private stretchOf(stone: number): number {
+    if (stone > 0 && this.friends.some((f) => f.z > ROAD[stone - 1][1] && f.z < ROAD[stone - 1][0] + 6)) return stone - 1;
+    return Math.min(2, stone);
+  }
+  private tickRoad(dt: number, input: InputState): Partial<ChamberUpdateResult> {
+    const road = this.road, here = road.at(this.pos.z), stone = road.stones.findIndex((p) => this.near(p, 1.9));
+    for (let k = 0; k < 2; k++) if (Math.abs(this.pos.z - RESTS[k]) < 1.5 && this.checkpoint.z > RESTS[k] + 0.5) this.setCheckpoint(new THREE.Vector3(0, DECK_Y, RESTS[k]), 0);
+    const i = stone >= 0 ? this.stretchOf(stone) : Math.max(0, here);
+    if (stone >= 0) {
+      const by = (this.pressed(input, 'KeyE') ? 1 : 0) - (this.pressed(input, 'KeyQ') ? 1 : 0);
+      if (by) {
+        if (road.turn(i, by)) this.ctx.audio.playTwoTones(165 * 2 ** (road.n[i] / 2), 220 * 2 ** (road.n[i] / 2), 0.4, 0.14);
+        else this.ctx.audio.playErrorThud();
+      }
+    }
+    if (keepsTime(this.team))
+      for (let r = 0; r < 3; r++) {
+        // Hands on the stone at either end hold a stretch still. A team's road needs those hands.
+        const held = this.anyoneNear(road.stones[r], 1.9) || this.anyoneNear(road.stones[r + 1], 1.9);
+        if (!held && (this.team.size > 1 || this.pos.z < ROAD[r][0] + 0.2)) road.drift(r, (this.team.size > 1 ? -2 : STRETCHES[r].drift) * dt);
+      }
+    const over = (z: number, x: number) => Math.hypot(x - ISLAND.x, z - ISLAND.z) < ISLAND_R - 0.4;
+    if (over(this.pos.z, this.pos.x) && Math.abs(this.pos.y - DECK_Y) < 0.2 && this.friends.every((f) => over(f.z, f.x))) this.solve(0);
+    const w = road.width(i), next = here < 0 ? undefined : STRETCHES[here].arches.find((a) => ROAD[here][0] - a.at * (ROAD[here][0] - ROAD[here][1]) < this.pos.z);
+    return {
+      metricText: `COUPLING ×${Math.round(2 ** road.n[i] * 10) / 10} · THE HIDDEN CIRCLE IS ${w.toFixed(2)} WIDE\nyou need ${WALKABLE} to walk`,
+      centerPrompt: stone >= 0 ? (w < WALKABLE ? 'E · DOUBLE THE COUPLING · STILL TOO THIN TO WALK' : `Q / E · HALVE / DOUBLE · ${w.toFixed(1)} WIDE`) : next && w > next.max ? (STRETCHES[here].drift < 0 ? 'JAMMED · WAIT, IT IS SHRINKING' : 'JAMMED · GO BACK AND HALVE IT') : undefined,
+    };
   }
 
   private rideY(r: Ride): number {
@@ -694,8 +747,14 @@ export class Chamber11D_Ocean extends HumanStage {
     const lb = textSprite('ANOTHER UNIVERSE', '#fbcfe8', 3.2, 'floating beside it');
     lb.position.set(-9.8, 0.5, 0);
     this.sheetHigh.add(lb);
-    this.gapLabel = textSprite('↕ THE 11TH DIMENSION', '#fde68a', 3.6, 'the gap between them');
+    this.gapLabel = textSprite('↕ THE 11TH DIMENSION', '#fde68a', 3.6, 'an interval, with a sheet at each end');
     this.world.add(this.gapLabel);
+    // Which way each sheet is swinging now
+    for (const colour of [0xf472b6, 0x22d3ee]) {
+      const a = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1, 4), glowMat(colour));
+      this.arrows.push(a);
+      this.world.add(a);
+    }
 
     this.flash = radiance(0xffffff, 1, 0);
     this.flash.position.set(0, 0, SHEETS_Z);
@@ -711,7 +770,7 @@ export class Chamber11D_Ocean extends HumanStage {
     this.stoneMesh.castShadow = true;
     this.world.add(this.stoneMesh);
     this.walls.push({ rect: [STONE.x - 0.55, STONE.x + 0.55, STONE.z - 0.55, STONE.z + 0.55] });
-    const stoneSign = textSprite('CONTROL STONE', '#ddd6fe', 2.6, 'Q apart · E together');
+    const stoneSign = textSprite('CONTROL STONE', '#ddd6fe', 2.6, 'Q pushes the top · E the bottom');
     stoneSign.position.set(STONE.x + 2.2, 2.4, STONE.z + 0.2);
     this.world.add(stoneSign);
   }
@@ -817,17 +876,17 @@ export class Chamber11D_Ocean extends HumanStage {
 
   protected onLockStart(lock: number): void {
     if (lock === 0) {
-      this.setCheckpoint(new THREE.Vector3(0, DECK_Y, 13), 0);
+      this.setCheckpoint(new THREE.Vector3(0, DECK_Y, 27), 0);
       this.tellOnce([
         'This is the Causal Ocean, outside every universe. Each bubble you see is a whole universe, with its own stars, its own worms, its own little sparks.',
-        'A string runs to the island, thinner than a hair. But Edward Witten found in 1995 that when strings pull hard on each other (a strong “coupling”), an eleventh dimension, curled too small to see, grows wide. Then a string turns out to be a membrane wrapped round it. Turn the coupling up at the stone.',
+        'A string runs to the island, thinner than a hair. But Edward Witten found in 1995 that when strings pull hard on each other (a strong “coupling”), a hidden circle inside them grows: an eleventh dimension. Double the pull three times, and it is four times as wide.',
       ]);
     } else if (lock === 1) {
       this.setCheckpoint(new THREE.Vector3(0, DECK_Y, -18), 0);
       this.ctx.grantPower('brane');
       this.ctx.narrate([
         'Out there float two universes shaped like thin sheets, one above the other along the 11th dimension. Scientists call such sheets “branes”.',
-        'Some think our own Big Bang began when two of them touched. Nobody knows yet! Stand at the control stone and hold E to bring them together.',
+        'This is the other way to hide an eleventh dimension: not a circle, but a short gap with a sheet at each end (Hořava and Witten, 1996). Some think our Big Bang began when two sheets touched. Nobody knows yet! They swing. Push them in time, as you once pushed a swing.',
       ]);
     } else if (lock === 2) {
       this.windows.forEach((w) => (w.group.visible = true));
@@ -840,7 +899,7 @@ export class Chamber11D_Ocean extends HumanStage {
       this.setCheckpoint(new THREE.Vector3(-4.2, DECK_Y, ISLAND.z), Math.PI / 2);
       this.ctx.narrate([
         'Look: from the ocean rises a vast glowing coil, winding round the island. It is Ananta, the endless serpent, the same one whose body was your line when you were a little worm.',
-        'Walk along His back from the west side of the island, and light a lamp for every world you climbed, from 0D to 10D. Remember them all.',
+        'Every lamp on His back holds ten seconds of a world you climbed. Nobody will tell you how this time. You know them all.',
       ]);
     } else if (lock === 4) {
       // The coil's lamps are all lit: their names and the four windows' signs can rest now
@@ -850,9 +909,10 @@ export class Chamber11D_Ocean extends HumanStage {
       }));
       this.setCheckpoint(new THREE.Vector3(1.6, DECK_Y, -22.0), Math.PI);
       this.mangoGroup.visible = true;
+      this.startOrchard(this.orchard);
       this.ctx.narrate([
         'Before you go home, someone is hungry. Nārada’s veena floats over the stone in the middle of the island, and he would very much like a mango.',
-        'Long ago, the very same mango was planted in three little universes at the very same moment. But time does not run at the same speed everywhere: remember King Kakudmi, whose short wait in Brahmā’s world lasted ages on Earth? Look inside each bubble (SPACE).',
+        'Mango trees grow in three little universes, each deep in a well of its own. Deep in a well, clocks run slow: that is measured on Earth too, where a clock on a mountain gains on one in the valley. In which one is the mango ripe right now?',
       ]);
     } else if (lock === 5) {
       this.mangoGroup.visible = false;
@@ -962,7 +1022,9 @@ export class Chamber11D_Ocean extends HumanStage {
     this.breath = Math.sin((t * Math.PI * 2) / BREATH);
     this.water.update(t, this.breath * 0.5 + 0.5);
     this.animateOcean(t);
-    this.drawString(t);
+    this.road.update(dt, t, this.lockIndex === 0);
+    this.road.group.visible = this.collapse < 0.5;
+    this.view = null;
 
     let metric = '';
     let prompt: string | undefined;
@@ -972,42 +1034,38 @@ export class Chamber11D_Ocean extends HumanStage {
     const active: PowerId[] = [];
 
     if (this.lockIndex === 0) {
-      controls = '<strong>WASD</strong> Walk · at the coupling stone: <strong>Q / E</strong> (hold) weaker / stronger';
-      const onIsland = Math.hypot(this.pos.x - ISLAND.x, this.pos.z - ISLAND.z) < ISLAND_R - 0.6 && Math.abs(this.pos.y - DECK_Y) < 0.2;
-      if (onIsland) this.solve(0);
-      const atStone = this.near(COUPLE_STONE, 2.4);
-      if (atStone) {
-        const dir = (this.held(input, 'KeyE') ? 1 : 0) - (this.held(input, 'KeyQ') ? 1 : 0);
-        if (dir !== 0) {
-          this.coupling = clamp01(this.coupling + dir * 0.3 * dt);
-          if (Math.random() < dt * 8) this.ctx.audio.playPulse(220 + this.coupling * 500, 0.05, 'sine');
-        }
-      }
-      const r = tubeR(this.coupling);
-      metric = `STRING COUPLING ${this.coupling.toFixed(2)} · THE 11TH DIMENSION IS ${(2 * r).toFixed(2)} ACROSS\n${r < TUBE_MIN ? 'too small to see: it looks like a string' : r > TUBE_MAX ? 'too wide: it jams against the arches' : 'a membrane wrapped round it: a tube you can walk on'}`;
-      prompt = atStone
-        ? r < TUBE_MIN
-          ? 'HOLD E · STRONGER COUPLING · WATCH THE HIDDEN DIMENSION GROW'
-          : r > TUBE_MAX
-            ? 'TOO WIDE FOR THE ARCHES · HOLD Q'
-            : 'THE STRING IS A TUBE NOW! WALK ACROSS ON IT'
-        : this.tubeOk()
-          ? 'WALK ALONG THE TUBE TO THE ISLAND'
-          : 'GO TO THE COUPLING STONE ON THE SHORE';
+      controls = '<strong>WASD</strong> Walk · at a stone: <strong>Q / E</strong> Halve / double the coupling';
+      const r = this.tickRoad(dt, input);
+      metric = r.metricText ?? '';
+      prompt = r.centerPrompt;
     } else if (this.lockIndex === 1) {
-      const atStone = this.near(STONE, 2.4);
-      if (atStone) {
-        const dir = (this.held(input, 'KeyE') ? -1 : 0) + (this.held(input, 'KeyQ') ? 1 : 0);
-        if (dir !== 0) {
-          this.gap = Math.max(0, Math.min(GAP0, this.gap + dir * 1.7 * dt));
-          active.push('brane');
-          strain = 0.25;
-          if (Math.random() < dt * 6) this.ctx.audio.playPulse(200 + (GAP0 - this.gap) * 50, 0.05, 'triangle');
+      controls = '<strong>WASD</strong> Walk · <strong>Q</strong> Push the top sheet · <strong>E</strong> Push the bottom sheet';
+      const atStone = this.near(STONE, 2.6), before = sheetGap(this.swings[0], this.swings[1]);
+      ['KeyQ', 'KeyE'].forEach((key, i) => {
+        this.kickWait[i] -= dt;
+        if (!atStone || this.banged || !this.pressed(input, key) || this.kickWait[i] > 0) return;
+        if (!isMyPart(i, this.team)) {
+          this.ctx.audio.playErrorThud();
+          this.ctx.notifyCenterToast(`THE ${i ? 'BOTTOM' : 'TOP'} SHEET IS ${partName(i, this.team)}`, 1.4);
+          return;
         }
-        prompt = 'HOLD E · PUSH THE TWO UNIVERSES TOGETHER (Q PULLS THEM APART)';
-      }
-      metric = `THE GAP ALONG THE 11TH DIMENSION · ${this.gap.toFixed(1)} → 0`;
-      if (this.gap <= 0.25 && !this.banged) this.bigBang();
+        this.kickWait[i] = 0.35;
+        this.kicks[i]++;
+      });
+      this.kicks.forEach((n, i) => {
+        if (n <= this.heardKicks[i]) return;
+        this.heardKicks[i] = n;
+        // In time it rings higher and higher; against the swing it thuds
+        if (kick(this.swings[i])) this.ctx.audio.playTwoTones(147 * (i ? 1 : 1.5), 147 * (i ? 1 : 1.5) * (1.5 + Math.abs(this.swings[i][1]) * 0.12), 0.7, 0.18);
+        else this.ctx.audio.playErrorThud();
+        active.push('brane');
+      });
+      if (!this.banged) this.swings.forEach((x, i) => swingStep(x, i, Math.min(dt, 0.05)));
+      const gap = sheetGap(this.swings[0], this.swings[1]);
+      metric = `THE GAP ALONG THE 11TH DIMENSION · ${Math.max(0, gap).toFixed(1)} OF ${SHEET_GAP}\nSWING · top ${Math.abs(this.swings[0][0]).toFixed(1)} · bottom ${Math.abs(this.swings[1][0]).toFixed(1)}`;
+      prompt = atStone ? 'PUSH AS A SHEET SWINGS TOWARD THE OTHER · Q TOP · E BOTTOM' : 'GO TO THE CONTROL STONE';
+      strain = Math.max(0, 0.4 - gap * 0.2);
+      if (before > 0 && gap <= 0.12 && !this.banged && keepsTime(this.team)) this.bigBang();
     } else if (this.lockIndex === 2) {
       controls = '<strong>WASD</strong> Walk · <strong>SPACE</strong> Send your light';
       this.checkArrivals();
@@ -1027,18 +1085,26 @@ export class Chamber11D_Ocean extends HumanStage {
         warp = Math.max(warp, 0.12);
         prompt = 'ANANTA’S COIL IS RISING FROM THE OCEAN…';
       }
-      controls = '<strong>WASD</strong> Walk along Ananta’s coil · <strong>SPACE</strong> Light a memory lamp';
+      controls = this.pane.dim >= 0 ? (ECHOES[this.pane.dim].kind === 'dial' ? '<strong>Q / E</strong> Change · <strong>SPACE</strong> That’s it' : '<strong>SPACE</strong> Now!') : '<strong>WASD</strong> Walk along Ananta’s coil · <strong>SPACE</strong> Remember a world';
+      this.tickPane(dt, input);
+      this.coil.setLabelsVisible(this.pane.dim < 0);
+      if (this.pane.dim >= 0) {
+        prompt = ECHOES[this.pane.dim].ask;
+        this.paneView.at.copy(this.coil.lamps[this.pane.dim].pos).y += 1.6;
+        this.view = this.paneView;
+      }
       const lit = this.coil.lamps.filter((l) => l.lit).length;
       metric = `MEMORY LAMPS LIT · ${lit} / 11\n${this.coil.lamps.map((l) => `${l.lit ? '✦' : '·'}${l.dim}D`).join(' ')}`;
       if (lit === 11) this.solve(3);
     } else if (this.lockIndex === 4) {
-      controls = '<strong>WASD</strong> Walk · <strong>SPACE</strong> Look / take / give';
-      const looked = this.mangoBubbles.filter((m) => m.looked).length;
-      metric = `CLOCKS OF OTHER UNIVERSES · LOOKED INTO ${looked} / 3\n${this.mangoBubbles
-        .map((m, i) => `${'ABC'[i]}: ${m.looked ? `time ${TIME_SPEEDS[i].name.toLowerCase()}` : '?'}`)
-        .join(' · ')} · mango: ${this.mangoGiven ? 'eaten!' : this.mangoHeld ? 'in your hands' : 'not yet'}`;
-      if (this.mangoHeld) prompt = this.near(NARADA_STONE, 2.0) ? undefined : 'BRING THE MANGO TO NĀRADA’S STONE';
-      if (this.mangoGiven) this.solve(4);
+      controls = '<strong>WASD</strong> Walk · <strong>SPACE</strong> Measure / pick / give';
+      if (this.orchard >= ORCHARDS.length) this.solve(4);
+      else {
+        if (this.pos.z > -24.5 && this.pos.z < -16 && Math.abs(this.pos.x) < 6) this.view = this.orchardView;
+        const o = ORCHARDS[this.orchard];
+        metric = `MANGO ${this.orchard + 1} / ${ORCHARDS.length} · RIPE AT ${o.ripe[0]} TO ${o.ripe[1]} DAYS, BY ITS OWN CLOCK`;
+        if (this.mangoHeld && !this.near(NARADA_STONE, 2.0)) prompt = 'BRING THE MANGO TO NĀRADA’S STONE';
+      }
     } else if (this.lockIndex === 5) {
       controls = '<strong>WASD</strong> Walk · <strong>SPACE</strong> Hold in the pool of light';
       const k = this.holdToFinish(dt, input, ISLAND, 1.8, 3.0, 5);
@@ -1068,12 +1134,12 @@ export class Chamber11D_Ocean extends HumanStage {
   private animateMango(_dt: number, t: number): void {
     if (!this.mangoGroup.visible) return;
     this.mangoBubbles.forEach((mb, i) => {
-      const ts = TIME_SPEEDS[i];
-      mb.hand.rotation.z = -t * ts.clock;
+      const rate = clockRate(ORCHARDS[Math.min(this.orchard, ORCHARDS.length - 1)].bubbles[i].depth);
+      mb.hand.rotation.z = -t * rate * 3;
       mb.group.position.y = DECK_Y + 1.6 + Math.sin(t * 1.1 + i * 2) * 0.1;
       (mb.skin.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
       // The fast universe's tree sways quickly (its wind blows at its own speed)
-      mb.tree.rotation.z = Math.sin(t * ts.clock * 0.6) * 0.06;
+      mb.tree.rotation.z = Math.sin(t * rate * 2) * 0.06;
     });
     this.naradaVeena.position.y = DECK_Y + 2.0 + Math.sin(t * 1.6) * 0.15;
     this.naradaVeena.rotation.y = t * 0.4;
@@ -1081,22 +1147,8 @@ export class Chamber11D_Ocean extends HumanStage {
     if (this.mangoHeld) this.carried.position.set(this.pos.x, this.pos.y + 2.35 + Math.sin(t * 4) * 0.06, this.pos.z);
   }
 
-  /** The string swells into a tube as the 11th dimension grows; its top stays level with the decks. */
-  private drawString(t: number): void {
-    const r = this.lockIndex > 0 ? Math.max(tubeR(this.coupling), (TUBE_MIN + TUBE_MAX) / 2) : tubeR(this.coupling);
-    this.tube.scale.set(r, r, 1);
-    this.tube.position.y = DECK_Y - r;
-    this.tube.visible = r > 0.12 && this.collapse < 0.5;
-    this.thinString.visible = this.collapse < 0.5;
-    const ok = r >= TUBE_MIN && r <= TUBE_MAX;
-    const m = this.tube.material as THREE.MeshStandardMaterial;
-    m.color.setHex(ok ? 0x6ee7b7 : r > TUBE_MAX ? 0xf87171 : 0x93c5fd);
-    m.opacity = 0.5 + 0.1 * Math.sin(t * 2);
-  }
-
   private bigBang(): void {
     this.banged = true;
-    this.gap = 0;
     this.flashT = 1.2;
     this.newbornT = 0;
     this.newborn.visible = true;
@@ -1146,9 +1198,17 @@ export class Chamber11D_Ocean extends HumanStage {
     this.sheetGeoLow.attributes.position.needsUpdate = true;
     this.sheetGeoHigh.attributes.position.needsUpdate = true;
     const baseY = OCEAN_Y + 1.0;
-    this.sheetLow.position.y = baseY;
-    this.sheetHigh.position.y = baseY + 0.4 + this.gap * 0.55;
-    this.gapLabel.position.set(8.8, baseY + 0.4 + (this.gap * 0.55) / 2, SHEETS_Z + 1);
+    const k = this.banged ? 0.2 : 1;
+    this.sheetLow.position.y = baseY + this.swings[1][0] * k;
+    this.sheetHigh.position.y = baseY + 0.4 + SHEET_GAP * k - this.swings[0][0] * k;
+    this.gapLabel.position.set(9.4, baseY + 0.4 + SHEET_GAP / 2, SHEETS_Z + 1);
+    this.arrows.forEach((a, i) => {
+      const v = this.swings[i][1], down = (i === 0) === v > 0;
+      a.visible = this.lockIndex === 1 && !this.banged && Math.abs(v) > 0.12;
+      a.position.set(0, (i ? this.sheetLow : this.sheetHigh).position.y + (i ? -1.1 : 1.1), SHEETS_Z + 4.5);
+      a.rotation.x = down ? Math.PI : 0;
+      a.scale.setScalar(Math.min(1.2, 0.35 + Math.abs(v) * 0.22) * (v > 0 ? 1 : 0.55));
+    });
     this.gapLabel.visible = !this.banged && this.lockIndex <= 1;
     const fade = 1 - smooth(this.collapse);
     (this.sheetLow.material as THREE.MeshBasicMaterial).opacity = (this.banged ? 0.25 : 0.42) * fade;
@@ -1228,7 +1288,11 @@ export class Chamber11D_Ocean extends HumanStage {
   protected objective(): THREE.Vector3 | null {
     switch (this.lockIndex) {
       case 0:
-        return this.tubeOk() || this.pos.z < TUBE_Z0 ? ISLAND.clone().setZ(ISLAND.z + 3) : COUPLE_STONE.clone().setX(COUPLE_STONE.x - 1.3);
+        {
+        const i = ROAD.findIndex(([, far]) => this.pos.z > far);
+        if (i < 0) return ISLAND.clone().setZ(ISLAND.z + 3);
+        return this.pos.z > ROAD[i][0] && !this.road.walkable(i) ? this.road.stones[i].clone().setX(this.road.stones[i].x - 1.1) : new THREE.Vector3(0, DECK_Y, i < 2 ? RESTS[i] : ISLAND.z + 3);
+      }
       case 1:
         return STONE.clone().setZ(STONE.z + 1.3);
       case 2: {
@@ -1239,13 +1303,13 @@ export class Chamber11D_Ocean extends HumanStage {
         return new THREE.Vector3(w.pos.x + (ISLAND.x - w.pos.x) * 0.4, DECK_Y, w.pos.z + (ISLAND.z - w.pos.z) * 0.4);
       }
       case 3: {
-        if (this.coilRise < 1) return null;
-        const next = this.coil.lamps.find((l) => !l.lit);
+        if (this.coilRise < 1 || this.pane.dim >= 0) return null;
+        const next = this.coil.lamps.find((l) => !l.lit && isMyPart(l.dim, this.team));
         return next ? next.stand.clone() : ISLAND.clone();
       }
       case 4: {
         // (Beacons on the island side of each bubble: the bubbles sit at the island's edge)
-        if (this.mangoHeld || this.mangoGiven) return NARADA_STONE.clone().setZ(NARADA_STONE.z + 1.7);
+        if (this.mangoHeld) return NARADA_STONE.clone().setZ(NARADA_STONE.z + 1.7);
         const next = this.mangoBubbles.find((m) => !m.looked);
         if (next) return next.pos.clone().setZ(next.pos.z - 1.5);
         return MANGO_SPOTS[1].clone().setZ(MANGO_SPOTS[1].z - 1.5);
@@ -1257,23 +1321,31 @@ export class Chamber11D_Ocean extends HumanStage {
 
   protected hints(): string[] {
     return [
-      'At the coupling stone on the shore, hold E: the string swells into a tube as the 11th dimension grows. Stop when the tube is green (wide enough to walk, small enough for the arches), then walk along it to the island. Too far? Hold Q.',
-      'Walk up to the purple control stone at the far edge of the island and HOLD E until the two glowing sheets touch.',
+      'E doubles the pull, Q halves it. First road: E twice from the start is wide enough, and still fits the arch. Second road: it shrinks, so double it until it is far too wide, then walk and wait at each arch. Third road: it grows, so set off as soon as you can walk on it at all, and don’t stop.',
+      'A push helps only while the sheet is already moving toward the other one: its arrow is big then. One push a swing, just as it passes the middle. The two sheets keep different beats, so build up one, then the other.',
       'Walk up to each of the four windows (the big one is Tārā’s, in 3D) and press SPACE. Your light flies in. Watch and listen at the 3D and the 0D windows.',
-      'Step from the west edge of the island onto the glowing coil and walk along its back. Stop beside each lamp and press SPACE. Light all eleven, 0D to 10D.',
-      'Walk up to each of the three bubbles near the shore side of the island and press SPACE to look inside. In one, time runs fast and the mango tree is already full of ripe fruit: press SPACE again there to take one, then press SPACE at Nārada’s stone with the floating veena.',
+      'Stand at a lamp and press SPACE to open it. 6D: they all face you on beat 5. 7D: the lying lamp is the one inside every dashed circle and outside every solid one. 9D: the light misses low if you aim low. 10D: the tiny circle that is one part in three sings like the one three wide. A missed lamp gets a little easier.',
+      'Press SPACE to measure a well: it tells you how many days pass in there for 10 out here. Multiply by how long ago the tree was planted: planted 20 days ago at half speed is 10 days old. Pick the tree whose age is between Nārada’s two numbers, then carry it to his stone.',
       'Stand in the white pool of light in the middle of the island and hold SPACE.',
     ];
   }
 
   protected resetLockState(): void {
-    if (this.lockIndex === 1 && !this.banged) this.gap = GAP0;
+    if (this.lockIndex === 0 && this.teamSize <= 1) this.road.n.fill(0);
+    if (this.lockIndex === 1 && !this.banged) for (const x of this.swings) x.fill(0);
+    this.pane.close();
   }
 
   protected stageShared(): SharedField[] {
     return [
-      { key: 'gap', kind: 'any', get: () => Math.round(this.gap * 100) / 100, set: (v) => (this.gap = Number(v)) },
-      { key: 'coupling', kind: 'any', get: () => Math.round(this.coupling * 400) / 400, set: (v) => (this.coupling = clamp01(Number(v))) },
+      { key: 'widths', kind: 'any', get: () => this.road.n.map((n) => Math.round(n * 20) / 20), set: (v) => (v as number[]).forEach((n, i) => i < 3 && (this.road.n[i] = Math.max(0, Math.min(DOUBLINGS, Number(n) || 0)))) },
+      ...[0, 1].map((i): SharedField => ({ key: `kick${i}`, kind: 'max', get: () => this.kicks[i], set: (v) => (this.kicks[i] = Math.max(this.kicks[i], Number(v))) })),
+      {
+        key: 'swings',
+        kind: 'host',
+        get: () => this.swings.flat().map((n) => Math.round(n * 20) / 20),
+        set: (v) => (v as number[]).forEach((n, i) => i < 4 && (this.swings[i >> 1][i % 2] = Number(n) || 0)),
+      },
       {
         key: 'bang',
         kind: 'max',
@@ -1281,7 +1353,6 @@ export class Chamber11D_Ocean extends HumanStage {
         set: (v) => {
           if (Number(v) > 0 && !this.banged) {
             this.banged = true;
-            this.gap = 0;
             this.flashT = 1.2;
             this.newbornT = 0;
             this.newborn.visible = true;
@@ -1299,27 +1370,31 @@ export class Chamber11D_Ocean extends HumanStage {
           }),
       },
       {
-        key: 'mangoLooked',
+        key: 'orchard',
         kind: 'max',
-        get: () => this.mangoBubbles.map((m) => m.looked),
-        set: (v) =>
-          (v as boolean[]).forEach((b, i) => {
+        get: () => this.orchard,
+        set: (v) => {
+          if (Number(v) > this.orchard) this.startOrchard(Number(v));
+        },
+      },
+      {
+        key: 'wells',
+        kind: 'any',
+        get: () => [this.orchard, ...this.mangoBubbles.map((m) => (m.shown ? 2 : m.looked ? 1 : 0))],
+        set: (v) => {
+          const [round, ...got] = (v as number[]).map(Number);
+          if (round !== this.orchard || round >= ORCHARDS.length) return;
+          got.forEach((g, i) => {
             const m = this.mangoBubbles[i];
-            if (m && b && !m.looked) {
+            if (g && !m.looked) {
               m.looked = true;
               this.updateMangoLabel(i);
             }
-          }),
-      },
-      {
-        key: 'mangoGiven',
-        kind: 'max',
-        get: () => (this.mangoGiven ? 1 : 0),
-        set: (v) => {
-          if (Number(v) > 0 && !this.mangoGiven) {
-            this.mangoGiven = true;
-            this.mangoHeld = false;
-          }
+            if (g === 2 && !m.shown) {
+              m.shown = true;
+              this.showTree(i);
+            }
+          });
         },
       },
       {
@@ -1336,17 +1411,17 @@ export class Chamber11D_Ocean extends HumanStage {
   }
 
   teamPart(): string | null {
-    if (this.lockIndex === 0) return 'One of you turns the coupling at the stone; everyone crosses on the tube.';
-    if (this.lockIndex === 1) return this.team.rank === 0 ? 'At the control stone, hold E to push the sheets together.' : 'Watch the sheets and tell your friend when they are close (you can hold E too).';
+    if (this.lockIndex === 0) return 'The road needs hands on a coupling stone at one end. One holds it while the others cross, then someone on the far side holds it for them.';
+    if (this.lockIndex === 1) return [0, 1].filter((i) => isMyPart(i, this.team)).map((i) => (i ? 'The bottom sheet is yours (E).' : 'The top sheet is yours (Q).')).join(' ') || 'Call the beat: say NOW as each sheet passes the middle.';
     if (this.lockIndex === 2) {
       const mine = this.windows.map((w, i) => (isMyPart(i, this.team) ? w.label.split(' · ')[0] : null)).filter(Boolean);
       const name = PART_NAMES[partColour(this.team.rank, this.team)] ?? '';
       return `Send light into the ${mine.join(' and ')} window${mine.length > 1 ? 's' : ''}${name ? ` (${name})` : ''}.`;
     }
-    if (this.lockIndex === 3) return 'Walk Ananta’s coil together and light the memory lamps (SPACE): any of you can light any lamp.';
+    if (this.lockIndex === 3) return `Lamps ${this.coil.lamps.filter((l) => isMyPart(l.dim, this.team)).map((l) => `${l.dim}D`).join(', ')} are yours to remember.`;
     if (this.lockIndex === 4) {
-      const i = this.team.rank % 3;
-      return `Look inside universe ${'ABC'[i]} (SPACE) and tell your friends how fast its clock runs. Whoever finds the ripe mango brings it to Nārada.`;
+      const mine = [0, 1, 2].filter((i) => isMyPart(i, this.team)).map((i) => 'ABC'[i]).join(' and ');
+      return `You measure universe ${mine}. Tell the others how fast its clock runs, then agree which mango to pick.`;
     }
     return 'Step into the pool of light together and hold SPACE.';
   }
@@ -1358,17 +1433,18 @@ export class Chamber11D_Ocean extends HumanStage {
       const cx = w / 2;
       const cy = 80;
       const k = 26;
-      const r = tubeR(this.coupling);
+      const at = Math.max(0, ROAD.findIndex(([, far]) => this.pos.z > far)), wide = this.road.width(at), fit = Math.min(...STRETCHES[at].arches.map((a) => a.max));
+      const r = wide / 2;
       c.strokeStyle = 'rgba(167,139,250,0.5)';
       c.setLineDash([4, 4]);
       c.beginPath();
-      c.arc(cx, cy, TUBE_MIN * k, 0, Math.PI * 2);
+      c.arc(cx, cy, (WALKABLE / 2) * k, 0, Math.PI * 2);
       c.stroke();
       c.beginPath();
-      c.arc(cx, cy, TUBE_MAX * k, 0, Math.PI * 2);
+      c.arc(cx, cy, (fit / 2) * k, 0, Math.PI * 2);
       c.stroke();
       c.setLineDash([]);
-      c.strokeStyle = this.tubeOk() ? '#6ee7b7' : r > TUBE_MAX ? '#f87171' : '#93c5fd';
+      c.strokeStyle = wide >= WALKABLE && wide <= fit ? '#6ee7b7' : wide > fit ? '#f87171' : '#93c5fd';
       c.lineWidth = 3;
       c.beginPath();
       c.arc(cx, cy, Math.max(1.5, r * k), 0, Math.PI * 2);
@@ -1376,12 +1452,12 @@ export class Chamber11D_Ocean extends HumanStage {
       c.lineWidth = 1;
       c.fillStyle = '#f5d0fe';
       c.fillText('THE STRING, END-ON: ITS 11TH DIMENSION', 8, 16);
-      c.fillText(`coupling ${this.coupling.toFixed(2)} → circle ${(2 * r).toFixed(2)} across`, 8, 30);
+      c.fillText(`coupling ×${(2 ** this.road.n[at]).toFixed(1)} → ${roadWidth(this.road.n[at]).toFixed(2)} wide`, 8, 30);
       c.fillStyle = '#94a3b8';
-      c.fillText('dashed: wide enough to walk · small enough for the arches', 8, h - 10);
+      c.fillText('dashed: enough to walk · fits the smallest arch ahead', 8, h - 10);
     } else if (this.lockIndex === 1) {
-      const yLow = 120;
-      const yHigh = yLow - 10 - this.gap * 10;
+      const yLow = 118 - this.swings[1][0] * 14;
+      const yHigh = 118 - (SHEET_GAP - this.swings[0][0]) * 14;
       c.lineWidth = 4;
       c.strokeStyle = '#22d3ee';
       c.beginPath();
@@ -1400,7 +1476,7 @@ export class Chamber11D_Ocean extends HumanStage {
       c.lineTo(w / 2, yLow - 4);
       c.stroke();
       c.fillStyle = '#fde68a';
-      c.fillText(`11TH DIMENSION · GAP ${this.gap.toFixed(1)}`, w / 2 - 70, Math.min(yHigh - 8, 22));
+      c.fillText(`11TH DIMENSION · GAP ${Math.max(0, sheetGap(this.swings[0], this.swings[1])).toFixed(1)}`, w / 2 - 70, Math.min(yHigh - 8, 22));
     } else if (this.lockIndex === 2) {
       const flat = this.flatworm.group.position;
       this.windows.forEach((win, i) => {
@@ -1431,7 +1507,7 @@ export class Chamber11D_Ocean extends HumanStage {
     } else if (this.lockIndex === 4) {
       // Three clocks running at different speeds, and how far the same mango has grown in each
       this.mangoBubbles.forEach((mb, i) => {
-        const ts = TIME_SPEEDS[i];
+        const o = ORCHARDS[Math.min(this.orchard, ORCHARDS.length - 1)], rate = clockRate(o.bubbles[i].depth), age = ageIn(o, i) / o.ripe[0];
         const cx = 40 + i * ((w - 80) / 2);
         const cy = 62;
         c.strokeStyle = '#facc15';
@@ -1439,7 +1515,7 @@ export class Chamber11D_Ocean extends HumanStage {
         c.beginPath();
         c.arc(cx, cy, 22, 0, Math.PI * 2);
         c.stroke();
-        const a = -Math.PI / 2 + t * ts.clock;
+        const a = -Math.PI / 2 + (mb.looked ? t * rate * 3 : 0);
         c.strokeStyle = '#f8fafc';
         c.beginPath();
         c.moveTo(cx, cy);
@@ -1447,17 +1523,17 @@ export class Chamber11D_Ocean extends HumanStage {
         c.stroke();
         const known = mb.looked;
         c.fillStyle = known ? '#e2e8f0' : '#64748b';
-        c.fillText(known ? ts.name : '?', cx - (known ? ts.name.length * 3 : 3), cy + 38);
+        c.fillText(known ? `×${rate.toFixed(1)}` : '?', cx - (known ? 12 : 3), cy + 38);
         // growth bar
         c.fillStyle = 'rgba(148,163,184,0.25)';
         c.fillRect(cx - 22, cy + 46, 44, 6);
-        c.fillStyle = known ? (ts.grown >= 1 ? '#f59e0b' : '#4ade80') : '#475569';
-        c.fillRect(cx - 22, cy + 46, 44 * (known ? ts.grown : 0), 6);
+        c.fillStyle = mb.shown ? '#f59e0b' : '#475569';
+        c.fillRect(cx - 22, cy + 46, 44 * (mb.shown ? Math.min(1, age) : 0), 6);
         c.fillStyle = '#94a3b8';
         c.fillText('ABC'[i], cx - 3, cy - 30);
       });
       c.fillStyle = '#fde68a';
-      c.fillText('SAME TREE · SAME MOMENT · DIFFERENT TIME', 8, 16);
+      c.fillText('EACH TREE GROWS BY ITS OWN CLOCK', 8, 16);
     } else if (this.lockIndex === 3) {
       // The ladder you climbed, a lamp for every rung
       const rowH = (h - 16) / 11;
@@ -1500,7 +1576,7 @@ export class Chamber11D_Ocean extends HumanStage {
       'Two sheet-universes, a gap between them along the 11th dimension. When they touch: a big bang (an unproven idea).',
       'Walk across the island. The flatworm keeps two directions, the worm keeps one, and the spark stays still.',
       'Every rung of the ladder you climbed, 0D to 10D, is a lamp on one endless coil.',
-      'Time does not run at the same speed in every universe. A minute in one can be a whole summer in another.',
+      'The deeper in a well, the slower the clock: 10 days up here can be 3 days down there.',
       'Everything folds back into a single point: the place you began, where He was all along.',
     ];
     return { title: 'BEYOND ALL DIMENSIONS', tag: 'UNIVERSES ARE BUBBLES', caption: captions[Math.min(5, this.lockIndex)] };

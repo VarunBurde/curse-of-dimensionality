@@ -16,13 +16,13 @@ export interface Job {
 const JOBS: [Job, Job, Job][] = [
   // 0D
   [
-    { title: 'COLD TIDE', what: 'A swims left and catches the blue tide.', keys: ['KeyA', 'ArrowLeft'] },
-    { title: 'PULSE KEEPER', what: 'SPACE rings the bell and answers Nārada’s rhythm.', keys: ['Space'] },
-    { title: 'WARM TIDE', what: 'D swims right and catches the gold tide.', keys: ['KeyD', 'ArrowRight'] },
+    { title: 'LOW HAND', what: 'A pushes the bell one way and slides the note lower.', keys: ['KeyA', 'ArrowLeft'] },
+    { title: 'PULSE KEEPER', what: 'SPACE hushes the bells, takes a note, and answers Nārada’s rhythm.', keys: ['Space'] },
+    { title: 'HIGH HAND', what: 'D pushes the bell the other way and slides the note higher.', keys: ['KeyD', 'ArrowRight'] },
   ],
   // 1D
   [
-    { title: "ANANTA'S HAND", what: 'Q/E lifts the hidden disk off the wire and holds the red bead still.', keys: ['KeyQ', 'KeyE'] },
+    { title: "ANANTA'S HAND", what: 'Q/E lifts the disk, stills the red bead and the dark doors, strikes from the far end, and pulls the props.', keys: ['KeyQ', 'KeyE'] },
     { title: 'SWIMMER', what: 'Swim the wire and reach the green beacon.', keys: [] },
     { title: 'SWIMMER', what: 'Swim the wire and reach the green beacon.', keys: [] },
   ],
@@ -41,7 +41,7 @@ const JOBS: [Job, Job, Job][] = [
   // 4D
   [
     { title: 'W-WALKER', what: 'Slide through W (Q/E) and scout the slices for the team.', keys: [] },
-    { title: 'CORE KEEPER', what: 'SPACE carries the core and seals the cells.', keys: ['Space'] },
+    { title: 'CORE KEEPER', what: 'SPACE carries the core and the key. Everyone shuts a wall of their own.', keys: ['Space'] },
     { title: 'SEER', what: 'Press H to show everyone the hint.', keys: ['KeyH'] },
   ],
   // 5D: five directions (every human has their own W and V; puzzles give each player a part)
@@ -52,39 +52,39 @@ const JOBS: [Job, Job, Job][] = [
   ],
   // 6D: branches
   [
-    { title: 'BRANCH WALKER', what: 'Step between branches (Q / E) and find what each world is missing.', keys: [] },
-    { title: 'KEY CARRIER', what: 'Carry keys, lamps and garlands from one branch to another.', keys: [] },
-    { title: 'CHOOSER', what: 'Make the big choices (SPACE) when the world asks.', keys: [] },
+    { title: 'THE ONE WHO LEFT', what: 'Walk the road’s Ajita, push the raft across, carry the lantern end.', keys: [] },
+    { title: 'THE ONE WHO STAYED', what: 'Walk the Ajita at home, push the raft along, carry the dark end.', keys: [] },
+    { title: 'THREAD HOLDER', what: 'Tie the two together, throw the rope, turn the ladder from the middle.', keys: [] },
   ],
   // 7D: the fold
   [
-    { title: 'FOLDER', what: 'Q / E / Z / C pick a world, SPACE folds everyone into it.', keys: [] },
-    { title: 'SEED SEEKER', what: 'Walk the new world and pick up the seeds.', keys: [] },
-    { title: 'MAP READER', what: 'Watch the map in the corner and tell the folder where to go.', keys: [] },
+    { title: 'FIRST HAND', what: 'Touch the first of a pair, hear the far bell, join the first two stones.', keys: [] },
+    { title: 'SECOND HAND', what: 'Touch the second of a pair, hear the left bell, join the next two.', keys: [] },
+    { title: 'THIRD HAND', what: 'Walk out ahead on the bridges, hear the right bell, join the last two.', keys: [] },
   ],
   // 8D: matter
   [
-    { title: 'MAKER', what: 'Q makes stones and stars out of energy.', keys: [] },
-    { title: 'UNMAKER', what: 'E turns matter back into energy for the team.', keys: [] },
+    { title: 'WEST MAKER', what: 'Q makes stones whose twin goes west.', keys: [] },
+    { title: 'EAST MAKER', what: 'E makes stones whose twin goes east.', keys: [] },
     { title: 'SEED KEEPER', what: 'Set how much matter the golden egg starts with.', keys: [] },
   ],
   // 9D: laws
   [
-    { title: 'GRAVITY', what: 'Q / E turns gravity down and up.', keys: [] },
-    { title: 'SPACE BENDER', what: 'Z / C bends space.', keys: [] },
-    { title: 'LEAPER', what: 'Jump (SPACE) and reach the high places.', keys: [] },
+    { title: 'FIRST HAND', what: 'Three dials of the nine, the top lock, the light that goes over.', keys: [] },
+    { title: 'SECOND HAND', what: 'Three dials more, the lower lock, the light that goes under.', keys: [] },
+    { title: 'THIRD HAND', what: 'The last three dials, and letting the river fall.', keys: [] },
   ],
   // 10D: the hidden lotus
   [
-    { title: 'PROBE HOLDER', what: 'Q / E: less / more energy for the probe you stand at.', keys: [] },
+    { title: 'PULL WATCHER', what: 'Walk the stones; SPACE plants a petal where the pull grows faster.', keys: [] },
     { title: 'TINY WALKER', what: 'Z shrinks you to walk around the curled dimension.', keys: [] },
-    { title: 'CHOOSER', what: 'Look inside the universe bubbles and choose (SPACE).', keys: [] },
+    { title: 'SONG SETTER', what: 'Q / E: travel, winding or size of the little circle.', keys: [] },
   ],
   // 11D: the ocean of universes
   [
-    { title: 'SHEET MOVER', what: 'Q / E moves the sheet-worlds along the 11th dimension.', keys: [] },
+    { title: 'SHEET MOVER', what: 'Q pushes the top sheet-world, E the bottom one: in time with its swing.', keys: [] },
     { title: 'LIGHT SENDER', what: 'SPACE at a window sends light down to that world.', keys: [] },
-    { title: 'COUPLER', what: 'Q / E at the coupling stone: grow the 11th dimension until the string is a road.', keys: [] },
+    { title: 'COUPLER', what: 'Q / E at a coupling stone: hold the road open while the others cross.', keys: [] },
   ],
 ];
 
@@ -123,6 +123,8 @@ export function blockedKeys(stage: number, myJobs: number[], teamSize: number, l
     blocked.delete('Space');
     if (stage === 0) ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].forEach((k) => blocked.delete(k));
   }
+  // 4D's eight walls: each player shuts their own
+  if (stage === 4 && lock === 1) blocked.delete('Space');
   // Mine always win (e.g. a key listed under two jobs I hold)
   myJobs.forEach((i) => jobs[i].keys.forEach((k) => blocked.delete(k)));
   return blocked;

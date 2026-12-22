@@ -4,6 +4,8 @@ import { BeingStage } from './BeingStage';
 import { clamp01, glowMat, lerp, mat, smooth, textSprite } from '../human/WorldKit';
 import { bubbleMaterial, miniGalaxy, radiance } from '../human/ocean/Cosmic';
 import { calabiYauPoint } from '../../core/mathND';
+import { familiesOf, SHAPES10 } from '../../core/TenDirections';
+import { isMyPart, partName } from '../../core/TeamParts';
 import { createCalabiYauMaterial } from '../../shaders/manifoldShaders';
 
 /**
@@ -18,8 +20,9 @@ import { createCalabiYauMaterial } from '../../shaders/manifoldShaders';
  *  II   Walk around the hose: a thin line with a knot on top. Shrink (Z) and the line is a wide
  *       tube; walk AROUND it (A / D) away from the knot, ALONG it (W / S) to the far end, and grow
  *       back there (Z).
- *  III  The shape decides the laws: three curled shapes, three universes. Look into each (SPACE)
- *       and choose (hold SPACE) the one where atoms, stars and planets can form.
+ *  III  The shape decides the laws: three real curled shapes. Half a shape's Euler number is how many
+ *       families of particles it gives, and folding it (Q / E) divides that. Nature has three: find
+ *       the shape and the fold that give three, and hold SPACE.
  *  BREAKOUT  The open lotus, and the ocean beyond it: hold SPACE.
  */
 
@@ -58,42 +61,11 @@ const BIG_POS = new THREE.Vector3(-2.4, 1.4, 15.5);
 const BIG_LOOK = new THREE.Vector3(-2.4, 0.4, 0);
 
 // Lock III: three curled shapes (the life one is NOT in the middle)
-type Kind = 'apart' | 'holes' | 'life';
-const SHAPES: { kind: Kind; name: string; sub: string; title: string; titleSub: string; css: string; color: number; why: string }[] = [
-  {
-    kind: 'apart',
-    name: 'SHAPE 1',
-    sub: 'a plain ring',
-    title: 'EVERYTHING FLIES APART',
-    titleSub: 'no atoms can ever form',
-    css: '#93c5fd',
-    color: 0x93c5fd,
-    why: 'NOT THIS ONE · IN THIS UNIVERSE EVERYTHING FLIES APART, SO NO ATOMS CAN FORM',
-  },
-  {
-    kind: 'holes',
-    name: 'SHAPE 2',
-    sub: 'a twisted knot',
-    title: 'BLACK HOLES ONLY',
-    titleSub: 'everything squeezes together',
-    css: '#fdba74',
-    color: 0xfb923c,
-    why: 'NOT THIS ONE · HERE EVERYTHING SQUEEZES INTO BLACK HOLES, SO NO STARS OR PLANETS',
-  },
-  {
-    kind: 'life',
-    name: 'SHAPE 3',
-    sub: 'a folded flower',
-    title: 'ATOMS, STARS AND PLANETS',
-    titleSub: 'a universe where life can grow',
-    css: '#86efac',
-    color: 0x86efac,
-    why: '',
-  },
-];
 const SHAPE_X = [-2.3, 2.3, 6.9];
 const SHAPE_Y = -1.0;
 const CHOOSE_S = 1.5;
+const SHAPES_POS = new THREE.Vector3(0.7, 1.2, 12.2);
+const SHAPES_LOOK = new THREE.Vector3(0.7, 0.3, 0);
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const WHITE = new THREE.Color(0xffffff);
@@ -116,22 +88,21 @@ interface Gauge {
 
 interface Preview {
   root: THREE.Group;
-  spin: THREE.Group;
+  life: THREE.Group;
   bubble: THREE.ShaderMaterial;
-  pts: THREE.Points | null;
-  dirs: Float32Array;
-  phase: Float32Array;
-  label: THREE.Sprite;
+  dots: THREE.InstancedMesh;
+  shown: number;
+  counts: THREE.Sprite[];
   shape: THREE.Object3D;
   selRing: THREE.Mesh;
   chooseRing: THREE.Mesh;
-  lookT: number;
+  /** 0 → 1 as a newly folded shape settles. */
+  popT: number;
 }
 
 /** The quintic Calabi–Yau cross-section (the "bud" of six curled dimensions), as 25 sheets. */
-function calabiYau(material: THREE.Material): THREE.Group {
+function calabiYau(material: THREE.Material, n = 5): THREE.Group {
   const g = new THREE.Group();
-  const n = 5;
   const uSteps = 9;
   const vSteps = 7;
   for (let k1 = 0; k1 < n; k1++) {
@@ -189,10 +160,10 @@ export class Being10D_Lotus extends BeingStage {
   private bumped = false;
   private toastCd = 0;
   // Lock III
-  private looked = [false, false, false];
+  /** How each shape is folded (an index into its folds). */
+  private folds = [0, 0, 0];
   private shapeSel = 0;
   private chooseT = 0;
-  private armed = false;
   private chosen = false;
   private chosenT = 0;
   // Breakout
@@ -396,92 +367,57 @@ export class Being10D_Lotus extends BeingStage {
   }
 
   private buildShapes(): void {
-    SHAPES.forEach((spec, i) => {
+    const colours = [0xf0abfc, 0xfdba74, 0x7dd3fc], css = ['#f0abfc', '#fdba74', '#7dd3fc'];
+    SHAPES10.forEach((spec, i) => {
       const x = SHAPE_X[i];
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 1.0, 20), mat(0x475569, { emissive: 0x1e293b, emissiveIntensity: 0.6 }));
       ped.position.set(x, SHAPE_Y - 1.25, 0);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.74, 0.06, 24), glowMat(0xc4b5fd, 0.85));
       cap.position.set(x, SHAPE_Y - 0.72, 0);
-      this.shapesGroup.add(ped, cap);
-      let shape: THREE.Object3D;
-      if (spec.kind === 'apart') shape = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.2, 16, 40), mat(0x60a5fa, { emissive: 0x1d4ed8, emissiveIntensity: 0.7 }));
-      else if (spec.kind === 'holes') shape = new THREE.Mesh(new THREE.TorusKnotGeometry(0.42, 0.13, 110, 12, 2, 3), mat(0xfb923c, { emissive: 0xc2410c, emissiveIntensity: 0.7 }));
-      else {
-        shape = calabiYau(new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x15803d, emissiveIntensity: 0.8, roughness: 0.5, side: THREE.DoubleSide }));
-        shape.scale.setScalar(0.27);
-      }
+      const skin = mat(colours[i], { emissive: colours[i], emissiveIntensity: 0.16, roughness: 0.5, side: THREE.DoubleSide });
+      const shape: THREE.Object3D = i === 1 ? new THREE.Mesh(new THREE.TorusKnotGeometry(0.42, 0.13, 110, 12, 2, 3), skin) : calabiYau(skin, i ? 3 : 5);
       shape.position.set(x, SHAPE_Y, 0);
-      this.shapesGroup.add(shape);
-      const name = textSprite(spec.name, '#e9d5ff', 2.5, spec.sub);
+      const name = textSprite(spec.name, css[i], 2.7, `Euler number −${-spec.euler}`, true);
       name.position.set(x, SHAPE_Y - 2.3, 0.2);
-      this.shapesGroup.add(name);
       const selRing = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.05, 8, 48), glowMat(0xffffff));
       selRing.rotation.x = Math.PI / 2;
       selRing.position.set(x, SHAPE_Y - 0.66, 0);
       const chooseRing = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.09, 8, 48), glowMat(0x34d399, 0.9));
       chooseRing.position.set(x, SHAPE_Y, 0.1);
-      this.shapesGroup.add(selRing, chooseRing);
 
-      // The little universe it makes (shown once you look into it)
+      // The universe it makes: one bead for every family of particles
       const root = new THREE.Group();
       root.position.set(x, SHAPE_Y + 2.45, 0);
-      const bubble = bubbleMaterial(spec.color, 1.2);
-      root.add(new THREE.Mesh(new THREE.SphereGeometry(1.15, 28, 20), bubble));
-      const spin = new THREE.Group();
-      root.add(spin);
-      let pts: THREE.Points | null = null;
-      const count = 44;
-      const dirs = new Float32Array(count * 3);
-      const phase = new Float32Array(count);
-      if (spec.kind === 'life') {
-        spin.add(miniGalaxy(0.85, 110, 0xfff1c2));
-        const sun = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), glowMat(0xfde047));
-        const planet = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), glowMat(0x38bdf8));
-        planet.position.set(0.36, 0, 0);
-        const orbit = new THREE.Group();
-        orbit.add(planet);
-        orbit.name = 'orbit';
-        sun.position.set(0, 0.15, 0.3);
-        orbit.position.copy(sun.position);
-        spin.add(sun, orbit);
-      } else {
-        for (let k = 0; k < count; k++) {
-          const z = Math.random() * 2 - 1;
-          const th = Math.random() * Math.PI * 2;
-          const r = Math.sqrt(1 - z * z);
-          dirs.set([r * Math.cos(th), z, r * Math.sin(th)], k * 3);
-          phase[k] = Math.random();
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-        pts = new THREE.Points(
-          geo,
-          new THREE.PointsMaterial({ color: spec.kind === 'apart' ? 0xbfdbfe : 0xfed7aa, size: 0.09, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending })
-        );
-        pts.frustumCulled = false;
-        spin.add(pts);
-        if (spec.kind === 'holes') {
-          for (const [hx, hy, hz] of [
-            [0, 0, 0],
-            [-0.5, 0.35, 0.1],
-            [0.45, -0.4, 0.15],
-          ]) {
-            const hole = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 10), new THREE.MeshBasicMaterial({ color: 0x000000 }));
-            hole.position.set(hx, hy, hz);
-            const disc = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 6, 28), glowMat(0xf97316));
-            disc.position.copy(hole.position);
-            disc.rotation.x = 1.2;
-            spin.add(hole, disc);
-          }
-        }
-      }
-      const label = textSprite(spec.title, spec.css, 3.6, spec.titleSub);
-      label.position.set(x, SHAPE_Y + 4.35, 0);
-      root.visible = false;
-      label.visible = false;
-      this.shapesGroup.add(root, label);
-      this.previews.push({ root, spin, bubble, pts, dirs, phase, label, shape, selRing, chooseRing, lookT: 0 });
+      const bubble = bubbleMaterial(colours[i], 1.2);
+      const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), glowMat(colours[i]), 100);
+      dots.frustumCulled = false;
+      const life = new THREE.Group();
+      life.add(miniGalaxy(0.85, 110, 0xfff1c2));
+      life.visible = false;
+      root.add(new THREE.Mesh(new THREE.SphereGeometry(1.15, 28, 20), bubble), dots, life);
+      const counts = spec.folds.map((k, f) => {
+        const n = familiesOf(i, f), s = textSprite(`${n} FAMILIES`, n === 3 ? '#86efac' : '#e2e8f0', 3, k === 1 ? 'unfolded' : `folded: every ${k} points are one`, true);
+        s.position.set(x, SHAPE_Y + 4.3, 0);
+        this.shapesGroup.add(s);
+        return s;
+      });
+      this.shapesGroup.add(ped, cap, shape, name, selRing, chooseRing, root);
+      this.previews.push({ root, life, bubble, dots, shown: -1, counts, shape, selRing, chooseRing, popT: 1 });
     });
+  }
+
+  /** Lay out one bead per family, evenly over a little ball. */
+  private beads(p: Preview, n: number): void {
+    if (p.shown === n) return;
+    p.shown = n;
+    p.popT = 0;
+    const m = new THREE.Matrix4(), size = Math.min(0.24, 0.62 / Math.sqrt(n));
+    for (let k = 0; k < n; k++) {
+      const y = n === 1 ? 0 : 1 - ((k + 0.5) * 2) / n, r = Math.sqrt(1 - y * y), a = k * 2.39996;
+      p.dots.setMatrixAt(k, m.makeScale(size, size, size).setPosition(Math.cos(a) * r * 0.72, y * 0.72, Math.sin(a) * r * 0.72));
+    }
+    p.dots.count = n;
+    p.dots.instanceMatrix.needsUpdate = true;
   }
 
   private buildOcean(): void {
@@ -530,7 +466,6 @@ export class Being10D_Lotus extends BeingStage {
       this.s = 0;
       this.shapeSel = 0;
       this.chooseT = 0;
-      this.armed = false;
     } else if (lock === 3) {
       this.openT = 1;
       this.x4 = LOTUS.x - 4.4;
@@ -551,11 +486,9 @@ export class Being10D_Lotus extends BeingStage {
       this.growAtEnd = false;
     } else if (lock === 2) {
       if (this.chosen) return;
-      this.looked = [false, false, false];
-      this.previews.forEach((p) => (p.lookT = 0));
+      this.folds = [0, 0, 0];
       this.shapeSel = 0;
       this.chooseT = 0;
-      this.armed = false;
     } else {
       this.x4 = LOTUS.x - 4.4;
     }
@@ -573,7 +506,7 @@ export class Being10D_Lotus extends BeingStage {
     return [
       'Each pair of curls is too small to see until its probe has enough energy (a short enough wave). A / D choose a pair; hold E for more energy, Q for less. Smaller curls need more. The three probes share one budget that is only just enough: if a pair shows, try a little less to see if it still does.',
       'Press Z to shrink: the thin line becomes a wide tube. The knot only covers the TOP of the tube, so hold D (or A) to walk around to the side, then hold W to walk along, past the knot, to the far end. Press Z there to grow back.',
-      'Press A or D to choose a shape and SPACE to look inside it. Look into all three. The one that makes ATOMS, STARS AND PLANETS is the right one: hold SPACE on it.',
+      'Half the Euler number is the number of families. Folding divides it. The quintic can only reach 100, 20 and 4; the bicubic 81, 27 and 9. Which of them can be cut down to exactly three? Fold it with E, then hold SPACE.',
       'Hold D to go to the open lotus, then hold SPACE.',
     ];
   }
@@ -819,100 +752,86 @@ export class Being10D_Lotus extends BeingStage {
 
   // Lock III · the shape decides the laws
   private tickShapes(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
+    this.camPos.lerp(SHAPES_POS, Math.min(1, dt * 2));
+    this.camLook.lerp(SHAPES_LOOK, Math.min(1, dt * 2));
+    const sel = this.shapeSel, spec = SHAPES10[sel], three = familiesOf(sel, this.folds[sel]) === 3, mine = isMyPart(sel, this.team);
     if (!this.chosen) {
-      let moved = 0;
-      if (this.pressed(input, 'KeyD') || this.pressed(input, 'ArrowRight')) moved = 1;
-      if (this.pressed(input, 'KeyA') || this.pressed(input, 'ArrowLeft')) moved = -1;
-      if (moved !== 0) {
-        const next = Math.max(0, Math.min(2, this.shapeSel + moved));
-        if (next !== this.shapeSel) {
-          this.shapeSel = next;
-          this.ctx.audio.playPulse(392 + next * 98, 0.14);
-        }
-        this.armed = false;
+      const step = (this.pressed(input, 'KeyD') || this.pressed(input, 'ArrowRight') ? 1 : 0) - (this.pressed(input, 'KeyA') || this.pressed(input, 'ArrowLeft') ? 1 : 0);
+      const next = Math.max(0, Math.min(2, sel + step));
+      if (next !== sel) {
+        this.shapeSel = next;
         this.chooseT = 0;
+        this.ctx.audio.playPulse(392 + next * 98, 0.14);
       }
-      if (this.pressed(input, 'Space')) {
-        if (!this.looked[this.shapeSel]) {
-          this.looked[this.shapeSel] = true;
-          this.armed = false;
-          this.ctx.audio.playPulse(659, 0.18, 'triangle');
-        } else this.armed = true;
+      const by = (this.pressed(input, 'KeyE') ? 1 : 0) - (this.pressed(input, 'KeyQ') ? 1 : 0), to = this.folds[sel] + by;
+      if (next === sel && by) {
+        if (!mine) {
+          this.ctx.audio.playErrorThud();
+          this.ctx.notifyCenterToast(`THIS SHAPE IS ${partName(sel, this.team)}`, 1.4);
+        } else if (to < 0 || to >= spec.folds.length) {
+          this.ctx.audio.playErrorThud();
+          this.ctx.notifyCenterToast(by > 0 ? 'IT CANNOT BE FOLDED ANY FURTHER' : 'IT IS OPEN ALL THE WAY', 1.4);
+        } else this.folds[sel] = to;
       }
-      if (this.armed && this.held(input, 'Space')) {
+      // Fewer families, a lower chord; three is the clean one
+      if (three && this.held(input, 'Space')) {
         this.chooseT += dt;
         this.focusGlow = 0.85;
         if (this.chooseT >= CHOOSE_S) {
-          const spec = SHAPES[this.shapeSel];
-          if (spec.kind === 'life') {
-            this.chosen = true;
-            this.ctx.audio.playTwoTones(523.25, 659.25, 1.2, 0.18);
-          } else {
-            this.ctx.audio.playErrorThud();
-            this.ctx.notifyCenterToast(spec.why, 3.2);
-          }
-          this.armed = false;
-          this.chooseT = 0;
+          this.chosen = true;
+          this.ctx.audio.playTwoTones(523.25, 659.25, 1.2, 0.18);
         }
       } else {
-        this.armed = this.armed && this.held(input, 'Space');
         this.chooseT = Math.max(0, this.chooseT - dt * 3);
+        if (this.pressed(input, 'Space')) {
+          this.ctx.audio.playErrorThud();
+          this.ctx.notifyCenterToast(familiesOf(sel, this.folds[sel]) === 4 ? 'FOUR FAMILIES · SO NEARLY OURS' : 'NATURE HAS THREE FAMILIES', 1.8);
+        }
       }
-    }
-    if (this.chosen) {
+    } else {
       this.chosenT += dt;
       if (this.chosenT > 1.6) this.solve(2);
     }
 
-    const lifeIdx = SHAPES.findIndex((s) => s.kind === 'life');
     this.previews.forEach((p, i) => {
-      const kind = SHAPES[i].kind;
-      if (this.looked[i]) p.lookT = Math.min(1, p.lookT + dt * 2.2);
-      p.root.visible = p.lookT > 0.01;
-      p.label.visible = p.lookT > 0.6;
-      const grow = i === lifeIdx && this.chosen ? 1 + Math.min(1, this.chosenT) * 0.35 : 1;
-      p.root.scale.setScalar(Math.max(0.01, smooth(p.lookT)) * grow);
-      const sel = i === this.shapeSel && !this.chosen;
-      p.selRing.visible = sel;
+      const n = familiesOf(i, this.folds[i]), was = p.shown;
+      this.beads(p, n);
+      if (was !== n && was > 0) this.ctx.audio.playTwoTones(n === 3 ? 330 : 196, n === 3 ? 495 : 196 + Math.sqrt(n) * 21, 0.7, 0.13);
+      p.popT = Math.min(1, p.popT + dt * 2.6);
+      const won = this.chosen && n === 3, pop = 1 + Math.sin(p.popT * Math.PI) * 0.18;
+      p.root.scale.setScalar(pop * (won ? 1 + Math.min(1, this.chosenT) * 0.35 : 1));
+      p.dots.rotation.y = t * 0.35;
+      p.life.visible = n === 3;
+      p.life.rotation.y = t * 0.5;
+      p.counts.forEach((c, f) => (c.visible = f === this.folds[i]));
+      const on = i === this.shapeSel && !this.chosen;
+      p.selRing.visible = on;
       p.shape.rotation.set(Math.sin(t * 0.5 + i) * 0.4, t * (0.5 + i * 0.12), 0);
-      p.shape.scale.setScalar((kind === 'life' ? 0.27 : 1) * (sel ? 1.12 : 1));
+      // Each fold makes the shape itself smaller
+      p.shape.scale.setScalar(((i === 1 ? 1 : 0.27) * (on ? 1.12 : 1) * pop) / (1 + this.folds[i] * 0.22));
       const ck = i === this.shapeSel ? this.chooseT / CHOOSE_S : 0;
-      p.chooseRing.visible = ck > 0.01 || (i === lifeIdx && this.chosen);
-      p.chooseRing.scale.setScalar(this.chosen && i === lifeIdx ? 1.15 : 0.4 + ck * 0.6);
+      p.chooseRing.visible = ck > 0.01 || won;
+      p.chooseRing.scale.setScalar(won ? 1.15 : 0.4 + ck * 0.6);
       p.bubble.uniforms.uTime.value = t;
-      if (!p.root.visible) return;
-      p.spin.rotation.y = t * 0.35;
-      if (p.pts) {
-        const a = p.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
-        const n = p.phase.length;
-        for (let q = 0; q < n; q++) {
-          const f = (t * (kind === 'apart' ? 0.45 : 0.32) + p.phase[q]) % 1;
-          const rad = kind === 'apart' ? 0.08 + f * 1.0 : 1.0 - f * 0.95;
-          const sw = kind === 'holes' ? f * 5 : 0;
-          const dx = p.dirs[q * 3];
-          const dz = p.dirs[q * 3 + 2];
-          a.setXYZ(q, (dx * Math.cos(sw) - dz * Math.sin(sw)) * rad, p.dirs[q * 3 + 1] * rad, (dx * Math.sin(sw) + dz * Math.cos(sw)) * rad);
-        }
-        a.needsUpdate = true;
-      } else {
-        const orbit = p.spin.getObjectByName('orbit');
-        if (orbit) orbit.rotation.y = t * 1.6;
-      }
     });
 
     this.tmpV.set(SHAPE_X[this.shapeSel] - 1.75, SHAPE_Y + 0.2, 0.9);
     this.beingAt.lerp(this.tmpV, Math.min(1, dt * 6));
+    return {
+      metricText: `${spec.name} · ${familiesOf(sel, this.folds[sel])} FAMILIES · NATURE HAS 3\nAn idea from string theory, not yet proven`,
+      centerPrompt: this.chosen ? 'THREE FAMILIES, LIKE OURS' : this.chooseT > 0.02 ? undefined : three ? 'HOLD SPACE · MAKE THIS UNIVERSE' : 'A / D · CHOOSE A SHAPE · Q / E · UNFOLD / FOLD IT',
+      strainLevel: 0.1 + (this.chooseT / CHOOSE_S) * 0.15,
+    };
+  }
 
-    const nLooked = this.looked.filter(Boolean).length;
-    const spec = SHAPES[this.shapeSel];
-    const metric = `SHAPES LOOKED INTO: ${nLooked} / 3\n${spec.name} (${spec.sub}): ${this.looked[this.shapeSel] ? `${spec.title.toLowerCase()} · ${spec.titleSub}` : 'not looked into yet'}`;
-    let prompt: string;
-    if (this.chosen) prompt = 'ATOMS, STARS AND PLANETS · A UNIVERSE WHERE LIFE CAN GROW!';
-    else if (this.chooseT > 0.02) prompt = `CHOOSING ${spec.name}… ${Math.round((this.chooseT / CHOOSE_S) * 100)}%`;
-    else if (!this.looked[this.shapeSel]) prompt = `SPACE · LOOK INTO ${spec.name}`;
-    else if (nLooked < 3) prompt = 'A / D · LOOK INTO THE OTHER SHAPES TOO';
-    else prompt = 'WHICH SHAPE MAKES ATOMS AND STARS? · HOLD SPACE ON IT';
-    return { metricText: metric, centerPrompt: prompt, strainLevel: 0.1 + (this.chooseT / CHOOSE_S) * 0.15 };
+  clearSky(): boolean {
+    return this.lockIndex === 2;
+  }
+
+  teamPart(): string | null {
+    if (this.lockIndex !== 2) return super.teamPart();
+    const mine = SHAPES10.filter((_, i) => isMyPart(i, this.team)).map((s) => s.name.toLowerCase());
+    return mine.length ? `You fold ${mine.join(' and ')} (Q / E).` : 'Work out which shape can be folded down to three families, and say it.';
   }
 
   // Breakout · the ocean beyond
@@ -951,12 +870,7 @@ export class Being10D_Lotus extends BeingStage {
       tuneField(0),
       tuneField(1),
       tuneField(2),
-      {
-        key: 'looked',
-        kind: 'max',
-        get: () => [...this.looked],
-        set: (v) => (v as boolean[]).forEach((b, i) => i < 3 && (this.looked[i] = this.looked[i] || Boolean(b))),
-      },
+      ...[0, 1, 2].map((i): SharedField => ({ key: `fold${i}`, kind: 'any', get: () => this.folds[i], set: (v) => (this.folds[i] = Number(v)) })),
       { key: 'chosen', kind: 'max', get: () => this.chosen, set: (v) => (this.chosen = this.chosen || Boolean(v)) },
     ];
   }

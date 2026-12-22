@@ -412,8 +412,33 @@ export class Beacon {
   }
 }
 
-/** A short text label that floats in the world and always faces the camera. */
-export function textSprite(text: string, color = '#ffffff', width = 4, sub?: string): THREE.Sprite {
+/** One big letter or number on a dark disc, facing the camera at any distance: for naming the parts of a puzzle. */
+export function glyph(text: string, color = '#ffffff', size = 0.8): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = 'rgba(6,10,20,0.85)';
+  c.strokeStyle = c.shadowColor = color;
+  c.lineWidth = 6;
+  c.beginPath();
+  c.arc(64, 64, 56, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+  c.fillStyle = color;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.font = `bold ${text.length > 2 ? 40 : 66}px "Space Grotesk", sans-serif`;
+  c.fillText(text, 64, 68, 104);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  s.scale.setScalar(size);
+  s.renderOrder = 20;
+  return s;
+}
+
+/** A short text label that floats in the world and always faces the camera. `far`: it does not fade with distance. */
+export function textSprite(text: string, color = '#ffffff', width = 4, sub?: string, far = false): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = sub ? 160 : 112;
@@ -450,7 +475,7 @@ export function textSprite(text: string, color = '#ffffff', width = 4, sub?: str
     const d = camPos.distanceTo(here);
     // Gone when closer than ~1.3 sign-widths, fully shown from ~2.4 widths away
     smat.opacity = THREE.MathUtils.smoothstep(d / width, 1.3, 2.4) *
-      (1 - THREE.MathUtils.smoothstep(d / width, 4.2, 7));
+      (far ? 1 : 1 - THREE.MathUtils.smoothstep(d / width, 4.2, 7));
   };
   return s;
 }

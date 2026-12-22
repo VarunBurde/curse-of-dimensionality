@@ -4,75 +4,50 @@ import { HumanStage } from './human/HumanStage';
 import { clamp01, glowMat, mat, rock, smooth, starField, textSprite } from './human/WorldKit';
 import { Burst, floatingIsland } from './human/matter/MatterProps';
 import { softDot } from './human/laws/softDot';
+import { PairVoid } from './human/eight/PairVoid';
+import { SecondStack } from './human/eight/SecondStack';
+import { COLS, ROWS, MASSES, brightness, fate, fraction, homeRing, lifeOf, ringAt, twinOf, type Fate, type Side } from '../core/EightDirections';
+import { isMyPart, partColourHex, partName, partOwner } from '../core/TeamParts';
 
 /**
- * 8D · THE DANCE OF MAKING. You stay human; now you can turn energy into matter and back.
- * Different beginnings: universes that start with more matter, less matter, or none.
+ * 8D · THE DANCE OF MAKING. You stay human; now you can turn light into matter and back.
  *
- *  I    Stones from light: make stepping stones (Q) across the void. Each stone costs energy;
- *       unmaking a boulder (E) gives it back. Nothing is ever made from nothing (E = mc²).
+ *  I    Stones from light: light becomes matter only in pairs. Each stone you make has an anti-stone,
+ *       and you say on which side it lands (Q west, E east). Side by side they flash back to light,
+ *       so a twin thrown carelessly is a wall in your own way.
  *  II   The golden seed: choose how much matter a new universe begins with, and watch it grow:
  *       too little stays a thin dark fog, too much collapses into a black hole, just right makes stars.
- *  III  Light a star: in a dark universe, pull thin gas together (Q) until gravity squeezes it
- *       so hard it shines. Its light shows the path on.
- *  IV   Make a planet: three orbits circle your star. Too close bakes, too far freezes; only the
- *       middle orbit keeps water liquid (the "Goldilocks zone"). Unmake a failed planet (E) to try again.
- *  V    Matter meets antimatter: shimmering antimatter blocks fill the last stretch of void before
- *       the ring. Q makes matter right where one floats: they meet, flash into pure light, and both
- *       vanish (you get back the energy of both). Then build stones over the cleared void.
+ *  III  Light a star: every pull (Q) doubles the gas. Too little warms, glows and fades (a brown dwarf);
+ *       far too much burns blue and is gone. Let go (SPACE) of one that will last.
+ *  IV   Make a planet: three rings, and which one is right depends on the star you made. Its light
+ *       thins as the square of the distance.
+ *  V    The gap that fits a second world: a stack of balls with gaps, and its twin. Each new direction
+ *       widens the gaps (√n / 2). At eight the twin drops in without a hair to spare: E8.
  *  BREAKOUT  Śiva's ring of fire: making and unmaking are one dance.
  */
 
-const CELL = 2;
-/** Platform A ends here (z), platform B begins here. The void lies between. */
 const GAP_NEAR = 4;
 const GAP_FAR = -8;
-const VOID_X = 8;
-const START_ENERGY = 3;
-const MAX_ENERGY = 9;
-const BOULDER_ENERGY = 2;
-const CLUMPS_NEEDED = 8;
 const SEED_LOW = 0.42;
 const SEED_HIGH = 0.58;
 
-const PLANET_COST = 2;
-const STARLIGHT_GIFT = 4;
-/** The three orbits round the star (near · middle · far); only the middle keeps water liquid. */
+/** The three orbits round the star (near · middle · far). */
 const ORBIT_R = [3.4, 5.4, 7.4];
 const ORBIT_Y = 2.8;
 const ORBIT_SPEED = [0.5, 0.32, 0.2];
-const ORBIT_NAMES = ['CLOSE TO THE STAR', 'IN THE MIDDLE', 'FAR FROM THE STAR'];
 type PlanetKind = 'baked' | 'ocean' | 'ice';
-const PLANET_KIND: PlanetKind[] = ['baked', 'ocean', 'ice'];
+const PLANET_COLOUR = { baked: 0xf97316, ocean: 0x4ade80, ice: 0x7dd3fc } as const;
+const PLANET_CSS = { baked: '#f97316', ocean: '#4ade80', ice: '#7dd3fc' } as const;
 
-/** V: the antimatter field, three rows of void cells between the bridge of starlight and the ring. */
-const ANTI_ROWS = [-19, -20, -21];
-const ANTI_COLS = [-2, -1, 0, 1, 2];
-/** Where antimatter floats at the start ([i, j] cells); the rest of the field is empty void. */
-const ANTI_CELLS: [number, number][] = [
-  [-1, -19], [1, -19],
-  [-1, -20], [0, -20], [1, -20],
-  [0, -21], [1, -21], [-2, -21],
-];
-/** Stones someone already built across the field (matter: safe to stand on). */
-const FIELD_STONES: [number, number][] = [
-  [0, -19],
-  [-1, -21],
-];
-/** Platform C (the ring) now begins here; the antimatter field lies between it and the bridge. */
+/** V: the stretch between the bridge of starlight and the ring's island. */
+const BRIDGE_END = -36;
 const ISLAND_C_NEAR = -42;
-const ANTI_TOPUP = 3;
+/** V: where you stand to choose the directions, and to let the copy drop. */
+const STACK_STANDS = [new THREE.Vector3(-0.95, 0, -34.4), new THREE.Vector3(0.95, 0, -34.4)];
 
 const EGG = new THREE.Vector3(-4, 0, -14);
 const DARK = new THREE.Vector3(4, 0, -18);
 const RING = new THREE.Vector3(0, 0, -44);
-
-interface Boulder {
-  mesh: THREE.Object3D;
-  pos: THREE.Vector3;
-  gone: boolean;
-  shrink: number;
-}
 
 interface Planet {
   group: THREE.Group;
@@ -86,36 +61,14 @@ interface Planet {
   announced: boolean;
 }
 
-interface StoneMesh {
-  mesh: THREE.Group;
-  grow: number;
-  dying: boolean;
-}
-
 type SeedOutcome = 'idle' | 'little' | 'right' | 'much';
-
-const cellId = (i: number, j: number) => (i + 20) * 100 + (j + 50);
-/** Every cell a stone can be made in: the void (lock I) and the antimatter field (lock V). */
-const STONE_CELLS: number[] = [];
-for (let i = -3; i <= 3; i++) for (let j = -4; j <= 1; j++) STONE_CELLS.push(cellId(i, j));
-for (const i of ANTI_COLS) for (const j of ANTI_ROWS) STONE_CELLS.push(cellId(i, j));
-const cellOf = (id: number): [number, number] => [Math.floor(id / 100) - 20, (id % 100) - 50];
-const cellCentre = (i: number, j: number) => new THREE.Vector3(i * CELL, 0, j * CELL + 1);
 
 export class Chamber8D_Matter extends HumanStage {
   readonly meta = STAGE_CATALOG[8];
 
-  // ---- energy & matter ----
-  private energy = START_ENERGY;
-  private stones = new Set<number>();
-  private stoneMeshes = new Map<number, StoneMesh>();
-  private boulders: Boulder[] = [];
+  // ---- light into pairs ----
+  private void = new PairVoid(GAP_NEAR);
   private bursts: Burst[] = [];
-  private makeRing!: THREE.Mesh;
-  private unmakeRing!: THREE.Mesh;
-  private makeCell: number | null = null;
-  private unmakeTarget: { kind: 'stone'; id: number } | { kind: 'boulder'; b: Boulder } | null = null;
-  private lastNoEnergyToast = 0;
 
   // ---- the golden seed ----
   private seed = 0.15;
@@ -132,7 +85,14 @@ export class Chamber8D_Matter extends HumanStage {
   private seedTickClock = 0;
 
   // ---- the dark universe and its star ----
-  private clumps = 0;
+  /** How many times its gas has been doubled (−1: none yet), and how long since it was let go. */
+  private gas = -1;
+  private letGo = -1;
+  private runs = 0;
+  /** Heat from the squeeze alone, 0..1: a small star and a false one look the same at first. */
+  private glow = 0;
+  /** 0..1 how blue and big it burns. */
+  private blue = 0;
   private clumpMeshes: { mesh: THREE.Mesh; t: number; a: number }[] = [];
   private core!: THREE.Mesh;
   private coreMat!: THREE.MeshStandardMaterial;
@@ -151,15 +111,12 @@ export class Chamber8D_Matter extends HumanStage {
   private orbitRings: THREE.Mesh[] = [];
   private orbitSpots: THREE.Vector3[] = ORBIT_R.map((r) => new THREE.Vector3(DARK.x - r, 0, DARK.z));
   private spotMarks: THREE.Mesh[] = [];
-  private starGiftGiven = false;
+  private orbitLabels: THREE.Sprite[] = [];
 
-  // ---- V: matter meets antimatter ----
-  private anti: { i: number; j: number; mesh: THREE.Group; on: boolean; fade: number }[] = [];
-  private antiMat!: THREE.MeshStandardMaterial;
-  private antiTarget = -1;
-  private flashes: { light: THREE.PointLight; t: number }[] = [];
-  private antiSign!: THREE.Sprite;
-  private antiTopupGiven = false;
+  // ---- V: the second stack ----
+  private stack = new SecondStack(BRIDGE_END, ISLAND_C_NEAR);
+  private readonly stackView = { at: new THREE.Vector3(0, -0.6, -36.4), dist: 14.5, pitch: 0.5 };
+  private stackMarks: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>[] = [];
 
   // ---- the ring of fire ----
   private ring!: THREE.Group;
@@ -208,58 +165,28 @@ export class Chamber8D_Matter extends HumanStage {
     r.add(islandC);
     this.floors.push({ rect: [-8, 8, -52, ISLAND_C_NEAR], y: 0 });
 
-    const signA = textSprite('THE VOID', '#e9d5ff', 3, 'no bridge · only energy');
+    const signA = textSprite('THE VOID', '#e9d5ff', 3, 'no bridge · only light');
     signA.position.set(-4.5, 2.4, GAP_NEAR + 0.6);
     r.add(signA);
 
-    // Boulders on platform A: matter waiting to be turned back into energy
-    const bspots: [number, number, number][] = [
-      [-5.5, 9, 1.0],
-      [5.5, 10, 1.1],
-      [-3, 15.5, 0.9],
-    ];
-    for (const [x, z, s] of bspots) {
+    for (const [x, z, s] of [[-5.5, 9, 1.0], [5.5, 10, 1.1], [-3, 15.5, 0.9]]) {
       const m = rock(s, 0x8b8197);
       m.position.set(x, s * 0.45, z);
       r.add(m);
-      const b: Boulder = { mesh: m, pos: new THREE.Vector3(x, 0, z), gone: false, shrink: 1 };
-      this.boulders.push(b);
-      this.walls.push({ rect: [x - s * 0.8, x + s * 0.8, z - s * 0.8, z + s * 0.8], on: () => !b.gone });
+      this.walls.push({ rect: [x - s * 0.8, x + s * 0.8, z - s * 0.8, z + s * 0.8] });
     }
 
-    // A stone floor for every cell of the void; each exists only while its stone does
-    for (let i = -VOID_X / CELL; i <= VOID_X / CELL; i++) {
-      for (let j = Math.ceil((GAP_FAR - 1) / CELL); j * CELL + 1 < GAP_NEAR; j++) {
-        const id = cellId(i, j);
-        const c = cellCentre(i, j);
-        this.floors.push({ rect: [c.x - 1.04, c.x + 1.04, c.z - 1.04, c.z + 1.04], y: 0, on: () => this.stones.has(id) });
-      }
+    // A stone floor for every square of the void; each exists only while its stone does
+    r.add(this.void.group);
+    for (let id = 0; id < COLS * ROWS; id++) {
+      const c = this.void.centre(id, new THREE.Vector3());
+      this.floors.push({ rect: [c.x - 1.04, c.x + 1.04, c.z - 1.04, c.z + 1.04], y: 0, on: () => this.void.pairs.has(id) });
     }
-
-    // V: the antimatter field's cells are void too; a stone there makes a floor
-    for (const i of ANTI_COLS) {
-      for (const j of ANTI_ROWS) {
-        const id = cellId(i, j);
-        const c = cellCentre(i, j);
-        this.floors.push({ rect: [c.x - 1.04, c.x + 1.04, c.z - 1.04, c.z + 1.04], y: 0, on: () => this.stones.has(id) });
-      }
-    }
-
-    // Aim rings: gold where Q would make a stone, ember where E would unmake something
-    this.makeRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 4, 1), glowMat(0xfde047, 0.85));
-    this.makeRing.rotation.x = -Math.PI / 2;
-    this.makeRing.rotation.z = Math.PI / 4;
-    this.makeRing.visible = false;
-    r.add(this.makeRing);
-    this.unmakeRing = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.05, 6, 36), glowMat(0xfb923c, 0.9));
-    this.unmakeRing.rotation.x = Math.PI / 2;
-    this.unmakeRing.visible = false;
-    r.add(this.unmakeRing);
 
     this.buildSeed();
     this.buildDarkUniverse();
     this.buildOrbits();
-    this.buildAntimatter();
+    this.buildStack();
     this.buildRing();
 
     this.spots.push({
@@ -429,109 +356,36 @@ export class Chamber8D_Matter extends HumanStage {
       mark.visible = false;
       this.spotMarks.push(mark);
       this.root.add(mark);
-      const label = textSprite(`ORBIT ${i + 1}`, '#e9d5ff', 1.9, ORBIT_NAMES[i].toLowerCase());
-      label.position.set(spot.x, 2.4, spot.z - 1.3); // beyond the marker, so it never sits between the camera and you
-      label.visible = false;
-      label.name = 'orbit-label';
-      mark.userData.label = label;
-      this.root.add(label);
     });
   }
 
-  /** V: shimmering antimatter blocks floating over the last stretch of void. */
-  private buildAntimatter(): void {
-    this.antiMat = new THREE.MeshStandardMaterial({
-      color: 0xf0abfc,
-      emissive: 0x22d3ee,
-      emissiveIntensity: 0.8,
-      roughness: 0.15,
-      metalness: 0.4,
-      transparent: true,
-      opacity: 0.72,
-    });
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0x0b0418, side: THREE.BackSide });
-    const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
-    const boxGeo = new THREE.BoxGeometry(1.7, 1.5, 1.7);
-    const edgeGeo = new THREE.EdgesGeometry(boxGeo);
-    for (const [i, j] of ANTI_CELLS) {
-      const g = new THREE.Group();
-      const shell = new THREE.Mesh(boxGeo, this.antiMat);
-      const core = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 1.2), coreMat);
-      const edges = new THREE.LineSegments(edgeGeo, edgeMat);
-      const minus = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.14, 0.14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      minus.position.y = 0.95;
-      g.add(core, shell, edges, minus);
-      g.position.copy(cellCentre(i, j)).setY(0.75);
-      g.visible = false;
-      this.anti.push({ i, j, mesh: g, on: true, fade: 1 });
-      this.root.add(g);
+  /** Each ring's distance from the star you made. */
+  private labelOrbits(): void {
+    for (const l of this.orbitLabels) {
+      this.root.remove(l);
+      l.material.map?.dispose();
+      l.material.dispose();
     }
-    this.antiSign = textSprite('ANTIMATTER', '#f0abfc', 3.2, 'matter’s mirror twin');
-    this.antiSign.position.set(-5.2, 2.8, -38.5);
-    this.antiSign.visible = false;
-    this.root.add(this.antiSign);
-  }
-
-  private antiAt(i: number, j: number): number {
-    return this.anti.findIndex((a) => a.on && a.i === i && a.j === j);
-  }
-
-  /** V: matter made where antimatter floats: they meet, flash into pure light, and both vanish. */
-  private annihilate(k: number): void {
-    const a = this.anti[k];
-    if (!a || !a.on) return;
-    if (this.energy <= 0) {
-      this.ctx.audio.playErrorThud();
-      this.ctx.notifyCenterToast('YOU NEED 1 ENERGY TO MAKE THE MATTER · PRESS E AT A STONE YOU DON’T NEED', 2.2);
-      return;
-    }
-    a.on = false;
-    // 1 energy to make the matter; the flash gives back the energy of both (2): +1 overall
-    this.energy = Math.min(MAX_ENERGY, this.energy + 1);
-    const at = cellCentre(a.i, a.j).setY(0.75);
-    this.bursts.push(new Burst(this.root, at, 0xffffff, 'out', 70));
-    this.bursts.push(new Burst(this.root, at, 0xf0abfc, 'out', 40));
-    const light = new THREE.PointLight(0xffffff, 60, 18, 1.5);
-    light.position.copy(at).setY(1.6);
-    this.root.add(light);
-    this.flashes.push({ light, t: 0 });
-    this.ctx.audio.playPulse(1320, 0.18, 'sine');
-    this.ctx.audio.playPulse(660, 0.14, 'triangle');
-    this.ctx.notifyCenterToast('FLASH! MATTER + ANTIMATTER = PURE LIGHT · +1 ENERGY', 1.6);
-  }
-
-  private animateAntimatter(dt: number, t: number): void {
-    const show = this.lockIndex >= 4;
-    this.antiSign.visible = this.lockIndex === 4;
-    // Iridescent: the colour slides around the rainbow, the "wrong way" of ordinary matter
-    const hue = (t * 0.12) % 1;
-    this.antiMat.color.setHSL(hue, 0.95, 0.62);
-    this.antiMat.emissive.setHSL((hue + 0.5) % 1, 1, 0.42);
-    this.antiMat.emissiveIntensity = 1.1 + Math.sin(t * 2.2) * 0.25;
-    this.anti.forEach((a, n) => {
-      a.fade = a.on ? Math.min(1, a.fade + dt * 3) : Math.max(0, a.fade - dt * 4);
-      a.mesh.visible = show && a.fade > 0.01;
-      const pulse = 1 + Math.sin(t * 3 + n) * 0.04;
-      a.mesh.scale.setScalar(Math.max(0.01, a.fade) * pulse);
-      a.mesh.rotation.y = Math.sin(t * 0.7 + n) * 0.15;
-      a.mesh.position.y = 0.75 + Math.sin(t * 1.6 + n * 1.3) * 0.08;
-    });
-    this.flashes = this.flashes.filter((f) => {
-      f.t += dt;
-      f.light.intensity = 60 * Math.max(0, 1 - f.t / 0.6);
-      if (f.t >= 0.6) {
-        this.root.remove(f.light);
-        return false;
-      }
-      return true;
+    this.orbitLabels = this.orbitSpots.map((spot, i) => {
+      const l = textSprite(`${fraction(ringAt(this.star, i))} OF EARTH’S`, '#e9d5ff', 2.1, 'distance from its star', true);
+      l.position.set(spot.x, 2.4, spot.z - 1.3); // beyond the marker, so it never sits between the camera and you
+      this.root.add(l);
+      return l;
     });
   }
 
-  /** V: the field's starting state (antimatter in place, the stones someone built). */
-  private resetField(): void {
-    this.anti.forEach((a) => (a.on = true));
-    for (const i of ANTI_COLS) for (const j of ANTI_ROWS) this.stones.delete(cellId(i, j));
-    for (const [i, j] of FIELD_STONES) this.stones.add(cellId(i, j));
+  /** V: a stack of balls, its twin above it, and two stands at the end of the bridge. */
+  private buildStack(): void {
+    this.stack.group.visible = false;
+    this.root.add(this.stack.group);
+    STACK_STANDS.forEach((p) => {
+      const mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.68, 32), glowMat(0xffffff, 0.85));
+      mark.rotation.x = -Math.PI / 2;
+      mark.position.set(p.x, 0.04, p.z);
+      this.stackMarks.push(mark);
+      this.stack.group.add(mark);
+    });
+    this.floors.push({ rect: [-2.5, 2.5, ISLAND_C_NEAR - 0.1, BRIDGE_END + 0.1], y: 0, on: () => this.stack.seated || this.lockIndex > 4 });
   }
 
   private buildRing(): void {
@@ -565,8 +419,8 @@ export class Chamber8D_Matter extends HumanStage {
     if (lock === 0) {
       this.ctx.grantPower('matter');
       this.tellOnce([
-        'You stand on a floating stone in the space between universes. Matter is made of energy, the way ice is made of water.',
-        'Face the gap and press Q: a stone appears where the gold square is. Your energy is low, so press E at a boulder to turn it back into energy.',
+        'You stand on a floating stone in the space between universes. Matter is made of light, the way ice is made of water. But light never makes one of anything: it makes two, a thing and its mirror twin.',
+        'Face the gap. Press Q and a stone appears there, with its anti-stone two squares to the west; press E to send the twin east. If a stone and an anti-stone ever touch, flash: both are light again. So mind where you throw.',
       ]);
     } else if (lock === 1) {
       this.setCheckpoint(new THREE.Vector3(0, 0, -10), 0);
@@ -577,34 +431,27 @@ export class Chamber8D_Matter extends HumanStage {
     } else if (lock === 2) {
       this.ctx.narrate([
         'Over here is a dark universe: plenty of matter, but spread so thin that not one star ever lit up.',
-        'Stand in the dark circle and press Q again and again to pull its thin gas into one clump. With enough, gravity squeezes it until it shines.',
+        'Stand in the dark circle. Each press of Q doubles the gas you have pulled together. When you think there is enough, press SPACE and let go. Anything glows while it is being squeezed; the question is whether it lasts.',
       ]);
     } else if (lock === 3) {
-      if (!this.starGiftGiven) {
-        this.starGiftGiven = true;
-        this.energy = Math.min(MAX_ENERGY, this.energy + STARLIGHT_GIFT);
-      }
+      if (this.gas < 3 || this.gas > 7) this.gas = 6; // (a saved game starts here, with a star already lit)
+      this.starLit = 1;
+      this.labelOrbits();
       this.setCheckpoint(new THREE.Vector3(DARK.x - 4.4, 0, DARK.z + 3), Math.PI / 2);
       this.ctx.narrate([
-        `Your star is shining! Starlight is energy, and some of it is yours (+${STARLIGHT_GIFT} energy).`,
-        'Three paths circle your star, called orbits. Stand on an orbit’s marker and press Q to make a planet there. Too close to a fire, you get burnt; too far, you freeze. Which orbit can have oceans?',
+        `Your star is ${brightness(this.star) < 1 ? `a small one: ${fraction(brightness(this.star))} as bright as the Sun` : 'brighter than the Sun, twice over and a little more'}. Three rings circle it, at three distances.`,
+        'Light thins as it spreads: twice as far, a quarter as warm. Find the ring where your star feels as warm as the Sun does from Earth, stand on its marker, and press Q to make a planet there.',
       ]);
     } else if (lock === 4) {
-      if (!this.antiTopupGiven) {
-        this.antiTopupGiven = true;
-        this.energy = Math.max(this.energy, ANTI_TOPUP);
-      }
-      this.resetField();
       this.starLit = 1; // (a saved game starts on the bridge, so it must be there)
       this.setCheckpoint(new THREE.Vector3(0, 0, -33), 0);
       this.ctx.narrate([
-        'Your star has lit a path toward Śiva’s ring of fire! But the last stretch of the void is full of strange shimmering blocks: antimatter.',
-        'Every bit of matter has a mirror twin called antimatter. When they meet: flash! Both turn into pure light. Face a block and press Q to make matter right there.',
-        'The flash clears the way, but it leaves empty void behind: press Q again to make a stone you can stand on. Don’t unmake the stones you stand on!',
+        'Your star has lit a path toward Śiva’s ring of fire, but it stops short. Beyond its end floats a stack of golden balls, as close as balls can sit, with gaps between them; and above it, a second stack exactly like the first.',
+        'In three directions the gaps are far too small. But every new direction makes them a little wider. Stand on the left mark and press E to open another direction; on the right mark, SPACE lets the second stack drop.',
       ]);
     } else if (lock === 5) {
       this.setCheckpoint(new THREE.Vector3(0, 0, ISLAND_C_NEAR - 1.5), 0);
-      this.ctx.narrate(['The way is clear! Śiva’s ring of fire is turning just ahead. Walk into it and hold SPACE.']);
+      this.ctx.narrate(['Śiva’s ring of fire is turning just ahead. Walk into it and hold SPACE.']);
     }
   }
 
@@ -621,8 +468,6 @@ export class Chamber8D_Matter extends HumanStage {
     const orbitSpot = this.lockIndex === 3 ? this.orbitSpots.findIndex((p) => this.near(p, 1.3)) : -1;
 
     if (nearEgg) {
-      this.makeRing.visible = false;
-      this.unmakeRing.visible = false;
       if (this.seedRun === 'idle') {
         const add = this.held(input, 'KeyQ');
         const take = this.held(input, 'KeyE');
@@ -637,30 +482,41 @@ export class Chamber8D_Matter extends HumanStage {
         }
       }
     } else if (inDark) {
-      this.makeRing.visible = false;
-      this.unmakeRing.visible = false;
-      if (this.pressed(input, 'KeyQ') && this.clumps < CLUMPS_NEEDED) {
-        this.addClump();
-        active.push('matter');
+      if (this.letGo < 0) {
+        if (this.pressed(input, 'KeyQ')) {
+          if (this.gas < MASSES.length - 1) this.pullGas(this.gas + 1);
+          else this.ctx.audio.playErrorThud();
+          active.push('matter');
+        }
+        if (this.pressed(input, 'Space') && this.gas >= 0) {
+          this.runs++;
+          this.letGo = 0;
+        }
       }
     } else if (orbitSpot >= 0) {
-      this.makeRing.visible = false;
-      this.unmakeRing.visible = false;
-      if (this.pressed(input, 'KeyQ')) this.makePlanet(orbitSpot, t);
+      if (this.pressed(input, 'KeyQ')) this.makePlanet(orbitSpot);
       if (this.pressed(input, 'KeyE')) this.unmakePlanet(orbitSpot);
       if (this.held(input, 'KeyQ', 'KeyE')) active.push('matter');
-    } else {
-      this.aimMatter();
-      if (this.pressed(input, 'KeyQ')) this.make(t);
-      if (this.pressed(input, 'KeyE')) this.unmake();
-      if (this.held(input, 'KeyQ', 'KeyE')) active.push('matter');
+    } else if (this.lockIndex === 0) this.tickVoid(input);
+    this.view = null;
+    if (this.lockIndex === 4) {
+      const r = this.tickStack(dt, t, input);
+      prompt = r.prompt;
+      warp = r.warp;
     }
 
-    this.animateMatter(dt, t);
+    this.void.update(dt, t, this.lockIndex === 0);
+    this.stack.group.visible = this.lockIndex >= 4;
+    if (this.lockIndex > 4 && this.pos.z < -20) {
+      // (a saved game may start beyond the road: it must be there)
+      this.stack.n = 8;
+      this.stack.t = Math.max(this.stack.t, 3);
+      this.stack.update(dt, t);
+    }
+    this.bursts = this.bursts.filter((b) => b.update(dt));
     this.animateSeed(dt, t);
     this.animateStar(dt, t);
     this.animatePlanets(dt, t);
-    this.animateAntimatter(dt, t);
     this.animateRing(dt, t);
 
     if (this.lockIndex === 0) {
@@ -674,28 +530,14 @@ export class Chamber8D_Matter extends HumanStage {
         prompt = `MATTER IN THE SEED: ${Math.round(this.seed * 100)}% · ${seedWord(this.seed)} · SPACE TO BEGIN`;
       }
     } else if (this.lockIndex === 2) {
-      if (this.clumps >= CLUMPS_NEEDED && this.starLit > 0.6) this.solve(2);
-      if (inDark) prompt = this.clumps < CLUMPS_NEEDED ? `PRESS Q · CLUMPS PULLED TOGETHER: ${this.clumps} / ${CLUMPS_NEEDED}${this.clumps >= 5 ? ' · IT’S GETTING HOT!' : ''}` : 'IT’S SHINING!';
-      strain = this.clumps / CLUMPS_NEEDED * 0.3;
+      if (this.letGo >= 0) {
+        const f = fate(this.gas);
+        prompt = this.letGo < 1.2 ? 'LET GO…' : f === 'dwarf' ? 'IT NEVER CAUGHT · IT ONLY COOLS' : f === 'giant' ? 'IT BURNS TOO FAST TO LAST' : 'IT CAUGHT, AND IT WILL LAST';
+        warp = f === 'giant' && this.letGo > 2.6 ? 0.35 : 0;
+      } else if (inDark) prompt = this.gas < 0 ? 'Q · PULL GAS TOGETHER' : 'Q · TWICE AS MUCH · SPACE · LET GO';
+      strain = Math.max(0, this.gas) * 0.03;
     } else if (this.lockIndex === 3) {
-      if (orbitSpot >= 0) {
-        const p = this.planets[orbitSpot];
-        prompt = !this.planetOn[orbitSpot]
-          ? `ORBIT ${orbitSpot + 1} · ${ORBIT_NAMES[orbitSpot]} · PRESS Q TO MAKE A PLANET (${PLANET_COST} ENERGY)`
-          : p && p.t < 1
-            ? 'A PLANET IS FORMING…'
-            : orbitSpot === 1
-              ? 'OCEANS AND CLOUDS!'
-              : `IT ${PLANET_KIND[orbitSpot] === 'baked' ? 'BAKED' : 'FROZE'} · PRESS E TO UNMAKE IT, THEN TRY ANOTHER ORBIT`;
-      } else if (this.near(DARK, 9)) {
-        prompt = 'STAND ON AN ORBIT’S MARKER (THE GLOWING CIRCLES WEST OF THE STAR)';
-      }
-    } else if (this.lockIndex === 4) {
-      if (this.pos.z < ISLAND_C_NEAR - 0.4 && this.pos.y > -0.2) this.solve(4);
-      else if (this.antiTarget >= 0) prompt = 'ANTIMATTER! PRESS Q TO MAKE MATTER HERE: FLASH!';
-      else if (this.makeCell !== null && this.pos.z < -35) prompt = `EMPTY VOID · PRESS Q TO MAKE A STONE (1 ENERGY)`;
-      else if (this.pos.z < -33 && this.pos.z > ISLAND_C_NEAR) prompt = 'FACE A SHIMMERING BLOCK OR AN EMPTY GAP AHEAD';
-      strain = 0.08 + this.anti.filter((a) => a.on).length * 0.01;
+      if (orbitSpot >= 0) prompt = !this.planetOn[orbitSpot] ? 'Q · MAKE A PLANET HERE' : (this.planets[orbitSpot]?.t ?? 0) < 1 ? 'A PLANET IS FORMING…' : orbitSpot === homeRing(this.star) ? 'OCEANS AND CLOUDS!' : 'E · UNMAKE IT';
     } else if (this.lockIndex === 5) {
       const k = this.holdToFinish(dt, input, RING, 2.8, 3.2, 5);
       warp = k * 0.9;
@@ -711,144 +553,76 @@ export class Chamber8D_Matter extends HumanStage {
       }
     }
 
-    const metric = `ENERGY ${pips(this.energy, MAX_ENERGY)} ${this.energy} · MATTER YOU MADE: ${this.stones.size} STONE${this.stones.size === 1 ? '' : 'S'}`;
+    const metric = [
+      `PAIRS MADE ${this.void.pairs.size}`,
+      '',
+      this.gas < 0 ? 'NO GAS YET' : `GAS ${massWord(this.gas)}${this.letGo > 1.2 && fate(this.gas) !== 'dwarf' ? ` · ITS LIFE ${ageWord(this.gas)}` : ''}`,
+      `YOUR STAR SHINES ${fraction(brightness(this.star))} AS BRIGHT AS THE SUN`,
+      `${this.stack.n} DIRECTIONS · THE GAPS ARE √${this.stack.n} / 2`,
+      '',
+    ][this.lockIndex];
     return { metricText: metric, centerPrompt: prompt, strainLevel: strain, warpPulse: warp, activePowers: active };
   }
 
-  /** Where Q would make a stone, and what E would unmake. */
-  private aimMatter(): void {
-    const a = this.aimPoint(2.0);
-    const i = Math.round(a.x / CELL);
-    const j = Math.round((a.z - 1) / CELL);
-    const c = cellCentre(i, j);
-    const inVoid = c.z < GAP_NEAR && c.z > GAP_FAR && Math.abs(c.x) <= VOID_X - 1;
-    const inField = this.lockIndex >= 4 && ANTI_ROWS.includes(j) && ANTI_COLS.includes(i);
-    const id = cellId(i, j);
-    this.antiTarget = inField ? this.antiAt(i, j) : -1;
-    this.makeCell = (inVoid || inField) && this.antiTarget < 0 && !this.stones.has(id) ? id : null;
-    this.makeRing.visible = this.makeCell !== null || this.antiTarget >= 0;
-    if (this.makeRing.visible) {
-      this.makeRing.position.set(c.x, (this.antiTarget >= 0 ? 1.7 : 0.06) + Math.sin(this.elapsed * 4) * 0.03, c.z);
-      (this.makeRing.material as THREE.MeshBasicMaterial).color.setHex(
-        this.antiTarget >= 0 ? 0xffffff : this.energy > 0 ? 0xfde047 : 0x94a3b8
-      );
-    }
+  /** The star the planets circle (an ordinary small one until yours is lit). */
+  private get star(): number {
+    return this.gas >= 3 && this.gas <= 7 ? this.gas : 6;
+  }
 
-    // The nearest piece of matter you face
-    const fx = -Math.sin(this.heading);
-    const fz = -Math.cos(this.heading);
-    let best: Chamber8D_Matter['unmakeTarget'] = null;
-    let bestD = 3.3;
-    const consider = (p: THREE.Vector3, target: NonNullable<Chamber8D_Matter['unmakeTarget']>) => {
-      const dx = p.x - this.pos.x;
-      const dz = p.z - this.pos.z;
-      const d = Math.hypot(dx, dz);
-      const facing = d < 0.01 ? 1 : (dx * fx + dz * fz) / d;
-      if (d < bestD && (facing > 0.35 || d < 1.7)) {
-        best = target;
-        bestD = d;
+  /** I: Q and E make a pair, its twin to the west or the east; SPACE brings a pair back together. */
+  private tickVoid(input: InputState): void {
+    this.void.look(this.aimPoint(2.0));
+    const side = this.pressed(input, 'KeyQ') ? 1 : this.pressed(input, 'KeyE') ? 2 : 0;
+    if (side) {
+      if (!isMyPart(side - 1, this.team)) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(`TWINS SENT ${side === 1 ? 'WEST' : 'EAST'} ARE ${partName(side - 1, this.team)}`, 1.5);
+      } else {
+        const got = this.void.make(side as Side);
+        if (got === 'ok') this.ctx.audio.playTwoTones(660, side === 1 ? 440 : 990, 0.35, 0.14);
+        else {
+          this.ctx.audio.playErrorThud();
+          if (got === 'meets') this.ctx.audio.playPulse(1320, 0.2, 'sine');
+          this.ctx.notifyCenterToast(got === 'meets' ? 'FLASH! MATTER TOUCHED ANTIMATTER' : this.void.aim < 0 ? 'FACE THE VOID' : 'NO ROOM THERE FOR BOTH TWINS', 1.4);
+        }
       }
+    }
+    if (this.pressed(input, 'Space')) {
+      if (this.void.unmake(this.void.cellAt(this.pos.x, this.pos.z))) this.ctx.audio.playPulse(220, 0.14, 'sawtooth');
+      else this.ctx.audio.playErrorThud();
+    }
+  }
+
+  /** V: choose how many directions, and let the second stack drop. */
+  private tickStack(dt: number, t: number, input: InputState): { prompt?: string; warp: number } {
+    const s = this.stack;
+    if (this.pos.z < -28) this.view = this.stackView;
+    const at = STACK_STANDS.findIndex((p) => this.near(p, 0.95)), waits = s.t < 0;
+    if (waits && at >= 0) {
+      const by = at === 0 ? (this.pressed(input, 'KeyE') ? 1 : 0) - (this.pressed(input, 'KeyQ') ? 1 : 0) : 0, drop = at === 1 && this.pressed(input, 'Space');
+      if ((by || drop) && !isMyPart(at, this.team)) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(`THIS MARK IS ${partName(at, this.team)}`, 1.4);
+      } else if (by) {
+        if (s.turn(by)) this.ctx.audio.playPulse(196 * Math.pow(2, s.n / 12), 0.12, 'triangle');
+        else this.ctx.audio.playErrorThud();
+      } else if (drop) s.drop();
+    }
+    const news = s.update(dt, t);
+    if (news === 'jam') this.ctx.audio.playClang(false);
+    if (news === 'loose') this.ctx.audio.playErrorThud();
+    if (news === 'fit') {
+      this.ctx.audio.playImpact(0.7);
+      this.ctx.audio.playTwoTones(264, 396, 3, 0.2);
+      this.ctx.audio.playTwoTones(528, 660, 3, 0.12);
+    }
+    if (news === 'done') this.solve(4);
+    this.stackMarks.forEach((m, i) => m.material.color.setHex(partColourHex(partOwner(i, this.team), this.team)));
+    const landed = s.t > 0.55;
+    return {
+      prompt: landed ? (s.n === 8 ? 'EIGHT · NOT A HAIR TO SPARE' : s.n > 8 ? 'LOOSE · IT RATTLES' : 'IT JAMS') : waits ? ['E · ONE MORE DIRECTION · Q · ONE LESS', 'SPACE · LET THE SECOND STACK DROP'][at] : undefined,
+      warp: landed && s.n === 8 ? 0.3 : 0,
     };
-    for (const b of this.boulders) if (!b.gone) consider(b.pos, { kind: 'boulder', b });
-    for (const sid of this.stones) {
-      const [si, sj] = cellOf(sid);
-      if (this.onCell(si, sj)) continue; // never the stone under your feet
-      consider(cellCentre(si, sj), { kind: 'stone', id: sid });
-    }
-    this.unmakeTarget = best;
-    this.unmakeRing.visible = !!best;
-    if (best) {
-      const p = (best as { kind: string }).kind === 'boulder' ? (best as { b: Boulder }).b.pos : cellCentre(...cellOf((best as { id: number }).id));
-      this.unmakeRing.position.set(p.x, 0.1, p.z);
-      this.unmakeRing.rotation.z += 0.03;
-    }
-  }
-
-  private onCell(i: number, j: number): boolean {
-    const c = cellCentre(i, j);
-    return Math.abs(this.pos.x - c.x) <= 1.05 && Math.abs(this.pos.z - c.z) <= 1.05;
-  }
-
-  private make(t: number): void {
-    if (this.antiTarget >= 0) {
-      this.annihilate(this.antiTarget);
-      return;
-    }
-    if (this.makeCell === null) {
-      this.ctx.notifyCenterToast('FACE THE EMPTY VOID TO MAKE A STONE THERE', 1.4);
-      return;
-    }
-    if (this.energy <= 0) {
-      if (t - this.lastNoEnergyToast > 1) {
-        this.lastNoEnergyToast = t;
-        this.ctx.notifyCenterToast('NO ENERGY LEFT! PRESS E AT A BOULDER (OR A STONE BEHIND YOU)', 2.2);
-      }
-      this.ctx.audio.playErrorThud();
-      return;
-    }
-    this.energy -= 1;
-    this.stones.add(this.makeCell);
-    const c = cellCentre(...cellOf(this.makeCell));
-    this.bursts.push(new Burst(this.root, c.clone().setY(0.2), 0xfde047, 'in'));
-    this.ctx.audio.playPulse(660, 0.1, 'sine');
-  }
-
-  private unmake(): void {
-    const target = this.unmakeTarget;
-    if (!target) {
-      this.ctx.notifyCenterToast('NOTHING TO UNMAKE HERE · FACE A BOULDER OR A STONE', 1.4);
-      return;
-    }
-    if (target.kind === 'boulder') {
-      target.b.gone = true;
-      this.energy = Math.min(MAX_ENERGY, this.energy + BOULDER_ENERGY);
-      this.bursts.push(new Burst(this.root, target.b.pos.clone().setY(0.6), 0xfb923c, 'out'));
-      this.ctx.notifyCenterToast(`+${BOULDER_ENERGY} ENERGY · THE BOULDER BECAME LIGHT`, 1.4);
-    } else {
-      this.stones.delete(target.id);
-      this.energy = Math.min(MAX_ENERGY, this.energy + 1);
-      this.bursts.push(new Burst(this.root, cellCentre(...cellOf(target.id)).setY(0.2), 0xfb923c, 'out'));
-    }
-    this.ctx.audio.playPulse(220, 0.12, 'sawtooth');
-  }
-
-  private animateMatter(dt: number, t: number): void {
-    // Stone meshes follow the set (which co-op friends can change too)
-    for (const id of this.stones) {
-      if (!this.stoneMeshes.has(id)) {
-        const c = cellCentre(...cellOf(id));
-        const g = new THREE.Group();
-        const top = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.5, 1.96), mat(0xb8a6d9, { emissive: 0x6d28d9, emissiveIntensity: 0.15 }));
-        top.position.y = -0.25;
-        top.castShadow = true;
-        top.receiveShadow = true;
-        const under = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.4, 5), mat(0x6b5a86));
-        under.rotation.x = Math.PI;
-        under.position.y = -1.2;
-        g.add(top, under);
-        g.position.copy(c);
-        g.scale.setScalar(0.01);
-        this.root.add(g);
-        this.stoneMeshes.set(id, { mesh: g, grow: 0, dying: false });
-      }
-    }
-    for (const [id, s] of this.stoneMeshes) {
-      if (!this.stones.has(id)) s.dying = true;
-      s.grow = s.dying ? s.grow - dt * 4 : Math.min(1, s.grow + dt * 3.5);
-      if (s.dying && s.grow <= 0) {
-        this.root.remove(s.mesh);
-        this.stoneMeshes.delete(id);
-        continue;
-      }
-      s.mesh.scale.setScalar(Math.max(0.01, smooth(clamp01(s.grow))));
-      s.mesh.position.y = Math.sin(t * 1.3 + id) * 0.02;
-    }
-    for (const b of this.boulders) {
-      b.shrink = b.gone ? Math.max(0, b.shrink - dt * 3) : Math.min(1, b.shrink + dt * 3);
-      b.mesh.visible = b.shrink > 0.01;
-      b.mesh.scale.setScalar(Math.max(0.01, b.shrink));
-    }
-    this.bursts = this.bursts.filter((b) => b.update(dt));
   }
 
   // ───────────── II: the golden seed ─────────────
@@ -952,13 +726,14 @@ export class Chamber8D_Matter extends HumanStage {
 
   // ───────────── III: light a star ─────────────
 
-  private addClump(): void {
-    this.clumps += 1;
-    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), mat(0x6b6190, { emissive: 0x2e1065, emissiveIntensity: 0.4 }));
-    const a = Math.random() * Math.PI * 2;
-    this.root.add(m);
-    this.clumpMeshes.push({ mesh: m, t: 0, a });
-    this.ctx.audio.playPulse(180 + this.clumps * 40, 0.1, 'sine');
+  private pullGas(to: number): void {
+    this.gas = to;
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13 + to * 0.02, 0), mat(0x6b6190, { emissive: 0x2e1065, emissiveIntensity: 0.4 }));
+      this.root.add(m);
+      this.clumpMeshes.push({ mesh: m, t: 0, a: (i * Math.PI * 2) / 3 + to });
+    }
+    this.ctx.audio.playPulse(110 * Math.pow(2, to / 5), 0.14, 'sine');
   }
 
   private animateStar(dt: number, t: number): void {
@@ -972,29 +747,51 @@ export class Chamber8D_Matter extends HumanStage {
       cl.mesh.rotation.x += dt * 3;
       if (cl.t >= 1) {
         this.root.remove(cl.mesh);
+        cl.mesh.geometry.dispose();
         return false;
       }
       return true;
     });
-    const merged = Math.max(0, this.clumps - this.clumpMeshes.length);
-    this.core.visible = merged > 0 || this.starLit > 0;
-    const hot = clamp01((merged - 3) / (CLUMPS_NEEDED - 3));
-    if (merged >= CLUMPS_NEEDED && this.starLit === 0) {
-      this.starLit = 0.001;
-      this.ctx.audio.playBreakoutRiser(8);
-      this.ctx.notifyCenterToast('✦ GRAVITY SQUEEZED IT: A STAR IS BORN! ✦', 2.4);
+    // Squeezing alone makes anything glow; let go, and only a big enough one goes on
+    const f: Fate = this.gas < 0 ? 'dwarf' : fate(this.gas), squeezed = this.gas < 0 ? 0 : clamp01(0.35 + this.gas * 0.12);
+    let shine = this.lockIndex > 2 ? 1 : 0;
+    if (this.letGo < 0) this.glow += (squeezed - this.glow) * Math.min(1, dt * 1.5);
+    else {
+      const was = this.letGo;
+      this.letGo += dt;
+      const past = (s: number) => was < s && this.letGo >= s;
+      if (f === 'dwarf') {
+        this.glow = squeezed * Math.max(0, 1 - this.letGo / 3);
+        if (past(1.2)) this.ctx.audio.playTwoTones(165, 110, 1.8, 0.12);
+        if (past(3.4)) this.scatter();
+      } else {
+        shine = 1;
+        this.glow = 1;
+        if (past(0.6)) this.ctx.audio.playBreakoutRiser(8);
+        if (f === 'giant') {
+          this.blue = Math.min(1, this.blue + dt);
+          if (past(3.2)) {
+            this.bursts.push(new Burst(this.root, c.clone(), 0xbfdbfe, 'out', 90));
+            this.ctx.audio.playImpact(1);
+            this.scatter();
+          }
+        } else if (past(2.8) && this.lockIndex === 2) this.solve(2);
+      }
     }
-    if (this.starLit > 0) this.starLit = Math.min(1, this.starLit + dt * 0.7);
-    this.core.scale.setScalar(1 + merged * 0.18 + this.starLit * 0.6 + Math.sin(t * 9) * 0.02 * hot);
-    this.coreMat.emissive.setRGB(0.6 * hot + this.starLit, 0.12 * hot + this.starLit * 0.85, this.starLit * 0.55);
+    if (f !== 'giant') this.blue = Math.max(0, this.blue - dt);
+    this.starLit = shine ? Math.min(1, this.starLit + dt * 0.7) : Math.max(0, this.starLit - dt * 1.5);
+    const hot = this.lockIndex > 2 ? 1 : this.glow, merged = Math.max(0, this.gas + 1);
+    this.core.visible = hot > 0.02 || this.starLit > 0;
+    this.core.scale.setScalar(1 + merged * 0.15 + this.starLit * 0.4 + this.blue * 1.2 + Math.sin(t * 9) * 0.02 * hot);
+    this.coreMat.emissive.setRGB(0.7 * hot + this.starLit * (0.5 - this.blue * 0.7), 0.16 * hot + this.starLit * 0.85, this.starLit * (0.5 + this.blue));
     this.coreMat.color.setHex(this.starLit > 0 ? 0xfff3c4 : 0x3b3355);
     this.starLight.intensity = this.starLit * 55 + hot * 3;
     (this.corona.material as THREE.SpriteMaterial).opacity = this.starLit * (this.lockIndex >= 3 ? 0.7 : 0.95) + hot * 0.15;
     // Softer once its planets circle it (you stand close to it then)
     this.corona.scale.setScalar((this.lockIndex >= 3 ? 3 + this.starLit * 1.6 : 3 + this.starLit * 4) + Math.sin(t * 3) * 0.2);
-    this.path.visible = this.starLit > 0.05;
-    this.darkSign.visible = this.starLit <= 0;
-    this.litSign.visible = this.starLit > 0;
+    this.path.visible = this.lockIndex > 2;
+    this.darkSign.visible = this.lockIndex <= 2;
+    this.litSign.visible = this.lockIndex > 2;
     this.path.children.forEach((tile, i) => {
       const k = clamp01(this.starLit * 1.6 - i * 0.08);
       tile.scale.set(k, 1, 1);
@@ -1002,22 +799,22 @@ export class Chamber8D_Matter extends HumanStage {
     });
   }
 
+  /** The gas drifts apart again, ready for another try. */
+  private scatter(): void {
+    this.gas = -1;
+    this.letGo = -1;
+    this.glow = 0;
+  }
+
   // ───────────── IV: make a planet ─────────────
 
-  private makePlanet(i: number, t: number): void {
-    if (this.planetOn[i]) {
-      this.ctx.notifyCenterToast('THIS ORBIT ALREADY HAS A PLANET', 1.2);
-      return;
-    }
-    if (this.energy < PLANET_COST) {
-      if (t - this.lastNoEnergyToast > 1) {
-        this.lastNoEnergyToast = t;
-        this.ctx.notifyCenterToast('NOT ENOUGH ENERGY · UNMAKE A PLANET THAT DIDN’T WORK (E AT ITS MARKER)', 2.4);
-      }
+  private makePlanet(i: number): void {
+    if (!isMyPart(i, this.team)) {
       this.ctx.audio.playErrorThud();
+      this.ctx.notifyCenterToast(`THIS RING IS ${partName(i, this.team)}`, 1.4);
       return;
     }
-    this.energy -= PLANET_COST;
+    if (this.planetOn[i]) return;
     this.planetOn[i] = true;
     this.orbitTried[i] = true;
     this.ctx.audio.playPulse(520, 0.14, 'sine');
@@ -1028,16 +825,19 @@ export class Chamber8D_Matter extends HumanStage {
       this.ctx.notifyCenterToast('NO PLANET ON THIS ORBIT TO UNMAKE', 1.2);
       return;
     }
-    if (i === 1 && this.lockIndex > 3) return; // the ocean world stays
+    if (this.lockIndex > 3) return; // the ocean world stays
     this.planetOn[i] = false;
-    this.energy = Math.min(MAX_ENERGY, this.energy + PLANET_COST);
     this.ctx.audio.playPulse(220, 0.12, 'sawtooth');
-    this.ctx.notifyCenterToast(`+${PLANET_COST} ENERGY · THE PLANET BECAME LIGHT AGAIN`, 1.4);
+  }
+
+  private kindOf(i: number): PlanetKind {
+    const right = homeRing(this.star);
+    return i < right ? 'baked' : i > right ? 'ice' : 'ocean';
   }
 
   private createPlanet(i: number): Planet {
     const group = new THREE.Group();
-    const kind = PLANET_KIND[i];
+    const kind = this.kindOf(i);
     let body: THREE.Mesh;
     if (kind === 'ocean') {
       // Blue oceans with green and sandy land, painted per vertex
@@ -1086,11 +886,11 @@ export class Chamber8D_Matter extends HumanStage {
     this.orbitRings.forEach((r, i) => {
       r.visible = show;
       const tried = this.orbitTried[i] || this.planetOn[i];
-      (r.material as THREE.MeshBasicMaterial).color.setHex(!tried ? 0xc4b5fd : i === 0 ? 0xf97316 : i === 1 ? 0x4ade80 : 0x7dd3fc);
+      (r.material as THREE.MeshBasicMaterial).color.setHex(!tried ? 0xc4b5fd : PLANET_COLOUR[this.kindOf(i)]);
     });
     this.spotMarks.forEach((m, i) => {
       m.visible = show && this.lockIndex === 3;
-      (m.userData.label as THREE.Sprite).visible = m.visible;
+      if (this.orbitLabels[i]) this.orbitLabels[i].visible = m.visible;
       m.scale.setScalar(1 + (this.near(this.orbitSpots[i], 1.3) ? 0.15 : Math.sin(t * 3 + i) * 0.05));
     });
     for (let i = 0; i < 3; i++) {
@@ -1143,19 +943,17 @@ export class Chamber8D_Matter extends HumanStage {
 
   private announcePlanet(i: number): void {
     if (this.lockIndex !== 3) return;
-    const kind = PLANET_KIND[i];
+    const kind = this.kindOf(i);
     if (kind === 'ocean') {
       this.ctx.notifyCenterToast('✦ OCEANS AND CLOUDS: A WORLD WHERE LIFE COULD BE ✦', 2.6);
       this.ctx.audio.playBreakoutRiser(8);
       this.solve(3);
     } else if (kind === 'baked') {
       this.ctx.audio.playErrorThud();
-      this.ctx.notifyCenterToast('TOO CLOSE: IT BAKED · PRESS E TO UNMAKE IT, THEN TRY ANOTHER ORBIT', 3);
-      this.ctx.narrate(['Too close! Your star bakes this planet like a pot in a kiln: all its water boils away into steam, and the rock glows red. Unmake it (E) and try an orbit further out.']);
+      this.ctx.notifyCenterToast(`${warmWord(this.star, i)} EARTH’S LIGHT · IT BAKED`, 3);
     } else {
       this.ctx.audio.playErrorThud();
-      this.ctx.notifyCenterToast('TOO FAR: IT FROZE · PRESS E TO UNMAKE IT, THEN TRY ANOTHER ORBIT', 3);
-      this.ctx.narrate(['Too far! So little starlight reaches out here that every drop of water freezes solid. An ice ball. Unmake it (E) and try an orbit closer in.']);
+      this.ctx.notifyCenterToast(`${warmWord(this.star, i)} EARTH’S LIGHT · IT FROZE`, 3);
     }
   }
 
@@ -1171,116 +969,87 @@ export class Chamber8D_Matter extends HumanStage {
 
   protected objective(): THREE.Vector3 | null {
     if (this.lockIndex === 0) {
-      if (this.energy <= 0) {
-        const b = this.boulders.filter((x) => !x.gone).sort((a, c) => a.pos.distanceTo(this.pos) - c.pos.distanceTo(this.pos))[0];
-        if (b) return b.pos;
-      }
-      for (let j = 1; j >= -4; j--) {
-        const id = cellId(0, j);
-        if (!this.stones.has(id)) {
-          const c = cellCentre(0, j);
-          return new THREE.Vector3(0, 0, c.z + 2.2);
-        }
-      }
-      return new THREE.Vector3(0, 0, -10.5);
+      return this.pos.z < GAP_NEAR - 0.2 ? null : new THREE.Vector3(-2, 0, GAP_NEAR + 0.8);
     }
     if (this.lockIndex === 1) return this.seedRun === 'idle' ? EGG.clone().setZ(EGG.z + 2) : null;
     if (this.lockIndex === 2) return DARK;
     if (this.lockIndex === 3) {
-      // Try the orbits from the inside out (the middle one is the answer)
-      for (let i = 0; i < 3; i++) if (!this.orbitTried[i]) return this.orbitSpots[i];
-      const bad = this.planetOn.findIndex((on, i) => on && i !== 1);
-      return this.orbitSpots[this.energy < PLANET_COST && bad >= 0 ? bad : 1];
+      const next = this.orbitTried.findIndex((tried) => !tried);
+      return next < 0 ? null : this.orbitSpots[next];
     }
     if (this.lockIndex === 4) {
-      // Straight down the middle: the next cell that isn't yet a stone
-      for (const j of ANTI_ROWS) {
-        if (!this.stones.has(cellId(0, j))) {
-          const c = cellCentre(0, j);
-          return this.antiAt(0, j) >= 0 ? c.setY(0) : c;
-        }
-      }
-      return new THREE.Vector3(0, 0, ISLAND_C_NEAR - 1.5);
+      return this.stack.seated ? new THREE.Vector3(0, 0, ISLAND_C_NEAR - 1.5) : STACK_STANDS[isMyPart(0, this.team) ? 0 : 1].clone();
     }
     return RING;
   }
 
   protected hints(): string[] {
     return [
-      'Stand at the edge, face the gap and press Q: a stone appears on the gold square. Walk onto it and do it again. Out of energy? Walk to a boulder and press E.',
+      'Q sends the twin two squares west, E two squares east. A stone may not touch an anti-stone edge to edge. Start two or three squares west of the middle sending twins west; the old anti-stone in the third row blocks the middle until you are past it. Then step one square east and send them east. SPACE at a stone takes its pair back; R clears them all.',
       'Stand next to the golden egg. Hold Q or E until the needle is in the GREEN band (about half), then press SPACE.',
-      'Stand inside the dark circle and press Q eight times. Each press pulls in one more clump of gas.',
-      'West of the star are three glowing markers, one for each orbit. Stand on one and press Q. If the planet bakes or freezes, press E there to get your energy back, and try the middle orbit.',
-      'Walk along the bridge of starlight onto the first stone. Face the shimmering block ahead and press Q (flash!), then press Q again to make a stone where it was. Step onto it and do the same for the next one.',
+      'A star needs about 8 hundredths of the Sun’s mass to catch: press Q four times or more. But above one and a half Suns it burns out long before anything could live by it. Anything between will do. Then press SPACE.',
+      'Warmth is the star’s brightness divided by the distance twice over. A star 1/100 as bright is as warm as the Sun from 1/10 of the distance; one 1/9 as bright, from 1/3. Make the planet on the ring at that distance. If one bakes, go further out; if it freezes, come closer.',
+      'Stand on the left mark and press E until it says 8 directions. Then stand on the right mark and press SPACE. (Two balls of the stack fit side by side when √n / 2 equals √2: that is n = 8.)',
       'Walk into the ring of fire and hold SPACE.',
     ];
   }
 
   protected resetLockState(): void {
-    // Co-op: energy, stones, boulders and planets are shared, so R only takes you back to the start
+    // Co-op: stones and planets are shared, so R only takes you back to the start
     if (this.teamSize > 1) return;
-    if (this.lockIndex === 0) {
-      this.stones.clear();
-      this.energy = START_ENERGY;
-      this.boulders.forEach((b) => (b.gone = false));
-    } else if (this.lockIndex === 1) {
+    if (this.lockIndex === 0) this.void.pairs.clear();
+    else if (this.lockIndex === 1) {
       this.seed = 0.15;
       this.seedRun = 'idle';
-    } else if (this.lockIndex === 3) {
-      for (let i = 0; i < 3; i++) {
-        if (this.planetOn[i]) this.energy = Math.min(MAX_ENERGY, this.energy + PLANET_COST);
-        this.planetOn[i] = false;
-      }
-    } else if (this.lockIndex === 4) {
-      this.resetField();
-      this.energy = Math.max(this.energy, ANTI_TOPUP);
-    }
+    } else if (this.lockIndex === 2) this.scatter();
+    else if (this.lockIndex === 3) this.planetOn.fill(false);
   }
 
   protected stageShared(): SharedField[] {
     return [
-      // Energy is one pot for the whole team. The host keeps it: a friend's stone, boulder, planet or
-      // flash reaches the host as that thing changing, and the host counts its energy (so two
-      // players acting at the same moment never undo each other's sums).
-      { key: 'energy', kind: 'host', get: () => this.energy, set: (v) => (this.energy = Number(v)) },
-      // Every stone cell is its own field: two players building in different places never clash
-      ...STONE_CELLS.map(
-        (id): SharedField => ({
+      // Every square is its own field: two players building in different places never clash
+      ...Array.from(
+        { length: COLS * ROWS },
+        (_, id): SharedField => ({
           key: `st${id}`,
           kind: 'any',
-          get: () => this.stones.has(id),
+          get: () => this.void.pairs.get(id) ?? 0,
           set: (v) => {
-            const on = Boolean(v);
-            if (on === this.stones.has(id)) return;
-            if (on) this.stones.add(id);
-            else this.stones.delete(id);
-            // A friend made (−1) or unmade (+1) a stone. (The field's own stones are laid by the lock
-            // starting, which arrives first, so they never count.)
-            this.hostEnergy(on ? -1 : 1);
+            if (Number(v)) this.void.pairs.set(id, Number(v) as Side);
+            else this.void.pairs.delete(id);
           },
         })
       ),
-      {
-        key: 'boulders',
-        kind: 'max',
-        get: () => this.boulders.map((b) => b.gone),
-        set: (v) =>
-          (v as boolean[]).forEach((g, i) => {
-            const b = this.boulders[i];
-            if (b && g && !b.gone) {
-              b.gone = true;
-              this.hostEnergy(BOULDER_ENERGY);
-            }
-          }),
-      },
       { key: 'seed', kind: 'any', get: () => Math.round(this.seed * 200) / 200, set: (v) => (this.seed = Number(v)) },
       {
-        key: 'clumps',
-        kind: 'max',
-        get: () => this.clumps,
+        key: 'gas',
+        kind: 'any',
+        get: () => this.gas,
         set: (v) => {
-          const n = Math.min(CLUMPS_NEEDED, Number(v));
-          while (this.clumps < n) this.addClump();
+          if (this.letGo >= 0) return; // (this one is already burning)
+          if (Number(v) > this.gas) this.pullGas(Number(v));
+          else this.gas = Number(v);
+        },
+      },
+      {
+        key: 'starRuns',
+        kind: 'max',
+        get: () => this.runs,
+        set: (v) => {
+          if (Number(v) <= this.runs) return;
+          this.runs = Number(v);
+          this.letGo = 0;
+        },
+      },
+      { key: 'stackN', kind: 'any', get: () => this.stack.n, set: (v) => (this.stack.n = Number(v)) },
+      {
+        key: 'stackDrops',
+        kind: 'max',
+        get: () => this.stack.drops,
+        set: (v) => {
+          if (Number(v) <= this.stack.drops) return;
+          this.stack.drop();
+          this.stack.drops = Number(v);
         },
       },
       ...[0, 1, 2].map(
@@ -1293,63 +1062,32 @@ export class Chamber8D_Matter extends HumanStage {
             if (on === this.planetOn[i]) return;
             this.planetOn[i] = on;
             if (on) this.orbitTried[i] = true;
-            this.hostEnergy(on ? -PLANET_COST : PLANET_COST);
-          },
-        })
-      ),
-      ...this.anti.map(
-        (a): SharedField => ({
-          key: `anti${a.i}_${a.j}`,
-          kind: 'any',
-          get: () => a.on,
-          set: (v) => {
-            const on = Boolean(v);
-            if (on === a.on) return;
-            a.on = on;
-            // A friend's flash: matter made (−1), both turned to light (+2)
-            if (!on) this.hostEnergy(1);
           },
         })
       ),
     ];
   }
 
-  /** The host counts the energy of a friend's change (everyone else hears the host's total). */
-  private hostEnergy(delta: number): void {
-    if (this.team.size <= 1 || this.team.host === false) return;
-    this.energy = Math.max(0, Math.min(MAX_ENERGY, this.energy + delta));
+  teamPart(): string | null {
+    if (this.lockIndex === 0) {
+      const west = isMyPart(0, this.team), east = isMyPart(1, this.team);
+      return west ? 'You make the pairs whose twin goes WEST (Q). The crossing needs both of you.' : east ? 'You make the pairs whose twin goes EAST (E). The crossing needs both of you.' : 'Watch the side panel: say where a twin would block the way, and take back a pair with SPACE.';
+    }
+    if (this.lockIndex === 1) return this.team.rank === 0 ? 'Set the matter dial at the golden egg (Q / E), then SPACE.' : 'Watch the globe and call it: too little, too much, or just right?';
+    if (this.lockIndex === 2) return 'Pull gas together (Q), agree when there is enough, and let go (SPACE).';
+    if (this.lockIndex === 3) return `Ring ${[0, 1, 2].filter((i) => isMyPart(i, this.team)).map((i) => i + 1).join(' and ') || '·'} is yours. Work out together which ring is right.`;
+    if (this.lockIndex === 4) return isMyPart(0, this.team) ? 'You choose how many directions (left mark, Q / E).' : isMyPart(1, this.team) ? 'You let the second stack drop (right mark, SPACE).' : 'Watch the gap in the side panel, and call when it is just wide enough.';
+    return null;
   }
 
-  teamPart(): string | null {
-    if (this.lockIndex === 0) return this.team.rank === 0 ? 'Make the stones across the void (Q). The energy is shared!' : 'Unmake the boulders (E) so the team has energy for stones.';
-    if (this.lockIndex === 1) return this.team.rank === 0 ? 'Set the matter dial at the golden egg (Q / E), then SPACE.' : 'Watch the globe and call it: too little, too much, or just right?';
-    if (this.lockIndex === 2) return 'Stand in the dark circle and press Q. Everyone’s clumps count!';
-    if (this.lockIndex === 3) return this.team.rank === 0 ? 'Make planets on the orbits (Q at an orbit’s marker). The energy is shared!' : 'Unmake the planets that bake or freeze (E at their marker) so the team gets the energy back.';
-    if (this.lockIndex === 4) return this.team.rank === 0 ? 'Flash the antimatter blocks away (Q at a block). Each flash gives the team energy!' : 'Build stones over the cleared void (Q at an empty gap) so everyone can cross.';
-    return null;
+  needsView(): boolean {
+    return this.lockIndex === 0 || this.lockIndex === 3 || this.lockIndex === 4;
   }
 
   drawHigherView(c: CanvasRenderingContext2D, w: number, h: number, t: number): HigherView {
     c.font = '10px "JetBrains Mono", monospace';
-    // Energy ⇄ matter: two bars and the arrows between them
-    const bw = (w - 70) / MAX_ENERGY;
-    c.fillStyle = '#fde68a';
-    c.fillText('ENERGY', 8, 20);
-    for (let i = 0; i < MAX_ENERGY; i++) {
-      c.fillStyle = i < this.energy ? '#fbbf24' : 'rgba(255,255,255,0.08)';
-      c.fillRect(62 + i * bw, 11, bw - 3, 12);
-    }
-    const matterCount = this.stones.size + this.boulders.filter((b) => !b.gone).length;
-    c.fillStyle = '#c4b5fd';
-    c.fillText('MATTER', 8, 48);
-    for (let i = 0; i < Math.min(12, matterCount); i++) {
-      c.fillStyle = i < this.stones.size ? '#a78bfa' : '#8b8197';
-      c.fillRect(62 + i * 16, 39, 12, 12);
-    }
-    c.fillStyle = '#e2e8f0';
-    c.fillText('Q: energy → matter   E: matter → energy', 8, 70);
-
-    if (this.lockIndex === 1) {
+    if (this.lockIndex === 0) this.void.draw(c, w, h, this.pos);
+    else     if (this.lockIndex === 1) {
       // The seed dial: too little · just right · too much
       const cx = w / 2;
       const cy = 140;
@@ -1383,16 +1121,6 @@ export class Chamber8D_Matter extends HumanStage {
       const sx = 30;
       const sy = 120;
       const radii = [30, 58, 86];
-      const bandTop = 78;
-      const bandH = 84;
-      c.fillStyle = 'rgba(251,146,60,0.12)';
-      c.fillRect(sx, bandTop, radii[0] + 12, bandH);
-      c.fillStyle = 'rgba(125,211,252,0.1)';
-      c.fillRect(sx + radii[2] - 12, bandTop, w - sx - radii[2] + 4, bandH);
-      if (this.planetOn[1] && (this.planets[1]?.t ?? 0) >= 1) {
-        c.fillStyle = 'rgba(74,222,128,0.18)';
-        c.fillRect(sx + radii[1] - 12, bandTop, 24, bandH);
-      }
       c.fillStyle = '#fff3c4';
       c.shadowColor = '#fbbf24';
       c.shadowBlur = 14;
@@ -1402,7 +1130,7 @@ export class Chamber8D_Matter extends HumanStage {
       c.shadowBlur = 0;
       radii.forEach((r, i) => {
         const tried = this.orbitTried[i];
-        c.strokeStyle = !tried ? 'rgba(196,181,253,0.55)' : i === 0 ? '#f97316' : i === 1 ? '#4ade80' : '#7dd3fc';
+        c.strokeStyle = !tried ? 'rgba(196,181,253,0.55)' : PLANET_CSS[this.kindOf(i)];
         c.lineWidth = 1.5;
         c.beginPath();
         c.arc(sx, sy, r, -Math.PI / 4.6, Math.PI / 4.6);
@@ -1410,64 +1138,23 @@ export class Chamber8D_Matter extends HumanStage {
         const p = this.planets[i];
         if (p) {
           const a = Math.sin(p.angle) * 0.6;
-          c.fillStyle = i === 0 ? '#ef4444' : i === 1 ? '#3b82f6' : '#e0f2fe';
+          c.fillStyle = PLANET_CSS[this.kindOf(i)];
           c.beginPath();
           c.arc(sx + Math.cos(a) * r, sy + Math.sin(a) * r, 5 * Math.max(0.2, p.t), 0, Math.PI * 2);
           c.fill();
         }
       });
-      c.fillStyle = '#fdba74';
-      c.fillText('BOILS', sx - 4, 172);
-      c.fillStyle = '#86efac';
-      c.fillText('OCEANS?', sx + radii[1] - 22, 172);
-      c.fillStyle = '#7dd3fc';
-      c.fillText('FREEZES', sx + radii[2] - 6, 172);
+      c.fillStyle = '#e2e8f0';
+      c.fillText(`STAR: ${fraction(brightness(this.star))} OF THE SUN’S LIGHT`, 8, 16);
+      c.fillText('2 × AS FAR → ¼ AS WARM', 8, 32);
+      radii.forEach((r, i) => c.fillText(fraction(ringAt(this.star, i)), sx + r - 6, 176));
     } else if (this.lockIndex === 4) {
-      // The antimatter field from above: stones (matter), antimatter, empty void, and you
-      const cw = 30;
-      const x0 = w / 2 - (cw * ANTI_COLS.length) / 2;
-      const y0 = 88;
-      c.fillStyle = 'rgba(251,191,36,0.35)';
-      c.fillRect(w / 2 - 12, y0 - 12, 24, 10);
-      c.fillStyle = '#fde68a';
-      c.fillText('STARLIGHT BRIDGE', w / 2 + 18, y0 - 4);
-      ANTI_ROWS.forEach((j, r) => {
-        ANTI_COLS.forEach((i, col) => {
-          const x = x0 + col * cw;
-          const y = y0 + r * cw;
-          const k = this.antiAt(i, j);
-          if (k >= 0) {
-            c.fillStyle = `hsl(${((t * 40 + col * 30) % 360).toFixed(0)}, 85%, 70%)`;
-            c.fillRect(x + 3, y + 3, cw - 6, cw - 6);
-            c.fillStyle = '#0b0418';
-            c.fillRect(x + 9, y + cw / 2 - 2, cw - 18, 4);
-          } else if (this.stones.has(cellId(i, j))) {
-            c.fillStyle = '#a78bfa';
-            c.fillRect(x + 2, y + 2, cw - 4, cw - 4);
-          } else {
-            c.strokeStyle = 'rgba(255,255,255,0.12)';
-            c.strokeRect(x + 2, y + 2, cw - 4, cw - 4);
-          }
-        });
-      });
-      c.fillStyle = 'rgba(154,127,122,0.6)';
-      c.fillRect(x0, y0 + ANTI_ROWS.length * cw + 2, cw * ANTI_COLS.length, 10);
-      c.fillStyle = '#fdba74';
-      c.fillText('THE RING', w / 2 - 22, y0 + ANTI_ROWS.length * cw + 26);
-      // You
-      const pi = (this.pos.x / CELL - ANTI_COLS[0] + 0.5) * cw + x0;
-      const pj = ((this.pos.z - 1) / CELL - ANTI_ROWS[0]) * -cw + y0 + cw / 2;
-      if (pj > y0 - 20 && pj < y0 + ANTI_ROWS.length * cw + 20) {
-        c.fillStyle = '#ffffff';
-        c.beginPath();
-        c.arc(pi, pj, 4, 0, Math.PI * 2);
-        c.fill();
-      }
+      this.stack.draw(c, w, h);
     } else if (this.lockIndex >= 2) {
       // Gravity squeezing a cloud into a star
       const cx = w / 2;
       const cy = 132;
-      const k = Math.min(1, this.clumps / CLUMPS_NEEDED);
+      const k = Math.max(0, this.gas) / (MASSES.length - 1);
       for (let i = 0; i < 14; i++) {
         const a = (i / 14) * Math.PI * 2 + t * 0.6;
         const r = 50 * (1 - k) + 8;
@@ -1484,41 +1171,31 @@ export class Chamber8D_Matter extends HumanStage {
       c.fill();
       c.shadowBlur = 0;
       c.fillStyle = '#e2e8f0';
-      c.fillText(`${this.clumps} / ${CLUMPS_NEEDED} CLUMPS`, cx - 40, cy + 52);
-    } else {
-      // Lock I: the gap, and the stones made so far
-      const y = 132;
-      c.fillStyle = 'rgba(148,163,184,0.35)';
-      c.fillRect(8, y - 8, 40, 16);
-      c.fillRect(w - 48, y - 8, 40, 16);
-      const n = 6;
-      for (let j = 0; j < n; j++) {
-        const filled = this.stones.has(cellId(0, 1 - j));
-        c.fillStyle = filled ? '#a78bfa' : 'rgba(255,255,255,0.06)';
-        c.fillRect(52 + j * ((w - 104) / n), y - 7, (w - 104) / n - 3, 14);
-      }
-      c.fillStyle = '#e2e8f0';
-      c.fillText('START', 10, y + 24);
-      c.fillText('FAR SIDE', w - 56, y + 24);
+      c.fillText(this.gas < 0 ? 'NO GAS YET' : massWord(this.gas), cx - 40, cy + 52);
     }
 
     const captions = [
-      'From 9D: matter and energy are one thing in two costumes. Every stone costs energy; unmaking gives it back.',
+      'Light makes matter only in pairs, a thing and its mirror twin. Side by side they turn back into light.',
       'Every universe begins with a measure of matter. Only a narrow middle makes stars.',
       'A star is matter squeezed by its own gravity until it shines.',
-      'Too close, water boils; too far, it freezes. In between is the Goldilocks zone, where oceans can be.',
-      'Every particle has a mirror twin. Matter + antimatter = pure light: nothing is lost, it only changes costume.',
+      'Starlight spreads over a sphere, so twice as far is a quarter as warm. A dim star’s oceans must huddle close.',
+      this.stack.seated ? 'This is E8. Maryna Viazovska proved in 2016 that nothing packs better. Every ball touches 240 others.' : 'The balls stay the same size. Each new direction leaves the middle of a gap a little further from every ball around it.',
       'Making and unmaking: Śiva’s one dance. Next, the laws themselves.',
     ];
-    return { title: 'THE VIEW FROM 9D', tag: 'MATTER ⇄ ENERGY', caption: captions[Math.min(5, this.lockIndex)] };
+    return { title: 'THE VIEW FROM 9D', tag: 'LIGHT ⇄ MATTER', caption: captions[Math.min(5, this.lockIndex)] };
   }
 }
 
-function pips(n: number, max: number): string {
-  let s = '';
-  for (let i = 0; i < max; i++) s += i < n ? '●' : '○';
-  return s;
+const massWord = (k: number): string => (MASSES[k] < 0.995 ? `${MASSES[k].toFixed(2)} OF THE SUN` : `${MASSES[k].toFixed(1)} SUNS`);
+function ageWord(k: number): string {
+  const y = lifeOf(k);
+  return y > 14 ? 'LONGER THAN THE UNIVERSE IS OLD' : y >= 1 ? `${Math.round(y)} BILLION YEARS` : `${Math.round(y * 1000)} MILLION YEARS`;
 }
+/** How much light ring `i` gets, against Earth. */
+const warmWord = (k: number, i: number): string => {
+  const d = i - homeRing(k);
+  return d < 0 ? `${4 ** -d} ×` : `1/${4 ** d} OF`;
+};
 
 function seedWord(s: number): string {
   if (s < SEED_LOW) return 'TOO LITTLE?';

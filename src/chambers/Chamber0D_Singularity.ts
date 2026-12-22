@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { Bacterium1D } from '../entities/DimensionalBeings';
 import { ProjectionBeam } from '../entities/ProjectionBeam';
-import { aligned, CHIMES, swim } from '../core/Resonance';
-import { TARA_RHYTHM, playBellTap } from '../core/TaraStory';
+import { BELL_ROUNDS, HUMS } from '../core/ZeroDirections';
+import { TARA_RHYTHM } from '../core/TaraStory';
+import { SOLO, type TeamInfo } from '../core/TeamParts';
+import { DistantBell } from './spark/DistantBell';
+import { ThreeNotes } from './spark/ThreeNotes';
+import { keepsTime } from './human/Pushes';
 import {
   ChamberContext,
   ChamberController,
@@ -25,17 +29,16 @@ export class Chamber0D_Singularity implements ChamberController {
   private source = new THREE.Group();
   private worm = new Bacterium1D(0.87);
   private beam = new ProjectionBeam();
-  private sourceX = 0;
+  private team: TeamInfo = SOLO;
+  private bell = new DistantBell();
+  private notes = new ThreeNotes();
   private chime = new THREE.Group();
   private halo = new THREE.MeshBasicMaterial({ color: 0xffbf57, transparent: true, depthWrite: false });
   private beatMarks: THREE.Mesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>[] = [];
 
   private lockIndex = 0;
-  private harmonicHits = 0;
   private pulseFlash = 0;
 
-  private coldCharge = 0;
-  private warmCharge = 0;
   private ruptureProgress = 0;
   private breakoutTimer = 0;
   private hintIntensity = 0;
@@ -70,10 +73,9 @@ export class Chamber0D_Singularity implements ChamberController {
     this.ctx = ctx;
     this.root = new THREE.Group();
     this.lockIndex = 0;
-    this.sourceX = 0;
-    this.harmonicHits = 0;
-    this.coldCharge = 0;
-    this.warmCharge = 0;
+    this.bell = new DistantBell();
+    this.notes = new ThreeNotes();
+    this.root.add(this.notes.group);
     this.ruptureProgress = 0;
     this.breakoutTimer = 0;
     this.pulseFlash = 0;
@@ -157,14 +159,13 @@ export class Chamber0D_Singularity implements ChamberController {
     this.ghostAxisGroup.add(axisLine);
     this.root.add(this.ghostAxisGroup);
 
-    // See both ends of the projection for the first experiment. Above, a
-    // worm can swim the length of a thread. Below, every x lands at Bindu.
+    // Above, a worm rides the swing of a bell you cannot see, along the length of a thread.
+    // Below, wherever it is, its shadow lands on the same point: you.
     const thread = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-2.8, 2.36, 0), new THREE.Vector3(2.8, 2.36, 0)]),
       new THREE.LineBasicMaterial({ color: 0x42bfb7 })
     );
-    // The brass gate hangs across the moving creature's path. The inner
-    // diamond spins out of plane so alignment is visible without colour.
+    // A second bell, with another rhythm, swings past as a brass diamond.
     const outer = new THREE.Mesh(new THREE.RingGeometry(0.405, 0.425, 64), this.halo);
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), this.halo);
     gem.scale.y = 1.55;
@@ -183,14 +184,8 @@ export class Chamber0D_Singularity implements ChamberController {
   }
 
   resetCurrentLock(): void {
-    if (this.lockIndex === 0) {
-      this.harmonicHits = 0;
-      this.sourceX = 0;
-    }
-    if (this.lockIndex === 1) {
-      this.coldCharge = 0;
-      this.warmCharge = 0;
-    }
+    if (this.lockIndex === 0 && keepsTime(this.team)) this.bell.goTo(this.bell.round);
+    if (this.lockIndex === 1 && this.team.size <= 1) this.notes.goTo(this.notes.round);
     if (this.lockIndex === 2) {
       this.rhythmPhase = 'listen';
       this.rhythmStart = -1;
@@ -214,10 +209,10 @@ export class Chamber0D_Singularity implements ChamberController {
   triggerGhostHint(): string {
     this.hintIntensity = 1.0;
     if (this.lockIndex === 0) {
-      return 'Swim along the thread with A or D. Stop inside the gold diamond and tap SPACE. Watch where each note lands.';
+      return 'HINT: Watch the worm, or listen for the soft note each time it turns. Tap A just as it passes the middle going left, D just as it passes going right. One tap each way, no more. If the wrong bell is growing, SPACE hushes them both and you start again gently.';
     }
     if (this.lockIndex === 1) {
-      return 'INTUITION: Hold A during Cold Cyan troughs (−X) and D during Warm Gold crests (+X).';
+      return 'HINT: Slide slowly from the low end to the high end. When you pass a hidden note yours swells and drags. Stop there and press SPACE. In the last hum two notes sit close together, and one of them is quiet.';
     }
     if (this.lockIndex === 4) {
       return 'HINT: Watch how hard the ring shakes. Hold A or D to slide your wave. If the shaking gets bigger, go the other way. When the ring is almost still, let go and wait.';
@@ -260,94 +255,55 @@ export class Chamber0D_Singularity implements ChamberController {
     let warp = 0;
 
     this.source.visible = this.lockIndex === 0;
+    this.notes.group.visible = this.lockIndex === 1;
     if (this.lockIndex === 0) {
-      const left = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
-      const right = input.keys.has('KeyD') || input.keys.has('ArrowRight');
-      const previous = this.sourceX;
-      const tap = Number(input.justPressed.has('KeyD') || input.justPressed.has('ArrowRight')) -
-        Number(input.justPressed.has('KeyA') || input.justPressed.has('ArrowLeft'));
-      const limit = Math.min(2.58, this.ctx.camera.aspect * 3.05);
-      const note = Math.min(CHIMES.length - 1, this.harmonicHits);
-      this.sourceX = swim(previous, Number(right) - Number(left), tap, note, dt);
-      const hit = aligned(this.sourceX, note);
-      const target = CHIMES[note];
-      this.worm.group.position.set(this.sourceX * limit, 2.36, 0);
-      this.worm.update(dt, elapsed, THREE.MathUtils.clamp((this.sourceX - previous) * limit / dt, -3, 3), this.pulseFlash);
-      this.chime.position.set(target * limit, 2.36, 0.06);
-      this.chime.children[1].visible = !hit;
-      this.chime.children[1].rotation.y = elapsed * 2;
-      this.chime.scale.setScalar(hit ? 1.16 : 1 + Math.sin(elapsed * 3.5) * 0.065);
-      this.halo.color.setHex(hit ? 0x9dffe6 : 0xffcf68);
-      this.halo.opacity = hit ? 1 : 0.84;
-      this.beam.update(this.worm.group.position, this.ringMesh.position, elapsed, 0.38, 0, hit || this.pulseFlash > 0.2);
-      const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
-      this.ringMesh.scale.setScalar(0.73 + note * 0.09 + this.pulseFlash * 0.6);
-      ringMat.color.setHex(hit ? 0xffdb90 : 0x59b9c5);
-      ringMat.opacity = hit ? 0.85 : 0.42;
-      if (input.justPressed.has('Space')) {
-        if (hit) {
-          this.pulseFlash = 1;
-          this.harmonicHits++;
-          playBellTap(this.ctx.audio, [392, 494, 587][note]);
-          if (this.harmonicHits >= CHIMES.length) {
-            this.lockIndex = 1;
-            this.ctx.audio.playLockChime(1);
-            this.ctx.notifyLockSolved(0);
-            this.ctx.notifyCenterToast('THREE NOTES  ·  ONE SHADOW', 1.6);
-          }
-        } else {
-          this.pulseFlash = 0.16;
-          this.ctx.audio.playPulse(118, 0.08);
-          this.ctx.notifyCenterToast(target < this.sourceX ? 'SWIM LEFT TO THE DIAMOND' : 'SWIM RIGHT TO THE DIAMOND', 0.65);
+      const b = this.bell, limit = Math.min(2.58, this.ctx.camera.aspect * 3.05), rang = b.update(dt, input, this.ctx.audio, keepsTime(this.team));
+      if (rang >= 0) {
+        this.pulseFlash = 1;
+        if (rang === b.want) this.nextBell(b.round + 1);
+        else {
+          b.goTo(b.round);
+          this.ctx.audio.playErrorThud();
+          this.ctx.notifyCenterToast('THE WRONG BELL RANG · FEEL FOR THE OTHER ONE’S RHYTHM', 1.8);
         }
       }
-      metricText = `BELL NOTES   ${this.harmonicHits} / 3`;
-      centerPrompt = hit ? '[SPACE]  RING THE BELL' : target < this.sourceX ? '←  [A]  SWIM LEFT' : 'SWIM RIGHT  [D]  →';
-      strain = 0.03 + note * 0.03;
+      if (b.round < BELL_ROUNDS.length) {
+        // The bell you want is the one the worm rides; the other passes as the diamond
+        const mine = b.bells[b.want], other = b.bells[1 - b.want], swing = Math.min(1, Math.hypot(mine.x, (mine.v * mine.period) / 6.283));
+        this.pulseFlash = Math.max(this.pulseFlash, b.flash * 0.4);
+        this.worm.group.position.set(mine.x * limit, 2.36, 0);
+        this.worm.update(dt, elapsed, THREE.MathUtils.clamp(mine.v * limit, -3, 3), this.pulseFlash);
+        this.chime.visible = !!other;
+        if (other) {
+          this.chime.position.set(other.x * limit, 2.36, 0.06);
+          this.chime.children[1].rotation.y = elapsed * 2;
+        }
+        this.halo.color.setHex(0xffcf68);
+        this.halo.opacity = 0.8;
+        this.beam.update(this.worm.group.position, this.ringMesh.position, elapsed, 0.38, 0, swing > 0.6);
+        const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
+        this.ringMesh.scale.setScalar(0.5 + swing * 0.8 + this.pulseFlash * 0.2);
+        ringMat.color.setHex(mine.x < 0 ? 0x59d5ff : 0xffdb90);
+        ringMat.opacity = 0.35 + swing * 0.5;
+        this.backdropMat.uniforms.uWaveSignal.value = mine.x;
+        const bar = (x: number) => '▮'.repeat(Math.round(x * 10)) + '▯'.repeat(10 - Math.round(x * 10));
+        metricText = `BELL ${b.round + 1} / ${BELL_ROUNDS.length}\nTHE WORM’S BELL ${bar(swing)}${other ? `\nTHE OTHER BELL ${bar(Math.min(1, Math.hypot(other.x, (other.v * other.period) / 6.283)))} (must not ring)` : ''}`;
+        centerPrompt = mine.v < 0 ? '←  [A]  PUSH WITH IT' : 'PUSH WITH IT  [D]  →';
+        strain = 0.03 + swing * 0.15;
+      }
     } else if (this.lockIndex === 1) {
-      // Lock 2: Trap Cold (-X, A) during negative phase & Warm (+X, D) during positive phase
-      const phase = Math.sin(elapsed * 1.45);
-      const isColdPhase = phase < -0.12;
-      const isWarmPhase = phase > 0.12;
-
-      const holdingA = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
-      const holdingD = input.keys.has('KeyD') || input.keys.has('ArrowRight');
-
-      if (holdingA && isColdPhase) {
-        this.coldCharge = Math.min(1, this.coldCharge + dt * 0.58);
-        this.pulseFlash = Math.max(this.pulseFlash, 0.35);
-      }
-      if (holdingD && isWarmPhase) {
-        this.warmCharge = Math.min(1, this.warmCharge + dt * 0.58);
-        this.pulseFlash = Math.max(this.pulseFlash, 0.35);
-      }
-
-      const ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
-      ringMat.color.setHex(isColdPhase ? 0x00f0ff : isWarmPhase ? 0xffc857 : 0xffffff);
-      ringMat.opacity = 0.72;
-      this.ringMesh.scale.setScalar(1.0 + Math.abs(phase) * 0.35);
-
-      this.backdropMat.uniforms.uWaveSignal.value = phase;
-      this.backdropMat.uniforms.uColdCharge.value = this.coldCharge;
-      this.backdropMat.uniforms.uWarmCharge.value = this.warmCharge;
-
-      metricText = `COLD POLE [A]: ${Math.round(this.coldCharge * 100)}%   |   WARM POLE [D]: ${Math.round(this.warmCharge * 100)}%\nACTIVE TIDE: ${isColdPhase ? 'COLD CYAN (−X)' : isWarmPhase ? 'WARM GOLD (+X)' : 'NEUTRAL NODE'}`;
-      centerPrompt =
-        isColdPhase && this.coldCharge < 1
-          ? 'COLD TIDE · HOLD [A]'
-          : isWarmPhase && this.warmCharge < 1
-            ? 'WARM TIDE · HOLD [D]'
-            : '';
-
-      strain = 0.2 + (this.coldCharge + this.warmCharge) * 0.22;
-      this.ctx.audio.setTensionModulation(strain);
-
-      if (this.coldCharge >= 1 && this.warmCharge >= 1) {
-        this.lockIndex = 2;
-        this.rhythmStart = -1;
-        this.ctx.audio.playLockChime(2);
-        this.ctx.notifyLockSolved(1);
-        this.ctx.notifyCenterToast('BOTH TIDES FELT · NOW LISTEN TO NĀRADA’S RHYTHM', 2.4);
+      const n = this.notes;
+      if (n.round < HUMS.length) {
+        const all = n.update(dt, elapsed, input, this.ctx.audio), a = n.answer, ringMat = this.ringMesh.material as THREE.MeshBasicMaterial;
+        this.pulseFlash = Math.max(this.pulseFlash, n.flash);
+        ringMat.color.setHex(a > 0.5 ? 0x9dffe6 : 0xffd27a);
+        ringMat.opacity = 0.35 + 0.6 * a;
+        this.ringMesh.scale.setScalar(0.85 + a * 0.4 + Math.sin(elapsed * 14) * 0.05 * a);
+        this.backdropMat.uniforms.uWaveSignal.value = Math.sin(elapsed * 3) * (0.2 + a * 0.6);
+        metricText = `HUM ${n.round + 1} / ${HUMS.length} · NOTES FOUND ${n.caught.filter(Boolean).length} / ${n.caught.length}\ngold: what is left of the hum · blue: your note`;
+        centerPrompt = a > 0.5 ? '[SPACE]  THIS NOTE IS IN IT · TAKE IT OUT' : '[A] LOWER · [D] HIGHER · LISTEN FOR AN ANSWER';
+        strain = 0.1 + a * 0.2;
+        if (all && keepsTime(this.team)) this.nextHum(n.round + 1);
       }
     } else if (this.lockIndex === 2) {
       // Lock III: listen to a rhythm, then answer it (a point has no size, but it has "before" and "after")
@@ -560,9 +516,9 @@ export class Chamber0D_Singularity implements ChamberController {
     for (let i = 0; i < this.beatMarks.length; i++) {
       const mark = this.beatMarks[i];
       const echo = this.lockIndex === 2;
-      mark.visible = echo ? i < score.length : this.lockIndex === 0 && i < CHIMES.length;
+      mark.visible = echo ? i < score.length : this.lockIndex === 0 && i < BELL_ROUNDS.length;
       if (!mark.visible) continue;
-      const lit = echo ? i < (this.rhythmPhase === 'listen' ? this.rhythmPlayed : this.rhythmTaps.length) : i < this.harmonicHits;
+      const lit = echo ? i < (this.rhythmPhase === 'listen' ? this.rhythmPlayed : this.rhythmTaps.length) : i < this.bell.round;
       const x = echo ? (score[i] - score[score.length - 1] / 2) * 2.6 : (i - 1) * 0.34;
       mark.position.set(x, echo ? 2.05 : -1.32, 0);
       mark.material.color.setHex(lit ? (echo && this.rhythmPhase === 'answer' ? 0x48efaf : 0xffc558) : 0x889fae);
@@ -576,8 +532,8 @@ export class Chamber0D_Singularity implements ChamberController {
       metricText,
       centerPrompt,
       controlsOverride: this.lockIndex === 0
-        ? '<strong>A / D</strong> Swim left / right · <strong>SPACE</strong> Ring bell'
-        : this.lockIndex === 1 ? '<strong>A</strong> Cold · <strong>D</strong> Warm'
+        ? '<strong>A / D</strong> Push one way / the other · <strong>SPACE</strong> Hush the bells'
+        : this.lockIndex === 1 ? '<strong>A</strong> Lower · <strong>D</strong> Higher · <strong>SPACE</strong> Take the note'
         : this.lockIndex === 2 ? '<strong>SPACE</strong> Answer the rhythm'
         : this.lockIndex === 3 ? '<strong>A</strong> Lower · <strong>D</strong> Higher'
         : this.lockIndex === 4 ? '<strong>A</strong> Earlier · <strong>D</strong> Later'
@@ -585,6 +541,38 @@ export class Chamber0D_Singularity implements ChamberController {
       strainLevel: strain,
       warpPulse: warp,
     };
+  }
+
+  private nextBell(round: number): void {
+    if (round <= this.bell.round) return;
+    this.bell.goTo(round);
+    if (this.lockIndex !== 0) return;
+    this.ctx.audio.playLockChime(1);
+    if (round < BELL_ROUNDS.length) {
+      this.ctx.notifyCenterToast(round === 1 ? 'IT RANG! NOW TWO BELLS HANG THERE · RING ONLY THE WORM’S' : 'AND NOW THE QUICK ONE', 2.2);
+      return;
+    }
+    this.lockIndex = 1;
+    this.ctx.notifyLockSolved(0);
+    this.ctx.notifyCenterToast('SMALL PUSHES  ·  A GREAT BELL', 1.6);
+  }
+  private nextHum(round: number): void {
+    if (round <= this.notes.round) return;
+    this.notes.goTo(round);
+    if (this.lockIndex !== 1) return;
+    this.ctx.audio.playLockChime(2);
+    if (round < HUMS.length) {
+      this.ctx.notifyCenterToast(round === 1 ? 'SILENCE. THAT HUM WAS ONE NOTE · THIS ONE IS TWO' : 'THREE NOTES THIS TIME', 2.2);
+      return;
+    }
+    this.lockIndex = 2;
+    this.rhythmStart = -1;
+    this.ctx.notifyLockSolved(1);
+    this.ctx.notifyCenterToast('ONE SOUND, TAKEN APART · NOW LISTEN TO NĀRADA’S RHYTHM', 2.4);
+  }
+
+  setTeam(team: TeamInfo): void {
+    this.team = team;
   }
 
   /** Co-op: a teammate solved a lock: catch up through each lock transition in order. */
@@ -603,12 +591,9 @@ export class Chamber0D_Singularity implements ChamberController {
   sharedFields(): SharedField[] {
     return [
       { key: 'lockIndex', kind: 'lock', get: () => this.lockIndex, set: (v) => this.applyTeamLock(v as number) },
-      { key: 'harmonicHits', kind: 'max', get: () => this.harmonicHits, set: (v) => (this.harmonicHits = v as number) },
-      { key: 'threadPosition', kind: 'any', get: () => this.sourceX, set: (v) => {
-        if (typeof v === 'number' && Number.isFinite(v)) this.sourceX = THREE.MathUtils.clamp(v, -1, 1);
-      } },
-      { key: 'coldCharge', kind: 'max', get: () => this.coldCharge, set: (v) => (this.coldCharge = v as number) },
-      { key: 'warmCharge', kind: 'max', get: () => this.warmCharge, set: (v) => (this.warmCharge = v as number) },
+      { key: 'bellRound', kind: 'max', get: () => this.bell.round, set: (v) => this.nextBell(Number(v)) },
+      ...this.bell.fields(),
+      ...this.notes.fields((round) => this.nextHum(round)),
       { key: 'cancelRound', kind: 'max', get: () => this.cancelRound, set: (v) => (this.cancelRound = Math.max(this.cancelRound, v as number)) },
       { key: 'myPhase', kind: 'any', get: () => Math.round(this.myPhase * 1000) / 1000, set: (v) => (this.myPhase = v as number) },
       { key: 'tuneRound', kind: 'max', get: () => this.tuneRound, set: (v) => (this.tuneRound = Math.max(this.tuneRound, v as number)) },

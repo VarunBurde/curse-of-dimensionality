@@ -2,20 +2,20 @@ import * as THREE from 'three';
 import { turn5, type Dir5, type Edge } from '../../../core/FiveDirections';
 import { glowMat } from '../WorldKit';
 
-const lit = new THREE.Color(), at = new THREE.Matrix4(), scratch: Dir5 = [0, 0, 0, 0, 0];
+const lit = new THREE.Color(), at = new THREE.Matrix4(), scratch: number[] = [];
 
-/** The turning shadow of a five-dimensional shape: its corners and edges, squashed straight down onto our three. */
+/** The turning shadow of a shape in five directions or more: its corners and edges, squashed straight down onto our three. */
 export class Polytope {
   readonly group = new THREE.Group();
   /** Where each corner's shadow is now. */
   readonly spots: THREE.Vector3[];
-  /** 0 to 1: every corner parts into two along a sixth direction. */
+  /** 0 to 1: every corner parts into two along one direction more. */
   split = 0;
   private dots: THREE.InstancedMesh;
   private lines: THREE.LineSegments;
   private n: number;
 
-  constructor(private corners: Dir5[], private edges: Edge[], private size: number, color: number, dot = 0.07) {
+  constructor(private corners: number[][], private edges: Edge[], private size: number, color: number, dot = 0.07) {
     this.n = corners.length;
     this.spots = corners.map(() => new THREE.Vector3());
     this.dots = new THREE.InstancedMesh(new THREE.SphereGeometry(dot, 10, 8), glowMat(0xffffff), this.n * 2);
@@ -51,7 +51,10 @@ export class Polytope {
   /** `angle` turns it through the hidden directions as well as ours. */
   update(angle: number): void {
     for (let i = 0; i < this.n; i++) {
-      for (let k = 0; k < 5; k++) scratch[k] = this.corners[i][k];
+      const D = this.corners[i].length;
+      for (let k = 0; k < D; k++) scratch[k] = this.corners[i][k];
+      // (each direction past the fifth is turned into one of ours, at its own pace)
+      for (let k = 5; k < D; k++) turn5(scratch, k % 3, k, 0.45 + k * 0.17 + angle * (0.1 + 0.037 * k));
       turn5(scratch, 0, 3, 0.6 + angle * 0.31);
       turn5(scratch, 1, 4, 0.5 + angle * 0.23);
       turn5(scratch, 2, 3, 0.4);
@@ -78,9 +81,9 @@ export class Polytope {
   }
 }
 
-/** Corners of the 5-cube (as bit masks), the simplex and the cross-polytope, all at distance 1 from the middle. */
-export const cubeCorners = (): Dir5[] =>
-  Array.from({ length: 32 }, (_, c) => [0, 1, 2, 3, 4].map((b) => ((c >> b) & 1 ? 1 : -1) / Math.sqrt(5)) as Dir5);
+/** Corners of the n-cube (as bit masks), the 5-simplex and the 5-cross, all at distance 1 from the middle. */
+export const cubeCorners = (n = 5): number[][] =>
+  Array.from({ length: 1 << n }, (_, c) => Array.from({ length: n }, (_, b) => ((c >> b) & 1 ? 1 : -1) / Math.sqrt(n)));
 export const crossCorners = (): Dir5[] =>
   Array.from({ length: 10 }, (_, c) => [0, 1, 2, 3, 4].map((b) => (c >> 1 === b ? (c & 1 ? -1 : 1) : 0)) as Dir5);
 /** Six points, every two the same distance apart: five axis tips and the one point as far from each. */

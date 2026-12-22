@@ -1,40 +1,33 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, InputState, PowerId, SharedField } from '../../core/types';
+import { FANO, LINES, SKIES, SKY_ROUNDS, lineOf, reply, sides, skyAt } from '../../core/SevenDirections';
+import { isMyPart, partColourHex, partOwner } from '../../core/TeamParts';
+import { keepsTime } from '../human/Pushes';
 import { BeingStage } from './BeingStage';
-import { glowMat, smooth, textSprite } from '../human/WorldKit';
+import { glowMat, glyph, smooth, textSprite } from '../human/WorldKit';
 
 /**
- * 7D as a BEING · THE FOLDED PLANE. Every world that could have grown from our one beginning lies
- * on one silver sheet, and you glide above it (WASD). Going world by world is slow: a 7D being
- * simply folds the sheet so two far-apart worlds touch.
+ * 7D as a BEING · SEVEN POINTS. The seven directions and their seven lines are one figure, and you live in it.
  *
- *  I    Origin touches infinity (the old law-fold crease): the shrine sits at the far edge,
- *       endlessly far by walking. Stand in the glowing ring and hold SPACE: the far half of the
- *       plane folds over the hinge until the shrine lands right beside you.
- *  II   Three seeds, three worlds: the plane is a map of worlds (rain × cold). Move the white
- *       frame (Q / E drier / wetter, Z / C warmer / colder), press SPACE: that world folds onto
- *       yours (the disc in the middle). The seed that grows there appears on your disc.
- *  III  Fold in half, then half again: hold Z (right half onto left), then C (front half onto
- *       back). The four corner lamps meet and light up.
+ *  I    Seven points, no draw: take points in turn with Saṃśaya; three on a line win. It can never be drawn, and
+ *       whoever starts can always win. You start.
+ *  II   Three seeds, three worlds: the plane is a map of worlds (rain × cold). Move the white frame (Q / E drier /
+ *       wetter, Z / C warmer / colder), press SPACE: that world folds onto yours (a gift of the story).
+ *  III  Twenty-eight skies: the ways to be a smooth seven-dimensional sphere add up like hours on a clock of 28
+ *       (Kervaire and Milnor, 1963). Glue in the right twists and come back to the ordinary one.
  *  BREAKOUT  Past the plane's far edge glows a star from a different beginning: hold SPACE there.
  */
 
 const HX = 7; // the plane: x from −HX to +HX
 const HZ = 4.5; // z from −HZ (far) to +HZ (near)
-const Y_LR = 0.02; // tiny lifts so folded layers never flicker on top of each other
-const Y_TB = 0.08;
 const SPEED = 4.4;
 const BOB = 0.85;
 const TEX_PX = 80; // texture pixels per plane unit
 
-// Lock I · the crease
-const RING_AT = new THREE.Vector3(-5.8, 0, 0.4);
-const RING_R = 0.95;
-const SHRINE_AT = new THREE.Vector3(5.8, 0, -1.4); // on the far half; it lands at (−5.8, −1.4)
-const FOLD_RATE = 1.35;
-const UNFOLD_RATE = 0.45;
-const ENDLESS_FROM = -2.6;
-const ENDLESS_WALL = -0.9;
+// Lock I · the seven points, laid flat under you
+const BOARD = 4.3;
+const pointAt = (p: number): [number, number] => [FANO[p][0] * BOARD, 0.5 - FANO[p][1] * BOARD];
+const REACH = 1.15;
 
 // Lock II · the map of worlds
 const STEPS = 4;
@@ -65,9 +58,12 @@ const SEEDS: Seed[] = [
 ];
 const FLIP_TIME = 0.9;
 
-// Lock III · four corner lamps
-const LAMP_INSET = 0.55;
-const QFOLD_RATE = 0.62;
+// Lock III · the ring of skies, and the twists inside it
+const RING = 4.1;
+const skyPos = (k: number): [number, number] => [Math.sin((k / SKIES) * Math.PI * 2) * RING, 0.2 - Math.cos((k / SKIES) * Math.PI * 2) * RING];
+const twistPos = (i: number, n: number): [number, number] => [(i - (n - 1) / 2) * 1.05, 0.2 + (i % 2 ? 0.75 : -0.55)];
+const GREEN = 0x7cf5c8, GOLD = 0xf5c451, DOUBT = 0xa855f7, GREY = 0x64748b;
+const matrix = new THREE.Matrix4();
 // Breakout
 const BEYOND = new THREE.Vector3(0.8, 1.1, -HZ - 1.25);
 
@@ -172,13 +168,20 @@ function border(c: CanvasRenderingContext2D, w: number, h: number): void {
 }
 
 export class Being7D_Plane extends BeingStage {
-  private px = RING_AT.x;
-  private pz = RING_AT.z;
+  private px = 0;
+  private pz = 4.6;
   private here = new THREE.Vector3();
 
   // Lock I
-  private foldA = 0;
-  private myFold = false;
+  private game = 0;
+  /** The points taken, in order: yours are the 1st, 3rd, 5th… */
+  private moves: number[] = [];
+  private waitT = 0;
+  private boardGroup = new THREE.Group();
+  private orbs: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
+  private mine: THREE.BufferGeometry[] = [];
+  private lineMats: THREE.MeshBasicMaterial[] = [];
+  private doubt!: THREE.Mesh;
   // Lock II
   private rain = START_WORLD[0];
   private cold = START_WORLD[1];
@@ -188,30 +191,21 @@ export class Being7D_Plane extends BeingStage {
   private flipT = -1;
   private flipFrom: [number, number] = [0, 0];
   // Lock III
-  private q1 = 0;
-  private q2 = 0;
-  private litT = -1;
-  // What the sheet shows right now (eases toward the puzzle's folds)
-  private visLR = 0;
-  private visTB = 0;
+  private skyRound = 0;
+  private glued: boolean[] = [];
+  /** Where the marker is on its way round, in skies (it walks bead by bead, never jumps). */
+  private marker = SKY_ROUNDS[0].from;
+  private wonT = 0;
+  private skyGroup = new THREE.Group();
+  private beads!: THREE.InstancedMesh;
+  private hand!: THREE.Mesh;
+  private twistOrbs: { g: THREE.Group; name: THREE.Sprite; ring: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial> }[] = [];
+  private digits: THREE.Texture[] = [];
   private powerFlash = 0;
 
-  private sheetMat!: THREE.MeshBasicMaterial;
-  private backMat!: THREE.MeshBasicMaterial;
+  private sheet!: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private silverTex!: THREE.CanvasTexture;
-  private endlessTex!: THREE.CanvasTexture;
   private worldTex!: THREE.CanvasTexture;
-  private lrFar = new THREE.Group();
-  private lrNear = new THREE.Group();
-  private tbPivot = new THREE.Group();
-  private hingeLR!: THREE.Mesh;
-  private hingeTB!: THREE.Mesh;
-
-  private lock1Group = new THREE.Group();
-  private ring!: THREE.Mesh;
-  private shrine!: THREE.Group;
-  private shrineLabel!: THREE.Sprite;
-  private farLabel!: THREE.Sprite;
 
   private lock2Group = new THREE.Group();
   private disc!: THREE.Mesh;
@@ -225,10 +219,6 @@ export class Being7D_Plane extends BeingStage {
   private seedDiscLabels: THREE.Sprite[] = [];
   private seedOrbit: THREE.Mesh[] = [];
   private axisLabels: THREE.Sprite[] = [];
-
-  private lock3Group = new THREE.Group();
-  private lamps: { g: THREE.Group; flame: THREE.Mesh; halo: THREE.Mesh; corner: THREE.Vector3; spread: THREE.Vector3 }[] = [];
-  private burst!: THREE.Mesh;
 
   private endGroup = new THREE.Group();
   private beyondStar!: THREE.Mesh;
@@ -244,9 +234,9 @@ export class Being7D_Plane extends BeingStage {
     this.camPos.set(-3.1, 12.4, 10.6);
     this.camLook.set(-3.1, 0, 0.3);
     this.buildSheet();
-    this.buildLock1();
+    this.buildBoard();
     this.buildLock2();
-    this.buildLock3();
+    this.buildSkies();
     this.buildEnd();
   }
 
@@ -256,67 +246,10 @@ export class Being7D_Plane extends BeingStage {
       gridLines(c, 0, cw, ch);
       border(c, cw, ch);
     });
-    // Lock I: the far half gets endlessly far (its lines bunch up toward an edge you never reach)
-    this.endlessTex = canvasTex((c, cw, ch) => {
-      silverBase(c, cw, ch);
-      const half = cw / 2;
-      const haze = c.createLinearGradient(half, 0, cw, 0);
-      haze.addColorStop(0, 'rgba(255,255,255,0)');
-      haze.addColorStop(1, 'rgba(200,215,255,0.25)');
-      c.fillStyle = haze;
-      c.fillRect(half, 0, half, ch);
-      gridLines(c, 0, half, ch);
-      c.strokeStyle = 'rgba(220,232,255,0.85)';
-      c.lineWidth = 3;
-      for (let k = 1; k <= 9; k++) {
-        const x = half + half * (1 - Math.pow(0.5, k));
-        c.beginPath();
-        c.moveTo(x, 0);
-        c.lineTo(x, ch);
-        c.stroke();
-      }
-      for (let y = 0; y <= ch + 0.5; y += TEX_PX) {
-        c.beginPath();
-        c.moveTo(half, y);
-        c.lineTo(cw, y);
-        c.stroke();
-      }
-      border(c, cw, ch);
-    });
     this.worldTex = canvasTex((c, cw, ch) => this.drawWorldMap(c, cw, ch));
 
-    this.sheetMat = new THREE.MeshBasicMaterial({ map: this.endlessTex, side: THREE.FrontSide });
-    this.backMat = new THREE.MeshBasicMaterial({ map: this.silverTex, color: 0xc7b8ff, side: THREE.BackSide });
-    const quad = (x0: number, x1: number, z0: number, z1: number) => {
-      const g = new THREE.Group();
-      const geo = quadGeo(x0, x1, z0, z1);
-      g.add(new THREE.Mesh(geo, this.sheetMat), new THREE.Mesh(geo, this.backMat));
-      return g;
-    };
-    // TL stays put; the right half (TR, BR) folds over x = 0; the near half (BL, BR) over z = 0
-    const r = this.root;
-    r.add(quad(-HX, 0, -HZ, 0));
-    this.lrFar.position.set(0, Y_LR, 0);
-    const tr = quad(0, HX, -HZ, 0);
-    tr.position.y = -Y_LR;
-    this.lrFar.add(tr);
-    r.add(this.lrFar);
-    this.tbPivot.position.set(0, Y_TB, 0);
-    const bl = quad(-HX, 0, 0, HZ);
-    bl.position.y = -Y_TB;
-    this.tbPivot.add(bl);
-    this.lrNear.position.set(0, Y_LR - Y_TB, 0);
-    const br = quad(0, HX, 0, HZ);
-    br.position.y = -Y_LR;
-    this.lrNear.add(br);
-    this.tbPivot.add(this.lrNear);
-    r.add(this.tbPivot);
-
-    this.hingeLR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 2 * HZ + 0.2), glowMat(0x7df9ff));
-    this.hingeLR.position.set(0, 0.06, 0);
-    this.hingeTB = new THREE.Mesh(new THREE.BoxGeometry(HX + 0.1, 0.1, 0.14), glowMat(0x7df9ff));
-    this.hingeTB.position.set(-HX / 2, 0.1, 0);
-    r.add(this.hingeLR, this.hingeTB);
+    this.sheet = new THREE.Mesh(quadGeo(-HX, HX, -HZ, HZ), new THREE.MeshBasicMaterial({ map: this.silverTex }));
+    this.root.add(this.sheet);
   }
 
   private drawWorldMap(c: CanvasRenderingContext2D, cw: number, ch: number): void {
@@ -413,24 +346,61 @@ export class Being7D_Plane extends BeingStage {
     c.stroke();
   }
 
-  private buildLock1(): void {
-    const g = this.lock1Group;
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(RING_R - 0.16, RING_R, 44).rotateX(-Math.PI / 2), glowMat(0xffd166));
-    this.ring.position.set(RING_AT.x, 0.07, RING_AT.z);
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(RING_R - 0.16, 44).rotateX(-Math.PI / 2), glowMat(0xffd166, 0.22));
-    glow.position.set(RING_AT.x, 0.065, RING_AT.z);
-    this.shrine = new THREE.Group();
-    const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.42, 0.12, 64, 10), new THREE.MeshBasicMaterial({ color: 0xff7af5, wireframe: true }));
-    knot.position.y = 0.25;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.22, 20), glowMat(0xf5c451));
-    base.position.y = -0.55;
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), glowMat(0xffc8f5));
-    core.position.y = 0.25;
-    this.shrine.add(knot, base, core);
-    this.shrineLabel = textSprite('THE SHRINE', '#f9a8d4', 2.6, 'at the far edge');
-    this.farLabel = textSprite('ENDLESSLY FAR →', '#e0e7ff', 3.0, 'you could walk forever and never get there');
-    this.farLabel.position.set(3.4, 0.45, 2.7);
-    g.add(this.ring, glow, this.shrine, this.shrineLabel, this.farLabel);
+  private buildBoard(): void {
+    const g = this.boardGroup, [cx, cz] = pointAt(7), round = Math.hypot(pointAt(4)[0] - cx, pointAt(4)[1] - cz);
+    for (const line of LINES) {
+      const m = glowMat(GREY, 0.7);
+      this.lineMats.push(m);
+      if (line.every((p) => p === 3 || p === 4 || p === 6)) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(round, 0.045, 8, 80).rotateX(Math.PI / 2), m);
+        ring.position.set(cx, 0, cz);
+        g.add(ring);
+        continue;
+      }
+      // (the two points of the line that lie furthest apart are its ends)
+      const at = line.map(pointAt), [a, b] = [[0, 1], [0, 2], [1, 2]].map(([i, j]) => [at[i], at[j]]).sort((p, q) => Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) - Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]))[0];
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, Math.hypot(a[0] - b[0], a[1] - b[1])), m);
+      bar.position.set((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2);
+      bar.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      g.add(bar);
+    }
+    this.mine = [new THREE.SphereGeometry(0.46, 22, 16), new THREE.OctahedronGeometry(0.56), new THREE.TorusGeometry(0.4, 0.07, 10, 32).rotateX(Math.PI / 2)];
+    for (let p = 1; p <= 7; p++) {
+      const o = new THREE.Mesh(this.mine[2], glowMat(0xe2e8f0)), [x, z] = pointAt(p);
+      o.position.set(x, 0.1, z);
+      this.orbs.push(o);
+      g.add(o);
+    }
+    this.doubt = new THREE.Mesh(new THREE.OctahedronGeometry(0.42), new THREE.MeshBasicMaterial({ color: DOUBT, wireframe: true }));
+    this.doubt.position.set(5.4, 1.4, -2.6);
+    const name = textSprite('SAṂŚAYA', '#d8b4fe', 2.2, 'the doubt');
+    name.position.set(5.4, 0.2, -1.5);
+    g.add(this.doubt, name);
+    this.root.add(g);
+  }
+
+  private buildSkies(): void {
+    const g = this.skyGroup;
+    this.beads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 14, 10), glowMat(0xffffff), SKIES);
+    for (let k = 0; k < SKIES; k++) {
+      const [x, z] = skyPos(k);
+      this.beads.setMatrixAt(k, matrix.makeTranslation(x, 0, z));
+      this.beads.setColorAt(k, tmpC.setHex(GREY));
+    }
+    this.beads.frustumCulled = false;
+    const [hx, hz] = skyPos(0), home = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.06, 8, 30).rotateX(Math.PI / 2), glowMat(GREEN)), label = textSprite('THE ORDINARY SKY', '#a7f3d0', 2.8);
+    home.position.set(hx, 0, hz);
+    label.position.set(hx, 0.2, hz - 0.8);
+    this.hand = new THREE.Mesh(new THREE.OctahedronGeometry(0.34), glowMat(GOLD));
+    g.add(this.beads, home, label, this.hand);
+    for (let n = 0; n < SKIES; n++) this.digits.push((glyph(`+${n}`, '#fde68a').material as THREE.SpriteMaterial).map!);
+    for (let i = 0; i < Math.max(...SKY_ROUNDS.map((r) => r.twists.length)); i++) {
+      const t = new THREE.Group(), name = glyph('+0', '#fde68a', 0.95), ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.06, 8, 30).rotateX(Math.PI / 2), glowMat(GREY));
+      name.position.y = 0.2;
+      t.add(name, ring);
+      this.twistOrbs.push({ g: t, name, ring });
+      g.add(t);
+    }
     this.root.add(g);
   }
 
@@ -486,39 +456,6 @@ export class Being7D_Plane extends BeingStage {
     this.root.add(g);
   }
 
-  private buildLock3(): void {
-    const g = this.lock3Group;
-    const corners: [number, number][] = [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, 1],
-    ];
-    for (const [sx, sz] of corners) {
-      const lamp = new THREE.Group();
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.14, 0.16, 16), glowMat(0xd97706));
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.36, 12), glowMat(0x94a3b8));
-      flame.position.y = 0.24;
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), glowMat(0xfde047, 0.3));
-      halo.position.y = 0.22;
-      halo.visible = false;
-      lamp.add(bowl, flame, halo);
-      lamp.scale.setScalar(1.6);
-      g.add(lamp);
-      this.lamps.push({
-        g: lamp,
-        flame,
-        halo,
-        corner: new THREE.Vector3(sx * (HX - LAMP_INSET), 0, sz * (HZ - LAMP_INSET)),
-        spread: new THREE.Vector3(sx * 0.45, 0, sz * 0.45),
-      });
-    }
-    this.burst = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.78, 40).rotateX(-Math.PI / 2), glowMat(0xfde047, 0.8));
-    this.burst.visible = false;
-    g.add(this.burst);
-    this.root.add(g);
-  }
-
   private buildEnd(): void {
     const g = this.endGroup;
     this.beyondStar = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), glowMat(0x38bdf8));
@@ -531,104 +468,59 @@ export class Being7D_Plane extends BeingStage {
     this.root.add(g);
   }
 
-  // ───────────── folding ─────────────
-
-  /** Where a point of the flat sheet (x, z) is now that the sheet is folded. */
-  private foldPoint(x: number, z: number, out: THREE.Vector3): THREE.Vector3 {
-    let px = x;
-    let py = 0;
-    let pz = z;
-    if (x > 0) {
-      // the right half turns over the hinge at x = 0
-      const c = Math.cos(this.visLR);
-      const s = Math.sin(this.visLR);
-      const rx = px;
-      const ry = py - Y_LR;
-      px = rx * c - ry * s;
-      py = Y_LR + rx * s + ry * c;
-    }
-    if (z > 0) {
-      // the near half turns over the hinge at z = 0
-      const c = Math.cos(this.visTB);
-      const s = Math.sin(this.visTB);
-      const ry = py - Y_TB;
-      const rz = pz;
-      py = Y_TB + ry * c + rz * s;
-      pz = -ry * s + rz * c;
-    }
-    return out.set(px, py, pz);
-  }
-
-  private shrinePos(out: THREE.Vector3): THREE.Vector3 {
-    this.foldPoint(SHRINE_AT.x, SHRINE_AT.z, out);
-    out.y += 0.95;
-    return out;
-  }
-
-  private folded(): boolean {
-    return this.foldA >= Math.PI - 0.03;
-  }
-
   // ───────────── locks ─────────────
 
   protected onLockStart(lock: number): void {
+    this.waitT = 0;
+    this.camPos.set(-1.9, 10.4, 9);
+    this.camLook.set(-1.9, 0, 0.5);
     if (lock === 0) {
       this.ctx.grantPower('fold');
-      this.foldA = 0;
-      this.px = RING_AT.x;
-      this.pz = RING_AT.z;
-      this.sheetMat.map = this.endlessTex;
-      this.camPos.set(-3.1, 12.4, 10.6);
-      this.camLook.set(-3.1, 0, 0.3);
+      this.startGame(0);
     } else if (lock === 1) {
-      this.rain = this.aimRain = START_WORLD[0];
-      this.cold = this.aimCold = START_WORLD[1];
-      // Co-op: the seeds are shared (and only go forward), so R keeps them for the team
-      if (this.teamSize <= 1) this.seeds = [false, false, false];
-      this.flipT = -1;
-      this.px = -1.9;
-      this.pz = 0.2;
-      this.sheetMat.map = this.worldTex;
+      this.startSeeds();
       this.camPos.set(-3.1, 13.6, 8.6);
       this.camLook.set(-3.1, 0, 0.5);
-    } else if (lock === 2) {
-      this.q1 = 0;
-      this.q2 = 0;
-      this.litT = -1;
-      this.px = -3.4;
-      this.pz = 2.2;
-      this.sheetMat.map = this.silverTex;
-      this.camPos.set(-3.1, 12.4, 10.6);
-      this.camLook.set(-3.1, 0, 0.3);
-    } else {
-      this.q1 = 0;
-      this.q2 = 0;
+    } else if (lock === 2) this.startSky(0);
+    else {
       this.px = 0;
       this.pz = 2.0;
-      this.sheetMat.map = this.silverTex;
       this.camPos.set(-3.1, 12.0, 10.8);
       this.camLook.set(-3.1, 0, -0.2);
     }
+    this.sheet.visible = lock === 1 || lock === 3;
+    this.sheet.material.map = lock === 1 ? this.worldTex : this.silverTex;
+  }
+  private startSeeds(): void {
+    this.rain = this.aimRain = START_WORLD[0];
+    this.cold = this.aimCold = START_WORLD[1];
+    // Co-op: the seeds are shared (and only go forward), so R keeps them for the team
+    if (this.teamSize <= 1) this.seeds = [false, false, false];
+    this.flipT = -1;
+    this.px = -1.9;
+    this.pz = 0.2;
+  }
+  private startGame(game: number): void {
+    this.game = game;
+    this.moves = [];
+    this.waitT = 0;
+    this.px = -0.8;
+    this.pz = 4.6;
+  }
+  private startSky(round: number): void {
+    this.skyRound = round;
+    this.glued = SKY_ROUNDS[round].twists.map(() => false);
+    this.marker = SKY_ROUNDS[round].from;
+    this.wonT = 0;
+    this.px = 0;
+    this.pz = 2.6;
   }
 
   protected resetLockState(): void {
-    if (this.lockIndex === 0) {
-      this.foldA = 0;
-      this.myFold = false;
-      this.px = RING_AT.x;
-      this.pz = RING_AT.z;
-    } else if (this.lockIndex === 1) {
-      this.rain = this.aimRain = START_WORLD[0];
-      this.cold = this.aimCold = START_WORLD[1];
-      this.seeds = [false, false, false];
-      this.flipT = -1;
-      this.px = -1.9;
-      this.pz = 0.2;
-    } else if (this.lockIndex === 2) {
-      this.q1 = 0;
-      this.q2 = 0;
-      this.litT = -1;
-    } else {
+    if (this.lockIndex === 0) this.startGame(this.game);
+    else if (this.lockIndex === 1) this.startSeeds();
+    else if (this.lockIndex === 2) this.startSky(this.skyRound);
+    else {
       this.px = 0;
       this.pz = 2.0;
     }
@@ -638,15 +530,20 @@ export class Being7D_Plane extends BeingStage {
     return this.here.set(this.px, BOB + Math.sin(this.elapsed * 2.5) * 0.08, this.pz);
   }
 
+  teamPart(): string | null {
+    if (this.lockIndex === 0) return 'You choose in turn, one point each. Talk before you take: he hears nothing.';
+    if (this.lockIndex === 2) return 'The twists ringed in your colour are yours. No one of you can come home alone.';
+    return super.teamPart();
+  }
   usablePowers(): PowerId[] {
     return ['fold'];
   }
 
   protected hints(): string[] {
     return [
-      'You start in the glowing ring: stay in it and hold SPACE. The far half of the plane folds over until the shrine lands right beside you. Then walk onto it (W).',
+      'Every point lies on three lines, so think in threats: take a point that makes two lines nearly full at once. Your doubt can stop only one of them. If two of your points share a line, look at its third.',
       'Each seed grows in one world: its coloured dot on the map. Move the white frame onto that world with Q / E (drier / wetter) and Z / C (warmer / colder), press SPACE to fold it onto your disc, then walk onto the seed.',
-      'Hold Z until the right half has folded onto the left. Then hold C until the front half has folded onto the back. All four lamps meet and light up.',
+      'Add up what is missing: from the sky you are in to 28 (or to 56, once more round). Then find twists that make exactly that. Try the biggest first, and unglue one if you go past.',
       'Walk up (W) to the far edge of the plane, next to the blue star, and hold SPACE.',
     ];
   }
@@ -665,110 +562,23 @@ export class Being7D_Plane extends BeingStage {
     let metric = '';
     let warp = 0;
     let solveNow = -1;
-    let pushingFar = false;
+
+    nx = Math.max(-HX + 0.25, Math.min(HX - 0.25, this.px + (mx / len) * speed * dt));
+    nz = Math.max(-HZ + 0.2, Math.min(HZ + (lock === 0 ? 0.6 : -0.2), this.pz + (mz / len) * speed * dt));
 
     if (lock === 0) {
-      const isFolded = this.folded();
-      // Before the fold, the far half is endlessly far: you slow to a crawl and never get there
-      if (!isFolded && mx > 0 && this.px > ENDLESS_FROM) {
-        speed *= Math.max(0.04, Math.min(1, (ENDLESS_WALL - this.px) / (ENDLESS_WALL - ENDLESS_FROM)));
-        pushingFar = true;
-      }
-      nx = this.px + (mx / len) * speed * dt;
-      nz = this.pz + (mz / len) * speed * dt;
-      nx = Math.max(-HX + 0.25, Math.min(isFolded ? -0.4 : ENDLESS_WALL, nx));
-      nz = Math.max(-HZ + 0.2, Math.min(HZ - 0.2, nz));
-      const inRing = Math.hypot(this.px - RING_AT.x, this.pz - RING_AT.z) < RING_R;
-      const holding = this.held(input, 'Space');
-      if (!isFolded) {
-        if (inRing && holding) {
-          this.foldA = Math.min(Math.PI, this.foldA + FOLD_RATE * dt);
-          this.myFold = true;
-          this.powerFlash = 0.2;
-          if (this.folded()) {
-            this.foldA = Math.PI;
-            this.ctx.audio.playPulse(784, 0.24, 'triangle');
-            this.ctx.notifyCenterToast('THE FAR EDGE IS RIGHT BESIDE YOU!', 2);
-          }
-        } else if (this.myFold && this.foldA > 0) {
-          this.foldA = Math.max(0, this.foldA - UNFOLD_RATE * dt);
-          if (this.foldA === 0) this.myFold = false;
-        }
-      }
-      const s = this.shrinePos(tmpA);
-      const dist = Math.hypot(this.px - s.x, this.pz - s.z);
-      if (this.folded() && dist < 0.85) solveNow = 0;
-      const deg = Math.round((this.foldA * 180) / Math.PI);
-      metric = `FOLD: ${deg}° OF 180°\nTHE SHRINE: ${this.folded() ? `${dist.toFixed(1)} STEPS AWAY` : 'ENDLESSLY FAR, IF YOU WALK'}`;
-      if (this.folded()) {
-        const dx = s.x - this.px;
-        const dz = s.z - this.pz;
-        const key = Math.abs(dz) > Math.abs(dx) ? (dz < 0 ? 'W' : 'S') : dx < 0 ? 'A' : 'D';
-        prompt = `THE SHRINE LANDED RIGHT BESIDE YOU · WALK ONTO IT (${key})`;
-      } else if (pushingFar) {
-        prompt = 'IT’S ENDLESSLY FAR · FOLD THE PLANE INSTEAD';
-      } else if (inRing) {
-        prompt = holding ? 'FOLDING THE PLANE… KEEP HOLDING SPACE' : 'HOLD SPACE · FOLD THE FAR HALF OF THE PLANE OVER TO YOU';
-      } else {
-        prompt = 'GO BACK INTO THE GLOWING RING (WASD), THEN HOLD SPACE';
-      }
-      this.visLR = Math.PI * smooth(this.foldA / Math.PI);
-      this.visTB += (0 - this.visTB) * Math.min(1, dt * 6);
-    } else {
-      nx = Math.max(-HX + 0.25, Math.min(HX - 0.25, this.px + (mx / len) * speed * dt));
-      nz = Math.max(-HZ + 0.2, Math.min(HZ - 0.2, this.pz + (mz / len) * speed * dt));
-    }
-
-    if (lock === 1) {
+      const r = this.tickGame(dt, t, input);
+      prompt = r.prompt;
+      metric = r.metric;
+    } else     if (lock === 1) {
       const r = this.tickWorlds(dt, input);
       prompt = r.prompt;
       metric = r.metric;
       if (this.seeds.every(Boolean)) solveNow = 1;
-      this.visLR += (0 - this.visLR) * Math.min(1, dt * 6);
-      this.visTB += (0 - this.visTB) * Math.min(1, dt * 6);
     } else if (lock === 2) {
-      const zHeld = this.held(input, 'KeyZ');
-      const cHeld = this.held(input, 'KeyC');
-      if (zHeld && this.q1 < 1) {
-        this.q1 = Math.min(1, this.q1 + QFOLD_RATE * dt);
-        this.powerFlash = 0.2;
-      }
-      if (cHeld) {
-        if (this.q1 >= 0.97) {
-          if (this.q2 < 1) {
-            this.q2 = Math.min(1, this.q2 + QFOLD_RATE * dt);
-            this.powerFlash = 0.2;
-          }
-        } else if (this.pressed(input, 'KeyC')) {
-          this.ctx.audio.playErrorThud();
-          this.ctx.notifyCenterToast('FIRST FOLD IT IN HALF THE OTHER WAY · HOLD Z', 1.8);
-        }
-      }
-      if (this.q1 >= 0.97) this.q1 = Math.max(this.q1, 1);
-      if (this.q2 >= 0.97) this.q2 = Math.max(this.q2, 1);
-      const met = this.q1 >= 0.97 && this.q2 >= 0.97;
-      if (met && this.litT < 0) {
-        this.litT = 0;
-        this.ctx.audio.playPulse(880, 0.26, 'triangle');
-        this.ctx.notifyCenterToast('ALL FOUR LAMPS MEET · THEY LIGHT UP!', 1.8);
-      }
-      if (this.litT >= 0) {
-        this.litT += dt;
-        if (this.litT > 1.1) solveNow = 2;
-      }
-      this.visLR = Math.PI * smooth(this.q1);
-      this.visTB = Math.PI * smooth(this.q2);
-      const together = this.lampsTogether();
-      metric = `FOLD 1 (Z): ${Math.round(this.q1 * 100)}% · FOLD 2 (C): ${Math.round(this.q2 * 100)}%\nLAMPS TOGETHER: ${together} OF 4`;
-      prompt = met
-        ? 'ALL FOUR CORNERS MEET · THE LAMPS LIGHT UP!'
-        : this.q1 < 0.97
-          ? zHeld
-            ? 'FOLDING… KEEP HOLDING Z'
-            : 'HOLD Z · FOLD THE PLANE IN HALF (THE RIGHT HALF OVER THE LEFT)'
-          : cHeld
-            ? 'FOLDING… KEEP HOLDING C'
-            : 'NOW HOLD C · FOLD IT IN HALF AGAIN (THE FRONT HALF OVER THE BACK)';
+      const r = this.tickSkies(dt, t, input);
+      prompt = r.prompt;
+      metric = r.metric;
     } else if (lock === 3) {
       const near = Math.hypot(this.px - BEYOND.x, this.pz - BEYOND.z) < 1.9;
       const k = this.holdToSolve(dt, input, near, 2.5, 3);
@@ -780,8 +590,6 @@ export class Being7D_Plane extends BeingStage {
           ? 'STEPPING BEYOND THIS BEGINNING… KEEP HOLDING SPACE'
           : 'HOLD SPACE · STEP BEYOND THIS BEGINNING'
         : `WALK TO THE BLUE STAR PAST THE FAR EDGE (${way})`;
-      this.visLR += (0 - this.visLR) * Math.min(1, dt * 5);
-      this.visTB += (0 - this.visTB) * Math.min(1, dt * 5);
     }
 
     this.px = nx;
@@ -793,8 +601,112 @@ export class Being7D_Plane extends BeingStage {
       metricText: metric,
       centerPrompt: prompt,
       warpPulse: warp,
-      strainLevel: 0.12 + (this.visLR / Math.PI) * 0.3 + warp * 0.5,
+      strainLevel: 0.12 + warp * 0.5,
       activePowers: this.powerFlash > 0 ? ['fold'] : [],
+    };
+  }
+
+  /** Lock I: your point, his point, until somebody holds a line. */
+  private tickGame(dt: number, t: number, input: InputState): { prompt: string; metric: string } {
+    const won = lineOf(this.moves), size = Math.max(1, this.team.size), turn = Math.floor(this.moves.length / 2) % size, yours = !won && this.moves.length % 2 === 0;
+    let at = 0;
+    for (let p = 1; p <= 7; p++) if (!this.moves.includes(p) && Math.hypot(this.px - pointAt(p)[0], this.pz - pointAt(p)[1]) < REACH) at = p;
+    if (yours && this.pressed(input, 'Space')) {
+      if (turn !== this.team.rank || !at) this.ctx.audio.playErrorThud();
+      else {
+        this.moves.push(at);
+        this.waitT = 0;
+        this.ctx.audio.playPulse(392 + at * 40, 0.2, 'triangle');
+        if (lineOf(this.moves)) this.ctx.audio.playLockChime(this.game);
+      }
+    }
+    if (!yours) this.waitT += dt;
+    if (!won && !yours && this.waitT > 0.75 && keepsTime(this.team)) {
+      this.moves.push(reply(this.moves, this.game === 0 ? 1 : 0));
+      this.waitT = 0;
+    }
+    if (won && this.waitT > (won.who ? 1.6 : 1.9) && keepsTime(this.team)) {
+      if (won.who) this.startGame(this.game);
+      else if (this.game) this.solve(0);
+      else this.startGame(1);
+    }
+    // What changed since last frame, whoever did it
+    if (this.moves.length !== this.heardMoves) {
+      if (this.moves.length > this.heardMoves && this.moves.length % 2 === 0) {
+        this.ctx.audio.playPulse(147, 0.2, 'sawtooth');
+        if (lineOf(this.moves)) this.ctx.audio.playErrorThud();
+      }
+      this.heardMoves = this.moves.length;
+    }
+    const [a, b] = sides(this.moves), last = this.moves[this.moves.length - 1];
+    this.orbs.forEach((o, i) => {
+      const p = i + 1, who = a.includes(p) ? 0 : b.includes(p) ? 1 : 2, ends = won?.line.includes(p);
+      o.geometry = this.mine[who];
+      o.material.color.setHex(who === 0 ? (size === 1 ? GOLD : partColourHex(Math.floor(this.moves.indexOf(p) / 2), this.team)) : who === 1 ? DOUBT : p === at && yours ? 0xffffff : 0x94a3b8);
+      o.scale.setScalar(ends ? 1.35 + Math.sin(t * 9) * 0.12 : p === at && yours ? 1.2 : 1);
+      if (who === 1) o.rotation.y = t;
+    });
+    LINES.forEach((l, i) => {
+      const mineOn = l.filter((p) => a.includes(p)).length, his = l.filter((p) => b.includes(p)).length, full = won && l === won.line;
+      this.lineMats[i].color.setHex(full ? (won.who ? 0xf43f5e : GREEN) : mineOn && his ? 0x334155 : mineOn ? GOLD : his ? DOUBT : GREY);
+      this.lineMats[i].opacity = full ? 1 : mineOn && his ? 0.35 : Math.max(mineOn, his) === 2 ? 0.85 + Math.sin(t * 7) * 0.15 : 0.7;
+    });
+    const [dx, dz] = last && this.moves.length % 2 === 0 && this.moves.length ? pointAt(last) : [5.4, -2.6];
+    this.doubt.position.lerp(tmpA.set(dx, 1.4 + Math.sin(t * 2) * 0.15, dz), Math.min(1, dt * 3));
+    this.doubt.rotation.y = t * 1.6;
+    return {
+      metric: `GAME ${this.game + 1} / 2 · POINTS LEFT ${7 - this.moves.length}`,
+      prompt: won ? (won.who ? 'HE HOLDS A LINE · AGAIN' : 'YOU HOLD A LINE') : !yours ? 'HE IS CHOOSING…' : turn !== this.team.rank ? 'YOUR FRIEND CHOOSES THIS ONE' : at ? 'SPACE · TAKE THIS POINT' : 'WASD · GLIDE TO A POINT',
+    };
+  }
+  private heardMoves = 0;
+
+  /** Lock III: glue twists into the sky until the count comes round to the ordinary one. */
+  private tickSkies(dt: number, t: number, input: InputState): { prompt: string; metric: string } {
+    const R = SKY_ROUNDS[this.skyRound], n = R.twists.length, sky = skyAt(R, this.glued), sum = R.from + R.twists.reduce((s, k, i) => s + (this.glued[i] ? k : 0), 0);
+    const arrived = Math.abs(this.marker - sum) < 0.02;
+    let at = -1;
+    for (let i = 0; i < n; i++) if (Math.hypot(this.px - twistPos(i, n)[0], this.pz - twistPos(i, n)[1]) < 0.55) at = i;
+    if (this.pressed(input, 'Space') && at >= 0 && !this.wonT) {
+      if (!isMyPart(at, this.team)) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast('THIS TWIST IS YOUR FRIEND’S', 1.2);
+      } else {
+        this.glued[at] = !this.glued[at];
+        this.ctx.audio.playClang();
+      }
+    }
+    // The marker walks round, one sky at a time, and every sky has its own note
+    const was = Math.round(this.marker), step = Math.min(Math.abs(sum - this.marker), dt * 22) * Math.sign(sum - this.marker);
+    this.marker += step;
+    if (Math.round(this.marker) !== was) this.ctx.audio.playPulse(220 * Math.pow(2, (((Math.round(this.marker) % SKIES) + SKIES) % SKIES) / 14), 0.05, 'sine');
+    if (arrived && sky === 0) {
+      if (!this.wonT) this.ctx.audio.playLockChime(this.skyRound);
+      this.wonT += dt;
+      if (this.wonT > 1.4 && keepsTime(this.team)) {
+        if (this.skyRound + 1 < SKY_ROUNDS.length) this.startSky(this.skyRound + 1);
+        else this.solve(2);
+      }
+    } else this.wonT = 0;
+    const [hx, hz] = skyPos(this.marker);
+    this.hand.position.set(hx, 0.5, hz);
+    this.hand.rotation.y = t * 2;
+    const lit = Math.round(((this.marker % SKIES) + SKIES) % SKIES) % SKIES;
+    for (let k = 0; k < SKIES; k++) this.beads.setColorAt(k, tmpC.setHex(this.wonT ? GREEN : k === lit ? GOLD : k === 0 ? GREEN : 0xa3b3cc));
+    this.beads.instanceColor!.needsUpdate = true;
+    this.twistOrbs.forEach((o, i) => {
+      o.g.visible = i < n;
+      if (i >= n) return;
+      const [x, z] = twistPos(i, n), on = this.glued[i];
+      o.g.position.set(x, on ? 0.5 : 0, z);
+      o.g.scale.setScalar(i === at ? 1.15 : 1);
+      (o.name.material as THREE.SpriteMaterial).map = this.digits[R.twists[i]];
+      o.ring.material.color.setHex(on ? GREEN : partColourHex(partOwner(i, this.team), this.team));
+      o.ring.scale.setScalar(on ? 1.15 + Math.sin(t * 5) * 0.05 : 1);
+    });
+    return {
+      metric: `SKY ${sky} OF ${SKIES} · ROUND ${this.skyRound + 1} / ${SKY_ROUNDS.length}\nGLUED ${R.twists.filter((_, i) => this.glued[i]).map((k) => `+${k}`).join(' ') || '·'}`,
+      prompt: this.wonT ? 'THE ORDINARY SKY' : at >= 0 ? `SPACE · ${this.glued[at] ? 'UNGLUE' : 'GLUE IN'} +${R.twists[at]}` : 'WASD · GLIDE TO A TWIST',
     };
   }
 
@@ -857,42 +769,16 @@ export class Being7D_Plane extends BeingStage {
     return { prompt, metric };
   }
 
-  private lampsTogether(): number {
-    let best = 0;
-    for (const a of this.lamps) {
-      let n = 0;
-      for (const b of this.lamps) if (Math.hypot(a.g.position.x - b.g.position.x, a.g.position.z - b.g.position.z) < 1.5) n++;
-      best = Math.max(best, n);
-    }
-    return best;
-  }
-
   private updateScene(time: number): void {
     const lock = this.lockIndex;
     this.focus();
-    this.lrFar.rotation.z = this.visLR;
-    this.lrNear.rotation.z = this.visLR;
-    this.tbPivot.rotation.x = -this.visTB;
-    const hingePulse = 0.75 + Math.sin(time * 4) * 0.25;
-    this.hingeLR.visible = (lock === 0 && !this.folded()) || (lock === 2 && this.q1 < 0.97);
-    this.hingeLR.scale.set(hingePulse, 1, 1);
-    this.hingeTB.visible = lock === 2 && this.q1 >= 0.97 && this.q2 < 0.97;
-    this.hingeTB.scale.set(1, 1, hingePulse);
-    this.lock1Group.visible = lock === 0;
+    this.boardGroup.visible = lock === 0;
+    this.skyGroup.visible = lock === 2;
     this.lock2Group.visible = lock === 1;
-    this.lock3Group.visible = lock === 2;
     this.endGroup.visible = lock === 3;
     for (const o of this.seedOrbit) o.visible = false;
 
-    if (lock === 0) {
-      const s = this.shrinePos(tmpA);
-      this.shrine.position.copy(s);
-      this.shrine.rotation.y = time * 1.4;
-      this.shrineLabel.position.set(s.x, s.y + 1.3, s.z);
-      this.farLabel.visible = this.foldA < 0.15;
-      const inRing = Math.hypot(this.px - RING_AT.x, this.pz - RING_AT.z) < RING_R;
-      this.ring.scale.setScalar(inRing ? 1 + Math.sin(time * 5) * 0.04 : 1);
-    } else if (lock === 1) {
+    if (lock === 1) {
       worldColor(this.rain, this.cold, tmpC);
       (this.disc.material as THREE.MeshBasicMaterial).color.copy(tmpC);
       const pulse = 1 + Math.sin(time * 5) * 0.03;
@@ -930,24 +816,7 @@ export class Being7D_Plane extends BeingStage {
         const a = time * 2 + (i * Math.PI * 2) / 3;
         orb.position.set(this.here.x + Math.cos(a) * 0.55, this.here.y + 0.1, this.here.z + Math.sin(a) * 0.55);
       });
-    } else if (lock === 2) {
-      const met = this.litT >= 0;
-      const k = smooth(Math.min(this.q1, this.q2));
-      for (const l of this.lamps) {
-        this.foldPoint(l.corner.x, l.corner.z, tmpA);
-        l.g.position.set(tmpA.x + l.spread.x * k, tmpA.y + 0.26, tmpA.z + l.spread.z * k);
-        (l.flame.material as THREE.MeshBasicMaterial).color.set(met ? 0xfde047 : 0xcbd5e1);
-        l.flame.scale.setScalar(met ? 1.5 + Math.sin(time * 9) * 0.1 : 0.75);
-        l.halo.visible = met;
-      }
-      this.burst.visible = met;
-      if (met) {
-        this.foldPoint(-(HX - LAMP_INSET), -(HZ - LAMP_INSET), tmpA);
-        this.burst.position.set(tmpA.x, tmpA.y + 0.2, tmpA.z);
-        this.burst.scale.setScalar(1 + this.litT * 2.2);
-        (this.burst.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 - this.litT * 0.7);
-      }
-    } else {
+    } else if (lock === 3) {
       this.beyondStar.rotation.y = time * 1.3;
       this.beyondStar.rotation.x = time * 0.7;
       this.beyondHalo.scale.setScalar(1 + Math.sin(time * 2.2) * 0.08 + this.holdT * 0.25);
@@ -956,7 +825,27 @@ export class Being7D_Plane extends BeingStage {
 
   protected stageShared(): SharedField[] {
     return [
-      { key: 'foldA', kind: 'any', get: () => Math.round(this.foldA * 1000) / 1000, set: (v) => (this.foldA = Number(v)) },
+      {
+        key: 'game',
+        kind: 'any',
+        get: () => [this.game, ...this.moves],
+        set: (v) => {
+          const [game, ...moves] = (v as number[]).map(Number);
+          if (game > this.game) this.startGame(game);
+          if (game === this.game) this.moves = moves;
+          this.waitT = 0;
+        },
+      },
+      {
+        key: 'sky',
+        kind: 'any',
+        get: () => [this.skyRound, ...this.glued.map(Number)],
+        set: (v) => {
+          const [round, ...on] = (v as number[]).map(Number);
+          if (this.lockIndex === 2 && round > this.skyRound) this.startSky(round);
+          if (round === this.skyRound && on.length === this.glued.length) this.glued = on.map(Boolean);
+        },
+      },
       {
         key: 'world',
         kind: 'any',
@@ -976,8 +865,6 @@ export class Being7D_Plane extends BeingStage {
           this.seeds = this.seeds.map((s, i) => s || Boolean(a[i]));
         },
       },
-      { key: 'q1', kind: 'any', get: () => Math.round(this.q1 * 1000) / 1000, set: (v) => (this.q1 = Number(v)) },
-      { key: 'q2', kind: 'any', get: () => Math.round(this.q2 * 1000) / 1000, set: (v) => (this.q2 = Number(v)) },
     ];
   }
 }

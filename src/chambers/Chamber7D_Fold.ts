@@ -1,27 +1,29 @@
 import * as THREE from 'three';
 import { cactus, peak } from '../render/Buildings';
-import { crown, floraMaterials, growTree, treeMeshes } from '../render/Flora';
+import { floraMaterials, growTree, treeMeshes } from '../render/Flora';
 import { meadow } from '../render/Landscape';
+import { BRACKET_ROUNDS, LAMP_ROUNDS, SUN_HEIGHT, bowFoot, dropsAndSun } from '../core/SevenDirections';
+import { isMyPart } from '../core/TeamParts';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
 import { HumanStage } from './human/HumanStage';
+import { Pushes, keepsTime } from './human/Pushes';
 import { roundDot } from './human/fold/roundDot';
+import { Bow } from './human/seven/Bow';
+import { BracketStair } from './human/seven/BracketStair';
+import { BELL_AT, BOWL_AT, LAMP_AT, LampCircles } from './human/seven/LampCircles';
+import { PILLAR_AT, PillarLake } from './human/seven/PillarLake';
+import { drawFano } from './human/seven/fano';
 import { Water, clamp01, glowMat, lerp, mat, mountains, rock, slab, smooth, textSprite } from './human/WorldKit';
 
 /**
- * 7D · GAṄGĀ’S FOLD. Every world that could have grown from the same beginning lies on one big
- * map. Here it is a 5 × 5 map: how much rain (Q drier / E wetter) × how cold (Z warmer / C colder).
- * Pick a world on the map, press SPACE, and the map folds: you are standing in that world, no
- * thousand-year walk needed. The river, the lake, the trees and the snow all follow.
+ * 7D · GAṄGĀ’S FOLD. Two arrows give a third at right angles to both only in three dimensions and in seven. In seven
+ * the third arrow comes from the octonions, and there even the brackets matter.
  *
- *  I    The dry riverbed: fold to a world with little rain, and walk across the river's bed.
- *  II   The frozen lake: fold into an ice age (cold, with enough rain for a lake) and walk the ice.
- *  III  Three seeds, three worlds: a lotus seed on the lake (warm, wet), one in an ice cave
- *       (cold, dry), one in a desert flower (warm, dry). Plant them in the stone pot.
- *  IV   A dune from one world, ice from another: in a warm, dry world a sand dune piles against
- *       the west cliff, so you can climb to its ledge; from the ledge, only an ice age freezes the
- *       waterfall in the gorge into a bridge to the cliff cave. Two folds, one climb.
- *  V    The rainbow bridge: a rainbow needs sunshine AND a little rain at the same time. Only in
- *       warm worlds with a little rain does it stand, an arch you can walk, up to a floating island.
+ *  I    The dry riverbed: the fold (a gift of the story). Pick a world with little rain on the 5 × 5 map, and walk across.
+ *  II   The third arrow: touch two pillars and a bridge grows from the third; the other order grows it the other way.
+ *  III  The lamp that lies: seven lamps, three bells that each hear four, at most one lie (Hamming, 1950).
+ *  IV   Order is not enough: stones in a fixed order, and only the brackets are yours. The great stair rises or sinks.
+ *  V    The rainbow bridge: 42° round the shadow of your head. Fold to rain and a low Sun, then find where to stand.
  *  BREAKOUT  At Gaṅgā’s ghat, where her light falls in every world, hold SPACE.
  */
 
@@ -29,78 +31,25 @@ const STEPS = 5; // cells per axis
 const START = { rain: 3, cold: 1 };
 const RIVER: [number, number] = [-2, 6];
 const LAKE: [number, number, number, number] = [-8, 8, -24, -8];
-const ISLAND = new THREE.Vector3(0, 0.35, -16);
-const POT = new THREE.Vector3(-4, 0, -4.6);
+const ISLAND = new THREE.Vector3(2.4, 0.35, -15.2);
 const GHAT = new THREE.Vector3(12, 0, -2.4);
 const FALL_X = 12;
 const FALL_Z = 2;
 
-/** Lock IV: the cliffs (tops at CLIFF_Y), the dune below the west one, the gorge and the cave. */
+/** Lock III: the three circles, east of the lake. */
+const COURT = new THREE.Vector3(14.9, 0, -11.6);
+/** Lock IV: the cliffs (tops at CLIFF_Y), the gorge between them, and the cave the stair climbs to. */
 const CLIFF_Y = 5;
 const CLIFF_FRONT = -26.5;
 const WEST_CLIFF: [number, number, number, number] = [-30, -19, -34, CLIFF_FRONT];
 const GORGE: [number, number] = [-19, -15];
 const EAST_CLIFF: [number, number, number, number] = [-15, -9, -34, CLIFF_FRONT];
-const DUNE: [number, number, number, number] = [-24, -20, CLIFF_FRONT, -15];
-const ICE_BRIDGE: [number, number, number, number] = [-19.1, -14.9, -31.7, -29.3];
-const CAVE = new THREE.Vector3(-12, CLIFF_Y, -32);
-const LEDGE = new THREE.Vector3(-21, CLIFF_Y, -30.5);
-/** Lock V: the rainbow rises from the ground north-east of the lake and lands on a floating island. */
-const RAINBOW_X = 16;
-const RAINBOW_Z: [number, number] = [-20, -31];
-const ISLE = new THREE.Vector3(16, 4.5, -33.4);
-const ISLE_R = 2.6;
-const RAINBOW_FOOT = new THREE.Vector3(RAINBOW_X, 0, RAINBOW_Z[0] + 1.6);
-/** Height of the rainbow's walkway at z: up from the ground, over a peak, down onto the island. */
-const rainbowY = (z: number) => {
-  const u = clamp01((RAINBOW_Z[0] - z) / (RAINBOW_Z[0] - RAINBOW_Z[1]));
-  return ISLE.y * u + 4 * Math.sin(Math.PI * u);
-};
-
-/** The dune is full height a little before the cliff face, so you step straight onto the ledge. */
-const duneHeight = (z: number) => CLIFF_Y * clamp01((-15 - z) / (-15 - (CLIFF_FRONT + 0.7)));
-
-interface Seed {
-  name: string;
-  where: string;
-  pos: THREE.Vector3;
-  spot: THREE.Vector3;
-  /** Is this seed's world the one you're in? */
-  inWorld: (rain: number, cold: number) => boolean;
-  /** Map cells (rain, cold) of its world, for the picture. */
-  cells: [number, number][];
-  css: string;
-}
-
-const SEEDS: Seed[] = [
-  {
-    name: 'LOTUS SEED',
-    where: 'a WARM, WET world: on a lotus pad in the lake',
-    pos: new THREE.Vector3(2.6, 0, -9.3),
-    spot: new THREE.Vector3(2.6, 0, -7.2),
-    inWorld: (r, c) => r >= 3 && c <= 1,
-    cells: [[3, 0], [4, 0], [3, 1], [4, 1]],
-    css: '#f472b6',
-  },
-  {
-    name: 'FROST SEED',
-    where: 'a COLD, DRY world: in the ice cave in the east hill',
-    pos: new THREE.Vector3(22.6, 0, -14),
-    spot: new THREE.Vector3(22.6, 0, -14),
-    inWorld: (r, c) => r <= 1 && c >= 3,
-    cells: [[0, 3], [1, 3], [0, 4], [1, 4]],
-    css: '#bae6fd',
-  },
-  {
-    name: 'DESERT SEED',
-    where: 'a WARM, DRY world: in the desert flower on the south bank',
-    pos: new THREE.Vector3(-20, 0, 12),
-    spot: new THREE.Vector3(-20, 0, 12),
-    inWorld: (r, c) => r <= 1 && c <= 1,
-    cells: [[0, 0], [1, 0], [0, 1], [1, 1]],
-    css: '#fbbf24',
-  },
-];
+const CAVE = new THREE.Vector3(-12, CLIFF_Y, -31.4);
+const ROW_Z = -13;
+/** Lock V: the sheet of rain the bow stands on, and the island it lifts you to. */
+const BOW_AT = { x: 15.5, z: -29 };
+const ISLE_R = 2.4;
+const CEILING = new THREE.Vector3(18, 30, 12);
 
 export class Chamber7D_Fold extends HumanStage {
   readonly meta = STAGE_CATALOG[7];
@@ -124,20 +73,14 @@ export class Chamber7D_Fold extends HumanStage {
   private trees: THREE.Group[] = [];
   private cacti: THREE.Group[] = [];
   private riverWater!: Water;
+  private riverSign!: THREE.Sprite;
   private riverIce!: THREE.Mesh;
   private lakeWater!: Water;
   private lakeIce!: THREE.Mesh;
   private previewRiver!: THREE.Mesh;
   private previewLake!: THREE.Mesh;
   private snowCaps: THREE.Mesh[] = [];
-  private iceCave = new THREE.Group();
   private lotusPads = new THREE.Group();
-  private desertFlower = new THREE.Group();
-  private bush = new THREE.Group();
-  private seedMeshes: THREE.Mesh[] = [];
-  private seedTaken = [false, false, false];
-  private planted = false;
-  private potSeeds: THREE.Mesh[] = [];
   private weather!: THREE.Points;
   private weatherMat!: THREE.PointsMaterial;
   private fallCore!: THREE.Mesh;
@@ -146,18 +89,21 @@ export class Chamber7D_Fold extends HumanStage {
   private fallCopies: THREE.Mesh[] = [];
   private ripple!: THREE.Mesh;
 
-  // ---- lock IV ----
-  private dune!: THREE.Mesh;
   private gorgeFall!: THREE.Mesh;
-  private gorgeIce!: THREE.Mesh;
-  private iceBridge!: THREE.Mesh;
   private gorgeDrops!: THREE.Points;
-  private reachedLedge = false;
-
-  // ---- lock V ----
-  private rainbow = new THREE.Group();
-  private rainbowMats: THREE.MeshBasicMaterial[] = [];
-  private rainbowShown = 0;
+  private lake!: PillarLake;
+  private court!: LampCircles;
+  private readonly courtView = { at: new THREE.Vector3(COURT.x, 0, COURT.z + 1.2), dist: 14.5, pitch: 0.92 };
+  private ghat = new THREE.Group();
+  private stair!: BracketStair;
+  /** Where you stand to join two neighbours: between them, wherever they are now. */
+  private gaps: THREE.Vector3[] = [];
+  private bow!: Bow;
+  private isle = new THREE.Vector3();
+  /** Who is standing where their own bow rests (shared, one line per player). */
+  private marks = new Pushes();
+  private bowT = 0;
+  private toldBow = false;
 
   protected sky() {
     return { top: 0x5a92d8, horizon: 0xf2dcb4, bottom: 0x4c4234, fog: 0xe6d8bc, fogNear: 45, fogFar: 150, sun: 0xfff2da, sunI: 2.5, amb: 0xd2e2ff, ambI: 0.95 };
@@ -185,16 +131,13 @@ export class Chamber7D_Fold extends HumanStage {
   private frozen(): boolean {
     return this.c() >= 3 && this.r() >= 2;
   }
-  /** Warm and dry: the wind piles a sand dune against the west cliff. */
-  private duneWorld(): boolean {
-    return this.r() <= 1 && this.c() <= 1;
+  /** Rain, and a Sun low enough: only then is there a bow above the ground. */
+  private bowWorld(): boolean {
+    return dropsAndSun(this.r(), this.c()) && bowFoot(SUN_HEIGHT[this.c()]) !== null;
   }
-  /** Sunshine and a little rain: warm or hot, with a little (but not much) rain. */
-  private rainbowWorld(): boolean {
-    return this.r() >= 1 && this.r() <= 2 && this.c() <= 1;
-  }
-  private onLedge(): boolean {
-    return this.pos.y > CLIFF_Y - 0.4 && this.pos.z < CLIFF_FRONT + 0.2;
+  /** The map rests while the seven pillars, the lamps and the stones have the floor. */
+  private mapAwake(): boolean {
+    return this.lockIndex === 0 || this.lockIndex >= 4;
   }
 
   /** A few words about a world, for the HUD. */
@@ -230,7 +173,7 @@ export class Chamber7D_Fold extends HumanStage {
     ground(LAKE[1], 35, -36, RIVER[0]);
     ground(LAKE[0], LAKE[1], LAKE[3], RIVER[0]);
     ground(LAKE[0], LAKE[1], -36, LAKE[2]);
-    for (const [x0, x1, z0, z1] of [[-30, 30, RIVER[1], 28], [-30, LAKE[0], CLIFF_FRONT, RIVER[0]], [LAKE[1], 23, -30, RIVER[0]]]) {
+    for (const [x0, x1, z0, z1] of [[-30, 30, RIVER[1], 28], [-30, LAKE[0], CLIFF_FRONT, RIVER[0]], [LAKE[1], 23, -30, COURT.z - 7.3], [LAKE[1], 23, COURT.z + 7.3, RIVER[0]]]) {
       const blades = meadow(x1 - x0, z1 - z0);
       blades.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
       this.grass.push(blades);
@@ -274,7 +217,7 @@ export class Chamber7D_Fold extends HumanStage {
     this.riverIce.receiveShadow = true;
     r.add(this.riverIce);
     this.floors.push({ rect: [-30, 30, RIVER[0], RIVER[1]], y: -0.12, on: () => this.frozen() });
-    const riverSign = textSprite('THE RIVER · too deep to swim', '#bfdbfe', 3.6, 'in THIS world, anyway…');
+    const riverSign = (this.riverSign = textSprite('THE RIVER · too deep to swim', '#bfdbfe', 3.6, 'in THIS world, anyway…'));
     riverSign.position.set(-7, 2.3, RIVER[1] + 1.4);
     r.add(riverSign);
 
@@ -328,7 +271,7 @@ export class Chamber7D_Fold extends HumanStage {
     const trunkMat = floraMaterials().bark;
     const spots: [number, number][] = [
       [-14, 14], [-9, 22], [9, 21], [15, 12], [22, 18], [-24, 20], [-26, 8], [25, 8],
-      [-16, -6], [-27, -12], [14, -28], [17, -5], [4, -30], [-4, -31],
+      [-26, -5], [-27, -14], [27, -26], [27, -4], [3, -31], [-5, -31],
     ];
     for (const [x, z] of spots) {
       const g = new THREE.Group();
@@ -339,7 +282,7 @@ export class Chamber7D_Fold extends HumanStage {
       this.walls.push({ rect: [x - 0.35, x + 0.35, z - 0.35, z + 0.35] });
     }
     const cactusMat = mat(0x4d7c3a);
-    for (const [x, z] of [[-11, 9], [11, 15], [-18, -3], [19, -22], [-6, 24]] as [number, number][]) {
+    for (const [x, z] of [[-11, 9], [11, 15], [-18, -3], [24, -5], [-6, 24]] as [number, number][]) {
       const g = cactus(2.4, 2);
       g.position.set(x, 0, z);
       this.cacti.push(g);
@@ -370,31 +313,8 @@ export class Chamber7D_Fold extends HumanStage {
       this.snowCaps.push(cap);
       r.add(cap);
     }
-    const iceMat = new THREE.MeshStandardMaterial({ color: 0xc7e9ff, roughness: 0.1, metalness: 0.05, transparent: true, opacity: 0.85 });
-    for (const dz of [-1.3, 1.3]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.6, 0.6), iceMat);
-      p.position.set(22.8, 1.3, -14 + dz);
-      this.iceCave.add(p);
-    }
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.6, 3.2), iceMat);
-    lintel.position.set(22.8, 2.85, -14);
-    const icicles = new THREE.Group();
-    for (let i = 0; i < 6; i++) {
-      const ic = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.5, 5), iceMat);
-      ic.rotation.x = Math.PI;
-      ic.position.set(22.2 + (i % 2) * 0.5, 2.35, -14.9 + i * 0.36);
-      icicles.add(ic);
-    }
-    this.iceCave.add(lintel, icicles);
-    r.add(this.iceCave);
-    this.walls.push({ rect: [22, 23.6, -15.6, -14.9], on: () => this.iceCave.visible });
-    this.walls.push({ rect: [22, 23.6, -13.1, -12.4], on: () => this.iceCave.visible });
-    const caveSign = textSprite('THE EAST HILL', '#e0f2fe', 2.6, 'caves form here… in some worlds');
-    caveSign.position.set(21, 3.8, -10.5);
-    r.add(caveSign);
-
     // ---- the lotus pads (warm, wet worlds) ----
-    for (const [x, z, s] of [[1.2, -8.9, 0.7], [2.6, -9.3, 0.9], [4.0, -8.8, 0.6], [-2.5, -10, 0.7], [-5, -9.2, 0.6]] as [number, number, number][]) {
+    for (const [x, z, s] of [[5.8, -9.4, 0.7], [6.6, -11.2, 0.9], [6.2, -18.8, 0.6], [-1.8, -12.4, 0.7], [-2.6, -17.8, 0.8]] as [number, number, number][]) {
       const pad = new THREE.Mesh(new THREE.CircleGeometry(s, 14, 0.3, Math.PI * 2 - 0.6), mat(0x3f9142, { side: THREE.DoubleSide }));
       pad.rotation.x = -Math.PI / 2;
       pad.position.set(x, 0, z);
@@ -405,44 +325,31 @@ export class Chamber7D_Fold extends HumanStage {
     }
     r.add(this.lotusPads);
 
-    // ---- the desert flower (warm, dry worlds) / a green bush otherwise ----
-    const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 1.6, 8), cactusMat);
-    fBody.position.y = 0.8;
-    const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 8), mat(0xf472b6));
-    bloom.position.y = 1.75;
-    this.desertFlower.add(fBody, bloom);
-    this.desertFlower.position.set(SEEDS[2].pos.x, 0, SEEDS[2].pos.z - 0.8);
-    const b1 = new THREE.Mesh(crown([[0, 0.6, 0, 0.75], [0.45, 0.45, 0.2, 0.5], [-0.4, 0.4, -0.2, 0.5]], 420, 0.2, 0x4a7a2e), floraMaterials().leaves);
-    b1.castShadow = true;
-    this.bush.add(b1);
-    this.bush.position.copy(this.desertFlower.position);
-    r.add(this.desertFlower, this.bush);
-    this.walls.push({ rect: [SEEDS[2].pos.x - 0.45, SEEDS[2].pos.x + 0.45, SEEDS[2].pos.z - 1.25, SEEDS[2].pos.z - 0.35] });
+    this.lake = new PillarLake();
+    this.floors.push(...this.lake.floors);
+    r.add(this.lake.group);
+    for (let i = 1; i <= 7; i++) {
+      const [x, z] = PILLAR_AT[i];
+      this.spots.push({ pos: new THREE.Vector3(x, 0, z), radius: 1.7, prompt: () => (this.lockIndex === 1 ? (this.lake.first ? (this.lake.first === i ? 'Let go' : `${this.lake.first}, then ${i}`) : `Touch ${i} first`) : null), use: () => this.touchPillar(i) });
+    }
+    // The far banks are walled off while the lake is the puzzle: the only way to the island is over the bridges
+    const kerb = mat(0xa89a80);
+    for (const [x, z, w, d] of [[0, LAKE[2] - 0.35, 17.4, 0.5], [LAKE[0] - 0.35, -17, 0.5, 14], [LAKE[1] + 0.35, -17, 0.5, 14]]) {
+      const k = new THREE.Mesh(new THREE.BoxGeometry(w, 0.7, d), kerb);
+      k.position.set(x, 0.35, z);
+      k.castShadow = k.receiveShadow = true;
+      r.add(k);
+      this.walls.push({ rect: [x - w / 2, x + w / 2, z - d / 2, z + d / 2] });
+    }
 
-    // ---- the seeds ----
-    SEEDS.forEach((sd) => {
-      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), glowMat(parseInt(sd.css.slice(1), 16)));
-      m.position.copy(sd.pos).setY(0.6);
-      this.seedMeshes.push(m);
-      r.add(m);
-    });
-
-    // ---- the stone pot ----
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.6, 1.0, 14), mat(0x8f8676));
-    pot.position.set(POT.x, 0.5, POT.z);
-    pot.castShadow = true;
-    r.add(pot);
-    this.walls.push({ rect: [POT.x - 0.8, POT.x + 0.8, POT.z - 0.8, POT.z + 0.8] });
-    SEEDS.forEach((sd, i) => {
-      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), glowMat(parseInt(sd.css.slice(1), 16)));
-      m.position.set(POT.x - 0.35 + i * 0.35, 1.08, POT.z);
-      m.visible = false;
-      this.potSeeds.push(m);
-      r.add(m);
-    });
-    const potSign = textSprite('THE STONE POT', '#fde68a', 2.6, 'three seeds · three worlds');
-    potSign.position.set(POT.x, 2.4, POT.z);
-    r.add(potSign);
+    this.court = new LampCircles();
+    this.court.group.position.copy(COURT);
+    r.add(this.court.group);
+    BELL_AT.forEach(([x, z], b) => this.spots.push({ pos: new THREE.Vector3(COURT.x + x, 0, COURT.z + z), radius: 1.5, prompt: () => (this.lockIndex === 2 && !this.court.guess ? 'Ring: does it hear an even number?' : null), use: () => this.ringBell(b) }));
+    for (let n = 1; n <= 8; n++) {
+      const [x, z] = n === 8 ? BOWL_AT : LAMP_AT[n];
+      this.spots.push({ pos: new THREE.Vector3(COURT.x + x, 0, COURT.z + z), radius: 1.05, prompt: () => (this.lockIndex === 2 && !this.court.guess ? (n === 8 ? 'Say: no lamp is lying' : 'Say: this lamp is lying') : null), use: () => this.court.say(n) });
+    }
 
     this.buildGhat();
     this.buildCliffs();
@@ -462,43 +369,25 @@ export class Chamber7D_Fold extends HumanStage {
     // The fold ripple
     this.ripple = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false }));
     r.add(this.ripple);
+  }
 
-    // Spots: seeds, the pot
-    SEEDS.forEach((sd, i) => {
-      this.spots.push({
-        pos: sd.spot,
-        radius: 2.3,
-        prompt: () => {
-          if (this.lockIndex !== 2 || this.seedTaken[i]) return null;
-          // A seed you can take right here wins over folding (even if you nudged the map)
-          if (sd.inWorld(this.r(), this.c())) return `Pick up the ${sd.name}`;
-          return this.targetDiffers() ? null : `Look closely… (a seed grows here in ${sd.where.split(':')[0]})`;
-        },
-        use: () => {
-          if (!sd.inWorld(this.r(), this.c())) {
-            this.ctx.notifyCenterToast(`NOTHING HERE IN THIS WORLD. FOLD TO ${sd.where.split(':')[0].toUpperCase()}`, 2.6);
-            return;
-          }
-          this.seedTaken[i] = true;
-          this.ctx.audio.playPulse(990, 0.12, 'triangle');
-          this.ctx.notifyCenterToast(`THE ${sd.name}! IT STAYS WITH YOU IN EVERY WORLD`, 2.2);
-        },
-      });
-    });
-    this.spots.push({
-      pos: POT,
-      radius: 2.4,
-      prompt: () => {
-        if (this.lockIndex !== 2) return null;
-        const n2 = this.seedTaken.filter(Boolean).length;
-        if (n2 === 3) return 'Plant the three seeds in the stone pot';
-        return !this.targetDiffers() && n2 > 0 ? `You have ${n2} of 3 seeds` : null;
-      },
-      use: () => {
-        if (this.seedTaken.every(Boolean)) this.planted = true;
-        else this.ctx.notifyCenterToast('THE POT NEEDS ALL THREE SEEDS', 1.8);
-      },
-    });
+  private touchPillar(i: number): void {
+    const made = this.lake.touch(i, this.team.rank, this.team.size), a = this.ctx.audio;
+    if (made === null) {
+      a.playErrorThud();
+      this.ctx.notifyCenterToast('THE SECOND TOUCH MUST BE ANOTHER HAND', 1.6);
+    } else if (made === 0) a.playPulse(262 + i * 44, 0.14, 'triangle');
+    else {
+      a.playTwoTones(262 + i * 44, 262 + Math.abs(made) * 44);
+      if (Math.abs(made) < 4) this.ctx.notifyCenterToast(`THE THIRD ARROW IS ${Math.abs(made)}, HERE ON THE SHORE`, 1.8);
+      else a.playWhoosh();
+    }
+  }
+  private ringBell(b: number): void {
+    this.court.ring(b);
+    if (!isMyPart(b, this.team)) return void this.ctx.audio.playPulse(330, 0.1, 'sine');
+    // Even rings clean, odd rings sour
+    this.ctx.audio.playClang(!this.court.answer(b));
   }
 
   private buildIslandShrine(): void {
@@ -526,71 +415,37 @@ export class Chamber7D_Fold extends HumanStage {
     this.root.add(sign);
   }
 
-  /** Lock IV: two cliffs with a gorge between, a waterfall, the cave, and the dune (some worlds). */
-  /** Lock V: a walkable rainbow arch and the floating island it lands on. */
+  /** Lock V: the stones, the bow, and the island that waits at its top. */
   private buildRainbow(): void {
-    const colors = [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0x3b82f6, 0x6366f1, 0xa855f7];
-    const n = 40;
-    colors.forEach((col, k) => {
-      const dx = (k - 3) * 0.34;
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= n; i++) {
-        const z = RAINBOW_Z[0] + ((RAINBOW_Z[1] - RAINBOW_Z[0]) * i) / n;
-        pts.push(new THREE.Vector3(RAINBOW_X + dx, rainbowY(z) + 0.02, z));
-      }
-      // Run a little into the ground at the foot, so the arch looks planted
-      pts.unshift(new THREE.Vector3(RAINBOW_X + dx, -0.6, RAINBOW_Z[0] + 0.7));
-      const m = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false });
-      this.rainbowMats.push(m);
-      const band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.17, 6, false), m);
-      band.scale.y = 1;
-      this.rainbow.add(band);
-    });
-    this.rainbow.visible = false;
-    this.root.add(this.rainbow);
-    // Walk on it only while it stands (walking off its side drops you safely to the ground)
-    this.floors.push({
-      rect: [RAINBOW_X - 1.2, RAINBOW_X + 1.2, RAINBOW_Z[1], RAINBOW_Z[0]],
-      y: (_x, z) => rainbowY(z),
-      on: () => this.rainbowWorld() && this.lockIndex >= 4 && this.foldT >= 1,
-    });
-
-    // The floating island, with Gaṅgā's lotus on it
+    this.bow = new Bow(BOW_AT.x, BOW_AT.z);
+    this.root.add(this.bow.group);
+    this.isle.set(BOW_AT.x, this.bow.top, BOW_AT.z - ISLE_R - 0.5);
+    this.floors.push({ rect: [BOW_AT.x - 6.2, BOW_AT.x + 6.2, BOW_AT.z - 0.8, BOW_AT.z + 0.8], y: (x) => this.bow.heightAt(x), on: () => this.bow.set });
     const isle = new THREE.Group();
-    isle.position.copy(ISLE);
+    isle.position.copy(this.isle);
     const top = new THREE.Mesh(new THREE.CylinderGeometry(ISLE_R, ISLE_R * 0.9, 0.5, 18), mat(0x6fa55a));
     top.position.y = -0.25;
     top.receiveShadow = true;
-    const under = new THREE.Mesh(new THREE.ConeGeometry(ISLE_R * 0.95, 3.6, 9), mat(0x8a7d68));
+    const under = new THREE.Mesh(new THREE.ConeGeometry(ISLE_R * 0.95, 2.6, 9), mat(0x8a7d68));
     under.rotation.x = Math.PI;
-    under.position.y = -2.3;
+    under.position.y = -1.8;
     under.castShadow = true;
     isle.add(top, under);
-    const lotus = new THREE.Group();
     for (let i = 0; i < 8; i++) {
-      const petal = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), mat(i % 2 ? 0xf9a8d4 : 0xfbcfe8));
+      const petal = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), mat(i % 2 ? 0xf9a8d4 : 0xfbcfe8)), a = (i / 8) * Math.PI * 2;
       petal.scale.set(0.45, 0.25, 1);
-      const a = (i / 8) * Math.PI * 2;
-      petal.position.set(Math.cos(a) * 0.34, 0.25, Math.sin(a) * 0.34);
-      petal.rotation.y = -a;
-      petal.rotation.x = -0.5;
-      lotus.add(petal);
+      petal.position.set(Math.cos(a) * 0.34, 0.3, Math.sin(a) * 0.34 - 0.6);
+      petal.rotation.set(-0.5, -a, 0);
+      isle.add(petal);
     }
     const heart = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), glowMat(0xfde68a));
-    heart.position.y = 0.32;
-    lotus.add(heart);
-    lotus.position.set(0, 0.05, -0.6);
-    isle.add(lotus);
+    heart.position.set(0, 0.37, -0.6);
+    isle.add(heart);
     this.root.add(isle);
-    this.floors.push({ disc: [ISLE.x, ISLE.z, ISLE_R], y: ISLE.y });
-    const sign = textSprite('THE FLOATING ISLAND', '#fbcfe8', 3, 'only a rainbow reaches it');
-    sign.position.set(ISLE.x, ISLE.y + 3.4, ISLE.z + 1);
-    this.root.add(sign);
-    const footSign = textSprite('THE RAINBOW’S FOOT', '#fde68a', 2.8, 'sunshine + a little rain');
-    footSign.position.set(RAINBOW_X - 3.2, 2.6, RAINBOW_Z[0] + 2);
-    this.root.add(footSign);
+    this.floors.push({ disc: [this.isle.x, this.isle.z, ISLE_R], y: this.isle.y });
   }
 
+  /** Two cliffs, a waterfall between them, and lock IV's cave at the top of the great stair. */
   private buildCliffs(): void {
     const rockMat = mat(0x8a7d68);
     const box = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, m: THREE.Material) => {
@@ -605,68 +460,44 @@ export class Chamber7D_Fold extends HumanStage {
     box(EAST_CLIFF[0], EAST_CLIFF[1], EAST_CLIFF[2], EAST_CLIFF[3], -0.1, CLIFF_Y, rockMat);
     box(-31, -8, -38, -34, -0.1, 13, mat(0x7a6f5a)); // the high cliff behind
     box(GORGE[0], GORGE[1], -34, CLIFF_FRONT, -1.2, -0.6, mat(0x4a4036)); // the gorge floor, far below
-    // Walkable tops; the gorge has no floor (unless frozen)
+    // Walkable tops; the gorge has no floor
     this.floors.push({ rect: WEST_CLIFF, y: CLIFF_Y });
     this.floors.push({ rect: EAST_CLIFF, y: CLIFF_Y });
-    this.floors.push({ rect: ICE_BRIDGE, y: CLIFF_Y, on: () => this.frozen() });
     // From the ground the cliffs (and the gorge between them) are solid walls
     this.walls.push({ rect: [WEST_CLIFF[0], EAST_CLIFF[1], -34, CLIFF_FRONT], top: CLIFF_Y });
     this.walls.push({ rect: [GORGE[0], GORGE[1], -34, CLIFF_FRONT + 0.3], top: CLIFF_Y });
 
-    // The dune: a smooth ramp of sand (its walkable middle is DUNE)
-    const geo = new THREE.PlaneGeometry(9, DUNE[3] - DUNE[2] + 1, 18, 24);
-    geo.rotateX(-Math.PI / 2);
-    const cx = (DUNE[0] + DUNE[1]) / 2;
-    const cz = (DUNE[2] + DUNE[3]) / 2;
-    const dp = geo.attributes.position.array as Float32Array;
-    for (let i = 0; i < dp.length; i += 3) {
-      const x = dp[i] + cx;
-      const z = dp[i + 2] + cz;
-      const side = smooth(clamp01(1 - (Math.abs(x - cx) - 2) / 2.5));
-      dp[i + 1] = duneHeight(z) * side + Math.sin(x * 2.1 + z * 0.7) * 0.06 * side;
+    this.stair = new BracketStair(CAVE.x, ROW_Z, CLIFF_Y);
+    this.floors.push(...this.stair.floors);
+    this.root.add(this.stair.group);
+    for (let i = 0; i < 3; i++) {
+      const pos = new THREE.Vector3(0, -99, 0);
+      this.gaps.push(pos);
+      this.spots.push({
+        pos,
+        radius: 1.25,
+        prompt: () => {
+          const row = this.lockIndex === 3 ? this.stair.row() : [], a = row[i], b = row[i + 1];
+          if (!b || this.stair.rising) return null;
+          return row.length > 2 && !isMyPart(i, this.team) ? 'This pair is your friend’s' : `Join ${Math.abs(a.d)} and ${Math.abs(b.d)}`;
+        },
+        use: () => {
+          const row = this.stair.row();
+          if (this.stair.rising || (row.length > 2 && !isMyPart(i, this.team))) return void this.ctx.audio.playErrorThud();
+          this.stair.join(i);
+          this.ctx.audio.playClang();
+        },
+      });
     }
-    geo.computeVertexNormals();
-    this.dune = new THREE.Mesh(geo, mat(0xdcc189));
-    this.dune.position.set(cx, 0.02, cz);
-    this.dune.receiveShadow = true;
-    this.dune.castShadow = true;
-    this.root.add(this.dune);
-    this.floors.push({ rect: DUNE, y: (_x, z) => duneHeight(z), on: () => this.duneWorld() });
 
-    // The waterfall in the gorge: water, or ice and an ice bridge, or nothing at all
+    // The waterfall in the gorge: only where the rain feeds it
     const gw = GORGE[1] - GORGE[0];
     this.gorgeFall = new THREE.Mesh(
       new THREE.BoxGeometry(gw - 1.2, 14, 0.5),
       new THREE.MeshStandardMaterial({ color: 0x7cc4ec, roughness: 0.1, transparent: true, opacity: 0.6, depthWrite: false })
     );
     this.gorgeFall.position.set((GORGE[0] + GORGE[1]) / 2, 6, -33.6);
-    this.gorgeIce = new THREE.Mesh(
-      new THREE.BoxGeometry(gw - 0.8, 14, 0.9),
-      new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.94 })
-    );
-    this.gorgeIce.position.copy(this.gorgeFall.position);
-    this.iceBridge = new THREE.Mesh(
-      new THREE.BoxGeometry(ICE_BRIDGE[1] - ICE_BRIDGE[0] + 0.6, 0.5, ICE_BRIDGE[3] - ICE_BRIDGE[2]),
-      new THREE.MeshStandardMaterial({ color: 0x9fd8f5, emissive: 0x1e5f8a, emissiveIntensity: 0.35, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.95, flatShading: true })
-    );
-    this.iceBridge.position.set((ICE_BRIDGE[0] + ICE_BRIDGE[1]) / 2, CLIFF_Y - 0.25, (ICE_BRIDGE[2] + ICE_BRIDGE[3]) / 2);
-    this.iceBridge.receiveShadow = true;
-    // Icicles hanging under the bridge so it reads as frozen water
-    for (let i = 0; i < 9; i++) {
-      const len = 0.6 + ((i * 37) % 10) / 10;
-      const icicle = new THREE.Mesh(
-        new THREE.ConeGeometry(0.12, len, 5),
-        new THREE.MeshStandardMaterial({ color: 0xc7ecff, emissive: 0x1e5f8a, emissiveIntensity: 0.3, roughness: 0.05, transparent: true, opacity: 0.9 })
-      );
-      icicle.rotation.x = Math.PI;
-      icicle.position.set(
-        (ICE_BRIDGE[0] - (ICE_BRIDGE[0] + ICE_BRIDGE[1]) / 2) + ((i + 0.5) / 9) * (ICE_BRIDGE[1] - ICE_BRIDGE[0]),
-        -0.25 - len / 2,
-        ((i % 3) - 1) * 0.5
-      );
-      this.iceBridge.add(icicle);
-    }
-    this.root.add(this.gorgeFall, this.gorgeIce, this.iceBridge);
+    this.root.add(this.gorgeFall);
     const n = 160;
     const pts = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) pts.set([(GORGE[0] + GORGE[1]) / 2 + (Math.random() - 0.5) * (gw - 1.4), Math.random() * 13, -33.2 + Math.random() * 0.4], i * 3);
@@ -686,12 +517,6 @@ export class Chamber7D_Fold extends HumanStage {
     const glow = new THREE.PointLight(0xfde68a, 2.5, 7);
     glow.position.set(CAVE.x, CLIFF_Y + 1, -33);
     this.root.add(caveMouth, frame, glow);
-    const caveSign = textSprite('THE CLIFF CAVE', '#fde68a', 3, 'no stairs, no rope, no bridge');
-    caveSign.position.set(CAVE.x, CLIFF_Y + 3, CAVE.z);
-    this.root.add(caveSign);
-    const ledgeSign = textSprite('THE WEST LEDGE', '#e7d3a3', 2.6, 'sand blows up here… in some worlds');
-    ledgeSign.position.set(-27.2, 3.2, -18.5);
-    this.root.add(ledgeSign);
   }
 
   private buildGhat(): void {
@@ -712,7 +537,8 @@ export class Chamber7D_Fold extends HumanStage {
     const roof = new THREE.Mesh(new THREE.BoxGeometry(4, 0.4, 3.0), mat(0xb7791f));
     roof.position.set(GHAT.x, 2.8, GHAT.z - 2.5);
     mandapa.add(roof);
-    this.root.add(mandapa);
+    this.ghat.add(mandapa);
+    this.root.add(this.ghat);
     this.fallCore = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 60, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xe0f7ff, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
     this.fallCore.position.set(FALL_X, 30, FALL_Z);
     this.fallGlow = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 60, 18, 1, true), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
@@ -738,7 +564,7 @@ export class Chamber7D_Fold extends HumanStage {
     this.root.add(this.fallDrops);
     const sign = textSprite('GAṄGĀ’S GHAT', '#bae6fd', 3, 'her light falls here in every world');
     sign.position.set(GHAT.x, 4.0, GHAT.z - 2.5);
-    this.root.add(sign);
+    this.ghat.add(sign);
   }
 
   // ───────────── folding ─────────────
@@ -767,6 +593,11 @@ export class Chamber7D_Fold extends HumanStage {
     this.target = { rain, cold };
     this.checkStranded();
   }
+  /** The valley settles by itself into the world the next puzzle needs. */
+  private settle(rain: number, cold: number): void {
+    this.remoteWorld(rain, cold);
+    this.target = { rain, cold };
+  }
 
   private checkStranded(): void {
     // Folding while standing on ice or a dry riverbed that isn't there in the new world: you'll fall
@@ -793,35 +624,37 @@ export class Chamber7D_Fold extends HumanStage {
       ]);
       this.setCheckpoint(new THREE.Vector3(0, 0, 12), 0);
     } else if (lock === 1) {
-      this.setCheckpoint(new THREE.Vector3(0, 0, -4.5), 0);
+      this.setCheckpoint(new THREE.Vector3(0, 0, -3.6), 0);
+      // (the river fills again: whoever is still crossing it is carried over)
+      if (this.pos.z > RIVER[0]) this.respawn();
+      this.settle(3, 1);
       this.ctx.narrate([
-        'A shrine on an island, in a deep lake. No boat, no bridge. Drying the lake won’t help: it’s a deep stone pit.',
-        'But in some possible worlds there was an ice age… Press C for colder (Z for warmer). Keep enough rain for a lake, then fold.',
+        'Seven pillars, one for each direction. Touch any two, and a bridge grows from the third.',
+        'Touch the same two in the other order, and it grows the opposite way. The seven points in the corner show every rule.',
       ]);
     } else if (lock === 2) {
-      this.setCheckpoint(new THREE.Vector3(0, 0, -5.5), Math.PI);
-      this.ctx.narrate([
-        'Three lotus seeds, each from a world the others never knew: a warm wet one, a cold dry one, a warm dry one. The map shows where each grows.',
-        'Seeds stay with you when you fold. Careful folding on ice, though: melt it and you’ll get wet feet!',
-      ]);
+      this.setCheckpoint(new THREE.Vector3(COURT.x, 0, COURT.z + 8), 0);
+      if (this.pos.x < 8) this.respawn();
+      this.court.goTo(0);
+      this.ctx.narrate(['Seven lamps. Each bell listens to the four in its circle, and is content with an even number burning. At most one lamp is lying. Ring them, and see where the unhappy circles meet.']);
     } else if (lock === 3) {
-      this.reachedLedge = false;
-      this.setCheckpoint(new THREE.Vector3(-18, 0, -10), Math.PI * 0.1);
-      this.ctx.narrate([
-        'High in the west cliff there’s a cave, and no way up. But you don’t need ONE world that has a way up. You can borrow a piece from each!',
-        'In a warm, dry world the wind piles a sand dune against the cliff: climb it. From the ledge, fold again: in an ice age the waterfall in the gorge freezes into a bridge.',
-      ]);
+      this.setCheckpoint(new THREE.Vector3(CAVE.x, 0, ROW_Z + 4), 0);
+      if (this.pos.x > -8.6) this.respawn();
+      this.stair.goTo(0);
+      this.ctx.narrate(['The stones will not change places. You may only choose which two to join first. With numbers it would make no difference at all. These are not numbers.']);
     } else if (lock === 4) {
-      this.setCheckpoint(new THREE.Vector3(RAINBOW_X - 3, 0, -16), Math.PI);
+      this.setCheckpoint(new THREE.Vector3(BOW_AT.x, 0, -19), 0);
+      if (this.pos.x < 8.6 || this.pos.y > 1) this.respawn();
+      this.settle(0, 0);
+      this.marks.clear();
       this.ctx.narrate([
-        'North-east of the lake an island floats in the sky, with Gaṅgā’s lotus on it. Nothing reaches it… except, in some worlds, a rainbow.',
-        'A rainbow needs sunshine AND rain at the same moment: warm, with a little rain. Find that world on the map (the striped squares) and fold there, then walk up the rainbow.',
+        'An island in the sky, and only a rainbow reaches it. A bow needs drops in the air and a Sun that stands low: C lowers the Sun, E brings the rain.',
+        'It always stands round the shadow of your own head, so it goes wherever you go. Find the one place where its feet rest on your stones.',
       ]);
     } else if (lock === 5) {
-      this.setCheckpoint(new THREE.Vector3(6, 0, -4), Math.PI / 2);
-      this.ctx.narrate([
-        'The seeds are planted, the cave is yours, and you have walked on a rainbow. Now walk to Gaṅgā’s ghat, east of the lake by the river, where her light falls from the sky in every single world. Hold SPACE at the water.',
-      ]);
+      this.setCheckpoint(new THREE.Vector3(9, 0, -3.4), 0);
+      if (this.pos.y > 1) this.respawn();
+      this.ctx.narrate(['Now walk to Gaṅgā’s ghat, by the river, where her light falls from the sky in every single world. Hold SPACE at the water.']);
     }
   }
 
@@ -829,13 +662,15 @@ export class Chamber7D_Fold extends HumanStage {
 
   protected tick(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
     // Pick a world on the map
+    if (this.mapAwake()) {
     if (this.pressed(input, 'KeyQ')) this.moveTarget(-1, 0);
     if (this.pressed(input, 'KeyE')) this.moveTarget(1, 0);
     if (this.pressed(input, 'KeyZ')) this.moveTarget(0, -1);
     if (this.pressed(input, 'KeyC')) this.moveTarget(0, 1);
+    } else if (['KeyQ', 'KeyE', 'KeyZ', 'KeyC'].some((k) => this.pressed(input, k))) this.ctx.notifyCenterToast('THE MAP RESTS HERE', 1);
     let prompt: string | undefined;
     // SPACE folds, unless something right here can be used (pick up a seed, plant the pot)
-    if (this.targetDiffers() && this.foldT >= 1 && !this.spotInReach()) {
+    if (this.mapAwake() && this.targetDiffers() && this.foldT >= 1 && !this.spotInReach()) {
       prompt = `SPACE · FOLD INTO THE ${this.worldName(this.target.rain, this.target.cold)} WORLD`;
       if (this.pressed(input, 'Space')) {
         this.startFold();
@@ -859,21 +694,35 @@ export class Chamber7D_Fold extends HumanStage {
     } else if (this.lockIndex === 1) {
       if (this.near(ISLAND, 2.3) && this.pos.y > 0.2) this.solve(1);
     } else if (this.lockIndex === 2) {
-      if (this.planted) this.solve(2);
-    } else if (this.lockIndex === 3) {
-      if (this.onLedge() && !this.reachedLedge) {
-        this.reachedLedge = true;
-        this.setCheckpoint(LEDGE.clone(), Math.PI / 2);
-        this.ctx.narrate(['You’re on the ledge, thanks to a dune from a dry world. The dune can go now: the ledge is here in every world. Fold into an ice age (C, and E for rain).']);
+      const said = this.court.guess;
+      if (said && said !== this.lastSaid) {
+        if (this.court.right) this.ctx.audio.playLockChime(1);
+        else {
+          this.ctx.audio.playErrorThud();
+          // Nearly right: a lamp the unhappy circles share, or half share, answers more kindly than the wrong bowl
+          this.ctx.notifyCenterToast(said === 8 ? 'ONE OF THEM IS LYING' : 'NOT THIS ONE · THE BELLS ARE STILL UNHAPPY', 1.4);
+        }
       }
-      if (this.near(CAVE, 2.2) && this.pos.y > CLIFF_Y - 0.4) this.solve(3);
-      else if (!prompt && this.pos.y < 1 && this.near(new THREE.Vector3(-22, 0, -15.5), 3) && !this.duneWorld()) prompt = 'NO DUNE IN THIS WORLD · FOLD TO A WARM, DRY ONE (Q, Z, SPACE)';
-      else if (!prompt && this.onLedge() && !this.frozen()) prompt = 'THE GORGE IS OPEN HERE · FOLD TO AN ICE AGE (C, E, SPACE)';
+      this.lastSaid = said;
+    } else if (this.lockIndex === 3) {
+      if (this.near(CAVE, 2.4) && this.pos.y > CLIFF_Y - 0.4) this.solve(3);
     } else if (this.lockIndex === 4) {
-      if (Math.hypot(this.pos.x - ISLE.x, this.pos.z - ISLE.z) < ISLE_R - 0.3 && this.pos.y > ISLE.y - 0.4) this.solve(4);
-      else if (!prompt && this.pos.y < 1 && this.near(RAINBOW_FOOT, 4) && !this.rainbowWorld())
-        prompt = 'NO RAINBOW IN THIS WORLD · FOLD TO A WARM ONE WITH A LITTLE RAIN';
-      else if (!prompt && this.rainbowWorld() && this.pos.y < 1 && this.near(RAINBOW_FOOT, 4)) prompt = 'A RAINBOW! WALK UP IT';
+      const r = this.team.rank, ready = this.bowWorld() && this.foldT >= 1 && !this.bow.set, here = ready && this.bow.inPlace(r, this.pos);
+      if (this.marks.by[r]) this.marks.by[r][0] = here ? 1 : 0;
+      const all = ready && this.marks.by.slice(0, Math.max(1, this.team.size)).every((m) => m[0] > 0);
+      this.bowT = all ? this.bowT + dt : 0;
+      if (this.bowT > 1.1 && keepsTime(this.team)) this.standBow();
+      warp = Math.max(warp, Math.min(1, this.bowT) * 0.3);
+      if (this.bow.set) {
+        if (Math.hypot(this.pos.x - this.isle.x, this.pos.z - this.isle.z) < ISLE_R - 0.2 && this.pos.y > this.isle.y - 0.4) this.solve(4);
+        else prompt = this.pos.y < 0.5 ? 'IT HOLDS · STEP UP AT EITHER FOOT' : undefined;
+      } else if (!prompt) {
+        const p = this.bow.places[r] ?? this.bow.places[0], dx = this.pos.x - p.x, dz = this.pos.z - p.z;
+        if (here) prompt = all ? 'YOUR BOW RESTS ON ITS STONES…' : 'YOURS RESTS · HOLD IT FOR YOUR FRIEND';
+        else if (ready) prompt = Math.abs(dx) >= 0.6 ? `ITS FEET ARE TOO FAR ${dx > 0 ? 'RIGHT' : 'LEFT'}` : dz > 0 ? 'ITS FEET ARE TOO WIDE APART' : 'ITS FEET ARE TOO CLOSE TOGETHER';
+        else if (!dropsAndSun(this.r(), Math.min(2, this.c()))) prompt = this.r() < 1 ? 'NO DROPS IN THE AIR' : 'TOO MUCH RAIN · THE SUN IS HIDDEN';
+        else prompt = this.c() > 2 ? 'SNOW BENDS NO RAINBOW' : `THE SUN STANDS ${SUN_HEIGHT[this.c()]}° HIGH · A BOW NEEDS LESS THAN 42°`;
+      }
     } else if (this.lockIndex === 5) {
       const h = this.holdToFinish(dt, input, GHAT, 2.8, 2.8, 5);
       warp = Math.max(warp, h * 0.45);
@@ -897,19 +746,39 @@ export class Chamber7D_Fold extends HumanStage {
       if (this.near(GHAT, 2.8)) prompt = h > 0 ? `ONE RIVER IN EVERY WORLD… ${Math.round(h * 100)}%` : 'HOLD SPACE AT GAṄGĀ’S WATER';
     }
 
-    // The rainbow fades in only in its worlds (and only once it is this puzzle's turn)
-    const wantRainbow = this.lockIndex >= 4 && this.rainbowWorld() && this.foldT >= 1 ? 1 : 0;
-    this.rainbowShown += (wantRainbow - this.rainbowShown) * Math.min(1, dt * 2.5);
-    this.rainbow.visible = this.rainbowShown > 0.02;
-    this.rainbowMats.forEach((m, i) => (m.opacity = this.rainbowShown * (0.72 + Math.sin(t * 2 + i * 0.6) * 0.08)));
-
     this.paint(dt, t);
+    this.riverSign.visible = this.lockIndex === 0;
+    this.view = this.lockIndex === 2 && this.near(COURT, 8.6) ? this.courtView : null;
+    this.ghat.visible = this.lockIndex !== 2;
+    this.lake.update(dt, t);
+    this.stairNews(this.stair.update(dt, t));
+    if (this.lockIndex === 3) {
+      const row = this.stair.row();
+      this.gaps.forEach((p, i) => (row[i + 1] ? p.set((row[i].x + row[i + 1].x) / 2, 0, ROW_Z + 1) : p.set(0, -99, 0)));
+    }
+    const lamps = this.court.update(dt, t, this.team);
+    if (lamps && this.lockIndex === 2 && keepsTime(this.team)) {
+      if (lamps === 'again') this.court.goTo(this.court.round);
+      else {
+        this.court.goTo(this.court.round + 1);
+        if (this.court.done) this.solve(2);
+      }
+    }
+    this.bow.group.visible = this.lockIndex >= 4;
+    this.bow.update(dt, t, this.pos, this.lockIndex === 4 && this.bowWorld() && this.foldT >= 1, this.team);
+    // In the bow's puzzle the Sun is behind you, as high as the map says: your own shadow points at the bow's middle
+    const row = this.shown.cold * (STEPS - 1), lo = Math.floor(row), high = (lerp(SUN_HEIGHT[lo], SUN_HEIGHT[Math.min(STEPS - 1, lo + 1)], row - lo) * Math.PI) / 180;
+    if (this.lockIndex >= 4) this.sunFrom.set(0, Math.sin(Math.max(high, 0.2)) * 38, Math.cos(Math.max(high, 0.2)) * 38);
+    else this.sunFrom.copy(CEILING);
 
     let metric = `THIS WORLD · rain ${this.dots(this.world.rain)} cold ${this.dots(this.world.cold)}\n${this.describe(this.world.rain, this.world.cold)}`;
     if (this.targetDiffers()) {
       metric += `\nPICKED · rain ${this.dots(this.target.rain)} cold ${this.dots(this.target.cold)} → ${this.describe(this.target.rain, this.target.cold)}`;
     }
-    if (this.lockIndex === 2) metric += `\nSEEDS · ${this.seedTaken.filter(Boolean).length} / 3`;
+    if (this.lockIndex === 1) metric = this.lake.first ? `${this.lake.first} × …` : [4, 5, 6, 7].map((p) => `${p} ${this.lake.bridges[p] > 0 ? '▲' : this.lake.bridges[p] < 0 ? '▼' : '·'}`).join('   ');
+    if (this.lockIndex === 2) metric = `ROUND ${Math.min(this.court.round + 1, LAMP_ROUNDS.length)} / ${LAMP_ROUNDS.length} · BELLS RUNG ${this.court.heard.filter(Boolean).length} / 3`;
+    if (this.lockIndex === 3) metric = `FLIGHT ${Math.min(this.stair.round + 1, BRACKET_ROUNDS.length)} / ${BRACKET_ROUNDS.length} · ${this.spell()}`;
+    if (this.lockIndex === 4) metric = `SUN ${SUN_HEIGHT[this.world.cold]}° · rain ${this.dots(this.world.rain)}${this.targetDiffers() ? `\nPICKED · SUN ${SUN_HEIGHT[this.target.cold]}° · rain ${this.dots(this.target.rain)}` : ''}`;
     return {
       metricText: metric,
       centerPrompt: prompt,
@@ -917,6 +786,44 @@ export class Chamber7D_Fold extends HumanStage {
       strainLevel: strain || undefined,
       activePowers: this.foldPulse > 0.05 || this.targetDiffers() ? ['fold'] : [],
     };
+  }
+
+  private lastSaid = 0;
+  /** Every bow rested on its stones: it stands. */
+  private standBow(): void {
+    if (this.bow.set) return;
+    this.bow.set = true;
+    this.ctx.audio.playBreakoutRiser(7);
+    this.ctx.audio.playLockChime(2);
+    if (!this.toldBow) this.ctx.narrate(['Nobody else has ever seen that bow. Each person stands under their own.']);
+    this.toldBow = true;
+  }
+  /** What the row of stones has made up its mind to do. */
+  private stairNews(news: 'up' | 'down' | null): void {
+    if (!news || this.lockIndex !== 3) return;
+    const a = this.ctx.audio;
+    if (news === 'down') {
+      a.playErrorThud();
+      a.playImpact(0.6);
+      this.ctx.notifyCenterToast('IT SINKS · THE SAME STONES, OTHER BRACKETS', 1.8);
+      if (keepsTime(this.team)) this.stair.goTo(this.stair.round);
+      return;
+    }
+    a.playImpact(1);
+    if (this.stair.round + 1 >= BRACKET_ROUNDS.length) {
+      // The chapter's moment: the whole stair stands
+      this.foldPulse = 1;
+      a.playBreakoutRiser(7);
+      this.ctx.narrate(['The same stones, in the same order. Only the brackets were yours. In our numbers that changes nothing. Here it is the difference between down and up.']);
+    } else a.playLockChime(this.stair.round);
+    if (keepsTime(this.team)) this.stair.goTo(this.stair.round + 1);
+  }
+  /** The joining so far, written with its brackets. */
+  private spell(): string {
+    if (this.stair.done) return 'THE STAIR STANDS';
+    let words = BRACKET_ROUNDS[this.stair.round].map(String);
+    for (const g of this.stair.order) words = [...words.slice(0, g), `(${words[g]} ${words[g + 1]})`, ...words.slice(g + 2)];
+    return words.join('  ');
   }
 
   private moveTarget(dr: number, dc: number): void {
@@ -971,30 +878,13 @@ export class Chamber7D_Fold extends HumanStage {
     (this.lakeIce.material as THREE.MeshStandardMaterial).opacity = 0.93 * frozenLook;
 
     // Things that only exist in some worlds
-    const iceCave = smooth(clamp01((C - 0.45) / 0.3));
-    this.iceCave.visible = iceCave > 0.05;
-    this.iceCave.scale.setScalar(Math.max(0.05, iceCave));
     const lotus = smooth(clamp01((R - 0.6) / 0.15)) * smooth(clamp01((0.35 - C) / 0.15));
     this.lotusPads.visible = lotus > 0.05 && this.lakeWater.mesh.visible;
     this.lotusPads.position.y = this.lakeWater.mesh.position.y + 0.06;
     this.lotusPads.scale.setScalar(Math.max(0.05, lotus));
-    const desert = smooth(clamp01((0.3 - R) / 0.15)) * smooth(clamp01((0.35 - C) / 0.15));
-    this.desertFlower.visible = desert > 0.05;
-    this.desertFlower.scale.setScalar(Math.max(0.05, desert));
-    this.bush.visible = desert < 0.95;
-    this.bush.scale.setScalar(Math.max(0.05, 1 - desert) * (1 - snow * 0.4));
-
-    // Lock IV: the dune grows from the ground in warm, dry worlds; the gorge's waterfall flows or freezes
-    const duneLook = smooth(clamp01((0.3 - R) / 0.15)) * smooth(clamp01((0.35 - C) / 0.15));
-    this.dune.visible = duneLook > 0.02;
-    this.dune.scale.y = Math.max(0.02, duneLook);
     const flowing = riverLevel > 0.05 && frozenLook < 0.98;
     this.gorgeFall.visible = flowing;
     (this.gorgeFall.material as THREE.MeshStandardMaterial).opacity = 0.6 * riverLevel * (1 - frozenLook);
-    this.gorgeIce.visible = frozenLook > 0.02;
-    this.iceBridge.visible = frozenLook > 0.02;
-    (this.gorgeIce.material as THREE.MeshStandardMaterial).opacity = 0.94 * frozenLook;
-    (this.iceBridge.material as THREE.MeshStandardMaterial).opacity = 0.95 * frozenLook;
     this.gorgeDrops.visible = flowing;
     if (flowing) {
       const gp = this.gorgeDrops.geometry.attributes.position.array as Float32Array;
@@ -1004,17 +894,6 @@ export class Chamber7D_Fold extends HumanStage {
       }
       this.gorgeDrops.geometry.attributes.position.needsUpdate = true;
     }
-
-    // Seeds glow only in their own world (and only until picked)
-    SEEDS.forEach((sd, i) => {
-      const m = this.seedMeshes[i];
-      const here = this.lockIndex === 2 && !this.seedTaken[i] && sd.inWorld(this.r(), this.c()) && this.foldT >= 1;
-      m.visible = here;
-      m.rotation.y += dt * 2;
-      const baseY = i === 0 ? this.lakeWater.mesh.position.y + 0.35 : 0.7;
-      m.position.y = baseY + Math.sin(t * 2.5 + i) * 0.1;
-      this.potSeeds[i].visible = this.planted || this.lockIndex > 2;
-    });
 
     // Previews of the picked world's water
     const diff = this.targetDiffers();
@@ -1073,21 +952,13 @@ export class Chamber7D_Fold extends HumanStage {
       case 0:
         return this.riverDry() || this.frozen() ? new THREE.Vector3(0, 0, -4) : new THREE.Vector3(0, 0, RIVER[1] + 1.2);
       case 1:
-        return this.frozen() ? new THREE.Vector3(ISLAND.x, ISLAND.y, ISLAND.z) : new THREE.Vector3(0, 0, LAKE[3] + 1.6);
-      case 2: {
-        if (this.seedTaken.every(Boolean)) return POT;
-        // The seed of the world you're in, else the nearest one still missing
-        const here = SEEDS.findIndex((sd, i) => !this.seedTaken[i] && sd.inWorld(this.r(), this.c()));
-        if (here >= 0) return SEEDS[here].spot;
-        const next = SEEDS.findIndex((_, i) => !this.seedTaken[i]);
-        return SEEDS[next].spot;
-      }
+        return ISLAND;
+      case 2:
+        return COURT;
       case 3:
-        if (!this.onLedge()) return new THREE.Vector3(-22, 0, -15.6);
-        return this.frozen() ? CAVE : new THREE.Vector3(GORGE[0] - 0.8, CLIFF_Y, -30.5);
+        return this.stair.done ? CAVE : new THREE.Vector3(CAVE.x, 0, ROW_Z + 1.4);
       case 4:
-        if (this.pos.y > 1.5) return ISLE.clone();
-        return RAINBOW_FOOT;
+        return this.bow.set ? this.isle : null;
       default:
         return GHAT;
     }
@@ -1096,16 +967,19 @@ export class Chamber7D_Fold extends HumanStage {
   protected hints(): string[] {
     return [
       'Press Q two or three times (watch the gold square move left on the map, to DRY), then SPACE. The river dries up: walk down the bank and across its bed to the far side.',
-      'Press C until your pick is COLD (the top rows of the map), and E so it has enough rain for a lake. SPACE folds. The lake freezes: walk across the ice to the island.',
-      'Walk off the island while the ice holds. For each seed: pick its world on the map (its coloured dots), fold with SPACE, walk to it (the light shows where) and SPACE. Then take all three to the stone pot. To cross the river, fold to a dry world.',
-      'Go to the foot of the west cliff (left of the lake). Pick a warm, dry world (Q and Z until your pick is in the bottom-left sandy squares) and SPACE: a dune appears. Climb it to the ledge. On the ledge pick an ice age (C up to the top rows, E for some rain) and SPACE: the waterfall freezes into a bridge. Cross to the cave.',
-      'Walk to the foot of the rainbow, north-east of the lake. On the map pick a warm square with a little rain (Z for warmer; Q / E until it is DRY or RAINY, not WET), and SPACE. The rainbow appears: walk up it to the floating island.',
+      '1 then 2 brings the first bridge to the shore. 3 then 2 joins the next two (2 then 3 grows it the wrong way). For the bridge of 6, touch 3 here, walk out to 4 and touch it. 7 then 1 is wrong, 1 then 3 is wrong too: watch which way the bridge of 7 grows and swap the order.',
+      'Ring all three bells. The liar stands inside every unhappy circle and outside every happy one. If one bell is unhappy it is the lamp only that bell hears. If all three are, it is the one in the middle. If none is, tell the bowl: no lamp is lying.',
+      'There are only two ways to bracket three stones, and they always end opposite. If the stair sank, join the other pair first. With four stones: join the first two, then their stone with the next, and go on from the left.',
+      'Press C twice for a low Sun and E twice for rain, then SPACE. Then walk until the rainbow’s two feet touch your two ringed stones: back away to widen it, come closer to narrow it. It must stand on both at once.',
       'Walk to the stone steps by the river, east of the lake, where the column of light falls. Hold SPACE there.',
     ];
   }
 
   protected resetLockState(): void {
-    if (this.lockIndex <= 1) this.target = { ...this.world };
+    if (this.lockIndex === 0) this.target = { ...this.world };
+    if (this.lockIndex === 1) this.lake.reset();
+    if (this.lockIndex === 2) this.court.goTo(this.court.round);
+    if (this.lockIndex === 3) this.stair.goTo(this.stair.round);
   }
 
   protected stageShared(): SharedField[] {
@@ -1119,25 +993,81 @@ export class Chamber7D_Fold extends HumanStage {
           this.remoteWorld(Number(rain), Number(cold));
         },
       },
-      { key: 'seeds', kind: 'max', get: () => this.seedTaken.slice(), set: (v) => (v as boolean[]).forEach((b, i) => b && (this.seedTaken[i] = true)) },
-      { key: 'planted', kind: 'max', get: () => this.planted, set: (v) => (this.planted = this.planted || Boolean(v)) },
+      {
+        key: 'lake',
+        kind: 'any',
+        get: () => [this.lake.first, this.lake.firstBy, ...this.lake.bridges.slice(4)],
+        set: (v) => {
+          const [first, by, ...b] = (v as number[]).map(Number);
+          this.lake.first = first;
+          this.lake.firstBy = by;
+          b.forEach((w, i) => (this.lake.bridges[4 + i] = Math.sign(w)));
+        },
+      },
+      {
+        key: 'lamps',
+        kind: 'any',
+        get: () => [this.court.round, this.court.guess, ...this.court.heard.map(Number)],
+        set: (v) => {
+          const [round, guess, ...h] = (v as number[]).map(Number);
+          if (round > this.court.round) this.court.goTo(round);
+          if (round < this.court.round) return;
+          if (guess !== this.court.guess) this.court.say(guess);
+          h.forEach((x, b) => (x && !this.court.heard[b] ? this.court.ring(b) : (this.court.heard[b] = !!x)));
+        },
+      },
+      {
+        key: 'stones',
+        kind: 'any',
+        get: () => [this.stair.round, ...this.stair.order],
+        set: (v) => {
+          const [round, ...order] = (v as number[]).map(Number);
+          if (round < this.stair.round) return;
+          if (round > this.stair.round) this.stair.goTo(round);
+          if (order.join() === this.stair.order.join()) return;
+          this.stair.goTo(round);
+          for (const g of order) this.stair.join(g);
+        },
+      },
+      ...this.marks.fields(() => this.team.rank),
+      { key: 'bow', kind: 'max', get: () => this.bow.set, set: (v) => void (v && this.standBow()) },
     ];
   }
 
   teamPart(): string | null {
     const me = this.team.rank;
-    if (this.lockIndex === 2) return me === 0 ? 'You are the FOLDER: pick each seed’s world for the team (Q / E / Z / C, SPACE).' : `Fetch the ${SEEDS[(me - 1) % 3].name} when the folder takes you to its world.`;
-    if (this.lockIndex <= 1) return me === 0 ? 'Fold the world (Q / E / Z / C, SPACE). Everyone moves with you!' : 'Read the map in the corner and tell the folder which world to pick.';
-    if (this.lockIndex === 3)
-      return me === 0
-        ? 'You are the FOLDER: fold to the dune world, wait until everyone is up on the ledge, then fold to the ice age.'
-        : 'Climb the dune to the ledge, wait for the ice, then cross the frozen waterfall to the cave.';
-    if (this.lockIndex === 4)
-      return me === 0 ? 'You are the FOLDER: find the rainbow world (warm, a little rain) and keep it while everyone climbs.' : 'Walk up the rainbow to the floating island.';
-    return 'Meet at Gaṅgā’s ghat and hold SPACE together.';
+    switch (this.lockIndex) {
+      case 0:
+        return me === 0 ? 'Fold the world (Q / E / Z / C, SPACE). Everyone moves with you!' : 'Read the map in the corner and tell the folder which world to pick.';
+      case 1:
+        return 'A pair needs two different hands: one of you touches first, another touches second. Someone must walk out ahead.';
+      case 2:
+        return `Only you can hear ${[0, 1, 2].filter((b) => isMyPart(b, this.team)).map((b) => ['the far bell', 'the left bell', 'the right bell'][b]).join(' and ')}. Tell the others: odd or even?`;
+      case 3:
+        return `You may join ${['the first two', 'the next two', 'the last two'].filter((_, g) => isMyPart(g, this.team)).join(' and ')}. Agree on which pair goes first.`;
+      case 4:
+        return 'The stones in your colour are yours, and so is your bow: nobody else can see it. Everyone must stand in their own place at once.';
+      default:
+        return 'Meet at Gaṅgā’s ghat and hold SPACE together.';
+    }
+  }
+  needsView(): boolean {
+    return this.lockIndex === 1 || this.lockIndex === 3 || (this.lockIndex === 4 && !this.bow.set);
   }
 
   drawHigherView(c: CanvasRenderingContext2D, w: number, h: number, t: number): HigherView {
+    if (this.lockIndex === 1 || this.lockIndex === 3) {
+      const row = this.lockIndex === 3 ? this.stair.row() : [];
+      const gap = row.findIndex((r, i) => row[i + 1] && Math.abs((r.x + row[i + 1].x) / 2 - this.pos.x) < 1.2);
+      const near = this.lockIndex === 1 ? PILLAR_AT.findIndex(([x, z], i) => i > 0 && Math.hypot(x - this.pos.x, z - this.pos.z) < 1.8) : 0;
+      if (gap >= 0) drawFano(c, w, h, Math.abs(row[gap].d), Math.abs(row[gap + 1].d));
+      else drawFano(c, w, h, this.lockIndex === 1 ? this.lake.first : 0, Math.max(0, near));
+      return {
+        title: 'SEVEN POINTS, SEVEN LINES',
+        tag: 'EVERY RULE IN 7D',
+        caption: this.lockIndex === 1 ? 'Any two points lie on one line. Its third point is the arrow they make. Along the arrows ▲, against them ▼.' : 'Along the arrows: ▲. Against them: ▼. Two ▼ cancel out. End with ▲.',
+      };
+    }
     const gx = 46;
     const gy = 10;
     const cw = (w - gx - 10) / STEPS;
@@ -1154,47 +1084,18 @@ export class Chamber7D_Fold extends HumanStage {
         c.globalAlpha = 0.55;
         c.fillRect(x + 1, y + 1, cw - 2, ch - 2);
         c.globalAlpha = 1;
-        // Lock hints: where the river is dry / the lake freezes
-        if (this.lockIndex === 3) {
-          const duneCell = ri <= 1 && ci <= 1;
-          const iceCell = ci >= 3 && ri >= 2;
-          if (duneCell || iceCell) {
-            const next = this.onLedge() ? iceCell : duneCell;
-            c.strokeStyle = duneCell ? `rgba(251,191,36,${next ? 0.95 : 0.4})` : `rgba(125,211,252,${next ? 0.95 : 0.4})`;
-            c.lineWidth = next ? 1.6 : 1;
-            c.setLineDash([3, 2]);
-            c.strokeRect(x + 2.5, y + 2.5, cw - 5, ch - 5);
-            c.setLineDash([]);
-          }
-        }
-        if (this.lockIndex === 4 && ri >= 1 && ri <= 2 && ci <= 1) {
-          const hue = ((t * 60 + ri * 40 + ci * 25) % 360).toFixed(0);
-          c.strokeStyle = `hsl(${hue}, 90%, 65%)`;
-          c.lineWidth = 1.8;
-          c.setLineDash([3, 2]);
-          c.strokeRect(x + 2.5, y + 2.5, cw - 5, ch - 5);
-          c.setLineDash([]);
-        }
-        if ((this.lockIndex === 0 && ri <= 1) || (this.lockIndex === 1 && ci >= 3 && ri >= 2)) {
+        if (this.lockIndex === 0 && ri <= 1) {
           c.strokeStyle = 'rgba(125,245,200,0.9)';
           c.lineWidth = 1;
           c.setLineDash([3, 2]);
           c.strokeRect(x + 2.5, y + 2.5, cw - 5, ch - 5);
           c.setLineDash([]);
         }
-      }
-    }
-    // Seeds' worlds
-    if (this.lockIndex === 2) {
-      SEEDS.forEach((sd, i) => {
-        if (this.seedTaken[i]) return;
-        for (const [ri, ci] of sd.cells) {
-          c.beginPath();
-          c.arc(gx + ri * cw + cw / 2, gy + (STEPS - 1 - ci) * ch + ch / 2, 3.5, 0, Math.PI * 2);
-          c.fillStyle = sd.css;
-          c.fill();
+        if (this.lockIndex === 4) {
+          c.fillStyle = '#0f172a';
+          c.fillText(`${SUN_HEIGHT[ci]}°`, x + cw / 2 - 7, y + 12);
         }
-      });
+      }
     }
     // You (the world you're in) and your pick
     const wx = gx + this.world.rain * cw;
@@ -1226,16 +1127,14 @@ export class Chamber7D_Fold extends HumanStage {
     c.rotate(-Math.PI / 2);
     c.fillText('WARM ← Z  C → COLD', 0, 0);
     c.restore();
-    const captions = [
-      'Every possible world from one beginning, on one map. The dashed squares have a dry river. Pick one, then fold.',
-      'The dashed squares are ice ages with a full lake: frozen solid.',
-      'Each coloured dot is a world where a seed grows. Fold to it, fetch the seed, fold on.',
-      this.onLedge()
-        ? 'You’re on the ledge. Now the blue squares: an ice age freezes the gorge’s waterfall into a bridge.'
-        : 'Sand squares (bottom left) pile a dune against the cliff. Blue squares freeze the gorge. Fold to one, then the other.',
-      'The rainbow squares: warm, with a little rain. Only there do sunshine and raindrops meet to make a bridge of colours.',
-      'Gaṅgā flows in every square of this map at once. That is what a river from above all worlds looks like.',
-    ];
-    return { title: 'THE VIEW FROM 8D', tag: 'EVERY POSSIBLE WORLD', caption: captions[Math.min(5, this.lockIndex)] };
+    const caption =
+      this.lockIndex === 0
+        ? 'Every possible world from one beginning, on one map. The dashed squares have a dry river. Pick one, then fold.'
+        : this.lockIndex === 4
+          ? 'The number is how high the Sun stands. A bow is 42° round the point opposite: with a higher Sun it is all below the ground.'
+          : this.lockIndex === 2
+            ? 'The map rests. Listen to the bells.'
+            : 'Gaṅgā flows in every square of this map at once. That is what a river from above all worlds looks like.';
+    return { title: 'THE VIEW FROM 8D', tag: 'EVERY POSSIBLE WORLD', caption };
   }
 }

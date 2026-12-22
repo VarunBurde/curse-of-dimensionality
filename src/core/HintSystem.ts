@@ -1,12 +1,14 @@
 /**
  * Non-verbal 2-second Ghost-Echo Hint System.
- * Triggers automatically after `thresholdSeconds` (default 240s = 4 minutes) on a sub-lock
- * without progress, or immediately via manual `[H]` intuition pulse.
+ * Triggers automatically after `thresholdSeconds` on a sub-lock without progress (two gentler
+ * nudges come first, a third and two thirds of the way), or immediately via manual `[H]` intuition pulse.
  */
 export class HintSystem {
   private lockElapsed = 0;
   private autoTriggeredForLock = false;
   private activeEchoRemaining = 0;
+  /** 1 or 2 on the frame that step of help is due, else 0. (The third step is the echo itself.) */
+  nudge: 0 | 1 | 2 = 0;
   readonly thresholdSeconds: number;
   readonly echoDurationSeconds: number;
 
@@ -29,7 +31,10 @@ export class HintSystem {
       this.activeEchoRemaining = Math.max(0, this.activeEchoRemaining - dt);
     }
 
+    const before = this.lockElapsed, third = this.thresholdSeconds / 3;
     this.lockElapsed += dt;
+    const crossed = (at: number) => before < at && this.lockElapsed >= at;
+    this.nudge = crossed(third * 2) ? 2 : crossed(third) ? 1 : 0;
     if (!this.autoTriggeredForLock && this.lockElapsed >= this.thresholdSeconds) {
       this.autoTriggeredForLock = true;
       this.activeEchoRemaining = this.echoDurationSeconds;

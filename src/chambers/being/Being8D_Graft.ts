@@ -2,39 +2,25 @@ import * as THREE from 'three';
 import { ChamberUpdateResult, InputState, PowerId, SharedField } from '../../core/types';
 import { BeingStage } from './BeingStage';
 import { glowMat, textSprite } from '../human/WorldKit';
+import { MirrorFlower } from './eight/MirrorFlower';
+import { PairThread } from './eight/PairThread';
+import { COLS, JOURNEYS, ROWS, type Side } from '../../core/EightDirections';
+import { isMyPart, partColourHex, partName, partOwner } from '../../core/TeamParts';
+import { keepsTime } from '../human/Pushes';
 
 /**
- * 8D as a BEING · THE GRAFT OF BEGINNINGS. Every universe is a thread that starts at its own
- * glowing seed (its Big Bang) and runs along time (left to right). You ride a thread, and you
- * can reach across to threads that began differently.
+ * 8D as a BEING · THE GRAFT OF BEGINNINGS.
  *
- *  I    Graft onto another Big Bang: every branch of your home tree ends in a red collapse. A blue
- *       thread from a different beginning dips close to your upper branch: bend up (Z) and jump.
+ *  I    Eight mirrors: the 240 arrows of E8, lying flat as a thirty-fold flower. Each of eight mirrors
+ *       flips the lit arrow to another. Bring it to the marked one in the mirrors you have.
  *  II   The seed that makes stars: three seeds with a lot, a little, or just enough matter. Ride
  *       each to see its future (a black hole, thin fog, stars), then choose at the start.
- *  III  Matter from light: a gap in your thread. Q turns energy into a stepping stone; E turns a
- *       boulder (or a stone behind you) back into energy. Nothing from nothing.
+ *  III  Matter from light: a wide gap in your thread. Light makes stones only in pairs, and each
+ *       anti-stone lands two lanes up (Q) or down (E). Keep them from touching, and cross.
  *  BREAKOUT  The ring of light where the laws are written (8D → 9D).
  */
 
 const SPEED = 4;
-
-// ── Lock I: the home tree and the blue thread of another Big Bang
-const HOME_X = -7;
-const BRANCH_END = 6.4;
-const SPREAD = 2.7;
-const GRAFT_T = 4.2;
-const RIDE_MIN = -2;
-const RIDE_MAX = 5.5;
-const LIFT = 1.35;
-const GRAFT_GAP = 0.6;
-const STEPS = 64;
-const FOREIGN_X0 = -2.6;
-const FOREIGN_SPAN = 13.6;
-const FOREIGN_Y = 5.5;
-const FOREIGN_DIP = 1.6;
-const FOREIGN_U_MAX = 0.9;
-const GRAFT_SECONDS = 1.6;
 
 // ── Lock II: three seeds, three futures (fixed order, top → bottom)
 const SEED_X = -6;
@@ -54,11 +40,7 @@ const SEEDS: { kind: SeedKind; name: string; color: number; css: string; r: numb
 // ── Lock III / breakout: one thread with a gap
 const T3_MIN = -6.6;
 const T3_MAX = 6.7;
-const GAP_FROM = -1;
-const CELLS = 4;
-const BOULDERS = [-5, -3.5];
-const E_START = 2;
-const E_MAX = 6;
+const GAP_FROM = -1.4;
 const STAR_AT = 5;
 const RING_AT = 6.1;
 
@@ -88,21 +70,17 @@ interface Dots {
 
 export class Being8D_Graft extends BeingStage {
   // shared (co-op)
-  private bend = 0;
-  private grafted = false;
   private chosen = false;
   private seen = [SEED_X, SEED_X, SEED_X];
-  private energy = E_START;
-  private stones = [false, false, false, false];
-  private bouldersGone = [false, false];
+  private flower = new MirrorFlower(new THREE.Vector3(0.7, 1.3, 0));
+  private pairs = new PairThread(GAP_FROM);
+  /** Which way you face in the gap. */
+  private face = { x: 1, y: 0 };
 
-  // this player only
+  // your own
   private t = 0.2;
   private thread = 0;
   private threadY = THREAD_Y[0];
-  private facing = 1;
-  private graftAnim = 0;
-  private graftFrom = new THREE.Vector3();
   private pos = new THREE.Vector3(0.2, 0, 0);
   private tmpA = new THREE.Vector3();
   private tmpB = new THREE.Vector3();
@@ -113,14 +91,6 @@ export class Being8D_Graft extends BeingStage {
   private g2 = new THREE.Group();
   private g3 = new THREE.Group();
   private g4 = new THREE.Group();
-  private upperBranch!: THREE.Line;
-  private upperPts: THREE.Vector3[] = [];
-  private upperCollapse!: THREE.Group;
-  private collapseMarks: THREE.Group[] = [];
-  private foreignStar!: THREE.Mesh;
-  private gapLine!: THREE.Line;
-  private jumpRing!: THREE.Mesh;
-
   private seedMeshes: THREE.Mesh[] = [];
   private threadLines: THREE.Line[] = [];
   private unknownLines: THREE.Line[] = [];
@@ -133,19 +103,9 @@ export class Being8D_Graft extends BeingStage {
   private endLabels: THREE.Sprite[] = [];
   private chooseRing!: THREE.Mesh;
 
-  private stoneMeshes: THREE.Mesh[] = [];
-  private ghostCells: THREE.LineSegments[] = [];
-  private boulderMeshes: THREE.Group[] = [];
-  private boulderLabel!: THREE.Sprite;
-  private gapLabel!: THREE.Sprite;
-  private pips: THREE.Mesh[] = [];
-  private pipGroup = new THREE.Group();
-  private arrow!: THREE.Mesh;
   private goal!: THREE.Mesh;
   private ring!: THREE.Mesh;
   private ringDisc!: THREE.Mesh;
-  private burst!: THREE.Mesh;
-  private burstT = 0;
 
   constructor() {
     super(8);
@@ -154,10 +114,10 @@ export class Being8D_Graft extends BeingStage {
   // ───────────── build ─────────────
 
   protected build(): void {
-    this.camPos.set(-3.3, 2.2, 15.5);
-    this.camLook.set(-3.3, 1.4, 0);
+    this.camPos.set(-1.9, 1.5, 11.2);
+    this.camLook.set(-1.9, 1.15, 0);
     this.dot = dotTexture();
-    this.buildTree();
+    this.g1.add(this.flower.group);
     this.buildSeeds();
     this.buildGap();
     this.buildRing();
@@ -175,56 +135,6 @@ export class Being8D_Graft extends BeingStage {
     s.position.set(x, y, 0.2);
     group.add(s);
     return s;
-  }
-
-  private collapseMark(): THREE.Group {
-    const g = new THREE.Group();
-    const m = glowMat(0xff3b5c);
-    for (const a of [Math.PI / 4, -Math.PI / 4]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.11, 0.11), m);
-      bar.rotation.z = a;
-      g.add(bar);
-    }
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), glowMat(0xff3b5c, 0.45));
-    g.add(core);
-    return g;
-  }
-
-  private buildTree(): void {
-    const g = this.g1;
-    const home = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 1), glowMat(0xffd166));
-    home.position.set(HOME_X, 0, 0);
-    g.add(home);
-    this.label(g, 'YOUR BIG BANG', '#fde68a', HOME_X - 0.1, 1.05, 2.8);
-    const colours = [0xa78bfa, 0xff9f1c, 0xfde047];
-    [-1, 0, 1].forEach((b, i) => {
-      const pts: THREE.Vector3[] = [];
-      for (let s = 0; s <= STEPS; s++) pts.push(this.branchPoint(b, HOME_X + (s / STEPS) * (BRANCH_END - HOME_X), new THREE.Vector3()));
-      const l = this.addLine(g, pts, colours[i]);
-      const mark = this.collapseMark();
-      mark.position.copy(pts[STEPS]);
-      g.add(mark);
-      this.collapseMarks.push(mark);
-      if (b === 1) {
-        this.upperBranch = l;
-        this.upperPts = pts;
-        this.upperCollapse = mark;
-      }
-    });
-    this.label(g, 'EVERY BRANCH ENDS IN COLLAPSE', '#fda4af', BRANCH_END - 0.2, -2.95, 3.8);
-    // The blue thread from another Big Bang
-    this.foreignStar = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 1), glowMat(0x38bdf8));
-    this.foreignPoint(0, this.foreignStar.position);
-    g.add(this.foreignStar);
-    this.label(g, 'ANOTHER BIG BANG', '#7dd3fc', FOREIGN_X0, FOREIGN_Y + 0.95, 3);
-    const fp: THREE.Vector3[] = [];
-    for (let s = 0; s <= STEPS; s++) fp.push(this.foreignPoint((s / STEPS) * FOREIGN_U_MAX, new THREE.Vector3()));
-    this.addLine(g, fp, 0x38bdf8);
-    // Where you can reach it: a ring on your branch and a line showing the gap
-    this.jumpRing = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 8, 28), glowMat(0x67e8f9));
-    this.jumpRing.rotation.y = Math.PI / 2;
-    g.add(this.jumpRing);
-    this.gapLine = this.addLine(g, [new THREE.Vector3(), new THREE.Vector3()], 0xffffff, 0.55);
   }
 
   private buildSeeds(): void {
@@ -343,55 +253,8 @@ export class Being8D_Graft extends BeingStage {
   private buildGap(): void {
     const g = this.g3;
     this.addLine(g, [new THREE.Vector3(T3_MIN - 0.4, 0, 0), new THREE.Vector3(GAP_FROM, 0, 0)], 0xf5c451);
-    this.addLine(g, [new THREE.Vector3(GAP_FROM + CELLS, 0, 0), new THREE.Vector3(T3_MAX + 0.4, 0, 0)], 0xf5c451);
-    for (const x of [GAP_FROM, GAP_FROM + CELLS]) {
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.06), glowMat(0xfde68a));
-      edge.position.set(x, 0, 0);
-      g.add(edge);
-    }
-    const ghostGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.86, 0.34, 0.6));
-    const stoneGeo = new THREE.BoxGeometry(0.86, 0.34, 0.6);
-    for (let i = 0; i < CELLS; i++) {
-      const cx = GAP_FROM + i + 0.5;
-      const ghost = new THREE.LineSegments(ghostGeo, new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.6 }));
-      ghost.position.set(cx, -0.17, 0);
-      g.add(ghost);
-      this.ghostCells.push(ghost);
-      const stone = new THREE.Mesh(stoneGeo, glowMat(0x0284c7));
-      stone.position.set(cx, -0.17, 0);
-      const rim = new THREE.LineSegments(ghostGeo, new THREE.LineBasicMaterial({ color: 0xbae6fd }));
-      stone.add(rim);
-      g.add(stone);
-      this.stoneMeshes.push(stone);
-    }
-    this.gapLabel = this.label(g, 'THE GAP', '#94a3b8', GAP_FROM + CELLS / 2, 1.05, 2.2, 'nothing here… yet');
-    this.label(g, 'ENERGY ⇄ MATTER', '#fde68a', GAP_FROM + CELLS / 2, 2.25, 3, 'E = mc²');
-    BOULDERS.forEach((bx, i) => {
-      const b = new THREE.Group();
-      const rockMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 0), glowMat(0xd97706));
-      const rim = new THREE.LineSegments(new THREE.EdgesGeometry(rockMesh.geometry), new THREE.LineBasicMaterial({ color: 0xfde68a }));
-      rockMesh.add(rim);
-      rockMesh.position.y = 0.48;
-      rockMesh.rotation.x = i * 0.7;
-      b.add(rockMesh);
-      b.position.set(bx, 0, 0);
-      g.add(b);
-      this.boulderMeshes.push(b);
-    });
-    this.boulderLabel = this.label(g, 'BOULDERS', '#fcd34d', (BOULDERS[0] + BOULDERS[1]) / 2, 1.5, 2.4, 'E: turn one into energy');
-    this.burst = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10), glowMat(0xfde68a, 0.8));
-    this.burst.visible = false;
-    g.add(this.burst);
-    // Your energy, as little lights above you
-    for (let i = 0; i < E_MAX; i++) {
-      const p = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), glowMat(0xfde047));
-      p.position.set((i - (E_MAX - 1) / 2) * 0.27, 0, 0);
-      this.pipGroup.add(p);
-      this.pips.push(p);
-    }
-    g.add(this.pipGroup);
-    this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.3, 10), glowMat(0xffffff, 0.9));
-    g.add(this.arrow);
+    this.addLine(g, [new THREE.Vector3(this.pairs.x1, 0, 0), new THREE.Vector3(T3_MAX + 0.4, 0, 0)], 0xf5c451);
+    g.add(this.pairs.group);
     this.goal = this.goalStar();
     g.add(this.goal);
   }
@@ -410,81 +273,13 @@ export class Being8D_Graft extends BeingStage {
 
   // ───────────── geometry ─────────────
 
-  /** A point on branch b (−1, 0, +1) of your home tree at time t; the upper branch bends up. */
-  private branchPoint(b: number, t: number, out: THREE.Vector3): THREE.Vector3 {
-    const p = clamp((t - HOME_X) / (BRANCH_END - HOME_X), 0, 1);
-    let y = b * Math.sin(p * Math.PI * 0.72) * SPREAD;
-    let z = 0;
-    if (b === 1) {
-      const lift = Math.exp(-Math.pow((t - GRAFT_T) * 0.5, 2));
-      y += this.bend * LIFT * lift;
-      z -= this.bend * 0.5 * lift;
-    }
-    return out.set(t, y, z);
-  }
-
-  /** A point on the blue thread from the other Big Bang (u: 0 at its seed → 1). */
-  private foreignPoint(u: number, out: THREE.Vector3): THREE.Vector3 {
-    return out.set(FOREIGN_X0 + u * FOREIGN_SPAN, FOREIGN_Y - Math.sin(u * Math.PI) * FOREIGN_DIP, -(1 - u));
-  }
-
-  private graftGap(): number {
-    return this.branchPoint(1, GRAFT_T, this.tmpA).distanceTo(this.foreignPoint(0.5, this.tmpB));
-  }
-
-  private cellAt(x: number): number {
-    return x > GAP_FROM && x < GAP_FROM + CELLS ? Math.floor(x - GAP_FROM) : -1;
-  }
-
-  private solidAt(x: number): boolean {
-    const c = this.cellAt(x);
-    return c < 0 || this.stones[c];
-  }
-
-  /** The first empty gap cell in the direction you face, or −1. */
-  private frontCell(): number {
-    if (this.facing > 0) {
-      for (let i = 0; i < CELLS; i++) if (GAP_FROM + i + 0.5 > this.t && !this.stones[i]) return i;
-    } else {
-      for (let i = CELLS - 1; i >= 0; i--) if (GAP_FROM + i + 0.5 < this.t && !this.stones[i]) return i;
-    }
-    return -1;
-  }
-
-  private frontEdge(c: number): number {
-    return this.facing > 0 ? GAP_FROM + c : GAP_FROM + c + 1;
-  }
-
-  private nearBoulder(): number {
-    for (let i = 0; i < BOULDERS.length; i++) if (!this.bouldersGone[i] && Math.abs(this.t - BOULDERS[i]) < 0.85) return i;
-    return -1;
-  }
-
-  /** A stone you could unmake: next to you (never the one under you), the one behind you first. */
-  private stoneToUnmake(): number {
-    const under = this.cellAt(this.t);
-    const has = (c: number) => c >= 0 && c < CELLS && this.stones[c];
-    if (under >= 0) {
-      if (has(under - this.facing)) return under - this.facing;
-      if (has(under + this.facing)) return under + this.facing;
-      return -1;
-    }
-    // On the thread itself, right by the gap: the stone at its edge
-    if (this.t <= GAP_FROM && GAP_FROM - this.t < 0.8 && has(0)) return 0;
-    if (this.t >= GAP_FROM + CELLS && this.t - (GAP_FROM + CELLS) < 0.8 && has(CELLS - 1)) return CELLS - 1;
-    return -1;
-  }
-
   // ───────────── locks ─────────────
 
   protected onLockStart(lock: number): void {
     if (lock === 0) {
-      this.t = 0.2;
-      this.camPos.set(-3.3, 2.2, 15.5);
-      this.camLook.set(-3.3, 1.4, 0);
-      this.branchPoint(1, this.t, this.pos);
+      this.camPos.set(-1.9, 1.5, 11.2);
+      this.camLook.set(-1.9, 1.15, 0);
     } else if (lock === 1) {
-      this.graftAnim = 0;
       this.thread = 0;
       this.threadY = THREAD_Y[0];
       this.t = SEED_X + 0.2;
@@ -493,33 +288,27 @@ export class Being8D_Graft extends BeingStage {
     } else if (lock === 2) {
       this.ctx.grantPower('matter');
       this.t = -2.2;
-      this.facing = 1;
-      this.camPos.set(-3, 1.3, 12.4);
-      this.camLook.set(-3, 0.35, 0);
+      this.pos.set(this.t, 0, 0);
+      this.camPos.set(-1.6, 0.9, 10.6);
+      this.camLook.set(-1.6, 0.1, 0);
     } else if (lock === 3) {
       this.t = Math.max(this.t, STAR_AT - 0.2);
-      this.camPos.set(-3, 1.3, 12.4);
-      this.camLook.set(-3, 0.35, 0);
+      this.camPos.set(-1.6, 0.9, 10.6);
+      this.camLook.set(-1.6, 0.1, 0);
     }
   }
 
   protected resetLockState(): void {
     if (this.lockIndex === 0) {
-      this.bend = 0;
-      this.graftAnim = 0;
-      this.t = 0.2;
+      if (keepsTime(this.team)) this.flower.goTo(this.flower.round);
     } else if (this.lockIndex === 1) {
       this.thread = 0;
       this.t = SEED_X + 0.2;
     } else if (this.lockIndex === 2) {
-      // Co-op: stones, energy and boulders are shared, so R only takes you back to the start
-      if (this.teamSize <= 1) {
-        this.energy = E_START;
-        this.stones = [false, false, false, false];
-        this.bouldersGone = [false, false];
-      }
-      this.t = -2.2;
-      this.facing = 1;
+      // Co-op: the stones are shared, so R only takes you back to the start
+      if (this.teamSize <= 1) this.pairs.pairs.clear();
+      this.pos.set(-2.2, 0, 0);
+      this.face = { x: 1, y: 0 };
     } else {
       this.t = STAR_AT - 0.2;
     }
@@ -535,86 +324,71 @@ export class Being8D_Graft extends BeingStage {
 
   protected hints(): string[] {
     return [
-      'Hold D to ride your upper branch to the glowing ring, right under the blue thread. Hold Z to bend your branch up until it touches the blue thread, then press SPACE to jump onto it.',
+      'The numbered points are where each mirror would send the lit arrow. Near on the page is not always near in mirrors: watch the middle of the flower as well as the rim. If you run out you start again, so try a different first mirror. Most journeys can be made in more than one way.',
       'Press W or S to pick a seed, then hold D to ride its thread and see what grows. Too much matter makes one black hole; too little makes only fog. Ride back to the start (A) of the one with stars and press SPACE.',
-      'Go to the edge of the gap and press Q: energy becomes a stepping stone. When your energy lights run out, slide back (A) to a boulder and press E to turn it into energy, then make more stones. Cross to the green star.',
+      'Q sends the twin two lanes up, E two lanes down, and a stone may not touch an anti-stone edge to edge. The top lanes are blocked early on, the bottom ones late. Start one lane below the middle, sending twins up; once past the old anti-stones, step up a lane. SPACE takes back the pair you face.',
       'Slide forward (D) into the ring of light at the end of your thread and hold SPACE.',
     ];
   }
 
   protected tick(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
     const lock = this.lockIndex;
-    const move = this.graftAnim > 0 ? 0 : this.axis(input, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+    const move = this.axis(input, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
     this.g1.visible = lock === 0;
     this.g2.visible = lock === 1;
     this.g3.visible = lock >= 2;
     this.g4.visible = lock >= 3;
     this.focusGlow = move !== 0 ? 0.75 : 0.5;
     let r: Partial<ChamberUpdateResult>;
-    if (lock === 0) r = this.tickGraft(dt, t, input, move);
+    if (lock === 0) r = this.tickFlower(dt, t, input);
     else if (lock === 1) r = this.tickSeeds(dt, t, input, move);
     else r = this.tickGap(dt, t, input, move);
     return r;
   }
 
-  private tickGraft(dt: number, t: number, input: InputState, move: number): Partial<ChamberUpdateResult> {
-    this.foreignStar.rotation.y = t * 0.8;
-    for (const m of this.collapseMarks) {
-      m.rotation.z = t * 0.6;
-      m.scale.setScalar(1 + Math.sin(t * 4) * 0.12);
-    }
-    if (this.grafted) {
+  /** I: look into a mirror (A / D), and let it flip the lit arrow (SPACE). */
+  private tickFlower(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
+    const f = this.flower;
+    if (f.done) {
       this.solve(0);
       return {};
     }
-    if (this.graftAnim > 0) {
-      this.graftAnim += dt;
-      const k = Math.min(1, this.graftAnim / GRAFT_SECONDS);
-      if (k < 0.4) this.pos.lerpVectors(this.graftFrom, this.foreignPoint(0.5, this.tmpA), smooth(k / 0.4));
-      else this.foreignPoint(0.5 + ((k - 0.4) / 0.6) * 0.26, this.pos);
-      this.focusGlow = 1;
-      if (k >= 1) this.grafted = true;
-      return { centerPrompt: 'JUMPING ONTO A UNIVERSE WITH ANOTHER BEGINNING…', warpPulse: k * 0.8, strainLevel: 0.3 + k * 0.5, metricText: 'GRAFTING…' };
+    const live = !f.arrived && f.left > 0, by = (this.pressed(input, 'KeyD') || this.pressed(input, 'ArrowRight') ? 1 : 0) - (this.pressed(input, 'KeyA') || this.pressed(input, 'ArrowLeft') ? 1 : 0);
+    if (live && by) {
+      f.look(by);
+      this.ctx.audio.playPulse(330 * Math.pow(2, f.mirror / 12), 0.07, 'sine');
     }
-    const bendIn = this.axis(input, ['KeyC'], ['KeyZ']);
-    this.bend = clamp(this.bend + bendIn * 0.8 * dt, 0, 1);
-    this.t = clamp(this.t + move * SPEED * dt, RIDE_MIN, RIDE_MAX);
-    // The upper branch bends with you
-    for (let s = 0; s <= STEPS; s++) this.branchPoint(1, HOME_X + (s / STEPS) * (BRANCH_END - HOME_X), this.upperPts[s]);
-    this.setLine(this.upperBranch, this.upperPts);
-    this.upperCollapse.position.copy(this.upperPts[STEPS]);
-    this.branchPoint(1, this.t, this.pos);
-    const gap = this.graftGap();
-    const atPlace = Math.abs(this.t - GRAFT_T) < 0.9;
-    const canGraft = atPlace && gap < GRAFT_GAP;
-    this.setLine(this.gapLine, [this.branchPoint(1, GRAFT_T, this.tmpA), this.foreignPoint(0.5, this.tmpB)]);
-    (this.gapLine.material as THREE.LineBasicMaterial).color.setHex(gap < GRAFT_GAP ? 0x4ade80 : 0xffffff);
-    (this.gapLine.material as THREE.LineBasicMaterial).opacity = gap < GRAFT_GAP ? 1 : 0.55;
-    this.branchPoint(1, GRAFT_T, this.jumpRing.position);
-    this.jumpRing.scale.setScalar(1 + Math.sin(t * 3) * 0.1);
-    (this.jumpRing.material as THREE.MeshBasicMaterial).color.setHex(canGraft ? 0x4ade80 : 0x67e8f9);
-    if (this.pressed(input, 'Space')) {
-      if (canGraft) {
-        this.graftAnim = 0.0001;
-        this.graftFrom.copy(this.pos);
-        this.ctx.audio.playPulse(659, 0.22, 'triangle');
-      } else {
+    if (live && this.pressed(input, 'Space')) {
+      if (!isMyPart(f.mirror, this.team)) {
         this.ctx.audio.playErrorThud();
-        this.ctx.notifyCenterToast(
-          !atPlace ? 'TOO FAR FROM THE BLUE THREAD · RIDE TO THE GLOWING RING UNDER IT' : 'NOT TOUCHING YET · HOLD Z TO BEND YOUR BRANCH UP TO IT',
-          2.2
-        );
+        this.ctx.notifyCenterToast(`MIRROR ${f.mirror + 1} IS ${partName(f.mirror, this.team)}`, 1.4);
+      } else {
+        const was = f.at;
+        f.flip();
+        // A step closer sounds like one
+        if (f.nearer(was)) this.ctx.audio.playTwoTones(440, 660, 0.5, 0.15);
+        else this.ctx.audio.playTwoTones(440, 415, 0.5, 0.11);
       }
     }
-    const metric = `YOUR HOME UNIVERSE: EVERY BRANCH ENDS IN COLLAPSE\nGAP TO THE BLUE THREAD: ${gap.toFixed(2)}${gap < GRAFT_GAP ? ' ✓ TOUCHING' : ''}\nYOUR BRANCH BENT UP: ${Math.round(this.bend * 100)}%`;
-    const prompt = canGraft
-      ? 'SPACE · JUMP ONTO THE BLUE THREAD!'
-      : atPlace
-        ? 'HOLD Z · BEND YOUR BRANCH UP UNTIL IT TOUCHES THE BLUE THREAD'
-        : this.t < GRAFT_T
-          ? 'RIDE YOUR BRANCH (D) TO THE GLOWING RING UNDER THE BLUE THREAD'
-          : 'BACK A LITTLE (A) · TO THE GLOWING RING UNDER THE BLUE THREAD';
-    return { metricText: metric, centerPrompt: prompt, activePowers: [] };
+    const news = f.update(dt, t, (m) => (this.team.size > 1 ? partColourHex(partOwner(m, this.team), this.team) : 0xffffff));
+    if (news && keepsTime(this.team)) {
+      if (news === 'next') this.nextFlower(f.round + 1);
+      else {
+        this.ctx.audio.playErrorThud();
+        f.goTo(f.round);
+      }
+    }
+    this.pos.copy(f.here).add(f.group.position);
+    return {
+      metricText: `MIRRORS LEFT ${f.left} · JOURNEY ${f.round + 1} / ${JOURNEYS.length}`,
+      centerPrompt: f.arrived ? undefined : f.left > 0 ? 'A / D · LOOK INTO A MIRROR · SPACE · LET IT FLIP THE ARROW' : 'NO MIRRORS LEFT · AGAIN',
+      warpPulse: f.arrived ? 0.2 : 0,
+    };
+  }
+  private nextFlower(round: number): void {
+    if (round <= this.flower.round) return;
+    this.flower.goTo(round);
+    this.ctx.audio.playLockChime(1);
   }
 
   private revealX(i: number): number {
@@ -730,65 +504,34 @@ export class Being8D_Graft extends BeingStage {
 
   private tickGap(dt: number, t: number, input: InputState, move: number): Partial<ChamberUpdateResult> {
     const lock = this.lockIndex;
-    if (move !== 0) this.facing = move;
-    // Move along the thread, but never into an empty gap cell
-    let next = clamp(this.t + move * SPEED * dt, T3_MIN, T3_MAX);
-    if (!this.solidAt(next)) {
-      const c = this.cellAt(next);
-      next = move > 0 ? GAP_FROM + c - 0.12 : GAP_FROM + c + 1.12;
-      if (!this.solidAt(next)) next = this.t;
+    const p = this.pairs;
+    if (lock === 2) {
+      const up = this.axis(input, ['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
+      if (move) this.face = { x: move, y: 0 };
+      else if (up) this.face = { x: 0, y: up };
+      const nx = clamp(this.pos.x + move * SPEED * 0.75 * dt, T3_MIN, T3_MAX), ny = this.pos.y + up * SPEED * 0.75 * dt;
+      if (p.solid(nx, this.pos.y)) this.pos.x = nx;
+      if (p.solid(this.pos.x, ny)) this.pos.y = ny;
+      // (the stone under you was taken back by a friend)
+      if (!p.solid(this.pos.x, this.pos.y)) this.pos.set(-2.2, 0, 0);
+      p.look(this.pos.x, this.pos.y, this.face.x, this.face.y);
+      this.tickPairs(input);
+      this.t = this.pos.x;
+    } else {
+      this.t = clamp(this.t + move * SPEED * dt, p.x1, T3_MAX);
+      this.pos.set(this.t, this.pos.y * Math.max(0, 1 - dt * 4), 0);
     }
-    this.t = next;
-    if (!this.solidAt(this.t)) {
-      // The stone under you was unmade (by a friend): step back onto solid ground
-      let l = this.t;
-      while (!this.solidAt(l)) l -= 0.25;
-      this.t = l;
-    }
-    let made = false;
-    if (lock === 2 || lock === 3) {
-      if (this.pressed(input, 'KeyQ')) made = this.makeStone();
-      if (this.pressed(input, 'KeyE')) made = this.unmake() || made;
-    }
-    this.pos.set(this.t, 0.02, 0);
-    // Scene
-    for (let i = 0; i < CELLS; i++) {
-      this.stoneMeshes[i].visible = this.stones[i];
-      this.ghostCells[i].visible = !this.stones[i];
-    }
-    this.boulderMeshes.forEach((b, i) => {
-      b.visible = !this.bouldersGone[i];
-      b.children[0].rotation.y = t * 0.4 + i;
-    });
-    this.boulderLabel.visible = this.bouldersGone.some((g) => !g);
-    this.gapLabel.visible = !this.stones.every(Boolean);
-    this.pipGroup.position.set(this.pos.x, 0.85, 0.15);
-    this.pips.forEach((p, i) => {
-      const on = i < this.energy;
-      (p.material as THREE.MeshBasicMaterial).color.setHex(on ? 0xfde047 : 0x475569);
-      p.scale.setScalar(on ? 1 + Math.sin(t * 5 + i) * 0.12 : 0.8);
-    });
-    this.arrow.position.set(this.pos.x + this.facing * 0.72, 0.02, 0.1);
-    this.arrow.rotation.z = this.facing > 0 ? -Math.PI / 2 : Math.PI / 2;
-    if (this.burstT > 0) {
-      this.burstT = Math.max(0, this.burstT - dt);
-      this.burst.visible = this.burstT > 0;
-      this.burst.scale.setScalar(0.3 + (0.6 - this.burstT) * 2.2);
-      (this.burst.material as THREE.MeshBasicMaterial).opacity = this.burstT / 0.6;
-    }
+    p.update(dt, t, lock === 2);
     this.goal.visible = lock === 2;
     this.goal.position.set(STAR_AT, 0.1, 0);
     this.goal.rotation.y = t * 2;
     this.ring.rotation.y = 0.55 + Math.sin(t * 0.8) * 0.12;
-    const pipsText = '●'.repeat(this.energy) + '○'.repeat(E_MAX - this.energy);
     if (lock === 2) {
-      if (this.t > STAR_AT - 0.2) {
+      if (this.t > STAR_AT - 0.2 && Math.abs(this.pos.y) < 1) {
         this.solve(2);
         return {};
       }
-      const stonesMade = this.stones.filter(Boolean).length;
-      const metric = `ENERGY ${pipsText}  ${this.energy} / ${E_MAX}\nSTEPPING STONES: ${stonesMade} / ${CELLS}  ·  1 ENERGY → 1 STONE`;
-      return { metricText: metric, centerPrompt: this.gapPrompt(), activePowers: made ? ['matter'] : [] };
+      return { metricText: `PAIRS MADE ${p.pairs.size}`, centerPrompt: p.aim < 0 ? undefined : p.pairs.has(p.aim) ? 'SPACE · TAKE THIS PAIR BACK' : 'Q · TWIN UP · E · TWIN DOWN' };
     }
     // Breakout: the ring of light
     const inRing = Math.abs(this.t - RING_AT) < 0.55;
@@ -797,102 +540,57 @@ export class Being8D_Graft extends BeingStage {
     (this.ringDisc.material as THREE.MeshBasicMaterial).opacity = 0.12 + k * 0.6;
     this.focusGlow = Math.max(this.focusGlow, k);
     return {
-      metricText: `ENERGY ${pipsText}  ${this.energy} / ${E_MAX}\nAHEAD: THE RING OF LIGHT, WHERE THE LAWS ARE WRITTEN`,
+      metricText: 'AHEAD: THE RING OF LIGHT, WHERE THE LAWS ARE WRITTEN',
       centerPrompt: inRing ? (k > 0 ? 'THE LAWS ARE OPENING…' : 'HOLD SPACE · STEP THROUGH THE RING OF LIGHT') : 'SLIDE INTO THE RING OF LIGHT AT THE END (D)',
       warpPulse: k * 0.9,
       strainLevel: 0.12 + k * 0.6,
-      activePowers: made ? ['matter'] : [],
     };
   }
 
-  private gapPrompt(): string {
-    const allMade = this.stones.every(Boolean);
-    if (allMade || this.t > GAP_FROM + CELLS) return 'THE PATH IS READY · SLIDE ON TO THE GREEN STAR (D)';
-    const b = this.nearBoulder();
-    if (b >= 0) return this.energy >= E_MAX ? 'YOUR ENERGY IS FULL · GO MAKE STONES (D)' : 'E · TURN THE BOULDER INTO ENERGY (+2)';
-    const front = this.frontCell();
-    const adjacent = front >= 0 && Math.abs(this.t - this.frontEdge(front)) < 0.75;
-    const bouldersLeft = this.bouldersGone.some((g) => !g);
-    if (adjacent) {
-      if (this.energy > 0) return 'Q · TURN 1 ENERGY INTO A STEPPING STONE';
-      return bouldersLeft ? 'OUT OF ENERGY · GO BACK TO A BOULDER (A) AND PRESS E' : 'OUT OF ENERGY · PRESS E ON THE STONE BEHIND YOU TO TAKE IT BACK';
-    }
-    if (this.energy === 0) {
-      if (bouldersLeft) return 'OUT OF ENERGY · GO BACK TO A BOULDER (A) AND PRESS E';
-      return this.stoneToUnmake() >= 0 ? 'E · UNMAKE THE STONE BEHIND YOU (+1 ENERGY)' : 'OUT OF ENERGY · STAND ON A STONE AND PRESS E ON THE ONE BEHIND YOU';
-    }
-    if (this.facing < 0 && this.t > GAP_FROM - 0.5) return 'TURN AROUND (D) · FACE THE GAP';
-    return this.t > GAP_FROM ? 'SLIDE TO THE END OF YOUR STONES (D)' : 'SLIDE TO THE EDGE OF THE GAP (D)';
-  }
-
-  private makeStone(): boolean {
-    const front = this.frontCell();
-    if (front < 0) {
-      this.ctx.audio.playErrorThud();
-      this.ctx.notifyCenterToast('NO GAP IN FRONT OF YOU · FACE THE GAP (A / D)', 2);
-      return false;
-    }
-    if (Math.abs(this.t - this.frontEdge(front)) > 0.75) {
-      this.ctx.audio.playErrorThud();
-      this.ctx.notifyCenterToast('GO RIGHT UP TO THE EDGE OF THE GAP FIRST', 2);
-      return false;
-    }
-    if (this.energy < 1) {
-      this.ctx.audio.playErrorThud();
-      this.ctx.notifyCenterToast(
-        this.bouldersGone.some((g) => !g) ? 'NO ENERGY LEFT · PRESS E AT A BOULDER TO TURN IT INTO ENERGY' : 'NO ENERGY LEFT · PRESS E ON A STONE BEHIND YOU TO TAKE IT BACK',
-        2.6
-      );
-      return false;
-    }
-    this.stones[front] = true;
-    this.energy -= 1;
-    this.ctx.audio.playPulse(523 + front * 66, 0.2, 'triangle');
-    this.flash(GAP_FROM + front + 0.5, -0.17);
-    return true;
-  }
-
-  private unmake(): boolean {
-    const b = this.nearBoulder();
-    if (b >= 0) {
-      if (this.energy >= E_MAX) {
-        this.ctx.notifyCenterToast('YOUR ENERGY IS FULL · USE IT FIRST (Q)', 2);
-        return false;
+  private tickPairs(input: InputState): void {
+    const p = this.pairs, side = this.pressed(input, 'KeyQ') ? 1 : this.pressed(input, 'KeyE') ? 2 : 0;
+    if (side) {
+      if (!isMyPart(side - 1, this.team)) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(`TWINS SENT ${side === 1 ? 'UP' : 'DOWN'} ARE ${partName(side - 1, this.team)}`, 1.5);
+      } else {
+        const got = p.make(side as Side);
+        if (got === 'ok') this.ctx.audio.playTwoTones(660, side === 1 ? 990 : 440, 0.35, 0.14);
+        else {
+          this.ctx.audio.playErrorThud();
+          if (got === 'meets') this.ctx.audio.playPulse(1320, 0.2, 'sine');
+          this.ctx.notifyCenterToast(got === 'meets' ? 'FLASH! MATTER TOUCHED ANTIMATTER' : 'NO ROOM THERE FOR BOTH TWINS', 1.4);
+        }
       }
-      this.bouldersGone[b] = true;
-      this.energy = Math.min(E_MAX, this.energy + 2);
-      this.ctx.audio.playPulse(392, 0.22, 'sine');
-      this.ctx.notifyCenterToast('THE BOULDER BECOMES LIGHT · +2 ENERGY', 1.8);
-      this.flash(BOULDERS[b], 0.48);
-      return true;
     }
-    const s = this.stoneToUnmake();
-    if (s >= 0) {
-      if (this.energy >= E_MAX) {
-        this.ctx.notifyCenterToast('YOUR ENERGY IS FULL · USE IT FIRST (Q)', 2);
-        return false;
-      }
-      this.stones[s] = false;
-      this.energy = Math.min(E_MAX, this.energy + 1);
-      this.ctx.audio.playPulse(440, 0.18, 'sine');
-      this.flash(GAP_FROM + s + 0.5, -0.17);
-      return true;
+    if (this.pressed(input, 'Space')) {
+      if (p.unmake()) this.ctx.audio.playPulse(220, 0.14, 'sawtooth');
+      else this.ctx.audio.playErrorThud();
     }
-    this.ctx.audio.playErrorThud();
-    this.ctx.notifyCenterToast('NOTHING TO UNMAKE HERE · E WORKS AT A BOULDER OR A STONE BEHIND YOU', 2.4);
-    return false;
   }
 
-  private flash(x: number, y: number): void {
-    this.burst.position.set(x, y, 0.1);
-    this.burstT = 0.6;
-    this.burst.visible = true;
+  clearSky(): boolean {
+    return this.lockIndex !== 1;
+  }
+
+  teamPart(): string | null {
+    if (this.lockIndex === 0) return `Mirrors ${[0, 1, 2, 3, 4, 5, 6, 7].filter((m) => isMyPart(m, this.team)).map((m) => m + 1).join(', ')} are yours. Plan the way together.`;
+    if (this.lockIndex === 2) return isMyPart(0, this.team) ? 'You make the pairs whose twin goes UP (Q).' : isMyPart(1, this.team) ? 'You make the pairs whose twin goes DOWN (E).' : 'Say where a twin would block the way, and take back a pair with SPACE.';
+    return super.teamPart();
   }
 
   protected stageShared(): SharedField[] {
     return [
-      { key: 'bend', kind: 'any', get: () => r2(this.bend), set: (v) => (this.bend = Number(v)) },
-      { key: 'grafted', kind: 'max', get: () => this.grafted, set: (v) => (this.grafted = this.grafted || Boolean(v)) },
+      { key: 'journey', kind: 'max', get: () => this.flower.round, set: (v) => this.nextFlower(Number(v)) },
+      {
+        key: 'arrow',
+        kind: 'any',
+        get: () => [this.flower.round, this.flower.at, this.flower.used],
+        set: (v) => {
+          const [round, at, used] = (v as number[]).map(Number);
+          if (round === this.flower.round) this.flower.place(at, used);
+        },
+      },
       { key: 'chosen', kind: 'max', get: () => this.chosen, set: (v) => (this.chosen = this.chosen || Boolean(v)) },
       {
         key: 'seen',
@@ -900,16 +598,18 @@ export class Being8D_Graft extends BeingStage {
         get: () => this.seen.map(r2),
         set: (v) => (v as number[]).forEach((x, i) => (this.seen[i] = Math.max(this.seen[i] ?? SEED_X, Number(x)))),
       },
-      { key: 'energy', kind: 'any', get: () => this.energy, set: (v) => (this.energy = clamp(Math.round(Number(v)), 0, E_MAX)) },
-      ...this.stones.map(
-        (_, i): SharedField => ({ key: `stone${i}`, kind: 'any', get: () => this.stones[i], set: (v) => (this.stones[i] = Boolean(v)) })
+      ...Array.from(
+        { length: COLS * ROWS },
+        (_, c): SharedField => ({
+          key: `pair${c}`,
+          kind: 'any',
+          get: () => this.pairs.pairs.get(c) ?? 0,
+          set: (v) => {
+            if (Number(v)) this.pairs.pairs.set(c, Number(v) as Side);
+            else this.pairs.pairs.delete(c);
+          },
+        })
       ),
-      {
-        key: 'bouldersGone',
-        kind: 'max',
-        get: () => [...this.bouldersGone],
-        set: (v) => (v as boolean[]).forEach((g, i) => (this.bouldersGone[i] = this.bouldersGone[i] || Boolean(g))),
-      },
     ];
   }
 }

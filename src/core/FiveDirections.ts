@@ -20,7 +20,7 @@ export function sliceRadius(r: number, dw: number, dv: number): number {
 }
 
 /** Turn d in the plane of axes a and b, in place. Nothing else changes, and its length never does. */
-export function turn5(d: Dir5, a: number, b: number, angle: number): void {
+export function turn5(d: number[], a: number, b: number, angle: number): void {
   const c = Math.cos(angle), s = Math.sin(angle), x = d[a], y = d[b];
   d[a] = x * c - y * s;
   d[b] = x * s + y * c;

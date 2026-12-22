@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
-import { HumanStage } from './human/HumanStage';
+import { HumanStage, type Spot } from './human/HumanStage';
 import { clamp01, glowMat, mat, mountains, rock, smooth, textSprite, tree } from './human/WorldKit';
+import { Curse, SIGNS, dialX } from './human/nine/Curse';
+import { Falls } from './human/nine/Falls';
+import { Lens } from './human/nine/Lens';
+import { keepsTime } from './human/Pushes';
+import { DIALS, FALL_ROUNDS, LAMPS, LIGHT_ROUNDS, landing, type Heard } from '../core/NineDirections';
+import { isMyPart } from '../core/TeamParts';
 import { FallLaws, RiverFall, SNOW, cliff, coils } from './human/laws/LawsProps';
 import { softDot } from './human/laws/softDot';
 import { COMET_YEARS, LONG_WAY_YEARS, setTaraChoice, taraChoice, taraOnDay } from '../core/TaraStory';
@@ -11,16 +17,17 @@ import { drawTaraScene } from '../ui/TaraArt';
  * 9D · THE LAWS OF GAṄGĀ'S FALL. You stay human; now the laws of nature are dials.
  *
  *  I    Light as a feather: turn gravity down (Q) and every jump becomes a leap. Up the rocks.
- *  II   Bend the space: a chasm too wide to leap. Bend space (C) and the far cliff comes to you,
- *       the way a heavy ball bends a trampoline. (Einstein: gravity IS bent space.)
- *  III  Soften Gaṅgā's fall: set gravity and the bend so she spirals gently through Śiva's
- *       coils and lands softly on the dry land, which turns green.
+ *  II   The curse: one lamp among 19,683 (nine dials of three settings) lights the way over a
+ *       chasm. At random it is hopeless; one direction at a time the bell says nearer or further.
+ *       Found, it bends space, and the far cliff comes to you.
+ *  III  Soften Gaṅgā's fall: Śiva's locks are ledges. Water that falls h lands at √(2gh), so no
+ *       single drop may be too high; for half the speed, a quarter of the height.
  *  IV   The magnet law: her new river is too wild to wade. At the lodestone, Q / E turn the
  *       strength of magnetism: iron stones rise off the river bed and snap into a path (too strong,
  *       and they clump into one ball).
- *  V    Bend the light: a dark planet hangs between a distant star and a lamp. At the lens stone,
- *       Z / C bend space there, and the starlight curves over the planet into the lamp (too little:
- *       it still hits the planet; too much: it swings past). Astronomers call it gravitational lensing.
+ *  V    Bend the light: a dark star hangs between a bright one and a lamp. Aim the light past it:
+ *       the nearer it goes, the more it bends (4GM/c²b), too near and it never comes out. The lamp
+ *       wants light round both sides, as astronomers see one star twice behind a heavy galaxy.
  *  VI   The slow star: Gaṅgā fills a wild pool round the place where she lands, and only a comet's
  *       glowing tail can bridge it. The comet comes by once every 40 years. QUICK: stand in the ring
  *       by the heavy star and hold SPACE: near it your time runs slow (gravitational time dilation,
@@ -40,8 +47,6 @@ const G_MIN = 0.15;
 const G_MAX = 2;
 const JUMP = 4.9; // a 0.5 m hop at normal gravity, ~3 m at the lowest
 const G_ZONE_I: [number, number] = [G_MIN, 0.32];
-const G_ZONE_III: [number, number] = [0.3, 0.6];
-const K_ZONE_III: [number, number] = [0.45, 0.75];
 
 /** Far-side positions are given as if space were unbent; the far side slides +z by `bend`. */
 const M_ZONE: [number, number] = [0.45, 0.7];
@@ -54,19 +59,13 @@ const IRON_N = 6;
 const LODE_L = new THREE.Vector3(0.4, PLATEAU, -44.5);
 
 const CONTROL_L = new THREE.Vector3(-4, PLATEAU, -40);
-// ---- V: bend the light (far-side coordinates, unbent) ----
-/** The beam runs along x at this z and height: from the star (east, in the sky) to the lamp (west). */
-const BEAM_Z = -57;
-const BEAM_Y = PLATEAU + 3;
-const STAR_X = 46;
-const LAMP_X = 8.5;
-const PLANET_X = 29;
-const PLANET_R = 2.2;
-/** East of Gaṅgā's falls, well south of the beam: look north and see planet, lamp and the light's arc. */
+// ---- II: the nine dials stand along the near edge; the lamps hang over the chasm ----
+const DIAL_Z = CHASM_NEAR + 1.9;
+const WHEEL = new THREE.Vector3(10.6, PLATEAU, DIAL_Z + 0.4);
+// ---- V: bend the light (far-side coordinates, unbent): it runs west along x, high over the snow ----
+const BEAM = new THREE.Vector3(29, PLATEAU + 6.2, -57);
+/** East of Gaṅgā's falls, well south of the light. */
 const LENS_L = new THREE.Vector3(25, PLATEAU, -48);
-/** Lens strengths that carry the light over the planet and into the lamp. */
-const L_ZONE: [number, number] = [0.46, 0.64];
-const BEAM_N = 64;
 const LAND_L = new THREE.Vector3(16, PLATEAU, -46);
 const SPRAY_L = new THREE.Vector3(13, PLATEAU, -41);
 
@@ -125,7 +124,6 @@ export class Chamber9D_Laws extends HumanStage {
   private green = 0; // 0..1 the land comes alive
   private greenTarget = 0;
   private tickClock = 0;
-  private lastVerdict = 0;
 
   private far = new THREE.Group();
   private farFloors: { rect: [number, number, number, number] }[] = [];
@@ -142,21 +140,23 @@ export class Chamber9D_Laws extends HumanStage {
   private wasClumped = false;
   private controlFloor!: { disc: [number, number, number] };
 
-  // ---- V: bend the light ----
-  private lens = 0;
-  private lensBuilt = -1;
-  private beam!: THREE.Mesh;
-  private beamMat!: THREE.MeshBasicMaterial;
-  private photon!: THREE.Sprite;
-  private lampFlame!: THREE.Mesh;
-  private lampLight!: THREE.PointLight;
-  private lampLit = false;
-  private lampHold = 0;
-  private lensNeedle!: THREE.Mesh;
-  private lightGroup = new THREE.Group();
-  private beamPts: THREE.Vector3[] = [];
-  private beamOutcome: 'planet' | 'lamp' | 'past' = 'planet';
-  private lensFraming = 0;
+  // ---- II, III, V: the puzzles themselves ----
+  private curse!: Curse;
+  private falls!: Falls;
+  private lens!: Lens;
+  /** How often anyone has asked for the lamp to be hidden anew (the host does it). */
+  private spinWanted = 0;
+  private spentT = 0;
+  private pours = 0;
+  private wheel = new THREE.Group();
+  private controlSpot!: Spot;
+  private spraySpot!: Spot;
+  private chasmSign!: THREE.Sprite;
+  private coilGroup!: THREE.Group;
+  private landSign!: THREE.Sprite;
+  private readonly curseView = { at: new THREE.Vector3(0, PLATEAU + 3.7, DIAL_Z), dist: 19, pitch: 0.2 };
+  private readonly fallView = { at: new THREE.Vector3(6, PLATEAU + 5.6, LAND_L.z + 3 + BEND_MAX), dist: 21, pitch: 0.14 };
+  private readonly lensView = { at: new THREE.Vector3(27.5, PLATEAU + 5, BEAM.z + BEND_MAX), dist: 31, pitch: 0.14 };
   /** Walls on the far side move with it. */
   private farWalls: { wall: { rect: [number, number, number, number] }; z0: number; z1: number }[] = [];
   private grid!: THREE.LineSegments;
@@ -166,8 +166,6 @@ export class Chamber9D_Laws extends HumanStage {
   private grass: THREE.Mesh[] = [];
   private landTrees: THREE.Group[] = [];
   private stream!: THREE.Mesh;
-  private gNeedle!: THREE.Mesh;
-  private kNeedle!: THREE.Mesh;
   private snow!: THREE.Points;
   private snowVel!: Float32Array;
 
@@ -185,6 +183,7 @@ export class Chamber9D_Laws extends HumanStage {
   /** 0..1: I'm waiting in the ring right now (smoothed; everything outside speeds up). */
   private dilating = 0;
   private skyPhase = 0;
+  private dusk = 0;
   private ringFraming = 0;
   private poolFill = 0;
   private pathBest = -1;
@@ -299,9 +298,10 @@ export class Chamber9D_Laws extends HumanStage {
     mist.rotation.x = -Math.PI / 2;
     mist.position.set(0, -14, (CHASM_NEAR + CHASM_FAR) / 2);
     r.add(mist);
-    const chasmSign = textSprite('THE CHASM · 22 METRES', '#bfdbfe', 3.6, 'too wide to leap, even on the Moon');
-    chasmSign.position.set(-6, PLATEAU + 2.6, CHASM_NEAR + 0.6);
-    r.add(chasmSign);
+    this.chasmSign = textSprite('THE CHASM · 22 METRES', '#bfdbfe', 3.6, 'too wide to leap, even on the Moon');
+    this.chasmSign.position.set(-6, PLATEAU + 2.6, CHASM_NEAR + 0.6);
+    r.add(this.chasmSign);
+    this.buildCurse();
     this.buildGrid();
 
     // ---- the far side (it slides toward you as space bends) ----
@@ -313,17 +313,15 @@ export class Chamber9D_Laws extends HumanStage {
     this.farFloors = [{ rect: [-14, CH_X0, -60, CHASM_FAR] }, { rect: [CH_X1, 28, -60, CHASM_FAR] }];
     for (const f of this.farFloors) this.floors.push({ rect: f.rect, y: PLATEAU });
     this.buildMagnetRiver();
-    this.buildLight();
+    this.buildLens();
 
-    // The control platform with its two law dials
+    // The control platform where Śiva's locks are moved
     const plat = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 0.4, 10), mat(0xa8a29e));
     plat.position.set(CONTROL_L.x, PLATEAU + 0.2, CONTROL_L.z);
     plat.receiveShadow = true;
     this.far.add(plat);
     this.controlFloor = { disc: [CONTROL_L.x, CONTROL_L.z, 1.7] };
     this.floors.push({ disc: this.controlFloor.disc, y: PLATEAU + 0.4 });
-    this.gNeedle = this.buildDial(new THREE.Vector3(CONTROL_L.x - 2.6, PLATEAU, CONTROL_L.z - 1.6), 'GRAVITY', G_ZONE_III.map((v) => (v - G_MIN) / (G_MAX - G_MIN)) as [number, number]);
-    this.kNeedle = this.buildDial(new THREE.Vector3(CONTROL_L.x + 2.6, PLATEAU, CONTROL_L.z - 1.6), 'BEND OF SPACE', K_ZONE_III);
 
     // Bhagīratha's dry land, which turns green when Gaṅgā lands gently
     this.landMat = mat(0x8b6b3e);
@@ -355,14 +353,17 @@ export class Chamber9D_Laws extends HumanStage {
     this.stream.position.set(LAND_L.x, PLATEAU + 0.1, LAND_L.z);
     this.stream.scale.set(1, 0.01, 1);
     this.far.add(this.stream);
-    const landSign = textSprite('BHAGĪRATHA’S DRY LAND', '#fde68a', 3.6, 'waiting for the river');
+    const landSign = (this.landSign = textSprite('BHAGĪRATHA’S DRY LAND', '#fde68a', 3.6, 'waiting for the river'));
     landSign.position.set(LAND_L.x - 4, PLATEAU + 3.2, LAND_L.z + 10);
     this.far.add(landSign);
 
     // Gaṅgā falling from the sky through Śiva's coils
-    const coilGroup = coils(3.4, 14, 3.2);
+    const coilGroup = (this.coilGroup = coils(3.4, 14, 3.2));
     coilGroup.position.set(LAND_L.x, 16, LAND_L.z);
     this.far.add(coilGroup);
+    this.falls = new Falls();
+    this.falls.group.position.copy(LAND_L);
+    this.far.add(this.falls.group);
     this.river = new RiverFall(70, PLATEAU + 0.2, 23, 9, 3.2);
     this.river.points.position.set(LAND_L.x, 0, LAND_L.z);
     this.far.add(this.river.points);
@@ -384,17 +385,18 @@ export class Chamber9D_Laws extends HumanStage {
     this.snow.frustumCulled = false;
     r.add(this.snow);
 
-    this.spots.push({
+    this.controlSpot = {
       pos: new THREE.Vector3(),
       radius: 2.2,
-      prompt: () => (this.lockIndex === 2 ? 'Let Gaṅgā fall with these laws' : null),
-      use: () => this.commitLaws(),
-    });
-    this.spots.push({
+      prompt: () => (this.lockIndex === 2 && this.falls.pourT < 0 && isMyPart(this.falls.locks.length, this.team) ? 'Let Gaṅgā fall' : null),
+      use: () => this.pour(),
+    };
+    this.spraySpot = {
       pos: new THREE.Vector3(),
       radius: 2.6,
       prompt: () => (this.lockIndex === 6 ? 'Hold SPACE in Gaṅgā’s gentle spray' : null),
-    });
+    };
+    this.spots.push(this.controlSpot, this.spraySpot);
     this.buildSlowStar();
   }
 
@@ -471,101 +473,102 @@ export class Chamber9D_Laws extends HumanStage {
     this.far.add(sign);
   }
 
-  /** V: a distant star, a dark planet in the way, a lamp, and the lens stone that bends space. */
-  private buildLight(): void {
-    const g = this.lightGroup;
-    this.far.add(g);
-    // The star: a bright golden sun-like orb far to the east, out over the edge of the world
-    const starCanvas = document.createElement('canvas');
-    starCanvas.width = starCanvas.height = 128;
-    const sc = starCanvas.getContext('2d')!;
-    const grd = sc.createRadialGradient(64, 64, 4, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(255,255,240,1)');
-    grd.addColorStop(0.35, 'rgba(255,220,130,0.8)');
-    grd.addColorStop(1, 'rgba(255,190,80,0)');
-    sc.fillStyle = grd;
-    sc.fillRect(0, 0, 128, 128);
-    const starGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(starCanvas), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    starGlow.scale.setScalar(7);
-    starGlow.position.set(STAR_X, BEAM_Y, BEAM_Z);
-    const starCore = new THREE.Mesh(new THREE.SphereGeometry(1.1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xfff7d6 }));
-    starCore.position.copy(starGlow.position);
-    g.add(starGlow, starCore);
-    // The dark planet, with a thin glowing rim so it shows against the sky
-    const planet = new THREE.Mesh(new THREE.SphereGeometry(PLANET_R, 32, 20), new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.9, emissive: 0x0b0a24, emissiveIntensity: 0.6 }));
-    planet.position.set(PLANET_X, BEAM_Y, BEAM_Z);
-    planet.castShadow = true;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(PLANET_R + 0.12, 0.06, 8, 48), glowMat(0x818cf8, 0.7));
-    rim.position.copy(planet.position);
-    g.add(planet, rim);
-    // The lamp: a little diya on a stone pillar
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, BEAM_Y - PLATEAU - 0.2, 8), mat(0x78716c));
-    pillar.position.set(LAMP_X, PLATEAU + (BEAM_Y - PLATEAU - 0.2) / 2, BEAM_Z);
-    pillar.castShadow = true;
-    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xb45309));
-    bowl.position.set(LAMP_X, BEAM_Y - 0.15, BEAM_Z);
-    this.lampFlame = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 10), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
-    this.lampFlame.position.set(LAMP_X, BEAM_Y + 0.3, BEAM_Z);
-    this.lampFlame.visible = false;
-    this.lampLight = new THREE.PointLight(0xffb347, 0, 16, 1.6);
-    this.lampLight.position.set(LAMP_X, BEAM_Y + 0.6, BEAM_Z);
-    g.add(pillar, bowl, this.lampFlame, this.lampLight);
-    const lw = { rect: [LAMP_X - 0.5, LAMP_X + 0.5, BEAM_Z - 0.5, BEAM_Z + 0.5] as [number, number, number, number] };
+  /** II: nine dials along the edge, the bell, the wheel of chance, and the cloud of lamps over the chasm. */
+  private buildCurse(): void {
+    this.curse = new Curse();
+    this.curse.group.position.set(0, PLATEAU, DIAL_Z);
+    this.curse.cloud.position.set(0, PLATEAU + 8.6, CHASM_NEAR - 9);
+    this.root.add(this.curse.group, this.curse.cloud);
+    for (let d = 0; d < DIALS; d++) {
+      this.spots.push({
+        pos: new THREE.Vector3(dialX(d), PLATEAU, DIAL_Z + 1.1),
+        radius: 0.95,
+        prompt: () => (this.canTurn(d) ? 'Q ◀ turn this dial ▶ E' : null),
+        use: () => this.canTurn(d) && this.turnDial(d, 1),
+      });
+      const x = dialX(d);
+      this.walls.push({ rect: [x - 0.5, x + 0.5, DIAL_Z - 0.5, DIAL_Z + 0.5], top: PLATEAU + 1, on: () => this.lockIndex === 1 && !this.curse.found });
+    }
+    // The wheel of chance: throw all nine at once
+    const wood = mat(0x7c5a34), hub = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.12, 8, 28), wood), post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.5, 0.3), wood);
+    for (let i = 0; i < 4; i++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 0.1), wood);
+      spoke.rotation.z = (i * Math.PI) / 4;
+      this.wheel.add(spoke);
+    }
+    this.wheel.add(hub);
+    this.wheel.position.set(WHEEL.x, PLATEAU + 1.5, DIAL_Z - 0.6);
+    post.position.set(WHEEL.x, PLATEAU + 0.75, DIAL_Z - 0.8);
+    this.wheel.traverse((o) => (o.castShadow = true));
+    this.root.add(this.wheel, post);
+    this.spots.push({
+      pos: WHEEL.clone(),
+      radius: 1.3,
+      prompt: () => (this.lockIndex === 1 && !this.curse.found ? 'Guess: throw all nine at once' : null),
+      use: () => {
+        this.spinWanted++;
+        this.ctx.audio.playWhoosh();
+      },
+    });
+  }
+
+  private canTurn(d: number): boolean {
+    return this.lockIndex === 1 && !this.curse.found && this.curse.flamesLeft > 0 && isMyPart(Math.floor(d / 3), this.team);
+  }
+  private turnDial(d: number, by: 1 | -1): void {
+    this.bellSays(this.curse.turn(d, by));
+  }
+  /** Louder and higher the nearer it is. */
+  private bellSays(answer: Heard): void {
+    const k = this.curse.closeness;
+    this.ctx.audio.playClang(answer === 'nearer');
+    this.ctx.audio.playPulse(answer === 'further' ? 130 : 262 + k * 440, 0.05 + k * 0.2, 'sine');
+  }
+
+  private pour(): void {
+    if (this.falls.pourT >= 0) return;
+    this.pours++;
+    this.falls.pour();
+    this.ctx.audio.playWhoosh();
+  }
+
+  /** V: the stars, the lamp and the two lights (Lens), and the stone you aim them from. */
+  private buildLens(): void {
+    this.lens = new Lens(-(BEAM.y - PLATEAU));
+    this.lens.group.position.copy(BEAM);
+    this.far.add(this.lens.group);
+    const lw = { rect: [BEAM.x - 20.5, BEAM.x - 19.5, BEAM.z - 0.5, BEAM.z + 0.5] as [number, number, number, number] };
     this.farWalls.push({ wall: lw, z0: lw.rect[2], z1: lw.rect[3] });
     this.walls.push(lw);
-    // The beam of starlight (rebuilt as the lens changes) and a photon running along it
-    this.beamMat = new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0.95 });
-    this.beam = new THREE.Mesh(new THREE.BufferGeometry(), this.beamMat);
-    g.add(this.beam);
-    this.photon = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.photon.scale.setScalar(0.9);
-    g.add(this.photon);
-    // The lens stone: a pedestal holding a glass disc, with its own dial
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, 1.1, 8), mat(0x57534e));
     ped.position.set(LENS_L.x, PLATEAU + 0.55, LENS_L.z);
     ped.castShadow = true;
     const glass = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.08, 8, 32), glowMat(0x7dd3fc, 0.9));
     glass.position.set(LENS_L.x, PLATEAU + 1.75, LENS_L.z);
-    const pane = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
-    pane.position.copy(glass.position);
-    g.add(ped, glass, pane);
+    this.far.add(ped, glass);
     const pw = { rect: [LENS_L.x - 0.6, LENS_L.x + 0.6, LENS_L.z - 0.6, LENS_L.z + 0.6] as [number, number, number, number] };
     this.farWalls.push({ wall: pw, z0: pw.rect[2], z1: pw.rect[3] });
     this.walls.push(pw);
-    // Beside and a little behind you as you look north, so it never hides the planet
-    this.lensNeedle = this.buildDial(new THREE.Vector3(LENS_L.x - 2.6, PLATEAU, LENS_L.z + 2.0), 'LENS · BENT SPACE', L_ZONE);
-    const sign = textSprite('A LAMP NO LIGHT CAN REACH', '#fde68a', 3.8, 'a dark planet is in the way');
-    sign.position.set(LAMP_X + 4, PLATEAU + 5.6, BEAM_Z - 1);
-    g.add(sign);
-    g.visible = false;
-    this.rebuildBeam();
+    this.spots.push({
+      pos: this.lensAt,
+      radius: 2.6,
+      prompt: () => (this.lockIndex === 4 && this.myRay() >= 0 && !this.lens.flying(this.myRay()) ? 'Send the light' : null),
+      use: () => this.sendLight(),
+    });
   }
+  private lensAt = new THREE.Vector3(0, -99, 0);
 
-  /** The starlight's path for the current lens: a straight line bowed upward by bent space. */
-  private rebuildBeam(): void {
-    const s = this.lens;
-    const H = 6 * s; // how high bent space lifts the light over the planet
-    const E = 20 * Math.max(0, s - L_ZONE[1]); // too much bend: it swings up past the lamp
-    const pts: THREE.Vector3[] = [];
-    this.beamOutcome = E > 0.8 ? 'past' : 'lamp';
-    const end = this.beamOutcome === 'past' ? 1.18 : 1;
-    for (let k = 0; k <= BEAM_N; k++) {
-      const u = (k / BEAM_N) * end;
-      const x = STAR_X + (LAMP_X - STAR_X) * u;
-      const y = BEAM_Y + H * Math.sin(Math.PI * Math.min(1, u)) + E * u;
-      const p = new THREE.Vector3(x, y, BEAM_Z);
-      // Blocked: the light ends where it meets the planet
-      if (Math.hypot(x - PLANET_X, y - BEAM_Y) < PLANET_R + 0.12) {
-        this.beamOutcome = 'planet';
-        pts.push(p);
-        break;
-      }
-      pts.push(p);
-    }
-    this.beamPts = pts;
-    this.beam.geometry.dispose();
-    this.beam.geometry = pts.length > 1 ? new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 96, 0.11, 6, false) : new THREE.BufferGeometry();
-    this.lensBuilt = s;
+  /** The ray I hold now: my own when we are a team, the chosen one alone (−1: mine has arrived). */
+  private myRay(): number {
+    const mine = [0, 1].filter((i) => isMyPart(i, this.team) && !this.lens.rays[i].lit);
+    return mine.includes(this.lens.pick) ? this.lens.pick : mine.length ? mine[0] : -1;
+  }
+  private sendLight(): void {
+    const i = this.myRay();
+    if (i < 0 || this.lens.flying(i)) return;
+    this.lens.shots[i]++;
+    this.lens.shine(i);
+    this.ctx.audio.playTwoTones(520, 780, 0.5, 0.07);
   }
 
   // ───────────── VI: the slow star ─────────────
@@ -1081,15 +1084,12 @@ export class Chamber9D_Laws extends HumanStage {
     // The sky stays centred on the camera: far out on the comet's road, the edge of a sky centred on
     // the world would fall past the camera's far plane (and show black)
     if (this.skyDome) this.skyDome.position.set(this.ctx.camera.position.x, 0, this.ctx.camera.position.z);
-    const set = this.lockIndex >= 5;
-    this.starSet.visible = set;
-    this.comet.visible = set;
-    this.poolGroup.visible = set;
-    this.clouds.forEach((c) => (c.visible = set));
-    if (!set) return;
+    // Night: over the cloud of lamps, over the bent light, and racing by near the heavy star
     const d = this.dilating;
     this.skyPhase += dt * 0.85 * d;
-    const night = d * (0.5 - 0.5 * Math.cos(this.skyPhase * Math.PI * 2));
+    const dark = (this.lockIndex === 1 && this.pos.y > PLATEAU - 0.3 && this.k < 0.5) || (this.lockIndex === 4 && this.view) ? 1 : 0;
+    this.dusk += (dark - this.dusk) * Math.min(1, dt * 1.6);
+    const night = Math.max(this.dusk, d * (0.5 - 0.5 * Math.cos(this.skyPhase * Math.PI * 2)));
     if (this.skyMat) {
       (this.skyMat.uniforms.uTop.value as THREE.Color).copy(this.skyDay.top).lerp(SKY_NIGHT.top, night);
       (this.skyMat.uniforms.uHorizon.value as THREE.Color).copy(this.skyDay.horizon).lerp(SKY_NIGHT.horizon, night);
@@ -1100,6 +1100,12 @@ export class Chamber9D_Laws extends HumanStage {
     const sk = this.sky();
     this.sun.intensity = sk.sunI * (1 - 0.75 * night);
     if (this.hemi) this.hemi.intensity = sk.ambI * (1 - 0.55 * night);
+    const set = this.lockIndex >= 5;
+    this.starSet.visible = set;
+    this.comet.visible = set;
+    this.poolGroup.visible = set;
+    this.clouds.forEach((c) => (c.visible = set));
+    if (!set) return;
     for (const c of this.clouds) {
       c.position.x += dt * (0.6 + 70 * d);
       if (c.position.x > 120) c.position.x -= 150;
@@ -1363,14 +1369,15 @@ export class Chamber9D_Laws extends HumanStage {
     } else if (lock === 1) {
       this.setCheckpoint(new THREE.Vector3(0, PLATEAU, -4), 0);
       this.ctx.narrate([
-        'A chasm, far too wide to leap, even with gravity as weak as a feather. But there is another law you can change: how much space bends.',
-        'Walk to the edge and hold C. Watch the grid: space sags like a trampoline, and the far cliff slides toward you. Einstein found that gravity is really just space bending like this.',
+        'A chasm, far too wide to leap. One lamp among those lights will bend space and bring the far side to you. One… of nineteen thousand six hundred and eighty-three.',
+        'Nine dials, three settings each. Throw them at random if you like: the bell will sound equally far, every time. That is the curse of dimensionality. Now try turning ONE.',
       ]);
     } else if (lock === 2) {
+      this.g = 1;
       this.setCheckpoint(this.farPoint(CONTROL_L).setY(PLATEAU + 0.4), 0);
       this.ctx.narrate([
-        'Look up! Gaṅgā is falling from beyond the sky, hard enough to crack mountains. Śiva waits beneath, and His coils can slow her, if the laws are right.',
-        'Stand on the stone platform. Make gravity gentle (Q / E) and bend space so she spirals through the coils (Z / C). Both needles in the green, then SPACE.',
+        'Gaṅgā falls from beyond the sky, hard enough to crack mountains. But look: Śiva’s locks lie out like ledges. Water that rests on the way begins its fall again from nothing.',
+        'Stand on the stone platform. Q and E move a lock down and up. Then let her come. No single drop may be too high.',
       ]);
     } else if (lock === 3) {
       this.ctx.narrate([
@@ -1380,8 +1387,8 @@ export class Chamber9D_Laws extends HumanStage {
     } else if (lock === 4) {
       this.setCheckpoint(this.farPoint(new THREE.Vector3(CH_X1 + 2, PLATEAU, CROSS_Z)), Math.PI);
       this.ctx.narrate([
-        'Look north-east: a star is shining toward an old lamp, but a dark planet hangs right in the way. Light travels in straight lines… doesn’t it?',
-        'Walk to the lens stone. Here Z / C bend space itself, and bent space bends light too. Bend it until the starlight curves over the planet and into the lamp.',
+        'A star, an old lamp, and a dark star exactly in between. Light cannot go through. But space is bent round anything heavy, and light has to follow it.',
+        'At the glass ring, Z and C aim the light and SPACE sends it. Pass too wide and it hardly bends; too close and it never comes out. The lamp wants light from both sides.',
       ]);
     } else if (lock === 5) {
       this.poolFill = 0;
@@ -1414,36 +1421,6 @@ export class Chamber9D_Laws extends HumanStage {
     return new THREE.Vector3(p.x, p.y, p.z + this.bend);
   }
 
-  private commitLaws(): void {
-    const gOk = this.g >= G_ZONE_III[0] && this.g <= G_ZONE_III[1];
-    const kOk = this.k >= K_ZONE_III[0] && this.k <= K_ZONE_III[1];
-    if (gOk && kOk) {
-      this.greenTarget = 1;
-      this.ctx.audio.playBreakoutRiser(9);
-      this.ctx.notifyCenterToast('✦ SHE SPIRALS DOWN GENTLY ✦', 2.2);
-      this.solve(2);
-      return;
-    }
-    this.ctx.audio.playErrorThud();
-    let why: string;
-    let short: string;
-    if (this.g > G_ZONE_III[1]) {
-      why = 'Too strong! She smashes down so hard the splash would wash the land away. Turn gravity down a little (Q).';
-      short = 'TOO STRONG: SHE WOULD SMASH THE LAND · Q';
-    } else if (this.g < G_ZONE_III[0]) {
-      why = 'Too weak! She floats up as mist and drifts away before she reaches the land. Turn gravity up a little (E).';
-      short = 'TOO WEAK: SHE FLOATS AWAY AS MIST · E';
-    } else if (this.k < K_ZONE_III[0]) {
-      why = 'Space isn’t bent enough. She misses Śiva’s coils and falls straight down. Bend it more (C).';
-      short = 'NOT BENT ENOUGH: SHE MISSES THE COILS · C';
-    } else {
-      why = 'Space is bent too much! She circles round and round in the coils and never comes out. Bend it less (Z).';
-      short = 'BENT TOO MUCH: SHE CIRCLES FOREVER · Z';
-    }
-    this.ctx.narrate([why]);
-    this.ctx.notifyCenterToast(short, 3);
-  }
-
   // ───────────── per frame ─────────────
 
   protected tick(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
@@ -1452,37 +1429,25 @@ export class Chamber9D_Laws extends HumanStage {
     const atLode = this.lockIndex === 3 && this.near(this.farPoint(LODE_L), 2.4);
     const gDown = this.held(input, 'KeyQ');
     const gUp = this.held(input, 'KeyE');
-    if (gDown !== gUp) {
+    const dial = this.dialNear();
+    const moving = this.lockIndex === 2; // (here Q / E move a lock, and her weight is what it is on Earth)
+    if (moving) this.g = 1;
+    if (dial >= 0) {
+      if (this.canTurn(dial)) {
+        if (this.pressed(input, 'KeyQ')) this.turnDial(dial, -1);
+        else if (this.pressed(input, 'KeyE')) this.turnDial(dial, 1);
+      }
+    } else if (!moving && gDown !== gUp) {
       if (atLode) this.m = clamp01(this.m + (gUp ? 1 : -1) * 0.3 * dt);
       else this.g = THREE.MathUtils.clamp(this.g + (gUp ? 1 : -1) * 0.55 * dt, G_MIN, G_MAX);
       active.push('law');
     }
-    const kLess = this.held(input, 'KeyZ');
-    const kMore = this.held(input, 'KeyC');
-    const atLens = this.lockIndex === 4 && this.near(this.farPoint(LENS_L), 2.6);
-    if (atLens) {
-      // Step the camera back and level, so the whole arc of light is in view
-      this.camPitch += (0.12 - this.camPitch) * Math.min(1, dt * 2);
-      this.camDist += (11 - this.camDist) * Math.min(1, dt * 2);
-      // The first time here, turn gently to face between the lamp and the planet
-      if (this.lensFraming < 1.4) {
-        this.lensFraming += dt;
-        const look = this.farPoint(new THREE.Vector3((LAMP_X + PLANET_X) / 2, PLATEAU, BEAM_Z));
-        const want = Math.atan2(-(look.x - this.pos.x), -(look.z - this.pos.z));
-        const d = Math.atan2(Math.sin(want - this.camYaw), Math.cos(want - this.camYaw));
-        this.camYaw += d * Math.min(1, dt * 3);
-      }
-    }
-    if (kLess !== kMore) {
-      if (atLens) this.lens = clamp01(this.lens + (kMore ? 1 : -1) * 0.22 * dt);
-      else this.k = clamp01(this.k + (kMore ? 1 : -1) * 0.3 * dt);
-      active.push('law');
-    }
+    const atLens = this.lockIndex === 4 && this.near(this.lensAt, 3.4);
     if (active.length) {
       this.tickClock -= dt;
       if (this.tickClock <= 0) {
         this.tickClock = 0.14;
-        this.ctx.audio.playPulse(220 + (gDown !== gUp ? (atLode ? this.m * 440 : this.g * 220) : (atLens ? this.lens : this.k) * 440), 0.04, 'sine');
+        this.ctx.audio.playPulse(220 + (atLode ? this.m * 440 : this.g * 220), 0.04, 'sine');
       }
     }
     this.gravity = 24 * this.g;
@@ -1491,6 +1456,7 @@ export class Chamber9D_Laws extends HumanStage {
     if (this.lockIndex >= 2) this.pinned = true;
     if (this.lockIndex >= 3) this.greenTarget = 1;
 
+    if (this.curse.foundT > 1.5 && !this.pinned) this.k = Math.min(1, this.k + dt / 3.4);
     // Space bends: the far side slides toward you (carrying anyone standing on it)
     const before = this.bend;
     this.bend = this.pinned ? BEND_MAX : BEND_MAX * this.k;
@@ -1507,8 +1473,9 @@ export class Chamber9D_Laws extends HumanStage {
       fw.wall.rect[2] = fw.z0 + this.bend;
       fw.wall.rect[3] = fw.z1 + this.bend;
     }
-    this.spots[0].pos.copy(this.farPoint(CONTROL_L));
-    this.spots[1].pos.copy(this.farPoint(SPRAY_L));
+    this.controlSpot.pos.copy(this.farPoint(CONTROL_L));
+    this.spraySpot.pos.copy(this.farPoint(SPRAY_L));
+    this.lensAt.copy(this.farPoint(LENS_L)).z += 1.4;
     this.updateGrid(t);
 
     // VI: waiting by the heavy star, the comet, the long way (before the world is animated, since
@@ -1519,13 +1486,13 @@ export class Chamber9D_Laws extends HumanStage {
     this.green += (this.greenTarget - this.green) * Math.min(1, dt * 0.5);
     this.animateLand(dt, t);
     this.animateIron(dt, t);
-    this.animateLight(dt, t);
+    this.view = null; // (each puzzle below frames itself)
+    this.updateCurse(dt, t, dial);
+    this.updateFalls(dt, t, input);
+    this.updateLens(dt, t, input, atLens);
     this.river.update(dt * fast, this.lawsForRiver());
     this.animateSnow(dt * fast);
     this.animateOutside(dt, t);
-    const gNorm = (this.g - G_MIN) / (G_MAX - G_MIN);
-    this.gNeedle.rotation.z = Math.PI / 2 - gNorm * Math.PI;
-    this.kNeedle.rotation.z = Math.PI / 2 - this.k * Math.PI;
 
     let prompt: string | undefined;
     let warp = 0;
@@ -1541,14 +1508,11 @@ export class Chamber9D_Laws extends HumanStage {
         this.bend = BEND_MAX;
         this.solve(1);
       } else if (this.pos.z < CHASM_NEAR + 3 && this.pos.y > PLATEAU - 0.2) {
-        const gap = Math.max(0, CHASM_FAR + this.bend - CHASM_NEAR) * -1;
-        prompt = this.bend >= 22 ? 'THE CLIFFS TOUCH! WALK ACROSS' : `HOLD C TO BEND SPACE · GAP ${gap.toFixed(1)} M`;
+        prompt = this.bend >= 22 ? 'THE CLIFFS TOUCH! WALK ACROSS' : this.curse.found ? 'SPACE BENDS…' : this.curseSays(dial);
         strain = this.k * 0.25;
       }
     } else if (this.lockIndex === 2) {
-      const gOk = this.g >= G_ZONE_III[0] && this.g <= G_ZONE_III[1];
-      const kOk = this.k >= K_ZONE_III[0] && this.k <= K_ZONE_III[1];
-      if (this.near(this.farPoint(CONTROL_L), 2.2)) prompt = `GRAVITY ${gOk ? '✓' : '✗'} · BEND ${kOk ? '✓' : '✗'} · ${gOk && kOk ? 'PRESS SPACE!' : 'GET BOTH NEEDLES IN THE GREEN'}`;
+      prompt = this.fallsSay();
     } else if (this.lockIndex === 3) {
       const clumped = this.m > M_ZONE[1];
       if (clumped && !this.wasClumped) {
@@ -1566,22 +1530,9 @@ export class Chamber9D_Laws extends HumanStage {
       } else if (this.ironPath() && this.pos.x < CH_X0 + 1.5) prompt = 'THE IRON STONES MAKE A PATH · WALK ACROSS';
       strain = this.m * 0.2;
     } else if (this.lockIndex === 4) {
-      // The lamp lights once the light has reached it for a moment
-      this.lampHold = this.beamOutcome === 'lamp' ? this.lampHold + dt : 0;
-      if (this.lampHold > 0.8 && !this.lampLit) {
-        this.lampLit = true;
-        this.ctx.audio.playBreakoutRiser(9);
-        this.ctx.notifyCenterToast('✦ STARLIGHT AROUND A PLANET: THE LAMP IS LIT ✦', 2.2);
-      }
-      if (this.lampLit) this.solve(4);
-      else if (atLens) {
-        prompt = `LENS ${Math.round(this.lens * 100)}% · ${
-          this.beamOutcome === 'planet'
-            ? this.lens < 0.05 ? 'HOLD C TO BEND SPACE' : 'NOT ENOUGH: IT STILL HITS THE PLANET · MORE (C)'
-            : this.beamOutcome === 'past' ? 'TOO MUCH: IT SWINGS PAST THE LAMP · LESS (Z)' : 'IT CURVES INTO THE LAMP!'
-        }`;
-      } else if (this.near(this.farPoint(new THREE.Vector3(LAMP_X, PLATEAU, BEAM_Z)), 6)) prompt = 'THE LAMP IS DARK · GO TO THE LENS STONE (THE GLASS RING)';
-      strain = this.lens * 0.2;
+      if (this.lens.done) this.solve(4);
+      else if (atLens) prompt = this.lensSays();
+      else prompt = 'GO TO THE GLASS RING';
     } else if (this.lockIndex === 5 && star) {
       prompt = star.prompt;
       warp = star.warp;
@@ -1595,22 +1546,22 @@ export class Chamber9D_Laws extends HumanStage {
     }
 
     const metric =
-      `GRAVITY ${dialBar((this.g - G_MIN) / (G_MAX - G_MIN))} ${this.g.toFixed(2)}× (EARTH = 1×)\n` +
-      `BEND OF SPACE ${dialBar(this.k)} ${Math.round(this.k * 100)}%` +
-      (this.lockIndex >= 3 ? `\nMAGNET LAW ${dialBar(this.m)} ${Math.round(this.m * 100)}%` : '') +
-      (this.lockIndex >= 4 ? `\nLENS (BENT SPACE) ${dialBar(this.lens)} ${Math.round(this.lens * 100)}%` : '') +
-      (this.lockIndex === 5 ? `\nTIME OUTSIDE ${dialBar(this.years / COMET_YEARS)} ${Math.floor(this.years)} OF 40 YEARS` : '');
+      (this.lockIndex === 2 ? '' : `GRAVITY ${dialBar((this.g - G_MIN) / (G_MAX - G_MIN))} ${this.g.toFixed(2)}× (EARTH = 1×)\n`) +
+      (this.lockIndex === 1 ? `LAMPS LEFT ${this.curse.left.toLocaleString('en')} OF ${LAMPS.toLocaleString('en')} · FLAMES ${this.curse.flamesLeft}` : '') +
+      (this.lockIndex === 2 ? `FALL ${Math.min(this.falls.round + 1, FALL_ROUNDS.length)} / ${FALL_ROUNDS.length}` : '') +
+      (this.lockIndex === 3 ? `MAGNET LAW ${dialBar(this.m)} ${Math.round(this.m * 100)}%` : '') +
+      (this.lockIndex === 4 ? `LAMP ${Math.min(this.lens.round + 1, LIGHT_ROUNDS.length)} / ${LIGHT_ROUNDS.length}` : '') +
+      (this.lockIndex === 5 ? `TIME OUTSIDE ${dialBar(this.years / COMET_YEARS)} ${Math.floor(this.years)} OF 40 YEARS` : '');
     return { metricText: metric, centerPrompt: prompt, warpPulse: warp, strainLevel: strain, activePowers: active };
   }
 
   /** What Gaṅgā obeys: the dials, until she has landed gently (then she stays gentle). */
   private lawsForRiver(): FallLaws {
-    if (this.lockIndex >= 3) return { g: 0.45, k: 0.6 };
-    return { g: this.g, k: this.k };
+    return this.lockIndex >= 3 ? { g: 0.45, k: 0.6 } : { g: 1, k: 0 };
   }
 
   private updateGrid(t: number): void {
-    const show = !this.pinned;
+    const show = !this.pinned && this.k > 0;
     this.grid.visible = show;
     if (!show) return;
     const pos = this.grid.geometry.attributes.position.array as Float32Array;
@@ -1645,25 +1596,147 @@ export class Chamber9D_Laws extends HumanStage {
     this.stream.scale.set(1, Math.max(0.01, k), 1);
   }
 
-  private animateLight(dt: number, t: number): void {
-    this.lightGroup.visible = this.lockIndex >= 4;
-    if (!this.lightGroup.visible) return;
-    if (Math.abs(this.lens - this.lensBuilt) > 0.004) this.rebuildBeam();
-    this.lensNeedle.rotation.z = Math.PI / 2 - this.lens * Math.PI;
-    this.beamMat.color.setHex(this.beamOutcome === 'lamp' ? 0xfff1a8 : this.beamOutcome === 'planet' ? 0xfca5a5 : 0xfde68a);
-    this.beamMat.opacity = 0.75 + Math.sin(t * 6) * 0.15;
-    // A photon runs along the light
-    if (this.beamPts.length > 1) {
-      const u = (t * 0.45) % 1;
-      const f = u * (this.beamPts.length - 1);
-      const a = this.beamPts[Math.floor(f)];
-      const b = this.beamPts[Math.min(this.beamPts.length - 1, Math.floor(f) + 1)];
-      this.photon.position.lerpVectors(a, b, f - Math.floor(f));
+  /** The dial I stand at (−1: none). */
+  private dialNear(): number {
+    if (this.lockIndex !== 1 || this.curse.found) return -1;
+    for (let d = 0; d < DIALS; d++) if (Math.hypot(this.pos.x - dialX(d), this.pos.z - DIAL_Z - 1.1) < 0.95) return d;
+    return -1;
+  }
+
+  /** II: the bell, the flames that run out, and the lamp that bends space. */
+  private updateCurse(dt: number, t: number, near: number): void {
+    const c = this.curse, on = this.lockIndex === 1, was = c.found;
+    c.cloud.visible = on;
+    c.group.visible = this.wheel.visible = this.lockIndex <= 1;
+    if (!on) return;
+    this.chasmSign.visible = false;
+    c.update(dt, t, this.team, near);
+    c.group.position.y = PLATEAU - this.k * 2.4; // (the dials sink once they have done their work)
+    this.view = this.pos.y > PLATEAU - 0.3 && this.pos.z > CHASM_NEAR - 0.5 && this.k < 0.7 ? this.curseView : null;
+    if (c.found && !was) {
+      this.ctx.audio.playLockChime(1);
+      this.ctx.audio.playBreakoutRiser(9);
+      this.ctx.notifyCenterToast('✦ ONE IN 19,683 ✦', 2.4);
     }
-    const lit = this.lampLit || this.lockIndex >= 5;
-    this.lampFlame.visible = lit;
-    this.lampFlame.scale.set(1, 1 + Math.sin(t * 12) * 0.12, 1);
-    this.lampLight.intensity = lit ? 18 + Math.sin(t * 9) * 3 : 0;
+    // Out of flames, or someone threw the wheel: the lamp is hidden anew
+    if (!c.found && c.flamesLeft <= 0) {
+      this.spentT += dt;
+      if (this.spentT > 1.1 && keepsTime(this.team)) {
+        this.spinWanted++;
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast('THE FLAMES ARE OUT · THE LAMP HIDES AGAIN', 2);
+      }
+    }
+    if (this.spinWanted > c.spins && keepsTime(this.team)) {
+      c.spins = this.spinWanted;
+      c.spin();
+      this.spentT = 0;
+      c.ringBell('same');
+      this.ctx.audio.playClang(false);
+    }
+    this.wheel.rotation.z += (c.spins * 7 - this.wheel.rotation.z) * Math.min(1, dt * 2);
+  }
+  private curseSays(dial: number): string {
+    const c = this.curse;
+    if (c.flamesLeft <= 0) return 'THE FLAMES ARE OUT…';
+    const said = c.last === 'nearer' ? '🔔 NEARER' : c.last === 'further' ? '🔔 FURTHER' : c.last === 'same' && c.used ? '🔔 JUST AS FAR' : '';
+    if (!c.used) return c.spins ? 'JUST AS FAR AS EVER · NOW TURN ONE DIAL ONLY' : 'STAND AT A DIAL · Q / E TURN IT · LISTEN TO THE BELL';
+    return dial >= 0 || said ? said : '';
+  }
+
+  /** III: the locks that move, the river that falls. */
+  private updateFalls(dt: number, t: number, input: InputState): void {
+    const f = this.falls, on = this.lockIndex === 2;
+    f.group.visible = on;
+    this.coilGroup.visible = this.river.points.visible = this.landSign.visible = !on;
+    if (!on) return;
+    const here = this.near(this.farPoint(CONTROL_L), 2.4);
+    this.view = here ? this.fallView : null;
+    if (here && f.pourT < 0) {
+      if (this.team.size <= 1 && f.locks.length > 1) {
+        if (this.pressed(input, 'KeyZ')) f.pick = Math.max(0, f.pick - 1);
+        if (this.pressed(input, 'KeyC')) f.pick = Math.min(f.locks.length - 1, f.pick + 1);
+      }
+      const by = this.pressed(input, 'KeyE') ? 1 : this.pressed(input, 'KeyQ') ? -1 : 0;
+      if (by)
+        for (let i = 0; i < f.locks.length; i++) {
+          if (this.team.size > 1 ? !isMyPart(i, this.team) : i !== f.pick) continue;
+          if (f.move(i, by as 1 | -1)) this.ctx.audio.playPulse(180 + f.locks[i] * 30, 0.1, 'triangle');
+          else this.ctx.audio.playErrorThud();
+        }
+    }
+    const news = f.update(dt, t, this.team);
+    if (news?.land !== undefined) {
+      if (news.bad) {
+        this.ctx.audio.playImpact(1);
+        this.ctx.audio.playErrorThud();
+      } else this.ctx.audio.playPulse(392 + news.land * 98, 0.18, 'sine');
+    }
+    if (news?.over === 'again') f.pourT = -1;
+    if (news?.over === 'next') this.nextFall(f.round + 1);
+  }
+  private nextFall(round: number): void {
+    if (round <= this.falls.round) return;
+    this.falls.goTo(round);
+    this.ctx.audio.playLockChime(1);
+    if (!this.falls.done) return;
+    this.greenTarget = 1;
+    this.ctx.audio.playBreakoutRiser(9);
+    this.ctx.notifyCenterToast('✦ SHE COMES DOWN GENTLY ✦', 2.2);
+    if (this.lockIndex === 2) this.solve(2);
+  }
+  private fallsSay(): string | undefined {
+    const f = this.falls;
+    if (f.done || !this.near(this.farPoint(CONTROL_L), 2.4)) return undefined;
+    const i = f.bad;
+    if (f.pourT < 0) return f.locks.length > 1 && this.team.size <= 1 ? 'Q ▼ ▲ E MOVE A LOCK · Z / C THE OTHER ONE' : 'Q ▼ ▲ E MOVE YOUR LOCK';
+    if (i < 0) return 'GENTLY… GENTLY…';
+    return `DROP ${i + 1}: ${f.heights[i].toFixed(1)} M · LANDS AT ${landing(f.heights[i]).toFixed(1)} M/S · ONLY ${f.spec.limits[i]} IS SAFE`;
+  }
+
+  /** V: aim, send, and watch it bend. */
+  private updateLens(dt: number, t: number, input: InputState, here: boolean): void {
+    const l = this.lens, on = this.lockIndex === 4;
+    l.group.visible = on;
+    if (!l.group.visible) return;
+    if (on) {
+      this.view = here ? this.lensView : null;
+      // (Gaṅgā falls right in front of the light: she waits while you aim)
+      this.coilGroup.visible = this.river.points.visible = !here;
+      const i = here ? this.myRay() : -1;
+      if (i >= 0 && !l.flying(i)) {
+        if (this.team.size <= 1 && (this.pressed(input, 'KeyQ') || this.pressed(input, 'KeyE')) && !l.rays[1 - i].lit) l.pick = 1 - i;
+        const by = Number(this.held(input, 'KeyC')) - Number(this.held(input, 'KeyZ'));
+        if (by) {
+          l.aim(i, by * dt * 5);
+          this.tickClock -= dt;
+          if (this.tickClock <= 0) {
+            this.tickClock = 0.12;
+            this.ctx.audio.playPulse(300 + Math.abs(l.rays[i].aim) * 16, 0.04, 'sine');
+          }
+        }
+      }
+    }
+    const news = l.update(dt, t, this.team);
+    if (news?.end === 'lamp') this.ctx.audio.playTwoTones(660, 990, 0.7, 0.12);
+    else if (news?.end) {
+      this.ctx.audio.playErrorThud();
+      if (news.end === 'dark') this.ctx.audio.playPulse(70, 0.3, 'sine');
+    }
+    if (news?.next) this.nextLamp(l.round + 1);
+  }
+  private nextLamp(round: number): void {
+    if (round <= this.lens.round) return;
+    this.lens.goTo(round);
+    this.ctx.audio.playLockChime(1);
+  }
+  private lensSays(): string {
+    const l = this.lens, i = this.myRay();
+    if (i < 0) return 'YOURS HAS ARRIVED · THE LAMP WAITS FOR THE OTHER LIGHT';
+    const r = l.rays[i], way = i ? 'UNDER' : 'OVER';
+    if (l.flying(i)) return '…';
+    if (r.run < 0 || !r.path.length) return `THE LIGHT THAT GOES ${way} · Z CLOSER · C WIDER`;
+    return r.end === 'dark' ? 'TOO CLOSE: IT NEVER COMES OUT' : r.end === 'past' ? 'IT WENT PAST · CLOSER BENDS MORE' : '';
   }
 
   private animateSnow(dt: number): void {
@@ -1676,6 +1749,7 @@ export class Chamber9D_Laws extends HumanStage {
       if (pos[i * 3 + 1] < -2) pos[i * 3 + 1] += 20;
     }
     this.snow.geometry.attributes.position.needsUpdate = true;
+    this.snow.visible = !this.clearSky();
     this.snow.position.set(this.pos.x, this.pos.y, this.pos.z);
   }
 
@@ -1685,6 +1759,7 @@ export class Chamber9D_Laws extends HumanStage {
       if (this.pos.y < 2.5) return new THREE.Vector3(-3, 3.0, 1.5);
       return new THREE.Vector3(-3, PLATEAU, -2);
     }
+    if (this.lockIndex === 1 && !this.curse.found) return null;
     if (this.lockIndex === 1) return this.bend >= 22 ? this.farPoint(new THREE.Vector3(0, PLATEAU, CHASM_FAR - 2)) : new THREE.Vector3(0, PLATEAU, CHASM_NEAR + 1.2);
     if (this.lockIndex === 2) return this.farPoint(CONTROL_L);
     if (this.lockIndex === 3) return this.ironPath() ? this.farPoint(new THREE.Vector3(CH_X1 + 1.6, PLATEAU, CROSS_Z)) : this.farPoint(LODE_L).setZ(this.farPoint(LODE_L).z + 1.4);
@@ -1702,10 +1777,10 @@ export class Chamber9D_Laws extends HumanStage {
   protected hints(): string[] {
     return [
       'Hold Q until gravity is very low (0.3× or less). Walk to the low rock and press SPACE to leap up. Rock to rock, then up onto the cliff.',
-      'Walk to the edge of the chasm and hold C until the far cliff touches yours (the bend dial all the way up). Then walk across.',
-      'On the stone platform: gravity between 0.30× and 0.60× (Q / E) and the bend between 45% and 75% (Z / C). Then press SPACE.',
+      'Turn one dial, once. NEARER: leave it there. FURTHER: turn it back. JUST AS FAR: the third setting is the one. Then go on to the next dial. Two turns are always enough for each.',
+      'Water that falls 4 metres lands at almost 9 metres a second. First fall: put the lock at 4. Second: at 8 and 4. Third: the seedlings want half the speed, and that is only a QUARTER of the height: 5 and 1.',
       'Stand right next to the lodestone (the red horseshoe magnet). Hold E until the magnet dial’s needle is in the green (about half): the iron stones rise into a line. Too far and they clump; then hold Q. Walk across on them.',
-      'On the east bank, walk north to the lens stone (a glass ring on a pedestal) and look north at the planet. Hold C until the lens dial’s needle is in the green (about half): the starlight arcs over the planet into the lamp. Too far? Hold Z.',
+      'Aim well clear of the dark star, send the light, then come a little closer each time. The first lamp: about 13 degrees, over and then under. When the lamp hangs higher, the light over the top needs a wider aim (15) and the one below a narrower one (11 and a half).',
       'Walk east to the stone platform by the heavy star. QUICK: stand in the glowing ring and hold SPACE until 40 years have passed outside (you can let go and carry on later). LONG: walk the glowing stepping stones all the way round to the comet, hopping the little gaps with SPACE (low gravity, Q, makes the hops easy). Either way, its tail makes a bridge over Gaṅgā’s pool.',
       'Walk across the comet’s glowing tail onto the island where Gaṅgā lands, into her spray, and hold SPACE.',
     ];
@@ -1713,12 +1788,10 @@ export class Chamber9D_Laws extends HumanStage {
 
   protected resetLockState(): void {
     if (this.lockIndex === 0) this.g = 1;
-    if (this.lockIndex === 1) this.k = 0;
+    if (this.lockIndex === 1 && !this.curse.found) this.spinWanted++;
+    if (this.lockIndex === 2) this.falls.goTo(this.falls.round);
     if (this.lockIndex === 3) this.m = 0;
-    if (this.lockIndex === 4) {
-      this.lens = 0;
-      this.lampHold = 0;
-    }
+    if (this.lockIndex === 4) this.lens.goTo(this.lens.round);
     if (this.lockIndex === 5 && this.cometPhase === 'away') {
       // (Playing together the years are shared, and only go forward)
       if (this.teamSize <= 1) {
@@ -1734,12 +1807,72 @@ export class Chamber9D_Laws extends HumanStage {
   protected stageShared(): SharedField[] {
     return [
       { key: 'g', kind: 'any', get: () => Math.round(this.g * 100) / 100, set: (v) => (this.g = Number(v)) },
-      { key: 'k', kind: 'any', get: () => Math.round(this.k * 200) / 200, set: (v) => (this.k = Number(v)) },
+      // II: where the lamp hides (the host's word), how often it was hidden, and every dial
+      {
+        key: 'curseHide',
+        kind: 'host',
+        get: () => [this.curse.spins, ...this.curse.right],
+        set: (v) => {
+          const [spins, ...right] = (v as number[]).map(Number);
+          this.curse.spins = spins;
+          this.spinWanted = Math.max(this.spinWanted, spins);
+          this.curse.right = right;
+        },
+      },
+      { key: 'curseSpin', kind: 'max', get: () => this.spinWanted, set: (v) => (this.spinWanted = Math.max(this.spinWanted, Number(v))) },
+      { key: 'curseUsed', kind: 'any', get: () => this.curse.used, set: (v) => (this.curse.used = Number(v)) },
+      ...Array.from({ length: DIALS }, (_, d): SharedField => ({
+        key: `dial${d}`,
+        kind: 'any',
+        get: () => this.curse.at[d] * 8 + this.curse.possible[d],
+        set: (v) => {
+          const to = Math.floor(Number(v) / 8), possible = Number(v) % 8, from = this.curse.at[d];
+          this.curse.at[d] = to;
+          this.curse.possible[d] = possible;
+          if (to === from || possible === 7) return;
+          const said: Heard = to === this.curse.right[d] ? 'nearer' : from === this.curse.right[d] ? 'further' : 'same';
+          this.curse.ringBell(said);
+          this.bellSays(said);
+        },
+      })),
+      { key: 'curseFound', kind: 'max', get: () => (this.curse.found ? 1 : 0), set: (v) => (this.curse.found = this.curse.found || Number(v) > 0) },
+      // III: the round, every lock, and how often she has been let go
+      { key: 'fallRound', kind: 'max', get: () => this.falls.round, set: (v) => this.nextFall(Number(v)) },
+      ...[0, 1].map((i): SharedField => ({
+        key: `lock${i}`,
+        kind: 'any',
+        get: () => this.falls.round * 100 + (this.falls.locks[i] ?? 0) * 2,
+        set: (v) => {
+          if (Math.floor(Number(v) / 100) === this.falls.round && i < this.falls.locks.length) this.falls.locks[i] = (Number(v) % 100) / 2;
+        },
+      })),
+      {
+        key: 'fallPours',
+        kind: 'max',
+        get: () => this.pours,
+        set: (v) => {
+          if (Number(v) <= this.pours) return;
+          this.pours = Number(v);
+          this.falls.pour();
+        },
+      },
       { key: 'pinned', kind: 'max', get: () => (this.pinned ? 1 : 0), set: (v) => (this.pinned = this.pinned || Number(v) > 0) },
       { key: 'green', kind: 'max', get: () => this.greenTarget, set: (v) => (this.greenTarget = Math.max(this.greenTarget, Number(v))) },
       { key: 'magnet', kind: 'any', get: () => Math.round(this.m * 200) / 200, set: (v) => (this.m = Number(v)) },
-      { key: 'lens', kind: 'any', get: () => Math.round(this.lens * 200) / 200, set: (v) => (this.lens = Number(v)) },
-      { key: 'lamp', kind: 'max', get: () => (this.lampLit ? 1 : 0), set: (v) => (this.lampLit = this.lampLit || Number(v) > 0) },
+      { key: 'lensRound', kind: 'max', get: () => this.lens.round, set: (v) => this.nextLamp(Number(v)) },
+      ...[0, 1].map((i): SharedField => ({
+        key: `ray${i}`,
+        kind: 'any',
+        get: () => [this.lens.round, Math.round(this.lens.rays[i].aim * 100) / 100, this.lens.shots[i]],
+        set: (v) => {
+          const [round, aim, shots] = (v as number[]).map(Number);
+          if (round !== this.lens.round) return;
+          this.lens.rays[i].aim = aim;
+          if (shots <= this.lens.shots[i]) return;
+          this.lens.shots[i] = shots;
+          this.lens.shine(i);
+        },
+      })),
       // VI: the years gone by outside (where the comet is), and which way the team caught it (first wins)
       { key: 'starYears', kind: 'max', get: () => Math.round(this.years * 10) / 10, set: (v) => (this.years = Math.min(COMET_YEARS, Math.max(this.years, Number(v)))) },
       { key: 'cometWay', kind: 'max', get: () => this.cometWay, set: (v) => this.setWay(Number(v)) },
@@ -1748,10 +1881,10 @@ export class Chamber9D_Laws extends HumanStage {
 
   teamPart(): string | null {
     if (this.lockIndex === 0) return 'Turn gravity down (Q) and leap up the rocks. The dial is shared: tell your friends!';
-    if (this.lockIndex === 1) return this.team.rank === 0 ? 'Bend space (C) to bring the far cliff close.' : 'Walk across when the cliffs touch.';
-    if (this.lockIndex === 2) return this.team.rank === 0 ? 'GRAVITY dial (Q / E): get its needle in the green.' : 'BEND dial (Z / C): get its needle in the green.';
+    if (this.lockIndex === 1) return 'Your dials wear your colour. There is one bell for all of you: turn one at a time, or nobody can tell whose turn it answered.';
+    if (this.lockIndex === 2) return [0, 1].some((i) => i < this.falls.locks.length && isMyPart(i, this.team)) ? 'Your lock wears your colour: Q / E move it. Someone else moves the other, or lets her fall.' : 'You let Gaṅgā fall (SPACE), when the locks are where they should be.';
     if (this.lockIndex === 3) return this.team.rank === 0 ? 'At the lodestone, turn the MAGNET law (Q / E) until the iron lines up.' : 'Cross on the iron stones, and call out if they start to clump!';
-    if (this.lockIndex === 4) return this.team.rank === 0 ? 'At the lens stone, bend space (Z / C) to curve the starlight.' : 'Stand by the lamp and call out: does the light hit the planet, miss, or reach the lamp?';
+    if (this.lockIndex === 4) return isMyPart(0, this.team) ? 'Yours is the light that goes OVER. The lamp wants both.' : isMyPart(1, this.team) ? 'Yours is the light that goes UNDER. The lamp wants both.' : 'Watch where each light goes, and call it out.';
     if (this.lockIndex === 5) return 'Choose together: wait in the ring by the heavy star (hold SPACE), or walk the long glowing path to the comet. Whichever way finishes first is the team’s way.';
     return null;
   }
@@ -1832,9 +1965,47 @@ export class Chamber9D_Laws extends HumanStage {
     return { title: 'THE VIEW FROM 10D', tag: 'TIME IS BENT TOO', caption: 'Near something very heavy, time runs slower. GPS satellite clocks are corrected for this every single day.' };
   }
 
+  clearSky(): boolean {
+    return this.lockIndex !== 2 && !!this.view;
+  }
+
+  needsView(): boolean {
+    return (this.lockIndex === 1 && !this.curse.found) || this.lockIndex === 2 || this.lockIndex === 4;
+  }
+
+  /** II from 10D: what each dial can still be. */
+  private drawCurseView(c: CanvasRenderingContext2D, w: number, h: number): HigherView {
+    const col = (w - 20) / DIALS, row = (h - 46) / 3;
+    c.font = '15px "JetBrains Mono", monospace';
+    for (let d = 0; d < DIALS; d++)
+      for (let s = 0; s < 3; s++) {
+        const x = 10 + col * (d + 0.5), y = 10 + row * (s + 0.5), can = this.curse.possible[d] & (1 << s), now = this.curse.at[d] === s;
+        if (now) {
+          c.strokeStyle = '#67e8f9';
+          c.lineWidth = 1.5;
+          c.strokeRect(x - col / 2 + 1.5, y - row / 2 + 2, col - 3, row - 4);
+        }
+        c.fillStyle = !can ? 'rgba(100,116,139,.35)' : this.curse.possible[d] === 1 << s ? '#7cf5c8' : '#fde68a';
+        c.fillText(can ? SIGNS[s] : '×', x - 5, y + 5);
+      }
+    c.font = '11px "JetBrains Mono", monospace';
+    c.fillStyle = '#e2e8f0';
+    c.fillText(`${this.curse.left.toLocaleString('en')} LAMPS LEFT`, 12, h - 14);
+    return { title: 'NINE DIRECTIONS', tag: 'ONE AT A TIME', caption: 'Every dial you settle puts out two lamps in three.' };
+  }
+
   drawHigherView(c: CanvasRenderingContext2D, w: number, h: number, t: number): HigherView {
+    if (this.lockIndex === 1) return this.drawCurseView(c, w, h);
+    if (this.lockIndex === 2) {
+      c.font = '11px "JetBrains Mono", monospace';
+      this.falls.draw(c, w, h);
+      return { title: 'EVERY DROP', tag: '√(2 × 9.8 × HEIGHT)', caption: 'How high each drop is, and how fast it may land (metres a second).' };
+    }
+    if (this.lockIndex === 4) {
+      this.lens.draw(c, w, h);
+      return { title: 'THE LIGHT SO FAR', tag: 'NEARER BENDS MORE', caption: 'One star behind one heavy thing: seen twice. In 1919 an eclipse showed Einstein was right.' };
+    }
     c.font = '10px "JetBrains Mono", monospace';
-    const zones = this.lockIndex === 0 ? { g: G_ZONE_I, k: null } : this.lockIndex === 1 ? { g: null, k: [0.98, 1] as [number, number] } : this.lockIndex === 2 ? { g: G_ZONE_III, k: K_ZONE_III } : { g: null, k: null };
     const dial = (cx: number, cy: number, label: string, v: number, zone: [number, number] | null, text: string) => {
       const R = 34;
       c.lineWidth = 7;
@@ -1862,7 +2033,7 @@ export class Chamber9D_Laws extends HumanStage {
     };
     if (this.lockIndex === 5) return this.drawSlowStarView(c, w, h);
     const gn = (this.g - G_MIN) / (G_MAX - G_MIN);
-    const gz = zones.g ? ([(zones.g[0] - G_MIN) / (G_MAX - G_MIN), (zones.g[1] - G_MIN) / (G_MAX - G_MIN)] as [number, number]) : null;
+    const gz = this.lockIndex === 0 ? ([0, (G_ZONE_I[1] - G_MIN) / (G_MAX - G_MIN)] as [number, number]) : null;
     dial(w * 0.27, 52, 'GRAVITY', gn, gz, `${this.g.toFixed(2)}×`);
     if (this.lockIndex === 3) {
       dial(w * 0.73, 52, 'MAGNET', this.m, M_ZONE, `${Math.round(this.m * 100)}%`);
@@ -1894,50 +2065,6 @@ export class Chamber9D_Laws extends HumanStage {
       c.fillText(this.m > M_ZONE[1] ? 'CLUMPED!' : this.m >= M_ZONE[0] ? 'A PATH!' : 'ON THE BED', w / 2 - 26, bottom - 2);
       return { title: 'THE VIEW FROM 10D', tag: 'LAWS ARE DIALS', caption: 'Magnets pull iron. How hard? That is a law of nature, and here it is a dial.' };
     }
-    if (this.lockIndex === 4) {
-      dial(w * 0.73, 52, 'LENS', this.lens, L_ZONE, `${Math.round(this.lens * 100)}%`);
-      // Side view: star (right), the dark planet, the lamp (left), and the light's path
-      const top = 100;
-      const bottom = h - 12;
-      const sx = (x: number) => 14 + ((STAR_X - x) / (STAR_X - LAMP_X)) * (w - 40);
-      const sy = (y: number) => bottom - 14 - (y - BEAM_Y) * 8;
-      const px = sx(PLANET_X);
-      c.fillStyle = '#312e81';
-      c.beginPath();
-      c.arc(px, sy(BEAM_Y), PLANET_R * 8, 0, Math.PI * 2);
-      c.fill();
-      c.strokeStyle = '#818cf8';
-      c.lineWidth = 1.5;
-      c.stroke();
-      c.fillStyle = '#fde68a';
-      c.shadowColor = '#fbbf24';
-      c.shadowBlur = 12;
-      c.beginPath();
-      c.arc(sx(STAR_X), sy(BEAM_Y), 6, 0, Math.PI * 2);
-      c.fill();
-      c.shadowBlur = 0;
-      const lit = this.lampLit || this.beamOutcome === 'lamp';
-      c.fillStyle = lit ? '#fb923c' : '#57534e';
-      c.fillRect(sx(LAMP_X) - 4, sy(BEAM_Y) - 4, 8, 12);
-      c.strokeStyle = this.beamOutcome === 'lamp' ? '#fff1a8' : this.beamOutcome === 'planet' ? '#fca5a5' : '#fde68a';
-      c.lineWidth = 2;
-      c.beginPath();
-      this.beamPts.forEach((p, i) => {
-        const x = sx(p.x);
-        const y = Math.max(top, sy(p.y));
-        if (i === 0) c.moveTo(x, y);
-        else c.lineTo(x, y);
-      });
-      c.stroke();
-      c.fillStyle = '#e2e8f0';
-      c.fillText('STAR', sx(STAR_X) - 30, sy(BEAM_Y) + 18);
-      c.fillText('LAMP', sx(LAMP_X) - 4, sy(BEAM_Y) + 22);
-      c.fillStyle = this.beamOutcome === 'lamp' ? '#4ade80' : '#f87171';
-      c.fillText(this.beamOutcome === 'lamp' ? 'INTO THE LAMP!' : this.beamOutcome === 'planet' ? 'HITS THE PLANET' : 'SWINGS PAST', w / 2 - 36, top + 2);
-      return { title: 'THE VIEW FROM 10D', tag: 'LAWS ARE DIALS', caption: 'Bent space bends light. Astronomers see starlight curve around heavy galaxies: gravitational lensing.' };
-    }
-    dial(w * 0.73, 52, 'BEND', this.k, zones.k, `${Math.round(this.k * 100)}%`);
-
     // A drop's path under these laws (sky at the top, land at the bottom)
     const laws = this.lawsForRiver();
     const top = 96;
@@ -1974,16 +2101,9 @@ export class Chamber9D_Laws extends HumanStage {
       c.fillText('SPLASH!', w / 2 - 20, bottom - 4);
     }
 
-    const captions = [
-      'From 10D, gravity is just one dial among many. Turn it down, and every jump becomes a leap.',
-      'Bending space pulls far places near. A heavy ball on a trampoline does the same: that is gravity.',
-      'Gentle gravity, the right bend: she spirals through the coils and lands softly.',
-      'Magnets pull iron. How hard? That is a law of nature, and here it is a dial.',
-      'Bent space bends light. Astronomers see starlight curve around heavy galaxies: gravitational lensing.',
-      'Near something very heavy, time runs slower. GPS satellite clocks are corrected for this every single day.',
-      'What decides the dials? Something tiny, curled up inside every point. Next: 10D.',
-    ];
-    return { title: 'THE VIEW FROM 10D', tag: 'LAWS ARE DIALS', caption: captions[Math.min(6, this.lockIndex)] };
+    return this.lockIndex === 0
+      ? { title: 'THE VIEW FROM 10D', tag: 'LAWS ARE DIALS', caption: 'From 10D, gravity is just one dial among many. Turn it down, and every jump becomes a leap.' }
+      : { title: 'THE VIEW FROM 10D', tag: 'LAWS ARE DIALS', caption: 'What decides the dials? Something tiny, curled up inside every point. Next: 10D.' };
   }
 }
 

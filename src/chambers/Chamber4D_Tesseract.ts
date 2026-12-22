@@ -11,6 +11,9 @@ import {
 import { ProjectionBeam } from '../entities/ProjectionBeam';
 import { WBlinkFx } from '../entities/WBlink';
 import { generateTesseract4D, perspectiveScale4D, project4DTo3D, rotate4D } from '../core/mathND';
+import { BOUNCES, CORE_SPEED, Core, WALL_W, canShut, coreStep, evenSpin } from '../core/FourDirections';
+import { SOLO, TeamInfo, isMyPart, partName } from '../core/TeamParts';
+import { CornersApart } from './human/four/CornersApart';
 import { colorForW, createHyperSliceMaterial } from '../shaders/hyperSliceShaders';
 import { HigherDimensionalBeing, Human3DAvatar } from '../entities/DimensionalBeings';
 
@@ -30,6 +33,14 @@ class KnotCurve extends THREE.Curve<THREE.Vector3> {
     const e = this.k * this.k * (3 - 2 * this.k);
     return target.set((kx + (cx - kx) * e) * this.scale, (ky + (cy - ky) * e) * this.scale, kz * (1 - e) * this.scale * 1.4);
   }
+}
+
+/** You (◆) and the core (●) along W, between the two walls: | while open, █ once shut. */
+function wLine(you: number, core: number, neg: boolean, pos: boolean): string {
+  const n = 17, spot = (w: number) => Math.max(0, Math.min(n - 1, Math.round(((w + WALL_W) / (2 * WALL_W)) * (n - 1))));
+  let line = '';
+  for (let i = 0; i < n; i++) line += i === spot(core) ? '●' : i === spot(you) ? '◆' : '━';
+  return `${neg ? '█' : '|'}${line}${pos ? '█' : '|'}`;
 }
 
 interface HyperPlatform {
@@ -70,7 +81,14 @@ export class Chamber4D_Tesseract implements ChamberController {
   // Lock 2: 8-Cell Hyperspace Containment (6 spatial walls + locking -W and +W endcaps!)
   private lock2Group = new THREE.Group();
   private driftingSpark!: THREE.Mesh;
-  private sparkW = 0;
+  /** The core along W, and how many times it has struck a wall since all eight were shut. */
+  private core: Core = { w: 0, v: CORE_SPEED };
+  private bounces = 0;
+  /** Team of three: the third player has braced the wall it is about to strike. */
+  private braced = false;
+  private cageFlash = 0;
+  private cageMat!: THREE.LineBasicMaterial;
+  private team: TeamInfo = SOLO;
   private negWSealed = false;
   private posWSealed = false;
   private endcapNegMesh!: THREE.Mesh;
@@ -108,14 +126,14 @@ export class Chamber4D_Tesseract implements ChamberController {
   private knotUntying = false;
   private readonly knotLiftW = 1.3;
 
-  // Lock 4: Breakout (4D -> 5D Causal Split across w = -1.5, 0, +1.5 simultaneously!)
+  // Breakout: two turns at once, in planes that share only a point, then every corner parts into two
   private lock3Group = new THREE.Group();
-  private readonly plateWs = [-1.5, 0.0, 1.5];
-  private plateMeshes: THREE.Mesh[] = [];
-  private echoMeshes: THREE.Mesh[] = [];
-  private pinnedEchoWs: Set<number> = new Set(); // indices 0, 1, 2
-  /** Co-op: friends in this world (position and W). A friend on a plate holds it for the team. */
-  private coopFriends: { x: number; z: number; w: number }[] = [];
+  private cube!: CornersApart;
+  private spinA = 0;
+  private spinB = 0;
+  private evenFor = 0;
+  private turning = [false, false];
+  private readonly white = new THREE.Color(0xffffff);
   private shatterProgress = 0;
   private breakoutTimer = 0;
 
@@ -136,7 +154,10 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.holdingCore = false;
     this.negWSealed = false;
     this.posWSealed = false;
-    this.pinnedEchoWs.clear();
+    this.core.w = 0;
+    this.core.v = CORE_SPEED;
+    this.bounces = 0;
+    this.spinA = this.spinB = this.evenFor = 0;
     this.shatterProgress = 0;
     this.breakoutTimer = 0;
     this.hintIntensity = 0;
@@ -263,7 +284,7 @@ export class Chamber4D_Tesseract implements ChamberController {
     // 6-sided 3D glass cage at center (already sealed in X,Y,Z—but open in -W and +W!)
     const cageEdges = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(3.4, 3.4, 3.4)),
-      new THREE.LineBasicMaterial({ color: 0x94a3b8 })
+      (this.cageMat = new THREE.LineBasicMaterial({ color: 0x94a3b8 }))
     );
     cageEdges.position.set(0, 1.8, 0);
     this.lock2Group.add(cageEdges);
@@ -304,47 +325,9 @@ export class Chamber4D_Tesseract implements ChamberController {
     );
     this.lock3Group.add(deck);
 
-    // Three pressure plates at w = -1.5 (Cyan), w = 0.0 (Violet), w = +1.5 (Magenta)
-    this.plateMeshes = [];
-    this.echoMeshes = [];
-    const plateCoords: [number, number][] = [
-      [-2.8, 0],
-      [0, -2.5],
-      [2.8, 0],
-    ];
-
-    for (let i = 0; i < 3; i++) {
-      const [px, pz] = plateCoords[i];
-      const wVal = this.plateWs[i];
-      const plate = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.0, 1.1, 0.16, 24),
-        new THREE.MeshBasicMaterial({
-          color: colorForW(wVal),
-          transparent: true,
-          opacity: 0.85,
-        })
-      );
-      plate.position.set(px, 0.16, pz);
-      plate.userData = { px, pz, wVal };
-      this.plateMeshes.push(plate);
-      this.lock3Group.add(plate);
-
-      // Golden 5D Causal Echo Avatar spawned when player bifurcates onto this plate!
-      const echo = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.5, 0),
-        new THREE.MeshBasicMaterial({
-          color: 0xffd166,
-          wireframe: true,
-          transparent: true,
-          opacity: 0.95,
-        })
-      );
-      echo.position.set(px, 0.85, pz);
-      echo.visible = false;
-      this.echoMeshes.push(echo);
-      this.lock3Group.add(echo);
-    }
-
+    this.cube = new CornersApart(3.1, true);
+    this.cube.group.position.set(0, 3.5, -1.2);
+    this.lock3Group.add(this.cube.group);
     this.root.add(this.lock3Group);
   }
 
@@ -492,6 +475,8 @@ export class Chamber4D_Tesseract implements ChamberController {
     } else if (this.lockIndex === 1) {
       this.negWSealed = false;
       this.posWSealed = false;
+      this.core.w = 0;
+      this.bounces = 0;
       this.wCoord = 0;
       this.playerPos.set(0, 0.55, 3.8);
     } else if (this.lockIndex === 2) {
@@ -512,15 +497,14 @@ export class Chamber4D_Tesseract implements ChamberController {
       this.wCoord = 0;
       this.playerPos.set(0, 0.55, 3.6);
     } else {
-      this.pinnedEchoWs.clear();
-      this.echoMeshes.forEach((m) => (m.visible = false));
+      this.spinA = this.spinB = this.evenFor = 0;
       this.shatterProgress = 0;
     }
     this.ctx.audio.playPulse(240, 0.14);
   }
 
-  setCoopFriends(friends: { x: number; y: number; z: number; w: number }[]): void {
-    this.coopFriends = friends;
+  setTeam(team: TeamInfo): void {
+    this.team = team;
   }
 
   getW(): number {
@@ -537,7 +521,7 @@ export class Chamber4D_Tesseract implements ChamberController {
       return 'INTUITION: Grab the Cyan Core at w = -1.6 [SPACE], cross the Cyan bridge, slide W toward +1.6 [E] mid-bridge so the Magenta bridge solidifies, and deposit in the Magenta Ring!';
     }
     if (this.lockIndex === 1) {
-      return 'INTUITION: A 3D box only has 6 walls—the core escapes along ±W! Slide W to -1.5 [Q] and press SPACE to cap -W, then slide W to +1.5 [E] and press SPACE to cap +W (8-Cell Cage)!';
+      return 'HINT: The box has six walls, but the core slips out along W. Watch the line under the title: get to the end it is heading for BEFORE it does (Q or E), and press SPACE as it arrives. It bounces back: race it to the other end and shut that one too.';
     }
     if (this.lockIndex === 2) {
       return 'HINT: At W = 0 the chests are solid wood. Slide along W (Q or E) until their walls turn see-through, look for the golden key, stand at that chest and press SPACE to reach in. Then put the key on the glowing pedestal (SPACE).';
@@ -548,7 +532,7 @@ export class Chamber4D_Tesseract implements ChamberController {
     if (this.lockIndex === 3) {
       return 'HINT: Stand in the pink ring under the knot. Slide yourself along W with E until the rope glows pink (W above +1.3), then press SPACE: the strand slips past along W and the knot falls open.';
     }
-    return 'INTUITION: Visit each plate at its matching W-slice (w = -1.5 Cyan, w = 0.0 Violet, w = +1.5 Magenta) and press SPACE to fork a Golden 5D Self holding all three at once!';
+    return 'HINT: Hold E until the first turn runs at 1.0, let go, then hold C until the second runs at 1.0 too. When both speeds are the same, every golden path becomes one clean loop. Let them run, then hold SPACE.';
   }
 
   private updatePalaceWireframe(elapsed: number): void {
@@ -590,7 +574,8 @@ export class Chamber4D_Tesseract implements ChamberController {
     this.hintIntensity = Math.max(0, this.hintIntensity - dt * 0.42);
 
     // Continuous 4th spatial dimension W-slicing via Q / E or Mouse Wheel
-    const dw =
+    // (in the breakout Q / E turn the tesseract instead)
+    const dw = this.lockIndex === 5 ? 0 :
       (input.keys.has('KeyE') ? 1 : 0) -
       (input.keys.has('KeyQ') ? 1 : 0) +
       input.wheelDelta * 0.35;
@@ -689,7 +674,8 @@ export class Chamber4D_Tesseract implements ChamberController {
           this.updateLockVisibility();
           this.ctx.audio.playLockChime(1);
           this.ctx.notifyLockSolved(0);
-          this.ctx.notifyCenterToast('LOCK I SOLVED · SEAL THE CORE IN ALL 8 CELLS (±W)', 2.4);
+          this.core.w = 0;
+          this.ctx.notifyCenterToast('SIX WALLS HOLD IT… IN OUR THREE DIRECTIONS', 2.4);
         }
       }
 
@@ -708,51 +694,68 @@ export class Chamber4D_Tesseract implements ChamberController {
       candidate.z = Math.max(-4.8, Math.min(4.8, candidate.z));
       this.playerPos.copy(candidate);
 
-      this.sparkW = Math.sin(elapsed * 1.35) * 1.45;
-      const distW = Math.abs(this.sparkW - this.wCoord);
-      this.driftingSpark.scale.setScalar(Math.max(0.15, 1.15 - distW * 0.55));
+      const core = this.core, shut = this.negWSealed && this.posWSealed, solo = this.team.size <= 1, trio = this.team.size >= 3;
+      const heading = core.v > 0 ? 1 : -1, shutNow = heading > 0 ? this.posWSealed : this.negWSealed, wall = heading > 0 ? 1 : 0;
+      const mine = isMyPart(wall, this.team), ready = !shutNow && canShut(core, this.wCoord, heading);
+      if (ready && mine && input.justPressed.has('Space')) {
+        if (heading > 0) this.posWSealed = true;
+        else this.negWSealed = true;
+        this.cageFlash = 1;
+        this.ctx.audio.playClang(true);
+        this.ctx.notifyCenterToast(`WALL ${this.negWSealed && this.posWSealed ? 8 : 7} OF 8 IS SHUT${shut ? '' : ' · IT BOUNCES BACK!'}`, 1.4);
+      } else if (shut && trio && isMyPart(2, this.team) && !this.braced && canShut(core, this.wCoord, heading) && input.justPressed.has('Space')) {
+        this.braced = true;
+        this.ctx.audio.playClang(false);
+      } else if (!shutNow && input.justPressed.has('Space')) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(!mine ? `THAT WALL IS THE ${partName(wall, this.team)} PLAYER’S` : WALL_W - this.wCoord * heading > 0.3 ? 'BE AT THE END OF W IT IS COMING TO' : 'TOO SOON · SHUT IT AS THE CORE ARRIVES', 1.4);
+      }
+      const event = coreStep(core, dt, this.negWSealed, this.posWSealed);
+      if (event === 'bounce') {
+        this.cageFlash = 1;
+        this.ctx.audio.playImpact(0.5);
+        // (a wall counts as holding once the third player, if there is one, has braced it)
+        if (this.negWSealed && this.posWSealed && (!trio || this.braced)) this.bounces++;
+        this.braced = false;
+      } else if (event === 'out') {
+        this.ctx.audio.playWhoosh();
+        this.ctx.notifyCenterToast('IT SLIPPED OUT ALONG W, PAST ALL SIX WALLS · IT COMES BACK', 1.6);
+      }
+      this.cageFlash = Math.max(0, this.cageFlash - dt * 2.2);
+      this.cageMat.color.setHex(0x94a3b8).lerp(this.white, this.cageFlash);
+      // What you see of it is a slice: biggest when it is at your own W
+      this.driftingSpark.scale.setScalar(Math.max(0.12, 1.25 - Math.abs(core.w - this.wCoord) * 0.6));
       this.driftingSpark.rotation.y = elapsed * 2.4;
-
-      const atNegCap = this.wCoord <= -1.35;
-      const atPosCap = this.wCoord >= 1.35;
-
-      if (atNegCap && !this.negWSealed && input.justPressed.has('Space')) {
-        this.negWSealed = true;
-        this.endcapNegMesh.visible = true;
-        this.ctx.audio.playPulse(440, 0.24, 'triangle');
-        this.ctx.notifyCenterToast('CELL 7/8 (−W CYAN ENDCAP) SEALED!', 1.5);
+      this.endcapNegMesh.visible = this.negWSealed;
+      this.endcapPosMesh.visible = this.posWSealed;
+      for (const [mesh, w, on] of [[this.endcapNegMesh, -1, this.negWSealed], [this.endcapPosMesh, 1, this.posWSealed]] as const) {
+        const u = (mesh.material as THREE.ShaderMaterial).uniforms;
+        u.uTime.value = elapsed;
+        // A wall at an end of W: the nearer you are to it, the more of it you see
+        if (on) u.uOpacity.value = 0.12 + 0.4 * Math.max(0, 1 - Math.abs(this.wCoord - w * WALL_W) / 1.5);
       }
-      if (atPosCap && !this.posWSealed && input.justPressed.has('Space')) {
-        this.posWSealed = true;
-        this.endcapPosMesh.visible = true;
-        this.ctx.audio.playPulse(587.33, 0.24, 'triangle');
-        this.ctx.notifyCenterToast('CELL 8/8 (+W MAGENTA ENDCAP) SEALED!', 1.5);
-      }
+      strain = 0.15 + (shutNow ? 0 : 0.4 * Math.max(0, core.w * heading - 0.4));
+      metricText = `W −  ${wLine(this.wCoord, core.w, this.negWSealed, this.posWSealed)}  + W\n◆ YOU · ● THE CORE · ${6 + (this.negWSealed ? 1 : 0) + (this.posWSealed ? 1 : 0)} OF 8 WALLS SHUT`;
+      centerPrompt = shut
+        ? trio && !this.braced
+          ? isMyPart(2, this.team) ? 'BRACE THE WALL IT IS COMING TO: BE THERE, AND PRESS [SPACE]' : `${partName(2, this.team)} BRACES THE WALLS NOW`
+          : 'ALL EIGHT ARE SHUT · DO THEY HOLD?'
+        : shutNow
+          ? `IT BOUNCED! ${mine || solo ? 'RACE IT' : 'SOMEONE, RACE IT'} TO THE OTHER END`
+          : ready
+            ? mine ? 'NOW! PRESS [SPACE]' : `NOW, ${partName(wall, this.team)}!`
+            : mine
+              ? `IT IS GOING OUT ALONG ${heading > 0 ? '+W' : '−W'} · BE THERE FIRST (HOLD ${heading > 0 ? 'E' : 'Q'})`
+              : `${partName(wall, this.team)} HAS THIS WALL · GET READY AT THE OTHER`;
 
-      (this.endcapNegMesh.material as THREE.ShaderMaterial).uniforms.uTime.value = elapsed;
-      (this.endcapPosMesh.material as THREE.ShaderMaterial).uniforms.uTime.value = elapsed;
-
-      const sealedCount = 6 + (this.negWSealed ? 1 : 0) + (this.posWSealed ? 1 : 0);
-      metricText = `W-SLICE: ${this.wCoord >= 0 ? '+' : ''}${this.wCoord.toFixed(2)}  |  SPARK W: ${this.sparkW.toFixed(2)}\n8-CELL CAGE: ${sealedCount} / 8 CELLS SEALED  (−W: ${this.negWSealed ? 'LOCKED' : 'OPEN'}, +W: ${this.posWSealed ? 'LOCKED' : 'OPEN'})`;
-
-      if (atNegCap && !this.negWSealed) {
-        centerPrompt = 'AT −W BOUNDARY · PRESS [SPACE] TO SEAL 7TH CELL';
-      } else if (atPosCap && !this.posWSealed) {
-        centerPrompt = 'AT +W BOUNDARY · PRESS [SPACE] TO SEAL 8TH CELL';
-      } else {
-        centerPrompt = !this.negWSealed
-          ? 'SLIDE W TO −1.5 [Q] TO SEAL −W ENDCAP'
-          : 'SLIDE W TO +1.5 [E] TO SEAL +W ENDCAP';
-      }
-
-      if (this.negWSealed && this.posWSealed) {
+      if (this.negWSealed && this.posWSealed && this.bounces >= BOUNCES) {
         this.lockIndex = 2;
         this.playerPos.set(0, 0.55, 3.6);
         this.wCoord = 0;
         this.updateLockVisibility();
         this.ctx.audio.playLockChime(2);
         this.ctx.notifyLockSolved(1);
-        this.ctx.notifyCenterToast('8-CELL CAGE COMPLETE · NOW, THE SEALED CHESTS', 2.6);
+        this.ctx.notifyCenterToast('EIGHT WALLS HOLD IT · NOW, THE SEALED CHESTS', 2.6);
       }
     } else if (this.lockIndex === 2) {
       // Lock 3: see inside sealed chests from W, and reach in without opening them
@@ -887,11 +890,11 @@ export class Chamber4D_Tesseract implements ChamberController {
         if (this.shadowRound >= 3) {
           this.lockIndex = 5;
           this.playerPos.set(0, 0.55, 2.8);
-          this.wCoord = -1.5;
+          this.wCoord = 0;
           this.updateLockVisibility();
           this.ctx.audio.playLockChime(2);
           this.ctx.notifyLockSolved(4);
-          this.ctx.notifyCenterToast('THREE SHADOWS OF ONE TESSERACT · NOW, BE IN THREE PLACES AT ONCE', 2.6);
+          this.ctx.notifyCenterToast('THREE SHADOWS OF ONE TESSERACT · NOW, TURN IT TWO WAYS AT ONCE', 2.6);
         } else {
           this.drawShadow(this.targetLines, this.shadowTargets[this.shadowRound]);
           this.ctx.notifyCenterToast(`SHADOW ${this.shadowRound} / 3 MATCHES · A NEW OUTLINE`, 1.8);
@@ -905,84 +908,61 @@ export class Chamber4D_Tesseract implements ChamberController {
           : 'HOLD [Z] OR [C] TO TURN IT THROUGH W UNTIL THE SHADOW FITS THE GREEN OUTLINE';
       strain = 0.15 + Math.min(0.3, off);
     } else {
-      // Lock 3: Breakout (4D -> 5D Causal Split across w = -1.5, 0.0, +1.5 simultaneously!)
-      if (this.breakoutTimer > 0) {
-        this.breakoutTimer += dt;
-        const p = Math.min(1, this.breakoutTimer / 1.65);
-        warp = Math.min(1, p);
-        strain = 1.0;
-        this.echoMeshes.forEach((m) => {
-          m.rotation.y = elapsed * 5;
-          m.position.y = 0.85 + p * 3.5;
-        });
-        if (this.breakoutTimer >= 1.7) {
-          return {
-            lockIndex: 5,
-            completed: true,
-            strainLevel: 1,
-            warpPulse: 1,
-          };
+      // Breakout: a turn in XW and a turn in YZ, two planes that meet in a single point. At one speed every
+      // corner goes round its own circle, and then each can part into two along a fifth direction.
+      const parting = this.breakoutTimer > 0;
+      const candidate = this.playerPos.clone().add(move);
+      if (!parting && Math.hypot(candidate.x, candidate.z) < 5.0) this.playerPos.copy(candidate);
+      const even = evenSpin(this.spinA, this.spinB);
+      if (!parting) {
+        const key = (more: string, less: string) => (input.keys.has(more) ? 1 : 0) - (input.keys.has(less) ? 1 : 0);
+        const da = isMyPart(0, this.team) ? key('KeyE', 'KeyQ') : 0, db = isMyPart(1, this.team) ? key('KeyC', 'KeyZ') : 0;
+        const settle = (v: number, d: number, was: boolean) => (d ? Math.max(-1.6, Math.min(1.6, v + d * 0.55 * dt)) : was ? Math.round(v * 10) / 10 : v);
+        this.spinA = settle(this.spinA, da, this.turning[0]);
+        this.spinB = settle(this.spinB, db, this.turning[1]);
+        this.turning[0] = da !== 0;
+        this.turning[1] = db !== 0;
+        const was = this.evenFor;
+        this.evenFor = even && !da && !db ? this.evenFor + dt : 0;
+        if (was <= 0.6 && this.evenFor > 0.6) {
+          this.ctx.audio.playTwoTones(264, 396, 2.2, 0.08);
+          this.ctx.notifyCenterToast('EVERY CORNER GOES ROUND ITS OWN CIRCLE', 1.8);
         }
-      } else {
-        const candidate = this.playerPos.clone().add(move);
-        if (Math.hypot(candidate.x, candidate.z) < 5.0) {
-          this.playerPos.copy(candidate);
-        }
-
-        let activeMatchingPlate = -1;
-        const held = new Set(this.pinnedEchoWs);
-        for (let i = 0; i < 3; i++) {
-          const plate = this.plateMeshes[i];
-          const { px, pz, wVal } = plate.userData as { px: number; pz: number; wVal: number };
-          const wClose = Math.abs(this.wCoord - wVal) < 0.42;
-          const friendHolds = this.coopFriends.some(
-            (f) => Math.hypot(f.x - px, f.z - pz) < 1.25 && Math.abs(f.w - wVal) < 0.42
-          );
-          if (friendHolds) held.add(i);
-          const pinned = this.pinnedEchoWs.has(i) || friendHolds;
-          (plate.material as THREE.MeshBasicMaterial).opacity =
-            wClose || pinned || this.hintIntensity > 0.1 ? 0.95 : 0.18;
-          plate.scale.setScalar(wClose || pinned ? 1.08 : 0.65);
-
-          if (pinned) {
-            this.echoMeshes[i].visible = true;
-            this.echoMeshes[i].rotation.y = elapsed * 2.5 + i;
-          }
-
-          const distXZ = Math.hypot(this.playerPos.x - px, this.playerPos.z - pz);
-          if (distXZ < 1.25 && wClose && !pinned) {
-            activeMatchingPlate = i;
-          }
-        }
-
-        if (activeMatchingPlate !== -1 && input.justPressed.has('Space')) {
-          this.pinnedEchoWs.add(activeMatchingPlate);
-          this.echoMeshes[activeMatchingPlate].visible = true;
-          this.ctx.audio.playPulse(440 + this.pinnedEchoWs.size * 110, 0.25, 'triangle');
-          this.ctx.notifyCenterToast(
-            `5D CAUSAL SELF ${this.pinnedEchoWs.size} / 3 PROJECTED AT W = ${this.plateWs[activeMatchingPlate].toFixed(1)}`,
-            1.6
-          );
-        }
-
-        // You on a plate also counts once you're aligned there
-        if (activeMatchingPlate !== -1 && this.coopFriends.length > 0) held.add(activeMatchingPlate);
-        strain = 0.2 + held.size * 0.25;
-        metricText = `W-SLICE: ${this.wCoord >= 0 ? '+' : ''}${this.wCoord.toFixed(2)}\n${
-          this.coopFriends.length > 0 ? 'PLATES HELD BY THE TEAM' : '5D SIMULTANEOUS SELVES'
-        }: ${held.size} / 3  (w = -1.5, 0.0, +1.5)`;
-        centerPrompt =
-          activeMatchingPlate !== -1
-            ? 'ALIGNED IN X,Z & W · PRESS [SPACE] TO FORK 5D PROBABILITY SELF!'
-            : 'STAND ON AN UNLIT PLATE AT ITS MATCHING W-SLICE [Q/E]';
-
-        if (held.size >= 3) {
+        // (once it runs evenly, everyone may help to pull)
+        const pull = this.evenFor > 0.6 && input.keys.has('Space');
+        this.shatterProgress = Math.max(0, Math.min(1, this.shatterProgress + (pull ? dt / 2.4 : -dt)));
+        if (this.shatterProgress >= 1) {
           this.breakoutTimer = 0.001;
           this.ctx.audio.playBreakoutRiser(4);
           this.ctx.notifyLockSolved(5);
-          this.ctx.notifyCenterToast('THREE W-SLICES PRESSED AT ONCE · 5D OMNI-PLANE BORN!', 1.8);
+          this.ctx.notifyCenterToast('32 CORNERS · A FIVE-DIMENSIONAL CUBE', 1.8);
         }
+      } else {
+        this.breakoutTimer += dt;
+        warp = Math.min(1, this.breakoutTimer / 1.65);
+        if (this.breakoutTimer >= 1.7) return { lockIndex: 5, completed: true, strainLevel: 1, warpPulse: 1 };
       }
+      this.cube.a += this.spinA * dt;
+      this.cube.b += this.spinB * dt;
+      const k = this.shatterProgress;
+      this.cube.split = k * k * (3 - 2 * k) + (parting ? this.breakoutTimer * 0.5 : 0);
+      this.cube.update();
+      this.cube.trace(this.spinA, this.spinB, even);
+      strain = parting ? 1 : 0.15 + k * 0.6;
+      warp = Math.max(warp, k * 0.5);
+      const speed = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(1)}`;
+      metricText = `TURN IN X–W ${speed(this.spinA)}  ·  TURN IN Y–Z ${speed(this.spinB)}\n${k > 0.5 || parting ? '32 CORNERS' : '16 CORNERS'} · THE TWO PLANES MEET IN ONE POINT`;
+      const both = this.team.size <= 1;
+      centerPrompt =
+        this.evenFor > 0.6
+          ? k > 0 ? `PULLING EVERY CORNER IN TWO… ${Math.round(k * 100)}%` : 'EVERY PATH IS A CIRCLE · HOLD [SPACE]'
+          : Math.abs(this.spinA) < 0.5 && isMyPart(0, this.team)
+            ? 'HOLD [E] OR [Q]: TURN IT IN ONE PLANE'
+            : Math.abs(this.spinB) < 0.5 && isMyPart(1, this.team)
+              ? 'HOLD [C] OR [Z]: TURN IT IN THE PLANE THAT NEVER TOUCHES THE FIRST'
+              : even
+                ? 'LET IT RUN…'
+                : both ? 'THE PATHS ARE TANGLED · GIVE BOTH TURNS THE SAME SPEED' : 'MATCH YOUR FRIEND’S SPEED, SO THAT EVERY PATH IS ONE CLEAN LOOP';
     }
 
     this.playerBeing.group.position.set(
@@ -1018,7 +998,9 @@ export class Chamber4D_Tesseract implements ChamberController {
         ? '<strong>WASD</strong> Move · <strong>Q / E</strong> Slide W down / up · <strong>SPACE</strong> Carry core · <strong>F</strong> Blink'
         : this.lockIndex === 4
           ? '<strong>WASD</strong> Move · <strong>Z / C</strong> Turn the tesseract through W · <strong>Q / E</strong> Slide W-Axis'
-          : undefined,
+          : this.lockIndex === 5
+            ? '<strong>Q / E</strong> Turn in X–W · <strong>Z / C</strong> Turn in Y–Z · <strong>SPACE</strong> Hold to part the corners'
+            : undefined,
     };
   }
 
@@ -1075,7 +1057,7 @@ export class Chamber4D_Tesseract implements ChamberController {
       this.shadowAngle = 0;
     } else if (lock === 5) {
       this.playerPos.set(0, 0.55, 2.8);
-      this.wCoord = -1.5;
+      this.wCoord = 0;
     }
     this.updateLockVisibility();
     this.ctx.audio.playLockChime(lock);
@@ -1107,7 +1089,14 @@ export class Chamber4D_Tesseract implements ChamberController {
           }
         },
       },
-      { key: 'sparkW', kind: 'host', get: () => this.sparkW, set: (v) => (this.sparkW = v as number) },
+      {
+        key: 'core',
+        kind: 'host',
+        get: () => [Math.round(this.core.w * 100) / 100, this.core.v],
+        set: (v) => ([this.core.w, this.core.v] = v as number[]),
+      },
+      { key: 'spinA', kind: 'any', get: () => Math.round(this.spinA * 100) / 100, set: (v) => (this.spinA = v as number) },
+      { key: 'spinB', kind: 'any', get: () => Math.round(this.spinB * 100) / 100, set: (v) => (this.spinB = v as number) },
       {
         key: 'keyPlaced',
         kind: 'max',

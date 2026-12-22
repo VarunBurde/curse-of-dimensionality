@@ -8,8 +8,8 @@ import { defaultForm, formFor } from './Form';
 export const LOCK_INTROS: (string | null)[][] = [
   // 0D · the spark
   [
-    'Look down. Wherever the worm swims, its shadow lands on the same point. That little light is you, Ajita.',
-    'Even a point can feel two different sides: a cold tide from one way, a warm tide from the other. Two sides are the first hint of a direction.',
+    'Look down. Wherever the worm goes, its shadow lands on the same point. That little light is you, Ajita. Somewhere in the dark hangs a great bell. You are far too small to ring it with one push. So don’t use one.',
+    'Listen to this hum. It sounds like one thing. But every sound in the world, a drum, a river, your sister’s voice, is made of plain pure notes added together. Joseph Fourier found that out, and it can be undone.',
     'A point can’t move, but it can remember. Nārada plays a little rhythm on his veena; play it back to him, with the same gaps between the beats. Rhythm is order in time.',
     'Now you sing a note together with Nārada. If your note is a little too high or too low, the two notes wobble: wah-wah-wah. Slide yours until the wobble stops. That is how musicians tune a veena.',
     'Two waves can add up… or cancel out. If your wave pushes exactly when the other pulls, they wipe each other out and everything goes still. Noise-cancelling headphones work this way.',
@@ -19,10 +19,10 @@ export const LOCK_INTROS: (string | null)[][] = [
   [
     'Try W and S. The flatworm moves, but your shadow stays put. Watch for a slice of the golden disk to clear, then swim right with D.',
     'Now a ring passes through. To you it is two walls with a little room between them. It’s hollow because it’s round, but you only ever meet its slice.',
-    'Flat shapes are drifting through your line. You can only feel the slice where each one crosses. Watch how that slice grows and shrinks: that tells you its shape.',
-    'Now the lights go out. This is how a worm on a line really lives: it pings and listens. Three doors open and shut ahead of you; only their echoes on the sonar strip tell you when.',
+    'A row of beads, and no way round: on a line nobody passes anybody. But strike one end, and see what the far end does.',
+    'Now the lights go out. This is how a worm on a line really lives: it pings and listens. Three doors open and shut ahead of you. An echo from twice as far comes back twice as late, so listen to how late it is.',
     'A wall blocks the way to the beacon. But who says your line has ends? Swim the other way, far enough, and see where you come out.',
-    'Squash a ruler from both ends and it bows out sideways. Push the golden block hard enough and your line will bow out into a brand-new direction: width!',
+    'Squash a ruler from both ends and it bows out sideways. A short ruler is stubborn and a long one gives. Two props are keeping your line short: pull them out, then push, and it will bow into a brand-new direction: width!',
   ],
   // 2D · the storybook
   [
@@ -41,9 +41,9 @@ export const LOCK_INTROS: (string | null)[][] = [
   [
     'Stay on the star. Tilt the light with Q and E. Your flatworm can touch the ring. Your hands can lift it right out of the page.',
     'A 3D object shows a different shadow from each side. One block can be a circle, a square and a triangle, depending on how you turn it.',
-    'Hanumān can become tiny or huge. To us that looks like magic; to a 4D being it’s just moving along W, like a ball passing through Flatland that grows and shrinks.',
+    'Throw a lamp round a heavy stone and it falls, and keeps missing. In a world with three directions, and hardly any other, what you throw comes back to your hand.',
     'Scattered pieces line up into one picture from only one spot. Your two eyes find the place where the jumble becomes whole.',
-    'In 3D, grow twice as tall and you are twice as wide and twice as deep: eight times the weight. But your strength only grows four times. Hanumān lent you his sizes: find out what each one can do.',
+    'Hanumān lends you His sizes: Z for tiny, X for giant. To a 4D being, that is only moving along W. But in 3D, grow twice as tall and you are twice as wide and twice as deep: eight times the weight. But your strength only grows four times. Fetch the flame through the mouse door, and find out what each size can do.',
     'You can’t turn a left glove into a right one by turning it around. But turn it through W, the fourth direction, and it comes back as its mirror image.',
     'A glass box sealed on all six sides is still open along W. Step a little way into W, move, step back: you are inside, and no wall was broken.',
     'On a page, faces meeting at a corner must make exactly a full turn to lie flat. In 3D, if they make less, they fold up into a solid. How many perfect solids can you build that way?',
@@ -52,11 +52,11 @@ export const LOCK_INTROS: (string | null)[][] = [
   // 4D · the tesseract
   [
     'Watch what a step through W does to the human below. Each bridge also has its own place in W. Change bridges where they meet.',
-    'A 3D box has 6 walls, but here the core can escape along W, the way a flatworm’s square can’t stop a ball from above. A tesseract has 8 cells: cap both W-ends.',
+    'Six walls hold a thing in three directions. In four it needs eight: a tesseract has eight cells. The core is alive, and it knows about the two that are open.',
     'Three locked chests. To any 3D eye their insides are hidden. But you can see inside a square drawn on paper, from above; from W, you can see inside a closed box. Slide along W and look.',
     null,
     'In Flatland, a 3D toy cast many different flat shadows as you turned it. A tesseract casts 3D shadows the same way. Turn it through W and watch its shadow change shape.',
-    'Kṛṣṇa is Time itself. Leave a copy of yourself on each plate at its own W: you from three different moments, all holding at once.',
+    'In our space, two planes always meet in a line. In four directions they can meet in a single point, so a thing can turn in both at once and neither turn disturbs the other.',
   ],
 ];
 

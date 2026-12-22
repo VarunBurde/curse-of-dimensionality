@@ -1,209 +1,112 @@
 import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, PowerId, STAGE_CATALOG, SharedField } from '../core/types';
-import { loadPBRSet } from '../render/Environment';
+import { FERRY_ROUNDS, HOME_ROUNDS, HOME_SIZE, KEY_ROUNDS, KEY_PARTS, AXES, LADDER_ROUNDS, POOL_DEEP, POOL_HALF, fewestTurns, type Key6, type Landing, type Pair } from '../core/SixDirections';
+import { cubeEdges } from '../core/FiveDirections';
+import { isMyPart, partName } from '../core/TeamParts';
 import { floraMaterials, growTree, treeMeshes } from '../render/Flora';
 import { Villager } from '../entities/Villager';
 import { HumanStage } from './human/HumanStage';
-import { roundDot } from './human/fold/roundDot';
-import { foliage, hedge, glowMat, hut, mat, mountains, rock, slab, smooth, textSprite, tree } from './human/WorldKit';
+import { Pushes, keepsTime } from './human/Pushes';
+import { Twin } from './human/Twin';
+import { Polytope, cubeCorners } from './human/five/Polytope';
+import { Ferry } from './human/six/Ferry';
+import { KeyCourt, PILLARS } from './human/six/KeyCourt';
+import { Kites } from './human/six/Kites';
+import { LadderLane } from './human/six/LadderLane';
+import { TILE, TwinHomes } from './human/six/TwinHomes';
+import { Water, glowMat, hedge, hut, mat, mountains, rock, slab, smooth, tree } from './human/WorldKit';
 
 /**
- * 6D · THE TREE OF CHOICES. Every choice splits the world into branches, side by side. You can
- * step sideways (Q / E) into the neighbouring branch, the world where the choice went the other
- * way. Things you carry come with you.
+ * 6D · THE OTHER PATH. Two people in ordinary space need 3 + 3 numbers, so two lives are one point in six
+ * dimensions. Physicists call it configuration space: six numbers, not six hidden places.
  *
- *  I    The calf and the gate (a choice): feed your laddu to the hungry calf blocking the lane,
- *       or give it to the gatekeeper, who opens the north gate. Both happened, in two branches:
- *       walk the lane in the branch where the calf moved, step across, go through the open gate.
- *  II   Three keys in three worlds: three villagers chose differently this morning (a felled tree,
- *       a flooded path, a cart in the way). Each key lies in one branch, at the end of a path that
- *       is blocked in that very branch: walk in another branch, step across at the end, take it.
- *  III  The rain festival (a choice): save the lamps or the garlands. Take a lit lamp from one
- *       branch and a fresh garland from the other to the shrine.
- *  IV   The bridge of three branches: the storm turned the north stream into a river and washed
- *       the bridge away. In each branch the villagers rebuilt a different third of it. Cross by
- *       stepping into the next branch where two parts overlap (you can't step onto nothing).
- *  V    The butterfly's wing: two tiny choices (ring the wind chime? open the hut's window?) make
- *       FOUR worlds. The breeze is a little different in each, so the kite carrying the garden-gate
- *       key fell somewhere different: over the wall, in the pond, in a tree… and in one world, on
- *       your side. Step through the four, take the key there, open the garden gate.
- *  BREAKOUT  Under the great banyan, hold SPACE: all the branches fold together.
+ *  I    Two homes, one step: the Ajita who left and the one who stayed. Tied by the thread, one step moves both,
+ *       and a wall stops only the one it is in front of. That is how the gap between them changes.
+ *  II   Where, and how fast: a ferry swings on its rope. Board it only when place and speed both agree (phase space).
+ *  III  Fifteen turns: a key with parts along hidden directions. Six directions make 15 planes to turn in.
+ *  IV   The ladder and the crooked gate: every place and angle a ladder can have, drawn as one point on a map.
+ *  V    The butterfly's wing: Lorenz's own equations, and four nudges a hair's width apart.
+ *  BREAKOUT  Under the banyan the two become one, and 64 corners part into 128.
+ *
+ * The rules and the puzzles' layout are in core/SixDirections.ts, where the tests prove them solvable.
  */
 
-interface BranchDef {
-  /** What happened in this branch. */
-  label: string;
-  /** Short name on the map, e.g. "FED THE CALF". */
-  short: string;
-  color: number;
-  css: string;
-}
-
-const GOLD = 0xf5c451;
-const CYAN = 0x22d3ee;
-const PINK = 0xf472b6;
-
-/** Walkable ground of the village (everything else is hedges and fields). */
-const AREAS: [number, number, number, number][] = [
-  [-8, 8, 10, 22], // start yard
-  [-1.5, 1.5, 2.9, 10.1], // the lane
-  [-8, 8, -1, 3], // courtyard
-  [-1.5, 1.5, -1.7, -0.7], // the gateway
-  [-5, 5, -16, -1.4], // the plaza
-  [-18, -5, -11.5, -8.5], // west path
-  [5, 18, -11.5, -8.5], // east path
-  [-1.5, 1.5, -18, -15.9], // north path (south of the stream)
-  [-1.5, 1.5, -31, -28], // north path (north of the stream)
-  [-9, 9, -46, -30.9], // the banyan clearing
-];
-
-const CALF_LANE = new THREE.Vector3(0, 0, 6);
-const CALF_YARD = new THREE.Vector3(5, 0, 1.2);
-const PLAZA_GOAL = new THREE.Vector3(0, 0, -5);
-const SHRINE_SPOT = new THREE.Vector3(3.9, 0, -3.9);
-const BANYAN = new THREE.Vector3(0, 0, -39);
-const LAMP_STALL = new THREE.Vector3(-8.5, 0, -10);
-const GARLAND_STALL = new THREE.Vector3(8.5, 0, -10);
-
-/** Lock IV: the river the storm made (along the north path), and each branch's third of the bridge. */
-const RIVER6: [number, number] = [-28, -18];
-const PLANK_Y = 0.3;
-const BRIDGE_PARTS: { z0: number; z1: number; short: string; label: string; color: number; css: string }[] = [
-  { z0: -22.2, z1: -17.6, short: 'NEAR END', label: 'THE POTTERS REBUILT THE NEAR END · planks from this bank', color: GOLD, css: '#f5c451' },
-  { z0: -25.4, z1: -21.2, short: 'THE MIDDLE', label: 'THE WEAVERS REBUILT THE MIDDLE · planks out in the river', color: CYAN, css: '#22d3ee' },
-  { z0: -28.4, z1: -24.4, short: 'FAR END', label: 'THE FARMERS REBUILT THE FAR END · planks to the far bank', color: PINK, css: '#f472b6' },
-];
-
-/** Lock V: the butterfly's wing, in the banyan clearing (south of a low garden wall). */
-const GARDEN_WALL_Z = -35;
-const CHOICE_STONE = new THREE.Vector3(-2.6, 0, -32.4);
-const GARDEN_GATE = new THREE.Vector3(0, 0, -34.1);
-const POND = new THREE.Vector3(6, 0, -33);
-const KITE_TREE = new THREE.Vector3(-7.2, 0, -32.6);
-const HUT6 = new THREE.Vector3(6.8, 0, -28.6);
-type Landing = 'grass' | 'wall' | 'pond' | 'tree';
-const LANDING_AT: Record<Landing, THREE.Vector3> = {
-  grass: new THREE.Vector3(-4.2, 0.12, -33.9),
-  wall: new THREE.Vector3(3.6, 0.12, -37.6),
-  pond: new THREE.Vector3(6.2, -0.05, -33.1),
-  tree: new THREE.Vector3(-7.0, 4.6, -32.4),
+const HOMES = new THREE.Vector3(0, 0, -1);
+const POOL = new THREE.Vector3(0, 0, -18);
+const COURT = new THREE.Vector3(0, 0, -34);
+const LANE = new THREE.Vector3(0, 0, -53);
+const MEADOW_Z = -63.5;
+const WALL_Z = -75;
+const STONE = new THREE.Vector3(0, 0, -68.5);
+const CHIME = new THREE.Vector3(-3.4, 0, -68);
+const WINDOW = new THREE.Vector3(3.4, 0, -68);
+const GARDEN = new THREE.Vector3(0, 0, WALL_Z + 1);
+const BANYAN = new THREE.Vector3(0, 0, -87);
+const LANDS: Record<Landing, THREE.Vector3> = {
+  grass: new THREE.Vector3(-5, 0.14, -71.5),
+  wall: new THREE.Vector3(4, 0.14, -78),
+  pond: new THREE.Vector3(6.4, 0.1, -71.8),
+  tree: new THREE.Vector3(-7.4, 4.4, -67.5),
 };
-const LANDING_SAYS: Record<Landing, string> = {
-  grass: 'ON YOUR SIDE, IN THE GRASS!',
-  wall: 'OVER THE GARDEN WALL, OUT OF REACH',
-  pond: 'IN THE MIDDLE OF THE POND',
-  tree: 'STUCK HIGH IN THE TREE',
-};
-
-/** Lock II: each key lives in one branch, at the end of a path blocked in that same branch. */
-const KEYS = [
-  { name: 'GOLD KEY', branch: 0, pos: new THREE.Vector3(16.6, 0, -10), color: GOLD, css: '#f5c451' },
-  { name: 'CYAN KEY', branch: 1, pos: new THREE.Vector3(-16.6, 0, -10), color: CYAN, css: '#22d3ee' },
-  { name: 'PINK KEY', branch: 2, pos: new THREE.Vector3(0, 0, -29.6), color: PINK, css: '#f472b6' },
-];
+const LAND_SAYS: Record<Landing, string> = { grass: 'ON YOUR SIDE', wall: 'OVER THE WALL', pond: 'IN THE POND', tree: 'HIGH IN THE TREE' };
+const GOLD = 0xf5c451, CYAN = 0x22d3ee;
+const KEYS = [['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown'], ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']];
+const DIR_NAMES = ['AWAY', 'NEAR', 'LEFT', 'RIGHT'];
+const tmp = new THREE.Vector3();
 
 export class Chamber6D_Branches extends HumanStage {
   readonly meta = STAGE_CATALOG[6];
-
-  // ---- branches ----
-  private branches: BranchDef[] = [{ label: 'THIS MORNING (ONE WORLD, FOR NOW)', short: 'TODAY', color: 0xffffff, css: '#ffffff' }];
-  private branch = 0;
-  /** −1 = not chosen yet; 0 = fed the calf; 1 = gave the gatekeeper the laddu. */
+  private pushes = new Pushes();
+  private twin!: Twin;
+  /** Shared: −1 not chosen; 0 the calf was fed; 1 the gatekeeper was. */
   private calfChoice = -1;
-  /** −1 = not chosen yet; 0 = saved the lamps; 1 = saved the garlands. */
-  private rainChoice = -1;
-  private rainAskT = 0;
-  private flash = 0;
-  private flashRing!: THREE.Mesh;
-  private hemiTint!: THREE.HemisphereLight;
-  private branchTag: THREE.Sprite | null = null;
-  private branchTagKey = '';
-  /** Which branch you were in when each earlier choice was left behind (for the tree picture). */
-  private pathBranches = [0, 0, 0, 0];
+  private homes!: TwinHomes;
+  private who: 0 | 1 = 0;
+  private repeat = 0;
+  private homeT = 0;
+  private toldWall = false;
+  private ferry!: Ferry;
+  private throws = 0;
+  private seenThrows = 0;
+  private court!: KeyCourt;
+  private courtT = 0;
+  private lane!: LadderLane;
+  private wrongTold = false;
+  private carrying = false;
+  private kites!: Kites;
+  private chime = 0;
+  private window = 0;
+  /** Shared: [how many releases so far, which nudge]. */
+  private release = [0, 0];
+  private keyTaken = false;
+  private gardenOpen = false;
 
-  // ---- lock I ----
-  private calfLane = new THREE.Group();
-  private calfYard = new THREE.Group();
-  private gateClosed = new THREE.Group();
-  private gateOpen = new THREE.Group();
-  private gatekeeper!: Villager;
-  private gatekeeperAtGate!: Villager;
-
-  // ---- lock II ----
-  private blockers: THREE.Group[] = []; // per branch 0..2
-  private keyMeshes: THREE.Group[] = [];
-  private keyTags: THREE.Sprite[] = [];
-  private keyTaken = [false, false, false];
-  private keyPlaced = [false, false, false];
-  private carrying: number[] = [];
-  private carriedGroup = new THREE.Group();
-  private keyholes: THREE.Mesh[] = [];
-  private shrineDoor!: THREE.Mesh;
-  private shrineOpen = false;
-
-  // ---- lock III ----
-  private rain!: THREE.Points;
-  private lampsLit = new THREE.Group();
-  private lampsOut = new THREE.Group();
-  private garlandsFresh = new THREE.Group();
-  private garlandsWet = new THREE.Group();
-  private carryLamp = false;
-  private carryGarland = false;
-  private lampPlaced = false;
-  private garlandPlaced = false;
-  private altarLamp!: THREE.Group;
-  private altarGarland!: THREE.Group;
-  private flames: THREE.Mesh[] = [];
-
-  // ---- lock IV ----
-  private riverWater!: THREE.Mesh;
-  private riverBed!: THREE.Mesh;
-  private riverHedges: THREE.Mesh[] = [];
-  private midPathDirt!: THREE.Mesh;
-  private bridgeParts: THREE.Group[] = [];
-  private riverSign!: THREE.Sprite;
-
-  // ---- lock V: the butterfly's wing ----
-  /** −1 = not chosen; 0 = no, 1 = yes. */
-  private chimeChoice = -1;
-  private windowChoice = -1;
-  private asking = false;
-  /** Which of the four worlds has the kite on your side. */
-  private luckyBranch = 0;
-  private landings: Landing[] = ['wall', 'pond', 'tree', 'grass'];
-  private kites: THREE.Group[] = [];
-  private flyingKite!: THREE.Group;
-  private kiteKeyTaken = false;
-  private carryKiteKey = false;
-  private gardenGateOpen = false;
-  private gardenGate!: THREE.Mesh;
-  private chime!: THREE.Group;
+  private calf = new THREE.Group();
+  private keeper!: Villager;
+  private water!: Water;
+  private doors: { mesh: THREE.Object3D; open: () => boolean; y: number }[] = [];
+  private tubes: THREE.Object3D[] = [];
   private shutter!: THREE.Mesh;
-  private kiteSeen = new Set<number>();
-
-  // ---- breakout ----
+  private cube!: Polytope;
   private banyanGhosts: THREE.Group[] = [];
+  private merged = 0;
+  private readonly homesView = { at: new THREE.Vector3(0, 0, -0.6), dist: 16.5, pitch: 0.98 };
+  private readonly poolView = { at: new THREE.Vector3(0, 0, POOL.z + 1), dist: 16, pitch: 0.82 };
+  private readonly courtView = { at: new THREE.Vector3(0, 0.6, COURT.z + 2.2), dist: 14.5, pitch: 0.86 };
+  private readonly laneView = { at: new THREE.Vector3(-1.2, 0, LANE.z - 3), dist: 17, pitch: 1.05 };
+  private readonly kiteView = { at: new THREE.Vector3(0, 2.6, WALL_Z + 4), dist: 15, pitch: 0.32 };
 
   protected sky() {
-    return { top: 0x5b8fd6, horizon: 0xf5dcae, bottom: 0x4f4330, fog: 0xead6b2, fogNear: 45, fogFar: 150, sun: 0xfff0d0, sunI: 2.5, amb: 0xd6e4ff, ambI: 0.95 };
+    return { top: 0x4f7fc9, horizon: 0xf7d9a6, bottom: 0x4f4330, fog: 0xead6b2, fogNear: 45, fogFar: 150, sun: 0xffe9c0, sunI: 2.5, amb: 0xd6e4ff, ambI: 0.95 };
   }
-
   usablePowers(): PowerId[] {
     return ['branch'];
   }
-
+  needsView(): boolean {
+    return this.still && (this.lockIndex === 1 || this.lockIndex === 3);
+  }
   protected startPose() {
-    return { pos: new THREE.Vector3(0, 0, 17), yaw: 0 };
-  }
-
-  /** Co-op: which branch you stand in (friends see it as your "W"). */
-  getW(): number {
-    return this.branch;
-  }
-
-  /** Co-op: a friend in another branch is only a faint ghost to you. */
-  friendIsGhost(w: number): boolean {
-    return Math.round(w) !== this.branch;
+    return { pos: new THREE.Vector3(0, 0, 18), yaw: 0 };
   }
 
   // ───────────── the world ─────────────
@@ -211,204 +114,113 @@ export class Chamber6D_Branches extends HumanStage {
   protected build(): void {
     this.footing = 'sand';
     const r = this.root;
-    const lanes = [...AREAS, [-1.5,1.5,...RIVER6]];
-    const road = (x: number, z: number) => Number(lanes.some(([l,r,s,n]) =>
-      x >= l && x <= r && z-10 >= s && z-10 <= n));
-    r.add(slab(120, 120, 0x7fa35a, 0, .6, road).translateZ(-10));
-    r.add(mountains(16, 115));
-    for (const a of AREAS) this.floors.push({ rect: a, y: 0 });
-    // The north path across the stream: plain ground until the storm (lock IV) makes it a river
-    this.floors.push({ rect: [-1.5, 1.5, RIVER6[0], RIVER6[1]], y: 0, on: () => this.lockIndex < 3 });
-    // Dirt paths on the walkable ground
-    const dirt = mat(0xf5cf9d, loadPBRSet('concrete_wall_008', 1));
-    dirt.normalScale.setScalar(.38);
-    for (const [x0, x1, z0, z1] of AREAS) {
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), dirt);
-      const uv = p.geometry.attributes.uv;
-      for (let i = 0; i < uv.count; i++) {
-        uv.setXY(i, (x0+uv.getX(i)*(x1-x0))/5, (uv.getY(i)*(z1-z0)-z1)/5);
-      }
-      p.rotation.x = -Math.PI / 2;
-      p.position.set((x0 + x1) / 2, 0.012, (z0 + z1) / 2);
-      p.receiveShadow = true;
-      r.add(p);
+    const hills = mountains(18, 160);
+    hills.position.z = -36;
+    r.add(slab(150, 190, 0x7fa35a, 0).translateZ(-36), hills);
+    const ground = (x0: number, x1: number, z0: number, z1: number, color: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat(color));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((x0 + x1) / 2, 0.012, (z0 + z1) / 2);
+      m.receiveShadow = true;
+      r.add(m);
+      this.floors.push({ rect: [x0, x1, z0, z1], y: 0 });
+    };
+    ground(-8, 8, 7.4, 22, 0xd8b98a); // the yard
+    ground(-10, 10, -12, 7.4, 0xb79a70); // the two homes, and the bank
+    ground(-9, 9, LANE.z + 1, -24, 0xcdb48c); // the key court
+    ground(-1, 1, LANE.z - 9.4, LANE.z + 1, 0xc2a57a); // the lane's way out
+    ground(-9, 9, -94, LANE.z - 9.2, 0xa9b577); // the meadow, the garden and the banyan
+    const edge = (x: number, z0: number, z1: number) => {
+      const h = hedge(0.7, 1.3, z1 - z0);
+      h.position.set(x, 0.65, (z0 + z1) / 2);
+      r.add(h);
+    };
+    for (const s of [-1, 1]) {
+      edge(s * 8.5, 7.8, 22);
+      edge(s * 10.5, -12, 7);
+      edge(s * 9.5, LANE.z + 3, -24);
+      edge(s * 9.5, -94, MEADOW_Z);
     }
-    this.midPathDirt = new THREE.Mesh(new THREE.PlaneGeometry(3, RIVER6[1] - RIVER6[0]), dirt);
-    this.midPathDirt.rotation.x = -Math.PI / 2;
-    this.midPathDirt.position.set(0, 0.012, (RIVER6[0] + RIVER6[1]) / 2);
-    r.add(this.midPathDirt);
-    this.buildHedges();
-    this.buildLockI();
-    this.buildLockII();
-    this.buildLockIII();
-    this.buildBridge();
-    this.buildButterfly();
+    this.buildYard();
+    this.homes = new TwinHomes();
+    this.homes.group.position.copy(HOMES);
+    r.add(this.homes.group);
+    this.buildPool();
+    this.court = new KeyCourt();
+    this.court.group.position.copy(COURT);
+    r.add(this.court.group);
+    this.lane = new LadderLane();
+    this.lane.group.position.copy(LANE);
+    r.add(this.lane.group);
+    this.buildMeadow();
     this.buildBanyan();
+    this.twin = new Twin('#22d3ee');
+    r.add(this.twin.group);
+    this.twin.group.visible = false;
 
-    // Fields, trees and rocks outside the village
-    const outside: [number, number, number][] = [[-14, 16, 5], [14, 18, 6], [-24, -2, 6], [24, 2, 5.5], [-22, -24, 6], [22, -26, 7], [-14, -40, 6], [15, -42, 6.5]];
-    for (const [x, z, h] of outside) {
-      const t = tree(h, 0x3f8f4a, 0x6b4a2b, Math.random() < 0.3 ? 'palm' : 'round');
+    // Gates between the parts, each sinking when its puzzle is solved
+    this.gate(0, 7.4, 16, () => this.calfChoice >= 0);
+    this.gate(0, -11.8, 20, () => false, 0.5);
+    this.gate(0, LANE.z + 4.4, 18, () => false, 0.5);
+    for (const [x, z, h] of [[-15, 15, 5], [15, 17, 6], [-17, -4, 6], [17, -2, 5.5], [-15, -32, 6], [16, -36, 7], [-16, -62, 6], [15, -66, 6.5], [-14, -84, 7], [14, -90, 6]]) {
+      const t = tree(h);
       t.position.set(x, 0, z);
       r.add(t);
     }
-    for (let i = 0; i < 14; i++) {
-      const k = rock(0.4 + Math.random() * 0.5);
-      k.position.set((Math.random() < 0.5 ? -1 : 1) * (20 + Math.random() * 14), 0, -40 + Math.random() * 60);
+    for (let i = 0; i < 12; i++) {
+      const k = rock(0.4 + (i % 4) * 0.16);
+      k.position.set((i % 2 ? -1 : 1) * (18 + ((i * 7) % 12)), 0, 14 - i * 9);
       r.add(k);
     }
 
-    // The sideways-step flash
-    this.flashRing = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false }));
-    r.add(this.flashRing);
-    this.hemiTint = new THREE.HemisphereLight(0xffffff, 0x000000, 0);
-    r.add(this.hemiTint);
-    r.add(this.carriedGroup);
-
     // Spots
     this.spots.push({
-      pos: new THREE.Vector3(0, 0, 8.2),
-      radius: 2.8,
-      prompt: () => (this.lockIndex === 0 && this.calfChoice < 0 ? 'The calf looks hungry… (you have one laddu)' : null),
+      pos: new THREE.Vector3(0.6, 0, 12.4),
+      radius: 3.4,
+      prompt: () => (this.lockIndex === 0 && this.calfChoice < 0 ? 'One laddu. Who gets it?' : null),
       use: () => this.askCalf(),
     });
-    this.spots.push({
-      pos: new THREE.Vector3(-4.6, 0, 13),
-      radius: 2.6,
-      prompt: () => (this.lockIndex === 0 && this.calfChoice < 0 ? 'Talk to the gatekeeper' : null),
-      use: () => this.askCalf(),
-    });
-    KEYS.forEach((k, i) => {
+    PILLARS.forEach(([x, z], i) =>
       this.spots.push({
-        pos: k.pos,
-        radius: 1.9,
-        prompt: () => {
-          if (this.lockIndex !== 1 || this.keyTaken[i]) return null;
-          return this.branch === k.branch ? `Pick up the ${k.name}` : `The ${k.name} is only a ghost here (Q / E to its branch)`;
-        },
-        use: () => {
-          if (this.branch !== k.branch) {
-            this.ctx.notifyCenterToast(`YOUR HAND GOES RIGHT THROUGH IT! THE ${k.name} LIVES IN THE BRANCH WITH ${['THE FELLED TREE', 'THE FLOOD', 'THE CART'][k.branch]}`, 2.6);
-            return;
-          }
-          this.keyTaken[i] = true;
-          this.carrying.push(i);
-          this.ctx.audio.playPulse(990, 0.12, 'triangle');
-          this.ctx.notifyCenterToast(`YOU HAVE THE ${k.name}! IT COMES WITH YOU INTO EVERY BRANCH`, 2.2);
-        },
-      });
+        pos: new THREE.Vector3(COURT.x + x, 0, COURT.z + z),
+        radius: 1.5,
+        prompt: () => (this.lockIndex !== 2 || this.court.moving || !isMyPart(i, this.team) ? null : this.court.lit === i ? `LET GO OF ${AXES[i]}` : this.court.lit < 0 ? `TURN FROM ${AXES[i]}…` : `…TOWARD ${AXES[i]}`),
+        use: () => this.touchPillar(i),
+      })
+    );
+    const tiny = (pos: THREE.Vector3, part: number, say: () => string, use: () => void) =>
+      this.spots.push({ pos, radius: 1.9, prompt: () => (this.lockIndex === 4 && !this.keyTaken && this.kites.flying < 0 && isMyPart(part, this.team) ? say() : null), use });
+    tiny(CHIME, 0, () => (this.chime ? 'QUIET THE CHIME' : 'TOUCH THE CHIME'), () => this.setTiny('chime'));
+    tiny(WINDOW, 1, () => (this.window ? 'SHUT THE WINDOW' : 'OPEN THE WINDOW'), () => this.setTiny('window'));
+    tiny(STONE, 2, () => 'LET THE KITE GO', () => {
+      this.release = [this.release[0] + 1, this.chime * 2 + this.window];
+      this.launch();
     });
     this.spots.push({
-      pos: SHRINE_SPOT,
-      radius: 2.4,
-      prompt: () => {
-        if (this.lockIndex === 1) return this.carrying.length > 0 ? `Put ${this.carrying.length === 1 ? 'the key' : `${this.carrying.length} keys`} in the shrine door` : null;
-        if (this.lockIndex === 2) {
-          if (this.carryLamp) return 'Put the lit lamp on the shrine';
-          if (this.carryGarland) return 'Hang the fresh garland on the shrine';
-        }
-        return null;
-      },
-      use: () => this.useShrine(),
-    });
-    this.spots.push({
-      pos: LAMP_STALL,
-      radius: 2.4,
-      prompt: () => {
-        if (this.lockIndex !== 2 || this.rainChoice < 0 || this.carryLamp || this.lampPlaced) return null;
-        return this.branch === 0 ? 'Take a lit lamp' : 'Look at the lamps';
-      },
+      pos: LANDS.grass.clone().setY(0),
+      radius: 1.9,
+      prompt: () => (this.lockIndex === 4 && !this.keyTaken && this.kites.tried[this.kites.lucky] && this.kites.flying < 0 ? 'TAKE THE KEY' : null),
       use: () => {
-        if (this.branch === 0) {
-          this.carryLamp = true;
-          this.ctx.audio.playPulse(880, 0.1, 'triangle');
-          this.ctx.notifyCenterToast('A LIT LAMP! IT KEEPS BURNING IN EVERY BRANCH YOU CARRY IT TO', 2.2);
-        } else {
-          this.ctx.notifyCenterToast('THE RAIN PUT THESE LAMPS OUT. IN ANOTHER BRANCH, SOMEONE SAVED THEM…', 2.6);
-        }
+        this.keyTaken = true;
+        this.ctx.audio.playPulse(784, 0.18, 'triangle');
       },
     });
     this.spots.push({
-      pos: GARLAND_STALL,
-      radius: 2.4,
-      prompt: () => {
-        if (this.lockIndex !== 2 || this.rainChoice < 0 || this.carryGarland || this.garlandPlaced) return null;
-        return this.branch === 1 ? 'Take a fresh garland' : 'Look at the garlands';
-      },
-      use: () => {
-        if (this.branch === 1) {
-          this.carryGarland = true;
-          this.ctx.audio.playPulse(880, 0.1, 'triangle');
-          this.ctx.notifyCenterToast('A FRESH MARIGOLD GARLAND!', 2);
-        } else {
-          this.ctx.notifyCenterToast('THESE GARLANDS ARE SOAKED AND BROWN. IN ANOTHER BRANCH, SOMEONE CARRIED THEM INSIDE…', 2.8);
-        }
-      },
+      pos: GARDEN,
+      radius: 1.9,
+      prompt: () => (this.lockIndex === 4 && this.keyTaken ? 'OPEN THE GARDEN GATE' : null),
+      use: () => (this.gardenOpen = true),
     });
   }
 
-  private hedge(x0: number, x1: number, z0: number, z1: number, h = 1.3): THREE.Mesh {
-    const m = hedge(Math.max(0.6, x1 - x0), h, Math.max(0.6, z1 - z0));
-    m.position.set((x0 + x1) / 2, h / 2, (z0 + z1) / 2);
-    this.root.add(m);
-    return m;
-  }
-
-  private buildHedges(): void {
-    // Start yard
-    this.hedge(-8.8, -8.2, 10, 22.6);
-    this.hedge(8.2, 8.8, 10, 22.6);
-    this.hedge(-8.8, 8.8, 22.3, 22.9);
-    // Houses either side of the lane
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 2; i++) {
-        const h = hut(5.6, 3.2, 2.6, side < 0 ? 0xe2c9a0 : 0xd9b98a, i ? 0x9c4a2e : 0x7c3a22);
-        h.position.set(side * 4.9, 0, 4.7 + i * 3.6);
-        h.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-        this.root.add(h);
-      }
-    }
-    // Courtyard sides and the north wall with its gateway
-    this.hedge(-8.8, -8.2, -1, 3);
-    this.hedge(8.2, 8.8, -1, 3);
-    const wall = mat(0xbfae8a);
-    for (const [x0, x1] of [[-8.8, -1.6], [1.6, 8.8]] as [number, number][]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 2.4, 0.6), wall);
-      m.position.set((x0 + x1) / 2, 1.2, -1.2);
-      m.castShadow = true;
-      this.root.add(m);
-    }
-    for (const x of [-1.85, 1.85]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 3.2, 0.8), mat(0xa8936b));
-      post.position.set(x, 1.6, -1.2);
-      post.castShadow = true;
-      this.root.add(post);
-    }
-    // Plaza edges (gaps for the paths and the shrine)
-    this.hedge(-5.6, -5.0, -8.4, -1.4);
-    this.hedge(-5.6, -5.0, -16.6, -11.6);
-    this.hedge(5.0, 5.6, -16.6, -11.6);
-    this.hedge(5.0, 5.6, -8.4, -6.2);
-    this.hedge(-5.6, -1.6, -16.6, -16.0);
-    this.hedge(1.6, 5.6, -16.6, -16.0);
-    // Paths
-    for (const side of [-1, 1]) {
-      this.hedge(side < 0 ? -18.6 : 5, side < 0 ? -5 : 18.6, -8.4, -7.8);
-      this.hedge(side < 0 ? -18.6 : 5, side < 0 ? -5 : 18.6, -12.2, -11.6);
-      this.hedge(side < 0 ? -18.6 : 18.0, side < 0 ? -18.0 : 18.6, -12.2, -7.8);
-    }
-    // North path hedges; the stretch over the stream is washed away by the storm (lock IV)
-    for (const [x0, x1] of [[-2.2, -1.6], [1.6, 2.2]] as [number, number][]) {
-      this.hedge(x0, x1, -31, RIVER6[0] - 0.4);
-      this.hedge(x0, x1, RIVER6[1] + 0.4, -16);
-      this.riverHedges.push(this.hedge(x0, x1, RIVER6[0] - 0.4, RIVER6[1] + 0.4));
-    }
-    // Clearing
-    this.hedge(-9.6, -1.6, -31.2, -30.6);
-    this.hedge(1.6, 9.6, -31.2, -30.6);
-    this.hedge(-9.6, -9.0, -46.6, -30.6);
-    this.hedge(9.0, 9.6, -46.6, -30.6);
-    this.hedge(-9.6, 9.6, -46.6, -46.0);
+  /** A stone rail across the way that sinks when `open`. */
+  private gate(x: number, z: number, wide: number, open: () => boolean, high = 1): void {
+    const g = new THREE.Mesh(new THREE.BoxGeometry(wide, high, 0.4), mat(0xa8936b));
+    g.position.set(x, high / 2, z);
+    g.castShadow = g.receiveShadow = true;
+    this.root.add(g);
+    this.doors.push({ mesh: g, open, y: high / 2 });
+    this.walls.push({ rect: [x - wide / 2, x + wide / 2, z - 0.2, z + 0.2], on: () => !open() });
   }
 
   private buildCalf(): THREE.Group {
@@ -441,462 +253,90 @@ export class Chamber6D_Branches extends HumanStage {
     return g;
   }
 
-  private buildLockI(): void {
-    // The calf: blocking the lane (before the choice, and in the branch where you kept the sweet)
-    this.calfLane.add(this.buildCalf());
-    this.calfLane.position.copy(CALF_LANE);
-    this.calfLane.rotation.y = Math.PI / 2;
-    this.calfYard.add(this.buildCalf());
-    this.calfYard.position.copy(CALF_YARD);
-    this.calfYard.rotation.y = 2.4;
-    const laddu = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mat(0xf59e0b));
-    laddu.position.set(0, 0.1, 1.3);
-    this.calfYard.add(laddu);
-    this.root.add(this.calfLane, this.calfYard);
-    this.walls.push({ rect: [-1.5, 1.5, CALF_LANE.z - 0.8, CALF_LANE.z + 0.8], on: () => this.calfBlocks() });
-
-    // The gatekeeper: at his window (before), and at the open gate (in the branch where he got the sweet)
-    const hutG = hut(3.4, 3.4, 2.4, 0xe8d3a8, 0x8b3a1e);
-    hutG.position.set(-5.9, 0, 15.5);
-    hutG.rotation.y = Math.PI / 2;
-    this.root.add(hutG);
-    this.gatekeeper = new Villager(0x1d4ed8, 0x8d5a3b, 0x1f1a17, 1.75);
-    this.gatekeeper.position.set(-4.4, 0, 13.4);
-    this.gatekeeper.rotation.y = Math.PI / 2;
-    this.root.add(this.gatekeeper);
-    this.gatekeeperAtGate = new Villager(0x1d4ed8, 0x8d5a3b, 0x1f1a17, 1.75);
-    this.gatekeeperAtGate.position.set(2.8, 0, 0.2);
-    this.gatekeeperAtGate.rotation.y = -0.6;
-    this.root.add(this.gatekeeperAtGate);
-    const keeperSign = textSprite('THE GATEKEEPER', '#bfdbfe', 2.8, '“A sweet, and I open the gate!”');
-    keeperSign.position.set(-4.4, 2.6, 13.4);
-    this.root.add(keeperSign);
-
-    // The north gate: two wooden leaves
-    for (const side of [-1, 1]) {
-      const closed = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 0.2), mat(0x7c2d12));
-      closed.position.set(side * 0.78, 1.3, -1.2);
-      closed.castShadow = true;
-      this.gateClosed.add(closed);
-      const open = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 0.2), mat(0x7c2d12));
-      open.position.set(side * 1.6, 1.3, -1.95);
-      open.rotation.y = side * Math.PI / 2;
-      this.gateOpen.add(open);
+  private buildYard(): void {
+    this.calf.add(this.buildCalf());
+    this.calf.position.set(2.2, 0, 11.4);
+    this.calf.rotation.y = -0.5;
+    this.keeper = new Villager(0x1d4ed8, 0x8d5a3b, 0x1f1a17, 1.75);
+    this.keeper.position.set(-2.2, 0, 11.2);
+    this.root.add(this.calf, this.keeper);
+    this.walls.push({ rect: [1.6, 2.8, 10.6, 12.2] }, { rect: [-2.5, -1.9, 10.9, 11.5] });
+    for (const s of [-1, 1]) {
+      const h = hut(3.8, 3.4, 2.4, s < 0 ? 0xe8d3a8 : 0xd9b98a, 0x8b3a1e);
+      h.position.set(s * 5.6, 0, 17);
+      h.rotation.y = (-s * Math.PI) / 2;
+      this.root.add(h);
+      this.walls.push({ rect: [s * 5.6 - 1.9, s * 5.6 + 1.9, 15.1, 18.9] });
     }
-    this.root.add(this.gateClosed, this.gateOpen);
-    this.walls.push({ rect: [-1.6, 1.6, -1.5, -0.9], on: () => !this.gateIsOpen() });
-    const gateSign = textSprite('THE NORTH GATE', '#fde68a', 2.8, 'locked by the gatekeeper');
-    gateSign.position.set(0, 3.6, -1.0);
-    this.root.add(gateSign);
   }
 
-  private buildLockII(): void {
-    // Blockers: branch 0 a felled tree on the EAST path, branch 1 a flood on the WEST path,
-    // branch 2 the potter's cart on the NORTH path
-    const felled = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 5, 8), mat(0x6b4423));
-    trunk.rotation.x = Math.PI / 2;
-    trunk.position.set(10, 0.5, -10);
-    const leaves = foliage([[0, 0, 0, 1.2], [0.7, -0.2, -0.6, 0.8], [-0.7, 0.1, -0.5, 0.8]], 0x4a7a2e);
-    leaves.position.set(10, 1.0, -12.4);
-    felled.add(trunk, leaves);
-    const flood = new THREE.Group();
-    const water = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 3.2), new THREE.MeshStandardMaterial({ color: 0x3b8fc2, roughness: 0.15, transparent: true, opacity: 0.85 }));
-    water.position.set(-11, 0.12, -10);
-    flood.add(water);
-    const cart = new THREE.Group();
-    const bed = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 2.2), mat(0x9a6a3a));
-    bed.position.set(0, 0.95, -22);
-    const pots: THREE.Mesh[] = [];
-    for (let i = 0; i < 5; i++) {
-      const p = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mat(0xb45309));
-      p.position.set(-0.8 + (i % 3) * 0.8, 1.55, -22.5 + Math.floor(i / 3) * 0.9);
-      pots.push(p);
+  private buildPool(): void {
+    const depth = 24 - 12;
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(34, 0.3, depth), mat(0x4a4130));
+    bed.position.set(0, -0.08, POOL.z);
+    this.water = new Water(34, depth, 0x2a7086, 0.9);
+    this.water.mesh.position.set(0, 0.3, POOL.z);
+    this.root.add(bed, this.water.mesh);
+    this.ferry = new Ferry();
+    this.ferry.group.position.set(POOL.x, 0.36, POOL.z);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 6, 8), mat(0x6b4a2b));
+    beam.rotation.z = Math.PI / 2;
+    beam.position.set(0, 5.6, POOL.z - POOL_DEEP - 1.4);
+    this.root.add(this.ferry.group, beam);
+    for (const x of [-3, 3]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.8, 8), mat(0x6b4a2b));
+      post.position.set(x, 2.8, POOL.z - POOL_DEEP - 1.4);
+      post.castShadow = true;
+      this.root.add(post);
     }
-    const wheelA = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.1, 6, 16), mat(0x4a2f1c));
-    wheelA.position.set(-1.35, 0.55, -22);
-    wheelA.rotation.y = Math.PI / 2;
-    const wheelB = wheelA.clone();
-    wheelB.position.x = 1.35;
-    cart.add(bed, ...pots, wheelA, wheelB);
-    this.blockers = [felled, flood, cart];
-    for (const b of this.blockers) {
-      b.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+    // Buoys mark how far the raft may glide
+    for (const x of [-1, 1]) for (const z of [-1, 0, 1]) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), mat(0xdc2626));
+      b.position.set(x * (POOL_HALF + 1.1), 0.35, POOL.z + z * POOL_DEEP);
       this.root.add(b);
     }
-    this.walls.push({ rect: [7.4, 12.6, -11.5, -8.5], on: () => this.lockIndex === 1 && this.branch === 0 });
-    this.walls.push({ rect: [-13.5, -8.5, -11.5, -8.5], on: () => this.lockIndex === 1 && this.branch === 1 });
-    this.walls.push({ rect: [-1.5, 1.5, -23.3, -20.7], on: () => this.lockIndex === 1 && this.branch === 2 });
-
-    // The keys: each only in its own branch
-    KEYS.forEach((k) => {
-      const g = new THREE.Group();
-      const m = glowMat(k.color);
-      const bow = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.07, 8, 18), m);
-      bow.position.y = 0.45;
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 6), m);
-      shaft.rotation.z = Math.PI / 2;
-      shaft.position.set(0.55, 0.45, 0);
-      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.06), m);
-      tooth.position.set(0.8, 0.33, 0);
-      g.add(bow, shaft, tooth);
-      g.position.copy(k.pos).setY(0.6);
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.6, 10), mat(0xa8936b));
-      ped.position.copy(k.pos).setY(0.3);
-      this.root.add(ped, g);
-      this.keyMeshes.push(g);
-      const tag = textSprite(k.name, k.css, 2.6, `only in branch: ${['the felled tree', 'the flood', 'the cart'][k.branch]}`);
-      tag.position.copy(k.pos).setY(2.6);
-      this.root.add(tag);
-      this.keyTags.push(tag);
-    });
-
-    // The shrine: three keyholes in its door
-    const shrine = new THREE.Group();
-    const stone = mat(0xd6c7a1);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 4.4), stone);
-    body.position.set(7.4, 1.6, -3.8);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.6, 4), mat(0xb7791f));
-    roof.position.set(7.4, 4.5, -3.8);
-    roof.rotation.y = Math.PI / 4;
-    shrine.add(body, roof);
-    shrine.traverse((o) => ((o as THREE.Mesh).castShadow = true));
-    this.root.add(shrine);
-    this.walls.push({ rect: [5.2, 9.6, -6.1, -1.5] });
-    this.shrineDoor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.3, 1.8), mat(0x7c2d12));
-    this.shrineDoor.position.set(5.2, 1.15, -3.8);
-    this.root.add(this.shrineDoor);
-    KEYS.forEach((k, i) => {
-      const hole = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.05, 6, 14), glowMat(k.color, 0.4));
-      hole.position.set(5.05, 1.9 - i * 0.45, -3.8);
-      hole.rotation.y = Math.PI / 2;
-      this.keyholes.push(hole);
-      this.root.add(hole);
-    });
-    const shrineSign = textSprite('THE SHRINE OF THREE KEYS', '#fde68a', 3.4, 'gold · cyan · pink');
-    shrineSign.position.set(5.0, 3.9, -3.8);
-    this.root.add(shrineSign);
   }
 
-  private lamp(lit: boolean): THREE.Group {
-    const g = new THREE.Group();
-    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(0xb45309, { side: THREE.DoubleSide }));
-    bowl.rotation.x = Math.PI;
-    bowl.position.y = 0.14;
-    g.add(bowl);
-    if (lit) {
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 6), glowMat(0xffb84d));
-      flame.position.y = 0.3;
-      this.flames.push(flame);
-      g.add(flame);
-    }
-    return g;
-  }
-
-  private garland(fresh: boolean): THREE.Group {
-    const g = new THREE.Group();
-    const col = fresh ? 0xf59e0b : 0x7a5a2a;
-    const m = mat(col);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), m);
-      b.position.set(Math.cos(a) * 0.32, 0.42 + Math.sin(a) * 0.32 * 0.6, 0);
-      g.add(b);
-    }
-    return g;
-  }
-
-  private buildLockIII(): void {
-    // Stalls on the plaza side of the west and east paths
-    for (const [p, label] of [
-      [LAMP_STALL, 'OIL LAMPS'],
-      [GARLAND_STALL, 'MARIGOLD GARLANDS'],
-    ] as [THREE.Vector3, string][]) {
-      this.walls.push({ rect: [p.x - 1.1, p.x + 1.1, p.z - 1.5, p.z - 0.5] });
-      const table = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.8, 1.0), mat(0x8b5a2b));
-      table.position.set(p.x, 0.4, p.z - 1.0);
-      table.castShadow = true;
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 1.6), mat(0xdc2626));
-      canopy.position.set(p.x, 2.2, p.z - 1.0);
-      this.root.add(table, canopy);
-      for (const dx of [-1.2, 1.2]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 5), mat(0x4a2f1c));
-        pole.position.set(p.x + dx, 1.1, p.z - 0.3);
-        this.root.add(pole);
-      }
-      const sign = textSprite(label, '#fde68a', 2.6);
-      sign.position.set(p.x, 3.0, p.z - 1.0);
-      this.root.add(sign);
-    }
-    for (let i = 0; i < 4; i++) {
-      const a = this.lamp(true);
-      a.position.set(LAMP_STALL.x - 0.75 + i * 0.5, 0.8, LAMP_STALL.z - 1.0);
-      this.lampsLit.add(a);
-      const b = this.lamp(false);
-      b.position.copy(a.position);
-      this.lampsOut.add(b);
-      const g = this.garland(true);
-      g.position.set(GARLAND_STALL.x - 0.75 + i * 0.5, 0.8, GARLAND_STALL.z - 1.0);
-      g.scale.setScalar(0.7);
-      this.garlandsFresh.add(g);
-      const w = this.garland(false);
-      w.position.copy(g.position);
-      w.scale.setScalar(0.7);
-      this.garlandsWet.add(w);
-    }
-    this.root.add(this.lampsLit, this.lampsOut, this.garlandsFresh, this.garlandsWet);
-    // On the shrine once placed
-    this.altarLamp = this.lamp(true);
-    this.altarLamp.position.set(4.95, 0.9, -2.7);
-    this.altarGarland = this.garland(true);
-    this.altarGarland.position.set(5.0, 1.6, -3.8);
-    this.altarGarland.rotation.y = Math.PI / 2;
-    this.altarLamp.visible = false;
-    this.altarGarland.visible = false;
-    this.root.add(this.altarLamp, this.altarGarland);
-
-    // Rain
-    const n = 1400;
-    const pts = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) pts.set([(Math.random() - 0.5) * 40, Math.random() * 18, (Math.random() - 0.5) * 40], i * 3);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-    this.rain = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfdbfe, size: 0.1, map: roundDot(), transparent: true, opacity: 0.75, depthWrite: false }));
-    this.rain.visible = false;
-    this.rain.frustumCulled = false;
-    this.root.add(this.rain);
-  }
-
-  /** Lock IV: the storm's river across the north path, and three thirds of a bridge (one per branch). */
-  private buildBridge(): void {
-    const len = RIVER6[1] - RIVER6[0];
-    const mid = (RIVER6[0] + RIVER6[1]) / 2;
-    this.riverBed = new THREE.Mesh(new THREE.BoxGeometry(26, 0.4, len), mat(0x5c4a33));
-    this.riverBed.position.set(0, -1.1, mid);
-    this.riverWater = new THREE.Mesh(
-      new THREE.PlaneGeometry(26, len, 26, 10),
-      new THREE.MeshStandardMaterial({ color: 0x3b8fc2, roughness: 0.15, metalness: 0.05, transparent: true, opacity: 0.88, flatShading: true })
-    );
-    this.riverWater.geometry.rotateX(-Math.PI / 2);
-    this.riverWater.position.set(0, -0.32, mid);
-    this.riverWater.receiveShadow = true;
-    this.root.add(this.riverBed, this.riverWater);
-    BRIDGE_PARTS.forEach((part) => {
-      // Each part gets its own wood: one part is solid while the others are ghosts
-      const wood = mat(0x8b5a2b);
-      const g = new THREE.Group();
-      for (let z = part.z1 - 0.2; z > part.z0; z -= 0.42) {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.34), wood);
-        p.position.set(0, PLANK_Y - 0.06, z);
-        p.castShadow = true;
-        p.receiveShadow = true;
-        g.add(p);
-      }
-      const ropeMat = mat(part.color);
-      for (const x of [-1.2, 1.2]) {
-        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, part.z1 - part.z0, 6), ropeMat);
-        rope.rotation.x = Math.PI / 2;
-        rope.position.set(x, 1.0, (part.z0 + part.z1) / 2);
-        g.add(rope);
-        for (const z of [part.z0 + 0.15, part.z1 - 0.15]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.5, 6), wood);
-          post.position.set(x, 0.25, z);
-          g.add(post);
-        }
-      }
-      g.visible = false;
-      this.bridgeParts.push(g);
-      this.root.add(g);
-    });
-    BRIDGE_PARTS.forEach((part, i) => {
-      // Once you've crossed (lock V and after), the families have finished the whole bridge
-      this.floors.push({ rect: [-1.2, 1.2, part.z0, part.z1], y: PLANK_Y, on: () => this.lockIndex >= 4 || (this.lockIndex === 3 && this.branch === i) });
-    });
-    this.riverSign = textSprite('THE STORM’S NEW RIVER', '#bfdbfe', 3.2, 'each branch rebuilt a different part');
-    this.riverSign.position.set(-5.2, 3.2, RIVER6[1] - 0.6);
-    this.riverSign.visible = false;
-    this.root.add(this.riverSign);
-  }
-
-  /** Lock V: the choice stone, the wind chime, the hut window, the pond, the tree, the kite(s). */
-  private buildButterfly(): void {
-    const r = this.root;
-    // The low garden wall across the clearing, with a locked gate in the middle
-    const stone = mat(0xb9a98a);
-    for (const [x0, x1] of [
-      [-9, -1.2],
-      [1.2, 9],
-    ] as [number, number][]) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 1.4, 0.6), stone);
-      w.position.set((x0 + x1) / 2, 0.7, GARDEN_WALL_Z);
-      w.castShadow = true;
-      w.receiveShadow = true;
+  private buildMeadow(): void {
+    const r = this.root, stone = mat(0xb9a98a);
+    for (const s of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.5, 0.6), stone);
+      w.position.set(s * 5.1, 0.75, WALL_Z);
+      w.castShadow = w.receiveShadow = true;
       r.add(w);
-      this.walls.push({ rect: [x0, x1, GARDEN_WALL_Z - 0.3, GARDEN_WALL_Z + 0.3], top: 1.4 });
+      this.walls.push({ rect: [s * 5.1 - 3.9, s * 5.1 + 3.9, WALL_Z - 0.3, WALL_Z + 0.3] });
     }
-    this.gardenGate = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.6, 0.18), mat(0x7c4a24));
-    this.gardenGate.position.set(0, 0.8, GARDEN_WALL_Z);
-    r.add(this.gardenGate);
-    this.walls.push({ rect: [-1.2, 1.2, GARDEN_WALL_Z - 0.3, GARDEN_WALL_Z + 0.3], top: 1.4, on: () => !this.gardenGateOpen });
-    const lockMesh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.36, 0.1), glowMat(GOLD));
-    lockMesh.position.set(0, 0.9, 0.12);
-    this.gardenGate.add(lockMesh);
-    const gateSign = textSprite('THE GARDEN GATE', '#fde68a', 2.8, 'its key was on a kite…');
-    gateSign.position.set(0, 2.6, GARDEN_WALL_Z + 0.6);
-    r.add(gateSign);
-
-    // The choice stone and the wind chime beside it
-    const cs = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.9, 8), mat(0x9ca3af));
-    cs.position.set(CHOICE_STONE.x, 0.45, CHOICE_STONE.z);
-    r.add(cs);
-    this.walls.push({ rect: [CHOICE_STONE.x - 0.55, CHOICE_STONE.x + 0.55, CHOICE_STONE.z - 0.55, CHOICE_STONE.z + 0.55], top: 0.9 });
-    const csSign = textSprite('THE CHOICE STONE', '#e9d5ff', 2.4, 'two tiny choices');
-    csSign.position.set(CHOICE_STONE.x, 2.1, CHOICE_STONE.z);
-    r.add(csSign);
-    this.chime = new THREE.Group();
+    this.gate(0, WALL_Z, 2.4, () => this.lockIndex > 4 || this.gardenOpen, 1.4);
+    const cs = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, 0.8, 8), mat(0x9ca3af));
+    cs.position.copy(STONE).setY(0.4);
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.4, 6), mat(0x6b4a2b));
-    post.position.y = 1.2;
-    this.chime.add(post);
+    post.position.copy(CHIME).setY(1.2);
+    r.add(cs, post);
     for (let i = 0; i < 5; i++) {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.45 + i * 0.07, 6), mat(0xd4af37, { metalness: 0.7, roughness: 0.3 }));
-      tube.position.set(0.18 + (i - 2) * 0.09, 2.05 - i * 0.03, 0);
-      tube.name = 'tube';
-      this.chime.add(tube);
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.45 + i * 0.07, 6), mat(0xd4af37, { metalness: 0.7, roughness: 0.3 }));
+      tube.position.set(CHIME.x + 0.2 + (i - 2) * 0.1, 2.05 - i * 0.03, CHIME.z);
+      this.tubes.push(tube);
+      r.add(tube);
     }
-    this.chime.position.set(CHOICE_STONE.x - 1.1, 0, CHOICE_STONE.z + 0.6);
-    r.add(this.chime);
-
-    // A hut by the clearing, its window open or shut depending on the branch
-    const h = hut(3.4, 3, 2.4, 0xd9b98a, 0x9c4a2e);
-    h.position.copy(HUT6);
-    h.rotation.y = Math.PI;
-    r.add(h);
-    const frame = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.8), mat(0x1f1308));
-    frame.position.set(HUT6.x + 1.0, 1.4, HUT6.z - 1.52);
-    frame.rotation.y = Math.PI;
-    r.add(frame);
-    this.shutter = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.06), mat(0x8b5a2b));
-    this.shutter.position.set(HUT6.x + 1.0, 1.4, HUT6.z - 1.56);
-    r.add(this.shutter);
-
-    // The pond and the tall tree (the same in every branch)
-    const pond = new THREE.Mesh(new THREE.CircleGeometry(1.6, 28), new THREE.MeshStandardMaterial({ color: 0x3b8fc2, roughness: 0.15, transparent: true, opacity: 0.9 }));
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.3, 0.3), mat(0xd9b98a)), hole = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), mat(0x1f1308));
+    wall.position.set(WINDOW.x, 1.15, WINDOW.z - 0.7);
+    hole.position.set(WINDOW.x, 1.4, WINDOW.z - 0.54);
+    this.shutter = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.06).translate(0.45, 0, 0), mat(0x8b5a2b));
+    this.shutter.position.set(WINDOW.x - 0.45, 1.4, WINDOW.z - 0.5);
+    const pond = new THREE.Mesh(new THREE.CircleGeometry(1.7, 28), mat(0x3b8fc2, { roughness: 0.15 }));
     pond.rotation.x = -Math.PI / 2;
-    pond.position.set(POND.x, 0.03, POND.z);
-    r.add(pond);
-    this.walls.push({ rect: [POND.x - 1.5, POND.x + 1.5, POND.z - 1.5, POND.z + 1.5], top: 0.3 });
-    const t = tree(6.2, 0x2f7d32, 0x6b4423, 'round');
-    t.position.copy(KITE_TREE);
-    r.add(t);
-    this.walls.push({ rect: [KITE_TREE.x - 0.5, KITE_TREE.x + 0.5, KITE_TREE.z - 0.5, KITE_TREE.z + 0.5] });
-
-    // The kite: flying before the choice; one landed kite per branch afterwards
-    const makeKite = () => {
-      const g = new THREE.Group();
-      const sail = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshStandardMaterial({ color: 0xef4444, side: THREE.DoubleSide, roughness: 0.6 }));
-      sail.rotation.z = Math.PI / 4;
-      sail.scale.y = 1.4;
-      g.add(sail);
-      const cross = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.75, 0.04), mat(0x3f2a14));
-      g.add(cross);
-      for (let i = 0; i < 4; i++) {
-        const bow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.02), mat(i % 2 ? 0xfacc15 : 0x22d3ee));
-        bow.position.set(0, -0.95 - i * 0.28, 0);
-        bow.rotation.z = i % 2 ? 0.4 : -0.4;
-        g.add(bow);
-      }
-      const key = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.035, 8, 18), glowMat(GOLD));
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.05), glowMat(GOLD));
-      bar.position.x = 0.22;
-      key.add(ring, bar);
-      key.position.set(0.15, -0.5, 0.05);
-      key.name = 'key';
-      g.add(key);
-      return g;
-    };
-    this.flyingKite = makeKite();
-    this.flyingKite.position.set(0, 8.5, -33);
-    r.add(this.flyingKite);
-    for (let i = 0; i < 4; i++) {
-      const k = makeKite();
-      k.visible = false;
-      this.kites.push(k);
-      r.add(k);
-    }
-
-    this.spots.push({
-      pos: CHOICE_STONE,
-      radius: 2.4,
-      prompt: () => (this.lockIndex === 4 && this.windowChoice < 0 && !this.asking ? 'Sit at the choice stone' : null),
-      use: () => this.askButterfly(),
-    });
-    this.spots.push({
-      pos: LANDING_AT.grass.clone().setY(0),
-      radius: 1.8,
-      prompt: () =>
-        this.lockIndex === 4 && this.windowChoice >= 0 && !this.kiteKeyTaken && this.branch === this.luckyBranch ? 'Take the key from the kite' : null,
-      use: () => {
-        this.kiteKeyTaken = true;
-        this.carryKiteKey = true;
-        this.ctx.audio.playPulse(784, 0.18, 'triangle');
-        this.ctx.notifyCenterToast('YOU HAVE THE GARDEN-GATE KEY!', 1.8);
-      },
-    });
-    this.spots.push({
-      pos: GARDEN_GATE,
-      radius: 2.0,
-      prompt: () => (this.lockIndex === 4 && this.carryKiteKey ? 'Open the garden gate' : null),
-      use: () => {
-        this.carryKiteKey = false;
-        this.gardenGateOpen = true;
-        this.ctx.audio.playLockChime(2);
-      },
-    });
-  }
-
-  private askButterfly(): void {
-    if (this.windowChoice >= 0 || this.asking) return;
-    this.asking = true;
-    this.ctx.ask('A little breeze is blowing. Tiny choice number one: do you ring the wind chime?', [
-      { label: 'Ring the wind chime', run: () => this.askWindow(1) },
-      { label: 'Leave it quiet', run: () => this.askWindow(0) },
-    ]);
-  }
-
-  private askWindow(chime: number): void {
-    this.chimeChoice = chime;
-    this.ctx.ask('Tiny choice number two: the hut’s window is shut. Do you open it?', [
-      { label: 'Open the window', run: () => this.makeButterflyChoice(chime, 1) },
-      { label: 'Leave it shut', run: () => this.makeButterflyChoice(chime, 0) },
-    ]);
-  }
-
-  /** Two tiny choices → four worlds. The kite lands somewhere different in each. */
-  private makeButterflyChoice(chime: number, window: number, remote = false): void {
-    if (this.windowChoice >= 0) return;
-    this.asking = false;
-    this.chimeChoice = chime;
-    this.windowChoice = window;
-    const start = chime * 2 + window;
-    // The world you start in never has the kite on your side: you must go and look
-    this.luckyBranch = (start + 2) % 4;
-    const others: Landing[] = ['wall', 'pond', 'tree'];
-    let n = start;
-    this.landings = [0, 1, 2, 3].map((b) => (b === this.luckyBranch ? 'grass' : others[n++ % 3]));
-    const name = (b: number) => `${Math.floor(b / 2) ? 'CHIME RANG' : 'CHIME QUIET'} · ${b % 2 ? 'WINDOW OPEN' : 'WINDOW SHUT'}`;
-    const css = ['#f5c451', '#22d3ee', '#f472b6', '#a78bfa'];
-    const col = [GOLD, CYAN, PINK, 0xa78bfa];
-    this.setBranches([0, 1, 2, 3].map((b) => ({ label: `${name(b)} · the kite fell ${this.landings[b] === 'grass' ? 'on your side' : this.landings[b] === 'wall' ? 'over the wall' : this.landings[b] === 'pond' ? 'in the pond' : 'in the tree'}`, short: name(b), color: col[b], css: css[b] })));
-    this.setBranch(start, true);
-    this.kiteSeen = new Set([start]);
-    if (!remote) {
-      this.ctx.audio.playBreakoutRiser(6);
-      this.ctx.narrate([
-        'Whoosh! A gust snaps the kite string, and down it tumbles… And the world splits into FOUR: chime or no chime, window open or shut. Each tiny choice nudged the breeze a little differently.',
-        'In each of the four worlds the kite landed somewhere else. Step through them (Q / E) and find the one where it fell on your side of the wall.',
-      ]);
-    }
+    pond.position.copy(LANDS.pond).setY(0.04);
+    const t = tree(6);
+    t.position.set(LANDS.tree.x, 0, LANDS.tree.z);
+    r.add(wall, hole, this.shutter, pond, t);
+    for (const [p, s, z] of [[LANDS.pond, 1.6, 1.6], [LANDS.tree, 0.5, 0.5], [CHIME, 0.2, 0.2]] as [THREE.Vector3, number, number][]) this.walls.push({ rect: [p.x - s, p.x + s, p.z - z, p.z + z] });
+    this.walls.push({ rect: [WINDOW.x - 1, WINDOW.x + 1, WINDOW.z - 0.9, WINDOW.z - 0.5] }, { rect: [STONE.x - 0.5, STONE.x + 0.5, STONE.z - 0.5, STONE.z + 0.5] });
+    // (the kite flies in the sky over the middle of the meadow)
+    const local = {} as Record<Landing, THREE.Vector3>;
+    for (const k of Object.keys(LANDS) as Landing[]) local[k] = LANDS[k].clone().sub(tmp.set(0, 0, WALL_Z + 2));
+    this.kites = new Kites(local);
+    this.kites.group.position.set(0, 0, WALL_Z + 2);
+    r.add(this.kites.group);
   }
 
   private buildBanyan(): void {
@@ -925,720 +365,614 @@ export class Chamber6D_Branches extends HumanStage {
     });
     this.root.add(main);
     this.walls.push({ rect: [BANYAN.x - 1.3, BANYAN.x + 1.3, BANYAN.z - 1.3, BANYAN.z + 1.3] });
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       const ghost = make();
       ghost.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh) m.material = new THREE.MeshBasicMaterial({ color: [GOLD, CYAN, PINK, 0xa78bfa][i], transparent: true, opacity: 0.1, depthWrite: false });
+        if (m.isMesh) m.material = new THREE.MeshBasicMaterial({ color: [GOLD, CYAN][i], transparent: true, opacity: 0.1, depthWrite: false });
       });
       ghost.position.copy(BANYAN);
       ghost.visible = false;
       this.banyanGhosts.push(ghost);
       this.root.add(ghost);
     }
-    const sign = textSprite('THE GREAT BANYAN', '#fde68a', 3.2, 'every branch grows from one trunk');
-    sign.position.set(BANYAN.x, 3.2, BANYAN.z + 3);
-    this.root.add(sign);
+    this.cube = new Polytope(cubeCorners(6), cubeEdges(6), 1.5, 0xfde68a, 0.045);
+    this.cube.group.position.set(BANYAN.x, 3.4, BANYAN.z + 5);
+    this.root.add(this.cube.group);
   }
 
-  // ───────────── choices and branches ─────────────
-
-  private calfBlocks(): boolean {
-    if (this.lockIndex > 0) return false;
-    return this.calfChoice < 0 || this.branch === 1;
-  }
-
-  private gateIsOpen(): boolean {
-    if (this.lockIndex > 0) return true;
-    return this.calfChoice >= 0 && this.branch === 1;
-  }
+  // ───────────── the locks ─────────────
 
   private askCalf(): void {
     if (this.calfChoice >= 0) return;
-    this.ctx.ask('You have one laddu. The hungry calf is blocking the lane. The gatekeeper says he’ll open the north gate for a sweet. Who gets your laddu?', [
-      { label: 'Give it to the hungry calf', run: () => this.makeCalfChoice(0) },
-      { label: 'Keep it for the gatekeeper', run: () => this.makeCalfChoice(1) },
+    this.ctx.ask('You have one laddu. The calf is hungry. The gatekeeper would open his gate for a sweet. Who gets it?', [
+      { label: 'Give it to the hungry calf', run: () => this.chooseCalf(0) },
+      { label: 'Give it to the gatekeeper', run: () => this.chooseCalf(1) },
     ]);
   }
-
-  private makeCalfChoice(choice: number): void {
+  private chooseCalf(c: number, remote = false): void {
     if (this.calfChoice >= 0) return;
-    this.calfChoice = choice;
-    this.setBranches([
-      { label: 'THE CALF ATE YOUR LADDU · the lane is open, the gate is shut', short: 'FED THE CALF', color: GOLD, css: '#f5c451' },
-      { label: 'THE GATEKEEPER GOT YOUR LADDU · the gate is open, the calf blocks the lane', short: 'GAVE THE GATEKEEPER', color: CYAN, css: '#22d3ee' },
-    ]);
-    this.setBranch(choice, true);
+    this.calfChoice = c;
     this.ctx.grantPower('branch');
-    this.ctx.narrate([
-      choice === 0
-        ? 'The calf munches happily and wanders off. The lane is open… but the gatekeeper shrugs: no sweet, no gate.'
-        : 'The gatekeeper beams and swings the north gate open. But the calf is still standing in the lane, hungry and stubborn.',
-      'But look closely: the world split in two! In one branch you fed the calf, in the other you fed the gatekeeper. Both are real. Press Q or E to step sideways into the other one.',
-    ]);
+    this.homes.goTo(0);
+    this.ctx.audio.playBreakoutRiser(6);
+    if (!remote)
+      this.ctx.narrate([
+        c === 0 ? 'You fed the calf. And somewhere, an Ajita fed the gatekeeper instead.' : 'You paid the gatekeeper. And somewhere, an Ajita fed the calf instead.',
+        'One of them took to the road. One of them stayed home. To say where both are, you need three numbers, and three more. Six numbers. One point.',
+      ]);
   }
-
-  private setBranches(defs: BranchDef[]): void {
-    this.branches = defs;
-    this.branch = Math.min(this.branch, defs.length - 1);
-  }
-
-  private setBranch(b: number, silent = false): void {
-    this.branch = b;
-    this.flash = 1;
-    if (!silent) this.ctx.audio.playPulse(440 + b * 110, 0.12, 'sine');
-    const def = this.branches[b];
-    this.hemiTint.color.setHex(def.color);
-  }
-
-  private tryStep(dir: number): void {
-    if (this.branches.length < 2) {
-      this.ctx.notifyCenterToast(this.lockIndex === 0 ? 'THERE IS ONLY ONE WORLD… UNTIL YOU MAKE A CHOICE' : 'NO OTHER BRANCH HERE YET', 2);
-      return;
-    }
-    const prev = this.branch;
-    const next = (prev + dir + this.branches.length) % this.branches.length;
-    this.branch = next;
-    if (this.groundAt(this.pos.x, this.pos.z, this.pos.y) === null) {
-      // There is no plank (or ground) under you in that branch: don't let anyone fall through
-      this.branch = prev;
-      this.ctx.notifyCenterToast('IN THAT BRANCH THERE’S NO PLANK UNDER YOU! STEP ACROSS WHERE TWO PARTS OF THE BRIDGE OVERLAP', 2.4);
-      this.ctx.audio.playErrorThud();
-      return;
-    }
-    if (this.blocked(this.pos.x, this.pos.z, this.pos.y)) {
-      this.branch = prev;
-      const why =
-        this.lockIndex === 0 ? 'IN THAT BRANCH, THE CALF IS STANDING RIGHT WHERE YOU ARE!' : 'IN THAT BRANCH, SOMETHING IS STANDING RIGHT WHERE YOU ARE! MOVE A LITTLE FIRST';
-      this.ctx.notifyCenterToast(why, 2);
-      this.ctx.audio.playErrorThud();
-      return;
-    }
-    this.branch = prev;
-    this.setBranch(next);
-    this.ctx.notifyCenterToast(`↔ ${this.branches[next].short}`, 1.4);
-  }
-
-  // ───────────── locks ─────────────
 
   protected onLockStart(lock: number): void {
-    if (lock === 0) {
-      this.tellOnce([
-        'One village, one lane, one locked gate. And you have exactly one laddu. Go and look at the hungry calf in the lane.',
-        'Every choice splits the world into branches, like a tree. Right now there is only one branch. Choose, and watch what happens.',
-      ]);
-    } else if (lock === 1) {
-      this.pathBranches[0] = this.branch;
-      this.setCheckpoint(new THREE.Vector3(0, 0, -5), 0);
-      this.setBranches([
-        { label: 'THE WOODCUTTER FELLED THE OLD TREE · it lies across the east path', short: 'FELLED TREE', color: GOLD, css: '#f5c451' },
-        { label: 'THE FARMER OPENED THE DAM · the west path is flooded', short: 'THE FLOOD', color: CYAN, css: '#22d3ee' },
-        { label: 'THE POTTER LEFT HIS CART · it blocks the north path', short: 'THE CART', color: PINK, css: '#f472b6' },
-      ]);
-      this.setBranch(2, true);
-      this.ctx.narrate([
-        'This morning three villagers each made a choice: the woodcutter, the farmer and the potter. Three choices, three branches of the same village.',
-        'The shrine needs three keys. Each key lies in just ONE branch, and its path is blocked in that very branch. Walk the path in a branch where it’s clear, then step across at the end.',
-      ]);
+    const go = (z: number) => {
+      this.setCheckpoint(new THREE.Vector3(0, 0, z), 0);
+      // Whoever is still behind is carried along: there is no walking across the pool or the lane
+      if (this.pos.z > z + 1.5 || this.still) this.respawn();
+    };
+    this.still = this.carrying = false;
+    this.view = null;
+    this.twin.group.visible = false;
+    this.twin.ring.material.color.setHex(CYAN);
+    (this.footRing().material as THREE.MeshBasicMaterial).color.set(this.team.colours[this.team.rank] ?? '#f5c451');
+    this.pushes.clear();
+    if (lock === 0) this.tellOnce(['One yard, one hungry calf, one shut gate. And you have exactly one laddu.']);
+    else {
+      this.calfChoice = Math.max(0, this.calfChoice);
+      this.homes.goTo(HOME_ROUNDS.length);
+    }
+    if (lock === 1) {
+      go(-9.6);
+      this.ferry.goTo(0);
+      this.ferry.restart();
+      this.ctx.narrate(['A ferry on a rope, and a raft that hardly slows down. Being in the right place is only half of arriving.']);
     } else if (lock === 2) {
-      this.pathBranches[1] = this.branch;
-      this.setCheckpoint(new THREE.Vector3(0, 0, -6), 0);
-      this.setBranches([{ label: 'THE FESTIVAL · before the rain', short: 'FESTIVAL', color: 0xffffff, css: '#ffffff' }]);
-      this.setBranch(0, true);
-      this.rain.visible = true;
-      this.rainAskT = 1.6;
-      this.ctx.narrate(['The shrine is open, and the lamp festival is about to begin… but dark clouds roll in. Rain!']);
+      go(-26);
+      this.courtT = 0;
+      this.court.goTo(0);
+      this.ctx.narrate(['The key has a part along a direction you cannot see. Turn that direction into one you can. Six directions can be paired in fifteen ways, and each pair is a way to turn.']);
     } else if (lock === 3) {
-      this.pathBranches[2] = this.branch;
-      this.setCheckpoint(new THREE.Vector3(0, 0, -14), 0);
-      // Anyone already across the stream runs back to the near bank before the storm: the river
-      // must be crossed on the bridge (otherwise a friend waiting up north would skip it for everyone)
-      if (this.pos.z < RIVER6[1] + 0.4) {
-        this.respawn();
-        this.ctx.notifyCenterToast('THE STORM! YOU RUN BACK TO THE NEAR BANK', 2.4);
-      }
-      this.setBranches(BRIDGE_PARTS.map((p) => ({ label: p.label, short: p.short, color: p.color, css: p.css })));
-      this.setBranch(1, true);
-      this.ctx.narrate([
-        'The storm turned the little stream on the north path into a river, and washed the old bridge away. Afterwards, in each branch, a different family rebuilt a different part of it.',
-        'Walk onto the planks, and when they run out, press Q or E to step into the branch where the next part was built. Only step where there’s a plank to land on!',
-      ]);
+      go(LANE.z + 5.6);
+      this.lane.goTo(0);
+      this.ctx.narrate(['A long ladder, a tight corner. In the lane it looks stuck. On the map, everywhere it could be is one patch, and the ladder is only a point.']);
     } else if (lock === 4) {
-      this.pathBranches[3] = this.branch;
-      if (this.pos.z < RIVER6[0]) this.setCheckpoint(new THREE.Vector3(0, 0, -30.4), 0);
-      this.setBranches([{ label: 'THE BANYAN CLEARING · a kite is flying overhead', short: 'THE CLEARING', color: 0xffffff, css: '#ffffff' }]);
-      this.setBranch(0, true);
-      this.ctx.narrate([
-        'A child is flying a red kite above the clearing. Tied to its tail is the key to the garden gate! The great banyan is just beyond that wall.',
-        'Sit at the choice stone. You’ll make two tiny choices: so tiny, they can’t matter… can they?',
-      ]);
+      go(MEADOW_Z - 1.5);
+      this.ctx.narrate(['The garden key hangs from that kite. The wind follows three plain equations, with no luck in them at all. Touch the chime, or the window, or neither: a hair of difference.']);
     } else if (lock === 5) {
-      this.setCheckpoint(new THREE.Vector3(0, 0, GARDEN_WALL_Z - 1.6), Math.PI);
-      this.ctx.narrate([
-        'The garden gate is open. Now walk on to the great banyan tree: all its branches grow from one trunk. Hold SPACE beneath it.',
-      ]);
+      go(WALL_Z - 2.5);
+      this.twin.group.visible = true;
+      this.ctx.narrate(['Someone is under the banyan already. The Ajita who stayed. He looks happy. Should you go back?', 'Go to him. Hold SPACE.']);
     }
   }
 
-  private askRain(): void {
-    this.ctx.ask('The rain is pouring down! You only have time to save ONE thing for the shrine. What do you save?', [
-      { label: 'Cover the oil lamps', run: () => this.makeRainChoice(0) },
-      { label: 'Carry the flower garlands inside', run: () => this.makeRainChoice(1) },
-    ]);
+  private touchPillar(i: number): void {
+    const c = this.court;
+    if (c.moving || this.lockIndex !== 2) return;
+    if (c.lit === i) c.lit = -1;
+    else if (c.lit < 0) {
+      c.lit = i;
+      this.ctx.audio.playPulse(330 + i * 40, 0.12, 'triangle');
+    } else {
+      c.turn(c.lit, i);
+      c.lit = -1;
+      this.ctx.audio.playWhoosh();
+    }
   }
 
-  private makeRainChoice(choice: number): void {
-    if (this.rainChoice >= 0) return;
-    this.rainChoice = choice;
-    this.setBranches([
-      { label: 'YOU SAVED THE LAMPS · lamps lit, garlands soaked', short: 'SAVED THE LAMPS', color: GOLD, css: '#f5c451' },
-      { label: 'YOU SAVED THE GARLANDS · garlands fresh, lamps out', short: 'SAVED THE GARLANDS', color: PINK, css: '#f472b6' },
-    ]);
-    this.setBranch(choice, true);
-    this.ctx.narrate([
-      choice === 0 ? 'You threw your shawl over the lamps: they still burn! But the garlands are soaked brown.' : 'You carried the garlands inside: fresh and golden! But the rain put every lamp out.',
-      'The shrine needs both. Luckily, in another branch, you chose the other way. Q / E.',
-    ]);
+  private setTiny(which: 'chime' | 'window'): void {
+    this[which] = 1 - this[which];
+    if (which === 'chime') for (const f of [1046, 1318, 1568]) this.ctx.audio.playPulse(f, 0.05, 'sine');
+    else this.ctx.audio.playImpact(0.15);
+  }
+  private launch(): void {
+    if (this.kites.flying >= 0) return;
+    this.kites.release(this.release[1]);
+    this.ctx.audio.playWhoosh();
   }
 
-  private useShrine(): void {
-    if (this.lockIndex === 1) {
-      for (const i of this.carrying) this.keyPlaced[i] = true;
-      this.carrying = [];
-      this.ctx.audio.playLockChime(1);
-      const n = this.keyPlaced.filter(Boolean).length;
-      this.ctx.notifyCenterToast(n < 3 ? `${n} OF 3 KEYS IN THE DOOR` : 'ALL THREE KEYS!', 1.8);
-    } else if (this.lockIndex === 2) {
-      if (this.carryLamp) {
-        this.carryLamp = false;
-        this.lampPlaced = true;
-      } else if (this.carryGarland) {
-        this.carryGarland = false;
-        this.garlandPlaced = true;
+  /** May this player call for a step this way? (Tied together, each player owns some of the directions.) */
+  private mayStep(d: number): boolean {
+    const n = this.team.size, r = this.team.rank;
+    return n <= 1 || r === (n === 2 ? [0, 0, 1, 1] : [0, 0, 1, 2])[d];
+  }
+
+  private tickHomes(dt: number, input: InputState): string {
+    const h = this.homes, joined = h.data.joined, solo = this.team.size <= 1;
+    this.view = this.homesView;
+    this.still = true;
+    this.twin.group.visible = solo;
+    if (solo && !joined && (this.pressed(input, 'KeyQ') || this.pressed(input, 'KeyE'))) {
+      this.who = this.who ? 0 : 1;
+      this.ctx.audio.playPulse(this.who ? 523 : 392, 0.12, 'triangle');
+    }
+    if (h.home) {
+      this.homeT += dt;
+      if (this.homeT > 0.9 && keepsTime(this.team)) {
+        this.homeT = 0;
+        if (h.round + 1 >= HOME_ROUNDS.length) this.solve(0);
+        else {
+          h.goTo(h.round + 1);
+          this.homeRound();
+        }
       }
-      this.ctx.audio.playPulse(660, 0.12, 'triangle');
+    } else {
+      this.homeT = 0;
+      this.repeat -= dt;
+      const d = KEYS.findIndex((k) => this.pressed(input, ...k)), hold = KEYS.findIndex((k) => this.held(input, ...k));
+      const go = d >= 0 ? d : this.repeat <= 0 ? hold : -1;
+      if (go >= 0) {
+        this.repeat = d >= 0 ? 0.32 : 0.17;
+        if (joined && !this.mayStep(go)) {
+          if (d >= 0) this.ctx.notifyCenterToast(`${DIR_NAMES[go]} IS YOUR FRIEND’S STEP`, 1.2);
+        } else {
+          const who = joined || (solo && this.held(input, 'Space')) || (!solo && this.team.rank === 2) ? 'both' : solo ? this.who : (this.team.rank as 0 | 1);
+          const moved = h.step(go, who), wanted = who === 'both' ? 2 : 1;
+          if (moved === wanted) this.ctx.audio.playPulse(262 + go * 33, 0.07, 'triangle');
+          else {
+            this.ctx.audio.playImpact(moved ? 0.35 : 0.15);
+            if (moved === 1 && !this.toldWall) {
+              this.toldWall = true;
+              this.ctx.notifyCenterToast('THE WALL STOPPED ONLY ONE OF YOU', 1.8);
+            }
+          }
+          if (h.home) this.ctx.audio.playLockChime(1);
+        }
+      }
     }
+    const me = solo ? this.who : Math.min(2, this.team.rank);
+    const a = h.shown[0], b = h.shown[1];
+    if (me === 2) tmp.set(0, 0, 2).add(HOMES);
+    else tmp.copy(h.shown[me]).add(HOMES);
+    this.faceAlong(tmp);
+    this.pos.copy(tmp);
+    if (solo) {
+      const o = me ? a : b;
+      this.twin.update(dt, o.x + HOMES.x, o.y, o.z + HOMES.z);
+      // Gold is always the one who left, cyan the one who stayed, whichever of them you are
+      this.twin.ring.material.color.setHex(me ? GOLD : CYAN);
+      (this.footRing().material as THREE.MeshBasicMaterial).color.setHex(me ? CYAN : GOLD);
+    }
+    if (h.home) return 'TWO LIVES, ONE POINT';
+    if (joined) return solo ? 'ONE STEP MOVES BOTH' : `YOURS · ${KEYS.map((_, i) => i).filter((i) => this.mayStep(i)).map((i) => DIR_NAMES[i]).join(' AND ')}`;
+    return solo ? `Q / E · ${this.who ? 'THE ONE WHO STAYED' : 'THE ONE WHO LEFT'}   ·   HOLD SPACE · BOTH` : ['YOU ARE THE ONE WHO LEFT', 'YOU ARE THE ONE WHO STAYED', 'YOU HOLD THE THREAD · YOUR STEP MOVES BOTH'][me];
+  }
+  private homeRound(): void {
+    this.ctx.audio.playLockChime(0);
+    if (this.homes.round === 1) this.ctx.notifyCenterToast('THE THREAD IS TIED · FROM NOW ON, ONE STEP MOVES BOTH', 2.6);
+  }
+  /** Turn to face where a puzzle is taking you. */
+  private faceAlong(to: THREE.Vector3): void {
+    const dx = to.x - this.pos.x, dz = to.z - this.pos.z;
+    if (Math.hypot(dx, dz) > 0.012) {
+      const turn = Math.atan2(-dx, -dz) - this.heading;
+      this.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.3;
+    }
+  }
+
+  private tickFerry(dt: number, t: number, input: InputState): string | undefined {
+    const f = this.ferry;
+    if (this.pos.z > -10.2 && !this.still) {
+      // On the bank until you walk down to the raft
+      f.update(dt, t, 0, 0);
+      return this.near(tmp.set(0, 0, -9.6), 3) ? 'WALK TO THE WATER' : undefined;
+    }
+    this.still = true;
+    this.view = this.poolView;
+    this.pushes.read(input, this.team);
+    f.update(dt, t, this.pushes.from(0, 0, this.team), this.pushes.from(1, 1, this.team));
+    if (this.pressed(input, 'Space') && !f.resting) {
+      input.justPressed.delete('Space');
+      if (isMyPart(2, this.team)) this.throws++;
+      else this.ctx.notifyCenterToast('YOUR FRIEND HOLDS THE ROPE', 1.2);
+    }
+    if (this.throws !== this.seenThrows) {
+      this.seenThrows = this.throws;
+      const v = f.verdict();
+      this.ctx.audio.playWhoosh();
+      if (v !== 'holds') {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(v === 'fast' ? 'RIGHT PLACE, WRONG SPEED · IT SLIPS OFF' : 'TOO FAR TO REACH', 1.4);
+      } else if (keepsTime(this.team)) {
+        f.goTo(f.round + 1);
+        this.ferryCaught();
+      }
+    }
+    tmp.set(POOL.x + f.raft.x + (this.team.size > 1 ? (this.team.rank - 1) * 0.5 : 0), 0.4, POOL.z + f.raft.z);
+    this.faceAlong(tmp);
+    this.pos.copy(tmp);
+    this.setLastPos(this.pos); // you stand still: it is the raft that moves
+    if (f.done && !f.resting) {
+      this.solve(1);
+      return undefined;
+    }
+    if (f.resting) return 'IT HOLDS';
+    if (f.verdict() === 'holds') return 'SPACE · THROW THE ROPE';
+    return ['SLOW DOWN BEFORE YOU ARRIVE', 'IT SWINGS · WHERE IS IT SLOWEST?', 'THIS ONE NEVER STOPS · GO WITH IT'][f.round];
+  }
+  private ferryCaught(): void {
+    this.ctx.audio.playLockChime(1);
+    this.ctx.notifyCenterToast('SIX NUMBERS AGREE', 1.4);
+  }
+
+  private tickCourt(dt: number): string | undefined {
+    const c = this.court;
+    if (this.pos.z < -27) this.view = this.courtView;
+    if (!c.fits) {
+      this.courtT = 0;
+      if (c.lit >= 0) return `${AXES[c.lit]} IS LIT · TOUCH THE DIRECTION IT SHOULD TURN TOWARD`;
+      return undefined;
+    }
+    if (!this.courtT) {
+      this.ctx.audio.playLockChime(1);
+      this.ctx.notifyCenterToast(c.turns <= fewestTurns(KEY_ROUNDS[c.round]) ? 'IT FITS · AND NO WAY IS SHORTER' : 'IT FITS', 1.6);
+    }
+    this.courtT += dt;
+    if (this.courtT > 1.3 && keepsTime(this.team)) {
+      this.courtT = 0;
+      if (c.round + 1 >= KEY_ROUNDS.length) this.solve(2);
+      else c.goTo(c.round + 1);
+    }
+    return undefined;
+  }
+
+  private tickLane(dt: number, input: InputState): string | undefined {
+    const L = this.lane;
+    if (!this.carrying) {
+      if (!this.near(tmp.set(0, 0, LANE.z + 5), 3.6)) return undefined;
+      if (this.pressed(input, 'Space')) {
+        input.justPressed.delete('Space');
+        this.carrying = true;
+        this.ctx.audio.playImpact(0.3);
+      } else return 'SPACE · TAKE THE LADDER';
+    }
+    this.still = true;
+    this.view = this.laneView;
+    this.pushes.read(input, this.team);
+    const n = Math.max(1, this.team.size), step = Math.min(dt, 0.1), P = this.pushes;
+    let mx = P.by[0][0], mz = P.by[0][1], turn = P.by[0][2];
+    if (n > 1) {
+      // One at each end: together you carry it, against each other you turn it. A third turns from the middle.
+      const [ax, az] = P.by[0], [bx, bz] = P.by[1], s = Math.sin(L.ladder.a), c = Math.cos(L.ladder.a);
+      mx = (ax + bx) / 2;
+      mz = (az + bz) / 2;
+      turn = ((ax - bx) * -s + (az - bz) * c) / 2 + (n > 2 ? P.by[2][2] : 0);
+    }
+    const was = L.touching;
+    L.move(mx * 2.4 * step, mz * 2.4 * step, Math.max(-1, Math.min(1, turn)) * 1.15 * step);
+    if (L.touching && !was) this.ctx.audio.playImpact(0.12);
+    L.end(n === 1 || this.team.rank === 2 ? 0 : this.team.rank ? -1 : 1, tmp).add(LANE);
+    tmp.y = 0;
+    this.faceAlong(tmp);
+    this.pos.copy(tmp);
+    if (L.out && keepsTime(this.team)) {
+      if (L.round + 1 >= LADDER_ROUNDS.length) return void this.solve(3);
+      L.goTo(L.round + 1);
+      this.ladderRound();
+    } else if (L.wrongEnd && !this.wrongTold) {
+      this.wrongTold = true;
+      this.ctx.notifyCenterToast('THE LANTERN MUST COME OUT FIRST · A BAY HAS OPENED ON THE RIGHT', 2.6);
+      this.ctx.audio.playErrorThud();
+    }
+    return n === 1 ? undefined : ['YOU HOLD THE LANTERN END', 'YOU HOLD THE DARK END', 'YOU STAND IN THE MIDDLE · Q / E TURNS IT'][this.team.rank];
+  }
+  private ladderRound(): void {
+    this.wrongTold = false;
+    this.ctx.audio.playLockChime(1);
+    this.ctx.notifyCenterToast('OUT · NOW AGAIN, LANTERN FIRST', 2);
+  }
+
+  private tickKites(dt: number, t: number): string | undefined {
+    const K = this.kites, chosen = this.chime * 2 + this.window, down = K.update(dt, t, true, chosen, this.keyTaken);
+    if (K.flying >= 0) {
+      this.view = this.kiteView;
+      this.ctx.audio.setTensionModulation(K.along);
+      return K.along < 0.45 && K.tried.some(Boolean) ? 'IT FOLLOWS THE OLD TRAIL… SO FAR' : undefined;
+    }
+    this.view = null;
+    if (down >= 0) {
+      const land = K.landed[down];
+      this.ctx.audio.setTensionModulation(0);
+      if (land === 'grass') this.ctx.audio.playLockChime(2);
+      else this.ctx.audio.playErrorThud();
+      this.ctx.notifyCenterToast(`IT FELL ${LAND_SAYS[land]}`, 1.8);
+    }
+    if (this.gardenOpen) this.solve(4);
+    if (!this.keyTaken && K.tried[chosen] && !K.tried[K.lucky]) return 'THE SAME START ALWAYS FALLS THE SAME WAY · CHANGE ONE TINY THING';
+    return undefined;
+  }
+
+  private tickBanyan(dt: number, t: number, input: InputState): { prompt?: string; k: number } {
+    const k = this.holdToFinish(dt, input, BANYAN, 5.6, 3.2, 5);
+    this.merged = this.completed ? 1 : k;
+    // The two are shadows of one light: he comes to meet you, step for step
+    const side = tmp.set(BANYAN.x * 2 - this.pos.x, 0, BANYAN.z * 2 - this.pos.z + 9);
+    const s = smooth(this.merged);
+    this.twin.update(dt, THREE.MathUtils.lerp(side.x + 1.6, this.pos.x, s), 0, THREE.MathUtils.lerp(Math.max(BANYAN.z + 2.2, side.z), this.pos.z, s));
+    this.twin.group.visible = this.merged < 0.98;
+    this.banyanGhosts.forEach((g, i) => {
+      g.visible = true;
+      g.position.set(BANYAN.x + (i ? 1 : -1) * (1 - s) * 7, 0, BANYAN.z - 1.5 + Math.sin(t + i) * 0.15);
+    });
+    return { k, prompt: this.near(BANYAN, 5.6) ? (k > 0 ? undefined : 'HOLD SPACE · BE BOTH') : undefined };
   }
 
   // ───────────── per frame ─────────────
 
   protected tick(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
-    if (this.pressed(input, 'KeyQ')) this.tryStep(-1);
-    if (this.pressed(input, 'KeyE')) this.tryStep(1);
-
-    let prompt: string | undefined;
-    let warp = this.flash * 0.4;
-    let strain = 0;
-
-    if (this.lockIndex === 0) {
-      if (this.calfChoice >= 0 && this.gateIsOpen() && this.near(PLAZA_GOAL, 1.6)) this.solve(0);
-      else if (this.pos.z < -1.5 && this.lockIndex === 0 && this.calfChoice >= 0) this.solve(0);
-    } else if (this.lockIndex === 1) {
-      if (this.keyPlaced.every(Boolean)) {
-        this.shrineOpen = true;
-        this.solve(1);
+    let prompt: string | undefined, warp = 0, metric = '';
+    const lock = this.lockIndex;
+    if (lock === 0) {
+      if (this.calfChoice < 0) metric = 'ONE LADDU · ONE CHOICE';
+      else {
+        prompt = this.tickHomes(dt, input);
+        const p = this.homes.p;
+        metric = `ONE POINT · (${p.join(', ')}, 0, 0)\nROOM ${Math.min(HOME_ROUNDS.length, this.homes.round + 1)} / ${HOME_ROUNDS.length} · GAP ${p[2] - p[0]} ACROSS, ${p[3] - p[1]} DOWN`;
       }
-    } else if (this.lockIndex === 2) {
-      if (this.rainChoice < 0) {
-        this.rainAskT -= dt;
-        if (this.rainAskT <= 0) {
-          this.rainAskT = 99;
-          this.askRain();
-        }
-      }
-      if (this.lampPlaced && this.garlandPlaced) this.solve(2);
-    } else if (this.lockIndex === 3) {
-      if (this.pos.z < RIVER6[0] - 0.6) this.solve(3);
-      else if (this.pos.z < RIVER6[1] + 0.4 && this.pos.z > RIVER6[0] - 0.4) {
-        // On the bridge: say when the next part starts here, in another branch
-        const z = this.pos.z;
-        const here = BRIDGE_PARTS[this.branch];
-        const other = BRIDGE_PARTS.findIndex((p, i) => i !== this.branch && z >= p.z0 && z <= p.z1);
-        if (other >= 0) prompt = `Q / E · THE ${BRIDGE_PARTS[other].short} IS BUILT HERE IN ANOTHER BRANCH`;
-        else if (here && z < here.z0 + 0.9) prompt = 'THE PLANKS END… WALK BACK TO WHERE THE NEXT PART OVERLAPS';
-      }
-    } else if (this.lockIndex === 4) {
-      if (this.gardenGateOpen) this.solve(4);
-      else if (this.windowChoice >= 0) {
-        this.kiteSeen.add(this.branch);
-        const here = this.landings[this.branch];
-        const kp = LANDING_AT[here];
-        if (this.carryKiteKey) prompt = 'TAKE THE KEY TO THE GARDEN GATE';
-        else if (Math.hypot(kp.x - this.pos.x, kp.z - this.pos.z) < 5 || here === 'tree' || here === 'wall')
-          prompt = here === 'grass' ? 'THE KITE FELL ON YOUR SIDE IN THIS WORLD! TAKE THE KEY (SPACE)' : `IN THIS WORLD THE KITE FELL ${LANDING_SAYS[here]} · TRY ANOTHER (Q / E)`;
-      }
-    } else if (this.lockIndex === 5) {
-      const k = this.holdToFinish(dt, input, BANYAN, 3.4, 2.8, 5);
-      warp = Math.max(warp, k * 0.45);
-      strain = k * 0.15;
-      this.banyanGhosts.forEach((g, i) => {
-        g.visible = true;
-        // The other branches' banyans stand beside and behind it, and slide into it as you hold
-        const spread = (1 - smooth(k)) * 9;
-        const side = i % 2 ? 1 : -1;
-        g.position.set(BANYAN.x + side * spread * (i < 2 ? 1 : 0.55), 0, BANYAN.z - 1.5 - (i < 2 ? 0 : spread * 0.5) + Math.sin(t + i) * 0.2);
-      });
-      if (this.near(BANYAN, 3.4)) prompt = k > 0 ? `THE BRANCHES ARE FOLDING TOGETHER… ${Math.round(k * 100)}%` : 'HOLD SPACE UNDER THE BANYAN';
+    } else if (lock === 1) {
+      prompt = this.tickFerry(dt, t, input);
+      const f = this.ferry, ok = (i: number) => (f.agree(i) ? '✓' : '✗');
+      metric = `PLACE · across ${ok(0)} · up ${ok(1)} · along ${ok(2)}\nSPEED · across ${ok(3)} · up ${ok(4)} · along ${ok(5)}\nFERRY ${Math.min(FERRY_ROUNDS.length, f.round + 1)} / ${FERRY_ROUNDS.length}`;
+    } else if (lock === 2) {
+      prompt = this.tickCourt(dt);
+      metric = `LOCK ${Math.min(KEY_ROUNDS.length, this.court.round + 1)} / ${KEY_ROUNDS.length} · TURNS ${this.court.turns}\n${KEY_PARTS.map((n, i) => `${n} ${this.court.key[i] > 0 ? '+' : '−'}${AXES[Math.abs(this.court.key[i]) - 1]}`).join(' · ')}`;
+    } else if (lock === 3) {
+      prompt = this.tickLane(dt, input);
+      metric = `CORNER ${Math.min(LADDER_ROUNDS.length, this.lane.round + 1)} / ${LADDER_ROUNDS.length}${this.lane.data.lanternFirst ? ' · LANTERN FIRST' : ''}`;
+    } else if (lock === 4) {
+      prompt = this.tickKites(dt, t);
+      metric = `CHIME ${this.chime ? 'RINGS' : 'QUIET'} · WINDOW ${this.window ? 'OPEN' : 'SHUT'}\nTRIED ${this.kites.tried.filter(Boolean).length} / 4${this.keyTaken ? ' · KEY ✓' : ''}`;
+    } else {
+      const b = this.tickBanyan(dt, t, input);
+      prompt = b.prompt;
+      warp = b.k * 0.45;
+      metric = `CORNERS ${this.merged > 0.5 ? 128 : 64}`;
     }
-
     this.animate(dt, t);
-
-    const def = this.branches[this.branch];
-    let metric = this.branches.length > 1 ? `BRANCH ${this.branch + 1} / ${this.branches.length} · ${def.label}` : def.label;
-    if (this.lockIndex === 1) {
-      const placed = this.keyPlaced.filter(Boolean).length;
-      metric += `\nKEYS · carried ${this.carrying.length} · in the door ${placed} / 3`;
-    } else if (this.lockIndex === 4 && this.windowChoice >= 0) {
-      metric += `\nWORLDS LOOKED IN · ${this.kiteSeen.size} / 4${this.kiteKeyTaken ? ' · KEY ✓' : ''}`;
-    } else if (this.lockIndex === 2 && this.rainChoice >= 0) {
-      metric += `\nSHRINE · lamp ${this.lampPlaced ? '✓' : this.carryLamp ? '(carrying)' : '✗'} · garland ${this.garlandPlaced ? '✓' : this.carryGarland ? '(carrying)' : '✗'}`;
-    }
-    return {
-      metricText: metric,
-      centerPrompt: prompt,
-      warpPulse: warp,
-      strainLevel: strain || undefined,
-      activePowers: this.flash > 0.05 ? ['branch'] : [],
-    };
-  }
-
-  private setAlpha(g: THREE.Object3D, a: number): void {
-    g.visible = a > 0.01;
-    g.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-      if (!m || Array.isArray(m)) return;
-      const solid = a >= 0.99;
-      if (m.transparent !== !solid) {
-        m.transparent = !solid;
-        m.needsUpdate = true;
-      }
-      m.opacity = a;
-      m.depthWrite = solid;
-    });
+    return { metricText: metric, centerPrompt: prompt, warpPulse: warp, activePowers: lock === 0 && this.still ? ['branch'] : [] };
   }
 
   private animate(dt: number, t: number): void {
-    this.gatekeeper.animate(dt,t,this.pos);
-    this.gatekeeperAtGate.animate(dt,t,this.pos);
-    const GHOST = 0.16;
-    this.flash = Math.max(0, this.flash - dt * 2.2);
-    this.flashRing.position.set(this.pos.x, this.pos.y + 1, this.pos.z);
-    const fr = 1 + (1 - this.flash) * 9;
-    this.flashRing.scale.setScalar(fr);
-    (this.flashRing.material as THREE.MeshBasicMaterial).opacity = this.flash * 0.35;
-    (this.flashRing.material as THREE.MeshBasicMaterial).color.setHex(this.branches[this.branch].color);
-    this.hemiTint.intensity = this.branches.length > 1 ? 0.25 : 0;
-
-    // Lock I: the calf and the gate, solid in this branch, ghostly in the other
-    const choseYet = this.calfChoice >= 0;
-    const l0 = this.lockIndex === 0;
-    this.setAlpha(this.calfLane, !choseYet || (l0 && this.branch === 1) ? 1 : l0 ? GHOST : 0);
-    this.setAlpha(this.calfYard, choseYet && (!l0 || this.branch === 0) ? 1 : choseYet ? GHOST : 0);
-    this.setAlpha(this.gateClosed, this.gateIsOpen() ? (l0 && choseYet ? GHOST : 0) : 1);
-    this.setAlpha(this.gateOpen, this.gateIsOpen() ? 1 : choseYet ? GHOST : 0);
-    this.setAlpha(this.gatekeeper, !choseYet || (l0 && this.branch === 0) ? 1 : l0 ? GHOST : 0);
-    this.setAlpha(this.gatekeeperAtGate, choseYet && (!l0 || this.branch === 1) ? 1 : choseYet ? GHOST : 0);
-    this.calfYard.children[0].rotation.x = Math.sin(t * 3) * 0.05;
-
-    // Lock II: blockers and keys
-    const l1 = this.lockIndex === 1;
-    this.blockers.forEach((b, i) => this.setAlpha(b, l1 ? (this.branch === i ? 1 : GHOST) : 0));
-    this.keyMeshes.forEach((k, i) => {
-      const there = !this.keyTaken[i] && this.lockIndex <= 1;
-      this.setAlpha(k, there ? (l1 && this.branch === KEYS[i].branch ? 1 : l1 ? 0.22 : 0.22) : 0);
-      k.rotation.y += dt * 1.5;
-      k.position.y = 0.75 + Math.sin(t * 2 + i) * 0.1;
-      this.keyTags[i].visible = there;
-    });
-    this.keyholes.forEach((h, i) => ((h.material as THREE.MeshBasicMaterial).opacity = this.keyPlaced[i] || this.lockIndex > 1 ? 1 : 0.35));
-    if (this.shrineOpen || this.lockIndex > 1) this.shrineDoor.position.y = Math.max(-1.3, this.shrineDoor.position.y - dt * 1.4);
-
-    // Carried things float in front of you
-    this.carriedGroup.position.set(this.pos.x - Math.sin(this.heading) * 0.55, this.pos.y + 1.15, this.pos.z - Math.cos(this.heading) * 0.55);
-    if (this.carriedGroup.children.length !== this.carrying.length + (this.carryLamp ? 1 : 0) + (this.carryGarland ? 1 : 0) + (this.carryKiteKey ? 1 : 0)) {
-      // Free what the old carried copies used: their own materials (the shapes are shared with the
-      // originals, so those stay), and a carried lamp's flame leaves the flicker list
-      this.carriedGroup.traverse((o) => {
-        if (!(o as THREE.Mesh).isMesh) return;
-        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[];
-        (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
-      });
-      const gone = new Set<THREE.Object3D>();
-      this.carriedGroup.traverse((o) => gone.add(o));
-      this.flames = this.flames.filter((f) => !gone.has(f));
-      this.carriedGroup.clear();
-      this.carrying.forEach((i, n) => {
-        const k = this.keyMeshes[i].clone();
-        k.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (m.isMesh) m.material = glowMat(KEYS[i].color);
-        });
-        k.position.set(n * 0.3 - 0.3, 0, 0);
-        k.rotation.set(0, 0, 0);
-        k.scale.setScalar(0.6);
-        this.carriedGroup.add(k);
-      });
-      if (this.carryLamp) this.carriedGroup.add(this.lamp(true));
-      if (this.carryKiteKey) {
-        const key = this.kites[0].getObjectByName('key')!.clone();
-        key.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (m.isMesh) m.material = glowMat(GOLD);
-        });
-        key.scale.setScalar(1.6);
-        this.carriedGroup.add(key);
-      }
-      if (this.carryGarland) {
-        const g = this.garland(true);
-        g.position.y = -0.4;
-        g.scale.setScalar(0.6);
-        this.carriedGroup.add(g);
-      }
+    if (this.lockIndex <= 1) {
+      this.keeper.animate(dt, t, this.pos);
+      this.homes.update(dt, t);
     }
-    this.carriedGroup.rotation.y = this.heading;
-
-    // Lock III: rain, lamps and garlands per branch
-    const l2 = this.lockIndex >= 2;
-    const chosen = this.rainChoice >= 0;
-    const lampBranch = !chosen || this.branch === 0;
-    this.setAlpha(this.lampsLit, l2 && lampBranch ? 1 : l2 && chosen ? GHOST : 0);
-    this.setAlpha(this.lampsOut, l2 && chosen && !lampBranch ? 1 : 0);
-    const garlandBranch = !chosen || this.branch === 1;
-    this.setAlpha(this.garlandsFresh, l2 && garlandBranch ? 1 : l2 && chosen ? GHOST : 0);
-    this.setAlpha(this.garlandsWet, l2 && chosen && !garlandBranch ? 1 : 0);
-    this.altarLamp.visible = this.lampPlaced;
-    this.altarGarland.visible = this.garlandPlaced;
-    for (const f of this.flames) f.scale.set(1, 0.85 + Math.sin(t * 13 + f.id) * 0.15, 1);
-    if (this.rain.visible) {
-      this.rain.position.set(this.pos.x, 0, this.pos.z);
-      const p = this.rain.geometry.attributes.position.array as Float32Array;
-      for (let i = 1; i < p.length; i += 3) {
-        p[i] -= dt * 14;
-        if (p[i] < 0) p[i] += 18;
-      }
-      this.rain.geometry.attributes.position.needsUpdate = true;
-      this.rain.visible = this.lockIndex === 2;
+    this.homes.group.visible = this.lockIndex <= 2;
+    if (this.lockIndex === 2) this.court.update(dt, t, this.team);
+    if (this.lockIndex >= 2 && this.lockIndex <= 4) this.lane.update(dt);
+    if (this.lockIndex !== 4) this.kites.group.visible = false;
+    else this.kites.group.visible = true;
+    this.water.update(t);
+    for (const d of this.doors) {
+      const y = d.open() ? -d.y - 0.1 : d.y;
+      d.mesh.position.y += (y - d.mesh.position.y) * Math.min(1, dt * 4);
     }
-
-    // Lock IV: the river, and each branch's third of the bridge (solid here, ghostly elsewhere)
-    const l3 = this.lockIndex >= 3;
-    this.riverWater.visible = l3;
-    this.riverBed.visible = l3;
-    this.midPathDirt.visible = !l3;
-    this.riverHedges.forEach((h) => (h.visible = !l3));
-    this.riverSign.visible = l3;
-    this.bridgeParts.forEach((g, i) => this.setAlpha(g, l3 ? (this.lockIndex >= 4 || this.branch === i ? 1 : GHOST + 0.06) : 0));
-    if (l3) {
-      const wp = this.riverWater.geometry.attributes.position.array as Float32Array;
-      for (let i = 0; i < wp.length; i += 3) wp[i + 1] = Math.sin(wp[i] * 0.8 + t * 1.6) * 0.05 + Math.cos(wp[i + 2] * 1.1 + t * 1.2) * 0.04;
-      this.riverWater.geometry.attributes.position.needsUpdate = true;
+    this.tubes.forEach((c, i) => (c.rotation.z = this.chime ? Math.sin(t * 9 + i) * 0.35 : 0));
+    this.shutter.rotation.y += ((this.window ? -2.2 : 0) - this.shutter.rotation.y) * Math.min(1, dt * 7);
+    this.cube.group.visible = this.lockIndex >= 5;
+    if (this.cube.group.visible) {
+      this.cube.split = smooth(this.merged);
+      this.cube.update(t * 0.5);
     }
-
-    // Lock V: the kite (flying, then landed somewhere different in each of four branches)
-    const l4 = this.lockIndex === 4;
-    const chose = this.windowChoice >= 0;
-    this.flyingKite.visible = l4 && !chose;
-    if (this.flyingKite.visible) {
-      this.flyingKite.position.set(Math.sin(t * 0.7) * 2.5, 8.5 + Math.sin(t * 1.3) * 0.6, -33 + Math.cos(t * 0.5));
-      this.flyingKite.rotation.z = Math.sin(t * 1.1) * 0.3;
-    }
-    this.kites.forEach((k, b) => {
-      const on = l4 && chose && !(this.kiteKeyTaken && b === this.luckyBranch);
-      if (!on) {
-        k.visible = false;
-        return;
-      }
-      const where = this.landings[b];
-      const p = LANDING_AT[where];
-      k.position.copy(p);
-      k.rotation.set(where === 'tree' ? -0.3 : -Math.PI / 2 + 0.15, b * 0.7, where === 'tree' ? 0.4 : 0);
-      if (where === 'pond') k.position.y = -0.02 + Math.sin(t * 2 + b) * 0.03;
-      this.setAlpha(k, b === this.branch ? 1 : GHOST);
-    });
-    const ringing = l4 && chose ? Math.floor(this.branch / 2) === 1 : this.chimeChoice === 1 && this.lockIndex >= 4;
-    this.chime.children.forEach((c, i) => {
-      if (c.name === 'tube') c.rotation.z = ringing ? Math.sin(t * 9 + i) * 0.35 : 0;
-    });
-    const open = l4 && chose ? this.branch % 2 === 1 : this.windowChoice === 1 && this.lockIndex >= 4;
-    this.shutter.rotation.y = open ? -1.4 : 0;
-    this.shutter.position.x = HUT6.x + (open ? 1.45 : 1.0);
-    if (this.gardenGateOpen || this.lockIndex > 4) this.gardenGate.position.y = Math.max(-1.0, this.gardenGate.position.y - dt * 1.2);
-
-    // A tag over your head saying which branch you're in
-    const key = `${this.lockIndex}:${this.branch}:${this.branches.length}`;
-    if (key !== this.branchTagKey) {
-      this.branchTagKey = key;
-      if (this.branchTag) {
-        this.root.remove(this.branchTag);
-        this.branchTag.material.map?.dispose();
-        this.branchTag.material.dispose();
-      }
-      this.branchTag = null;
-      if (this.branches.length > 1) {
-        const def = this.branches[this.branch];
-        this.branchTag = textSprite(`BRANCH: ${def.short}`, def.css, 1.9);
-        this.root.add(this.branchTag);
-      }
-    }
-    if (this.branchTag) this.branchTag.position.set(this.pos.x, this.pos.y + 2.45, this.pos.z);
   }
 
   protected objective(): THREE.Vector3 | null {
     switch (this.lockIndex) {
       case 0:
-        if (this.calfChoice < 0) return new THREE.Vector3(0, 0, 8.6);
-        if (this.pos.z > 4.9) return this.branch === 0 ? new THREE.Vector3(0, 0, 3.5) : new THREE.Vector3(0, 0, 8.6);
-        return this.gateIsOpen() ? PLAZA_GOAL : new THREE.Vector3(0, 0, 1.2);
-      case 1: {
-        if (this.carrying.length > 0 && this.keyTaken.every((tk, i) => tk || this.keyPlaced[i])) return SHRINE_SPOT;
-        const next = KEYS.findIndex((_, i) => !this.keyTaken[i]);
-        return next >= 0 ? KEYS[next].pos : SHRINE_SPOT;
-      }
+        return this.calfChoice < 0 ? new THREE.Vector3(0, 0, 12.6) : null;
+      case 1:
+        return this.still ? null : new THREE.Vector3(0, 0, -11);
       case 2:
-        if (this.carryLamp || this.carryGarland) return SHRINE_SPOT;
-        if (!this.lampPlaced) return LAMP_STALL;
-        if (!this.garlandPlaced) return GARLAND_STALL;
-        return SHRINE_SPOT;
+        return this.pos.z > -28 ? COURT.clone().setZ(COURT.z + 3) : null;
       case 3:
-        return this.pos.z > RIVER6[1] + 0.4 ? new THREE.Vector3(0, 0, RIVER6[1] + 0.9) : new THREE.Vector3(0, 0, RIVER6[0] - 1.6);
-      case 4: {
-        if (this.windowChoice < 0) return CHOICE_STONE.clone().setZ(CHOICE_STONE.z + 1.2);
-        if (this.carryKiteKey || this.kiteKeyTaken) return GARDEN_GATE.clone().setZ(GARDEN_GATE.z + 0.8);
-        const here = this.landings[this.branch];
-        return here === 'grass' ? LANDING_AT.grass.clone().setY(0) : LANDING_AT[here].clone().setY(0);
-      }
+        return this.carrying ? null : new THREE.Vector3(0, 0, LANE.z + 5);
+      case 4:
+        if (this.keyTaken) return GARDEN;
+        return this.kites.tried[this.kites.lucky] ? LANDS.grass : STONE.clone().setZ(STONE.z + 1);
       default:
-        return new THREE.Vector3(BANYAN.x, 0, BANYAN.z + 2.4);
+        return new THREE.Vector3(BANYAN.x, 0, BANYAN.z + 4);
     }
   }
 
   protected hints(): string[] {
     return [
-      'First choose: walk up to the calf in the lane and press SPACE. Then: in the branch where the calf moved away, walk through the lane into the courtyard. There, press Q or E to step into the branch where the gate is open, and walk north through it.',
-      'Each key has a tag saying which branch it lives in. Its path is blocked in that branch, so walk it in a different branch (the blocker looks ghostly there), and press Q / E at the very end, next to the key. Then SPACE to take it, and bring the keys to the shrine door.',
-      'Choose what to save. Then fetch a LIT lamp from the lamp stall (west) in the branch where you saved the lamps, and a FRESH garland from the garland stall (east) in the branch where you saved the garlands. SPACE at the shrine door puts each one there.',
-      'The GOLD branch has the near end of the bridge, CYAN the middle, PINK the far end. Start in gold (Q / E on the bank), walk out to where the cyan planks begin (the prompt tells you), step into cyan, walk on, then step into pink where its planks begin, and walk to the far bank.',
-      'Sit at the choice stone (SPACE) and make the two tiny choices. Then press Q or E to step through the four worlds. In one of them the kite (with the key) lies in the grass on YOUR side of the wall: take the key (SPACE) and press SPACE at the garden gate.',
-      'Go through the open garden gate to the great banyan tree and hold SPACE under it.',
+      'Q / E chooses which Ajita walks. Once the thread is tied, every step moves both, unless a wall is in front of one of them. Push one against a wall to change the gap between them until it matches the gap between the two lights.',
+      'The raft keeps gliding, so push the other way early to slow down. The swinging ferry is slowest at the ends of its swing: wait for it there. The last one never stops, so follow behind it until you move with it, then press SPACE.',
+      'Look at the small shapes over the pillars: they show where each part of the key points now. Shaft belongs on X, tooth on Y, wing on Z, all standing up. Touch the pillar a part is on, then the pillar it should go to. Turning the other way round flips it.',
+      'Watch the map in the corner. The bright patch is every place the ladder fits at this angle, and the dot is the ladder. Turn (Q / E) a little at a time as you go round. For the second corner, go on into the bay on the right, then back out the other way.',
+      'There are four nudges: chime or not, window or not. Change one, let the kite go, and see where it falls. One of the four brings it down on your side, on the left. Take the key to the garden gate.',
+      'Walk to the banyan, where the other Ajita waits, and hold SPACE.',
     ];
   }
 
   protected resetLockState(): void {
-    // Co-op: keys, lamps and garlands are shared, so R only takes you back to the start
-    if (this.teamSize > 1) return;
-    if (this.lockIndex === 1) {
-      // Keys you were carrying go back to their pedestals
-      for (const i of this.carrying) this.keyTaken[i] = false;
-      this.carrying = [];
-    }
-    if (this.lockIndex === 2) {
-      this.carryLamp = false;
-      this.carryGarland = false;
-    }
-    if (this.lockIndex === 4 && this.carryKiteKey) {
-      this.carryKiteKey = false;
-      this.kiteKeyTaken = false;
-    }
+    if (this.lockIndex === 0) this.homes.restart();
+    if (this.lockIndex === 1) this.ferry.restart();
+    if (this.lockIndex === 2) this.court.restart();
+    if (this.lockIndex === 3) this.lane.restart();
+    this.still = this.carrying = false;
+    this.view = null;
   }
 
   protected stageShared(): SharedField[] {
     return [
-      { key: 'calf', kind: 'max', get: () => this.calfChoice, set: (v) => this.remoteCalf(Number(v)) },
-      { key: 'rain', kind: 'max', get: () => this.rainChoice, set: (v) => this.remoteRain(Number(v)) },
-      { key: 'keyTaken', kind: 'max', get: () => this.keyTaken.slice(), set: (v) => ((v as boolean[]).forEach((b, i) => b && (this.keyTaken[i] = true))) },
-      { key: 'keyPlaced', kind: 'max', get: () => this.keyPlaced.slice(), set: (v) => ((v as boolean[]).forEach((b, i) => b && (this.keyPlaced[i] = true))) },
-      { key: 'lampPlaced', kind: 'max', get: () => this.lampPlaced, set: (v) => (this.lampPlaced = this.lampPlaced || Boolean(v)) },
+      ...this.pushes.fields(() => this.team.rank),
+      { key: 'calf', kind: 'max', get: () => this.calfChoice, set: (v) => (this.calfChoice < 0 && Number(v) >= 0 ? this.chooseCalf(Number(v), true) : undefined) },
       {
-        key: 'butterfly',
-        kind: 'max',
-        get: () => (this.windowChoice >= 0 ? this.chimeChoice * 2 + this.windowChoice : -1),
+        key: 'homes',
+        kind: 'any',
+        get: () => [this.homes.round, ...this.homes.p],
         set: (v) => {
-          const n = Number(v);
-          if (n >= 0 && this.windowChoice < 0 && this.lockIndex === 4) this.makeButterflyChoice(Math.floor(n / 2), n % 2, true);
-          // Two friends chose at the same moment: everyone adopts the shared choice, so the four
-          // worlds (and where the kite landed in each) are the same for the whole team
-          else if (n >= 0 && this.windowChoice >= 0 && n !== this.chimeChoice * 2 + this.windowChoice) {
-            const here = this.branch;
-            this.windowChoice = -1;
-            this.makeButterflyChoice(Math.floor(n / 2), n % 2, true);
-            this.setBranch(here, true);
+          const [r, ...p] = v as number[];
+          if (r > this.homes.round && !this.homes.done) {
+            this.homes.goTo(r);
+            this.homeRound();
           }
+          if (r === this.homes.round) this.homes.p = p as Pair;
         },
       },
-      { key: 'kiteKey', kind: 'max', get: () => this.kiteKeyTaken, set: (v) => (this.kiteKeyTaken = this.kiteKeyTaken || Boolean(v)) },
-      { key: 'gardenGate', kind: 'max', get: () => this.gardenGateOpen, set: (v) => (this.gardenGateOpen = this.gardenGateOpen || Boolean(v)) },
-      { key: 'garlandPlaced', kind: 'max', get: () => this.garlandPlaced, set: (v) => (this.garlandPlaced = this.garlandPlaced || Boolean(v)) },
+      { key: 'throws', kind: 'max', get: () => this.throws, set: (v) => (this.throws = Number(v)) },
+      {
+        key: 'ferryRound',
+        kind: 'max',
+        get: () => this.ferry.round,
+        set: (v) => {
+          if (Number(v) > this.ferry.round) this.ferryCaught();
+          this.ferry.goTo(Number(v));
+        },
+      },
+      {
+        key: 'raft',
+        kind: 'host',
+        get: () => (this.lockIndex === 1 ? [this.ferry.raft.x, this.ferry.raft.z, this.ferry.raft.vx, this.ferry.raft.vz, this.ferry.clock].map((n) => Math.round(n * 1000) / 1000) : [0]),
+        set: (v) => {
+          const a = v as number[], f = this.ferry;
+          if (a.length === 5 && !f.resting) [f.raft.x, f.raft.z, f.raft.vx, f.raft.vz, f.clock] = a;
+        },
+      },
+      {
+        key: 'key6',
+        kind: 'any',
+        get: () => [this.court.round, this.court.turns, ...this.court.key],
+        set: (v) => {
+          const [r, turns, ...k] = v as number[];
+          if (r !== this.court.round) this.court.goTo(r);
+          this.court.take(k as Key6, turns);
+        },
+      },
+      { key: 'lit', kind: 'any', get: () => this.court.lit, set: (v) => (this.court.lit = Number(v)) },
+      {
+        key: 'lane',
+        kind: 'any',
+        get: () => this.lane.round,
+        set: (v) => {
+          if (Number(v) === this.lane.round) return;
+          this.lane.goTo(Number(v));
+          this.ladderRound();
+        },
+      },
+      {
+        key: 'ladder',
+        kind: 'host',
+        get: () => [this.lane.ladder.x, this.lane.ladder.z, this.lane.ladder.a].map((n) => Math.round(n * 1000) / 1000),
+        set: (v) => ([this.lane.ladder.x, this.lane.ladder.z, this.lane.ladder.a] = v as number[]),
+      },
+      { key: 'tiny', kind: 'any', get: () => [this.chime, this.window], set: (v) => ([this.chime, this.window] = v as number[]) },
+      {
+        key: 'release',
+        kind: 'any',
+        get: () => this.release.slice(),
+        set: (v) => {
+          this.release = v as number[];
+          if (this.lockIndex === 4) this.launch();
+        },
+      },
+      { key: 'tried', kind: 'max', get: () => this.kites.tried.slice(), set: (v) => (v as boolean[]).forEach((b, i) => b && this.kites.flying !== i && (this.kites.tried[i] = true)) },
+      { key: 'kiteKey', kind: 'max', get: () => this.keyTaken, set: (v) => (this.keyTaken = this.keyTaken || Boolean(v)) },
+      { key: 'garden', kind: 'max', get: () => this.gardenOpen, set: (v) => (this.gardenOpen = this.gardenOpen || Boolean(v)) },
     ];
-  }
-
-  /** A friend made the calf choice: the world splits for everyone (you start in their branch). */
-  private remoteCalf(v: number): void {
-    if (v >= 0 && this.calfChoice < 0) this.makeCalfChoice(v);
-    // Two friends chose at once: both branches exist either way, so just agree on the shared value
-    else if (v >= 0 && v !== this.calfChoice) this.calfChoice = v;
-  }
-
-  private remoteRain(v: number): void {
-    if (v >= 0 && this.rainChoice < 0 && this.lockIndex === 2) this.makeRainChoice(v);
-    else if (v >= 0 && this.rainChoice >= 0 && v !== this.rainChoice) this.rainChoice = v;
   }
 
   teamPart(): string | null {
-    const me = this.team.rank;
-    if (this.lockIndex === 0) return me === 0 ? 'Make the choice at the calf, then walk the lane in the branch where it moved.' : 'Stand at the gate in the branch where it opened, and call your friend across.';
-    if (this.lockIndex === 1) return `Fetch the ${KEYS[me % 3].name}${this.team.size < 3 && me === 0 ? ' (and any key nobody is fetching)' : ''}.`;
-    if (this.lockIndex === 2) return me % 2 === 0 ? 'Fetch the lit lamp (west stall, lamp branch).' : 'Fetch the fresh garland (east stall, garland branch).';
-    if (this.lockIndex === 3)
-      return me === 0
-        ? 'Cross first, and call out where each part of the bridge starts.'
-        : 'Cross the river: step into the next branch (Q / E) where two parts of the bridge overlap.';
-    if (this.lockIndex === 4)
-      return me === 0
-        ? 'Make the two tiny choices at the choice stone.'
-        : 'Step through the four worlds (Q / E) and find where the kite fell on your side.';
-    return 'Meet everyone under the great banyan and hold SPACE.';
+    const me = this.team.rank, n = this.team.size;
+    const mine = (names: string[]) => names.filter((_, i) => isMyPart(i, this.team)).join(' and ');
+    switch (this.lockIndex) {
+      case 0:
+        return ['You are the Ajita who left. Once the thread is tied, you call the steps away and near.', `You are the Ajita who stayed. Once the thread is tied, you call the steps ${n > 2 ? 'left' : 'left and right'}.`, 'You hold the thread: your step moves both. Once it is tied, you call the steps right.'][me] ?? null;
+      case 1:
+        return `You have ${mine(['the push across (A / D)', 'the push along (W / S)', 'the rope (SPACE)'])}. All of it must agree at one moment.`;
+      case 2:
+        return `Your directions are ${mine(AXES)} (${partName(me, this.team)}). A turn needs two, so most turns need a friend.`;
+      case 3:
+        return ['You carry the lantern end (WASD).', 'You carry the dark end (WASD).', 'You stand in the middle and turn it (Q / E).'][me] ?? null;
+      case 4:
+        return `You have ${mine(['the chime', 'the window', 'the string that lets the kite go'])}. Agree on one tiny change at a time.`;
+      default:
+        return 'Meet everyone under the great banyan and hold SPACE.';
+    }
   }
 
-  /** Lock V, zoomed in: you → CHIME? → WINDOW? → four worlds, and where the kite fell in each. */
-  private drawButterfly(c: CanvasRenderingContext2D, w: number, h: number, t: number): void {
-    const x0 = 22;
-    const x1 = w * 0.42;
-    const x2 = w * 0.7;
-    const mid = h / 2 + 4;
+  dispose(): void {
+    this.twin.dispose();
+    super.dispose();
+  }
+
+  // ───────────── the picture from one dimension up ─────────────
+
+  drawHigherView(c: CanvasRenderingContext2D, w: number, h: number): HigherView {
     c.font = '9px "JetBrains Mono", monospace';
-    c.fillStyle = '#fde68a';
-    c.fillText('CHIME?', x1 - 18, 12);
-    c.fillText('WINDOW?', x2 - 20, 12);
-    const chose = this.windowChoice >= 0;
-    const leafY = (b: number) => 26 + ((h - 40) / 4) * (b + 0.5);
-    const midY = (k: number) => (leafY(k * 2) + leafY(k * 2 + 1)) / 2;
-    const edge = (ax: number, ay: number, bx: number, by: number, on: boolean) => {
-      c.strokeStyle = !chose ? 'rgba(148,163,184,0.18)' : on ? '#f5c451' : 'rgba(203,213,225,0.4)';
-      c.lineWidth = on ? 3 : 1.3;
+    const dot = (x: number, y: number, r: number, color: string) => {
       c.beginPath();
-      c.moveTo(ax, ay);
-      c.bezierCurveTo((ax + bx) / 2, ay, (ax + bx) / 2, by, bx, by);
-      c.stroke();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fillStyle = color;
+      c.fill();
     };
-    for (let k = 0; k < 2; k++) {
-      edge(x0, mid, x1, midY(k), chose && Math.floor(this.branch / 2) === k);
-      for (let j = 0; j < 2; j++) edge(x1, midY(k), x2, leafY(k * 2 + j), chose && this.branch === k * 2 + j);
-    }
-    for (let b = 0; b < 4; b++) {
-      const y = leafY(b);
-      const seen = chose && this.kiteSeen.has(b);
-      const land = this.landings[b];
-      c.fillStyle = !seen ? 'rgba(203,213,225,0.5)' : land === 'grass' ? '#4ade80' : '#fca5a5';
-      c.fillText(seen ? (land === 'grass' ? 'KITE: HERE ✓' : `KITE: ${land.toUpperCase()}`) : chose ? 'KITE: ?' : '', x2 + 6, y + 3);
-    }
-    c.beginPath();
-    c.arc(chose ? x2 : x0, chose ? leafY(this.branch) : mid, 5 + Math.sin(t * 5), 0, Math.PI * 2);
-    c.fillStyle = '#ffffff';
-    c.fill();
-  }
-
-  drawHigherView(c: CanvasRenderingContext2D, w: number, h: number, t: number): HigherView {
-    if (this.lockIndex === 4) {
-      this.drawButterfly(c, w, h, t);
-      return {
-        title: 'THE VIEW FROM 7D',
-        tag: 'THE BUTTERFLY’S WING',
-        caption:
-          this.windowChoice < 0
-            ? 'Two tiny choices are coming. Each one splits the world in two: four worlds in all.'
-            : 'Four worlds from two tiny choices, and the kite fell somewhere different in each. Small changes grow into big differences.',
-      };
-    }
-    // The whole tree: CALF? (2) → THIS MORNING (3) → RAIN? (2) → BRIDGE (3) → BREEZE (4). Your path is gold.
-    const levels = [2, 3, 2, 3, 4];
-    const labels = ['CALF?', 'MORNING?', 'RAIN?', 'BRIDGE?', 'BREEZE?'];
-    const xs = [10, 54, 98, 142, 186, 230].map((x) => (x * (w - 18)) / 240);
-    const top = 26;
-    const bottom = h - 14;
-    // Which levels are revealed, and your branch at each
-    const revealed =
-      this.lockIndex === 0 ? (this.calfChoice >= 0 ? 1 : 0) : this.lockIndex === 1 ? 2 : this.lockIndex === 2 ? (this.rainChoice >= 0 ? 3 : 2) : this.lockIndex === 3 ? 4 : 5;
-    const path = [
-      this.lockIndex === 0 ? this.branch : this.pathBranches[0],
-      this.lockIndex === 1 ? this.branch : this.pathBranches[1],
-      this.lockIndex === 2 ? this.branch : this.pathBranches[2],
-      this.lockIndex === 3 ? this.branch : this.pathBranches[3],
-      this.lockIndex >= 4 ? this.branch : 0,
-    ];
-    const leaves = levels.reduce((a, b) => a * b, 1);
-    const yOf = (level: number, index: number) => {
-      // index among the nodes at this level (product of the splits so far)
-      const count = levels.slice(0, level).reduce((a, b) => a * b, 1);
-      const span = (bottom - top) / count;
-      return top + span * (index + 0.5);
+    const box = (x: number, y: number, s: number, t2: number, title: string) => {
+      c.strokeStyle = 'rgba(203,213,225,0.35)';
+      c.strokeRect(x, y, s, t2);
+      c.fillStyle = '#fde68a';
+      c.fillText(title, x, y - 4);
     };
-    c.lineCap = 'round';
-    c.font = '9px "JetBrains Mono", monospace';
-    // Draw edges level by level
-    for (let L = 0; L < levels.length; L++) {
-      const parents = levels.slice(0, L).reduce((a, b) => a * b, 1);
-      for (let p = 0; p < parents; p++) {
-        for (let k = 0; k < levels[L]; k++) {
-          const child = p * levels[L] + k;
-          const y0 = yOf(L, p);
-          const y1 = yOf(L + 1, child);
-          const show = L < revealed;
-          // Is this edge on your path?
-          let onPath = show;
-          let idx = 0;
-          for (let q = 0; q <= L && onPath; q++) {
-            idx = idx * levels[q] + path[q];
-          }
-          onPath = show && idx === child && (L === 0 || this.onPathTo(L, p, path, levels));
-          c.strokeStyle = !show ? 'rgba(148,163,184,0.08)' : onPath ? '#f5c451' : 'rgba(203,213,225,0.35)';
-          c.lineWidth = onPath ? 3 : 1.2;
+    const S = Math.min((w - 44) / 2, h - 30);
+    if (this.lockIndex === 0 && this.calfChoice >= 0) {
+      // Two flat maps are one place: left–right against left–right, and far–near against far–near
+      const p = this.homes.p, G = this.homes.data.goal, u = S / HOME_SIZE;
+      [0, 1].forEach((k) => {
+        const x = 14 + k * (S + 16);
+        box(x, 20, S, S, k ? 'FAR–NEAR × FAR–NEAR' : 'ACROSS × ACROSS');
+        c.fillStyle = 'rgba(45,212,191,0.8)';
+        c.fillRect(x + G[k] * u, 20 + S - (G[2 + k] + 1) * u, u, u);
+        dot(x + (p[k] + 0.5) * u, 20 + S - (p[2 + k] + 0.5) * u, 4.5, '#ffffff');
+      });
+      return { title: 'THE VIEW FROM 7D', tag: 'TWO LIVES, ONE POINT', caption: 'Across: the one who left. Up: the one who stayed. Two people, one white point. Physicists call this configuration space: six numbers, not six hidden places.' };
+    }
+    if (this.lockIndex === 1) {
+      const { raft: a, boat: b } = this.ferry;
+      ([['x', 'vx', 'ACROSS', POOL_HALF], ['z', 'vz', 'ALONG', POOL_DEEP]] as const).forEach(([p, v, name, far], k) => {
+        const x = 14 + k * (S + 16), at = (g: typeof a) => [x + (g[p] / far / 2 + 0.5) * S, 20 + S - (Math.max(-3.5, Math.min(3.5, g[v])) / 7 + 0.5) * S] as const;
+        box(x, 20, S, S, `${name} · PLACE → SPEED ↑`);
+        c.strokeStyle = 'rgba(203,213,225,0.2)';
+        c.beginPath();
+        c.moveTo(x, 20 + S / 2);
+        c.lineTo(x + S, 20 + S / 2);
+        c.stroke();
+        dot(...at(b), 6, '#22d3ee');
+        dot(...at(a), 4, '#ffffff');
+      });
+      return { title: 'THE VIEW FROM 7D', tag: 'WHERE, AND HOW FAST', caption: 'Three numbers for place, three for speed. Bring the white point onto the cyan one in both pictures. Physicists call this phase space.' };
+    }
+    if (this.lockIndex === 2) {
+      const R = Math.min(w, h) / 2 - 16, pt = (i: number) => [w / 2 + Math.cos((i / 6) * Math.PI * 2 - Math.PI / 2) * R, h / 2 + 4 + Math.sin((i / 6) * Math.PI * 2 - Math.PI / 2) * R] as const;
+      for (let a = 0; a < 6; a++)
+        for (let b = a + 1; b < 6; b++) {
+          c.strokeStyle = this.court.matters(a, b) ? 'rgba(253,230,138,0.6)' : 'rgba(148,163,184,0.18)';
           c.beginPath();
-          c.moveTo(xs[L], y0);
-          c.bezierCurveTo((xs[L] + xs[L + 1]) / 2, y0, (xs[L] + xs[L + 1]) / 2, y1, xs[L + 1], y1);
+          c.moveTo(...pt(a));
+          c.lineTo(...pt(b));
           c.stroke();
         }
+      AXES.forEach((n, i) => {
+        dot(...pt(i), 9, i === this.court.lit ? '#ffffff' : i < 3 ? '#92700f' : '#6b21a8');
+        c.fillStyle = i === this.court.lit ? '#000' : '#fff';
+        c.fillText(n, pt(i)[0] - 3, pt(i)[1] + 3);
+      });
+      return { title: 'THE VIEW FROM 7D', tag: 'FIFTEEN WAYS TO TURN', caption: 'In our space there are 3 flat planes to turn in. With six directions there are 6 × 5 ÷ 2 = 15: one for every line here.' };
+    }
+    if (this.lockIndex === 3) {
+      this.lane.drawMap(c, 10, 8, w - 20, h - 16);
+      return { title: 'THE VIEW FROM 7D', tag: 'THE LADDER IS A POINT', caption: 'Bright: everywhere the ladder’s middle can be at this angle. Turn it, and the map changes shape. Robots find their way through maps like this.' };
+    }
+    if (this.lockIndex === 4) {
+      for (let b = 0; b < 4; b++) {
+        const y = 24 + b * ((h - 30) / 4), land = this.kites.landed[b];
+        c.fillStyle = this.chime * 2 + this.window === b ? '#ffffff' : 'rgba(203,213,225,0.6)';
+        c.fillText(`${b >> 1 ? 'CHIME' : '·····'} ${b & 1 ? 'WINDOW' : '······'}  →  ${this.kites.tried[b] ? LAND_SAYS[land] : '?'}`, 14, y);
       }
-      c.fillStyle = L < revealed ? '#fde68a' : L === revealed ? `rgba(253,230,138,${0.5 + Math.sin(t * 4) * 0.4})` : 'rgba(148,163,184,0.4)';
-      c.fillText(labels[L], xs[L] + 2, 12);
+      return { title: 'THE VIEW FROM 7D', tag: 'THE BUTTERFLY’S WING', caption: 'Edward Lorenz, 1963: exact rules, no luck, and still a hair’s difference at the start grows until it decides everything.' };
     }
-    // You
-    let idx = 0;
-    let level = 0;
-    for (let q = 0; q < revealed; q++) {
-      idx = idx * levels[q] + path[q];
-      level = q + 1;
+    const n = this.lockIndex === 5 ? 6 : 1, k = this.merged;
+    for (let i = 0; i < 1 << n; i++) {
+      const a = (i / (1 << n)) * Math.PI * 2, R = h * 0.36;
+      for (const s of [-1, 1]) dot(w / 2 + Math.cos(a) * R + s * k * 7, h / 2 + Math.sin(a) * R * 0.85, 2, s < 0 ? '#f5c451' : '#22d3ee');
     }
-    const yx = xs[level];
-    const yy = yOf(level, idx);
-    c.beginPath();
-    c.arc(yx, yy, 5 + Math.sin(t * 5) * 1, 0, Math.PI * 2);
-    c.fillStyle = '#ffffff';
-    c.shadowColor = '#f5c451';
-    c.shadowBlur = 10;
-    c.fill();
-    c.shadowBlur = 0;
-    c.fillStyle = '#ffffff';
-    c.fillText('YOU', Math.min(w - 26, yx + 7), yy + 3);
-    if (leaves && this.lockIndex === 5) {
-      c.fillStyle = 'rgba(253,230,138,0.85)';
-      c.fillText(`${leaves} branches… folding`, 90, h - 3);
-    }
-    const captions = [
-      this.calfChoice < 0 ? 'One road… until you choose. Every choice will split it.' : 'Your choice split the world in two. From 7D, both branches are side by side. Q / E steps across.',
-      'Three villagers, three choices, three branches. A key in each.',
-      this.rainChoice < 0 ? 'The rain is coming. One more choice, one more split.' : 'Lamps saved in one branch, garlands in the other. You can visit both.',
-      'After the storm, three families each rebuilt a different third of the bridge: three branches. Cross on all three.',
-      '',
-      'A hundred and forty-four branches from your choices and the villagers’. Fold them, and every branch touches every other.',
-    ];
-    return { title: 'THE VIEW FROM 7D', tag: 'EVERY CHOICE BRANCHES', caption: captions[Math.min(5, this.lockIndex)] };
-  }
-
-  /** Is node p at level L on your path? */
-  private onPathTo(L: number, p: number, path: number[], levels: number[]): boolean {
-    let idx = 0;
-    for (let q = 0; q < L; q++) idx = idx * levels[q] + path[q];
-    return idx === p;
+    return { title: 'THE VIEW FROM 7D', tag: this.lockIndex === 5 ? 'SIXTY-FOUR CORNERS' : 'ONE CHOICE', caption: this.lockIndex === 5 ? 'Every new direction doubles the corners: 64, then 128. Two lives, one light.' : 'One yard and one laddu. What you do next has two answers.' };
   }
 }
-

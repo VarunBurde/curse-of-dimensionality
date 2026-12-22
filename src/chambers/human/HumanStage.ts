@@ -99,10 +99,19 @@ export abstract class HumanStage implements ChamberController {
   protected beacon = new Beacon(0x7cf5c8);
   protected sun!: THREE.DirectionalLight;
   protected elapsed = 0;
+  /** Where the Sun's light comes from, seen from you. */
+  protected sunFrom = new THREE.Vector3(18, 30, 12);
   /** Set by subclasses for low-gravity / jumping stages. */
   protected gravity = 24;
   protected jumpSpeed = 0;
   protected speedScale = 1;
+  /** Set by a puzzle that moves you itself (a board, a boat): your keys no longer walk you. */
+  protected still = false;
+  /** A puzzle's own picture: the camera frames this place instead of you (same fixed angle, eased in and out). */
+  protected view: { at: THREE.Vector3; dist: number; pitch: number } | null = null;
+  private lastView = { at: new THREE.Vector3(), dist: 0, pitch: 0 };
+  private viewK = 0;
+  private camBase = new THREE.Vector3();
   /** What the ground is, for the sound of your steps. */
   protected footing: Footing = 'stone';
   /** How far the camera stands to your right, so you never hide what you are walking to. */
@@ -247,7 +256,7 @@ export abstract class HumanStage implements ChamberController {
     this.elapsed = elapsed;
     this.hintPulse = Math.max(0, this.hintPulse - dt * 0.35);
     this.turnCamera(dt, input);
-    this.walk(dt, input);
+    if (!this.still) this.walk(dt, input);
     const extra = this.tick(dt, elapsed, input);
 
     // The nearest usable spot
@@ -280,7 +289,7 @@ export abstract class HumanStage implements ChamberController {
     }
     this.beacon.update(elapsed);
     this.animateAvatar(dt,castingDirection(input));
-    this.sun.position.set(this.pos.x + 18, this.pos.y + 30, this.pos.z + 12);
+    this.sun.position.copy(this.pos).add(this.sunFrom);
     this.sun.target.position.copy(this.pos);
     this.placeCamera(dt);
     this.cutaway(dt);
@@ -690,19 +699,24 @@ export abstract class HumanStage implements ChamberController {
   private skyLight?: THREE.WebGLRenderTarget;
 
   private placeCamera(dt: number): void {
-    const cam = this.ctx.camera,
+    if (this.view) this.lastView = this.view;
+    this.viewK = THREE.MathUtils.clamp(this.viewK + (this.view ? 1 : -1) * dt * 1.4, 0, 1);
+    const framed = this.viewK * this.viewK * (3 - 2 * this.viewK),
+      from = this.camBase.copy(this.pos).lerp(this.lastView.at, framed),
+      cam = this.ctx.camera,
       yaw = this.camYaw + this.peek.x,
-      pitch = THREE.MathUtils.clamp(this.camPitch + this.peek.y, 0.06, 1.3);
+      pitch = THREE.MathUtils.clamp(THREE.MathUtils.lerp(this.camPitch, this.lastView.pitch, framed) + this.peek.y, 0.06, 1.3),
+      reach = THREE.MathUtils.lerp(this.camDist, this.lastView.dist * THREE.MathUtils.clamp(1.6 / this.ctx.camera.aspect, 1, 1.9), framed); // (a narrow window stands further back, so a puzzle is never cut off)
     // Pull the camera in front of walls and cliffs between it and you
-    let d = this.camDist;
+    let d = reach;
     const steps = 14;
     let fit = 1;
     for (let i = 1; i <= steps; i++) {
       const k = i / steps;
-      const dd = this.camDist * k;
-      const x = this.pos.x + Math.sin(yaw) * dd * Math.cos(pitch);
-      const y = this.pos.y + 1.5 + dd * Math.sin(pitch);
-      const z = this.pos.z + Math.cos(yaw) * dd * Math.cos(pitch);
+      const dd = reach * k;
+      const x = from.x + Math.sin(yaw) * dd * Math.cos(pitch);
+      const y = from.y + 1.5 + dd * Math.sin(pitch);
+      const z = from.z + Math.cos(yaw) * dd * Math.cos(pitch);
       if (this.cameraBlocked(x, y, z)) {
         fit = Math.max(0.22, (i - 1) / steps);
         break;
@@ -715,10 +729,10 @@ export abstract class HumanStage implements ChamberController {
     const sx = Math.cos(yaw) * side, sz = -Math.sin(yaw) * side;
     // Aim a little past you, so the picture shows more of where you are going than where you were.
     const on = 0.16 * d;
-    const target = this.cameraAim.set(this.pos.x + sx - Math.sin(yaw) * on, this.pos.y + 1.5, this.pos.z + sz - Math.cos(yaw) * on);
+    const target = this.cameraAim.set(from.x + sx - Math.sin(yaw) * on, from.y + 1.5, from.z + sz - Math.cos(yaw) * on);
     const want = this.cameraGoal.set(
       target.x + Math.sin(yaw) * d * Math.cos(pitch),
-      this.pos.y + 1.5 + d * Math.sin(pitch),
+      from.y + 1.5 + d * Math.sin(pitch),
       target.z + Math.cos(yaw) * d * Math.cos(pitch)
     );
     const k = dt >= 1 ? 1 : Math.min(1, dt * 7);

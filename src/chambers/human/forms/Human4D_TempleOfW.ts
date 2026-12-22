@@ -2,7 +2,12 @@ import * as THREE from 'three';
 import { ChamberUpdateResult, HigherView, InputState, SharedField } from '../../../core/types';
 import { stageMeta } from '../../../core/StageMeta';
 import { humanForm } from '../../../core/HumanForms';
-import { generateTesseract4D, project4DTo3D, rotate4D } from '../../../core/mathND';
+import { DRUM, EAR, Ear, HEARD, QUIET, earDistance, type EarEvent } from '../../../core/FourDirections';
+import { isMyPart, partColourHex, partName } from '../../../core/TeamParts';
+import { ClapWaves } from '../four/ClapWaves';
+import { CornersApart } from '../four/CornersApart';
+import { GateEar } from '../four/GateEar';
+import { PRINT_SIZE, SandalTurner, WHEEL_NAMES, WHEELS } from '../four/SandalTurner';
 import { HumanStage } from '../HumanStage';
 import { clamp01, glowMat, mat, mountains, slab, smooth } from '../WorldKit';
 
@@ -15,13 +20,12 @@ import { clamp01, glowMat, mat, mountains, slab, smooth } from '../WorldKit';
  *
  *  I    Through the wall along W: a cell with no door, whose walls only reach up to W = +0.3.
  *       Slide past that (E) and walk in to the golden lotus.
- *  II   Inside the closed chest: three shut chests that only exist down to W = −0.4. Slide below
- *       that (Q) and their insides lie open; reach in at the one with the key (SPACE) and carry it
- *       to the inner gate.
- *  III  Left sandal, right sandal: carry the LEFT sandal all the way along W, from one end to the
- *       other: it turns through W (edge-on halfway) and comes back as a RIGHT sandal, which fits
- *       the footprint.
- *  BREAKOUT  Hold SPACE at the tesseract shrine: many moments at once (4D → 5D).
+ *  II   The clap that will not end: in an even number of directions every wave leaves a tail. The inner gate opens
+ *       to three clean claps (SPACE), each made after the last has died away. Its ear moves along W, and distance
+ *       along W counts too.
+ *  III  Left sandal, right sandal: three wheels turn the sandal flat, over, and through W. Turning it over gives the
+ *       right outline upside down; only half a turn through W makes it a right sandal.
+ *  BREAKOUT  Hold SPACE at the tesseract shrine: every corner becomes two, along a fifth direction.
  */
 
 const W_RATE = 0.75;
@@ -39,16 +43,10 @@ const CELL = new THREE.Vector3(-4.5, 0, -3);
 const CELL_HALF = 2;
 const CELL_W: [number, number] = [-1, 0.3];
 // II
-const CHEST_Z = -4;
-const CHEST_X = [3.5, 6, 8.5];
-const KEY_CHEST = 2;
-const CHEST_W: [number, number] = [-0.4, 1];
 const GATE_Z = -8;
 const GATE_HALF = 1.7;
 // III
-const PEDESTAL = new THREE.Vector3(3.5, 0, -18.5);
-const FOOTPRINT = new THREE.Vector3(-2.5, 0, -19.5);
-const END_W = 0.9;
+const FOOTPRINT = new THREE.Vector3(0, 0, -17);
 // breakout
 const SHRINE = new THREE.Vector3(0, 0, -24);
 /** The far (north) wall of the inner court. */
@@ -73,7 +71,6 @@ export class Human4D_TempleOfW extends HumanStage {
   private sliding = 0;
   private things: WThing[] = [];
   private cellThing!: WThing;
-  private chestThings: WThing[] = [];
   private tint!: THREE.HemisphereLight;
   private skyU: { uTop: { value: THREE.Color }; uHorizon: { value: THREE.Color } } | null = null;
   private skyTop0 = new THREE.Color();
@@ -84,12 +81,16 @@ export class Human4D_TempleOfW extends HumanStage {
   private lotus!: THREE.Group;
 
   // ---- II ----
-  private keyMesh!: THREE.Group;
-  private keyHeld = false;
-  private keyTaken = false;
-  private keyFly = 1;
-  private keyFrom = new THREE.Vector3();
-  private looked = new Set<number>();
+  /** The gate's tower stands between you and the camera once you are through: then it is cut away. */
+  private tower!: THREE.Group;
+  private ear = new Ear();
+  private waves = new ClapWaves();
+  private gateEar = new GateEar();
+  private drumSkin!: THREE.Mesh;
+  /** Shared: each player's last clap [how many so far, x, z, w], and how often the drum has beaten. */
+  private claps = [0, 1, 2].map(() => [0, 0, 0, 0]);
+  private drumBeats = 0;
+  private spoiled = 0;
   private gateOpen = false;
   private gateT = 0;
   private gateLeaves: THREE.Group[] = [];
@@ -98,24 +99,12 @@ export class Human4D_TempleOfW extends HumanStage {
   private raisedCam = false;
 
   // ---- III ----
-  private sandal = new THREE.Group();
-  private sandalBody = new THREE.Group();
-  private sandalState: 'pedestal' | 'carried' | 'placed' = 'pedestal';
-  private sandalRight = false;
-  /** The end of W the carried sandal set out from (+1 / −1), 0: not at an end yet. */
-  private sandalAnchor = 0;
-  private sandalTurn = 0;
-  private sandalPlaced = false;
-  private sandalLabels: { left: THREE.Sprite; right: THREE.Sprite } | null = null;
+  private turner!: SandalTurner;
+  private footSign!: THREE.Object3D;
+  private toldUpsideDown = false;
 
   // ---- breakout ----
-  private tess = generateTesseract4D(0.9);
-  private tessEdges!: THREE.InstancedMesh;
-  private tessNodes!: THREE.InstancedMesh;
-  private tessAngle = 0;
-  private tessGroup = new THREE.Group();
-  private moments: THREE.Group[] = [];
-  private momentMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0, depthWrite: false });
+  private cube = new CornersApart(1.7);
 
   protected sky() {
     return { top: 0x5b8fd6, horizon: 0xf5dcae, bottom: 0x4f4330, fog: 0xf0dcc0, fogNear: 40, fogFar: 140, sun: 0xfff0d0, sunI: 2.4, amb: 0xd6e4ff, ambI: 0.95 };
@@ -141,15 +130,8 @@ export class Human4D_TempleOfW extends HumanStage {
     const r = this.root;
     this.w = 0;
     this.things = [];
-    this.chestThings = [];
-    this.keyHeld = false;
-    this.keyTaken = false;
     this.gateOpen = false;
     this.gateT = 0;
-    this.sandalState = 'pedestal';
-    this.sandalRight = false;
-    this.sandalAnchor = 0;
-    this.sandalPlaced = false;
 
     // The sky dome (made by the base class): we tint it as you slide along W
     for (const c of r.children) {
@@ -168,7 +150,7 @@ export class Human4D_TempleOfW extends HumanStage {
     r.add(mountains(14, 100, 0x7b8798));
     this.buildCourtyard();
     this.buildCell();
-    this.buildChests();
+    this.buildEar();
     this.buildGate();
     this.buildDecor();
     this.buildSandal();
@@ -177,31 +159,13 @@ export class Human4D_TempleOfW extends HumanStage {
     this.floors.push({ disc: [SHRINE.x, SHRINE.z, 2.5], y: 0.24 });
 
     // Spots
-    CHEST_X.forEach((x, i) => {
+    WHEELS.forEach(([x, z], i) => {
       this.spots.push({
-        pos: new THREE.Vector3(x, 0, CHEST_Z + 0.95),
-        radius: 1.45,
-        prompt: () => (this.lockIndex === 1 && !this.keyTaken && !this.present(this.chestThings[i]) ? 'REACH IN ALONG W' : null),
-        use: () => this.reachIn(i),
+        pos: new THREE.Vector3(FOOTPRINT.x + x, 0, FOOTPRINT.z + z + 0.8),
+        radius: 1.5,
+        prompt: () => (this.lockIndex === 2 && !this.turner.moving && isMyPart(i, this.team) ? `QUARTER TURN · ${WHEEL_NAMES[i]}` : null),
+        use: () => this.turnSandal(i),
       });
-    });
-    this.spots.push({
-      pos: new THREE.Vector3(0, 0, GATE_Z + 1.1),
-      radius: 2.3,
-      prompt: () => (this.lockIndex === 1 && !this.gateOpen && (this.keyHeld || this.keyTaken) ? 'UNLOCK THE GATE WITH THE KEY' : null),
-      use: () => this.unlockGate(),
-    });
-    this.spots.push({
-      pos: PEDESTAL.clone().setZ(PEDESTAL.z + 0.9),
-      radius: 1.7,
-      prompt: () => (this.lockIndex === 2 && this.sandalState === 'pedestal' ? 'PICK UP THE LEFT SANDAL' : null),
-      use: () => this.pickUpSandal(),
-    });
-    this.spots.push({
-      pos: FOOTPRINT.clone(),
-      radius: 1.8,
-      prompt: () => (this.lockIndex === 2 && this.sandalState === 'carried' ? (this.sandalRight ? 'PUT THE RIGHT SANDAL ON THE FOOTPRINT' : 'TRY THE SANDAL ON THE FOOTPRINT') : null),
-      use: () => this.placeSandal(),
     });
   }
 
@@ -268,11 +232,13 @@ export class Human4D_TempleOfW extends HumanStage {
     // A gopuram over the gate: stepped tiers and a golden kalasha
     const tiers: [number, number, number][] = [[6.4, 1.2, 1.8], [5.2, 1.1, 1.5], [4.0, 1.0, 1.25], [2.8, 0.9, 1.0]];
     let y = 4.2;
+    const tower = (this.tower = new THREE.Group());
+    r.add(tower);
     tiers.forEach(([w, h, d], i) => {
       const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), i % 2 ? dark : stone);
       t.position.set(0, y + h / 2, GATE_Z);
       t.castShadow = true;
-      r.add(t);
+      tower.add(t);
       y += h;
     });
     const vault = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 2.6, 12, 1, false, 0, Math.PI), mat(0xc2410c));
@@ -280,9 +246,9 @@ export class Human4D_TempleOfW extends HumanStage {
     vault.position.set(0, y, GATE_Z);
     const kalasha = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), mat(0xf5c451, { metalness: 0.6, roughness: 0.3 }));
     kalasha.position.set(0, y + 0.75, GATE_Z);
-    r.add(vault, kalasha);
-    this.gateSign = label('THE INNER GATE', '#fde68a', 3.0, 'locked: the key is in a chest');
-    this.gateSign.position.set(0, 3.6, GATE_Z + 0.9);
+    tower.add(vault, kalasha);
+    this.gateSign = label('THE GATE THAT LISTENS', '#fde68a', 3.0, 'three clean claps');
+    this.gateSign.position.set(0, 4.9, GATE_Z + 2);
     r.add(this.gateSign);
   }
 
@@ -336,54 +302,25 @@ export class Human4D_TempleOfW extends HumanStage {
     this.root.add(sign);
   }
 
-  private buildChests(): void {
-    const wood = mat(0x7c4a24);
-    const brass = mat(0xd4a017, { metalness: 0.5, roughness: 0.4 });
-    CHEST_X.forEach((x, i) => {
-      const g = new THREE.Group();
-      g.position.set(x, 0, CHEST_Z);
-      // Four sides, a bottom and a lid: shut tight on all six sides
-      const W = 1.3;
-      const H = 0.85;
-      const D = 0.9;
-      const th = 0.08;
-      const parts: [number, number, number, number, number, number][] = [
-        [W, th, D, 0, th / 2, 0],
-        [W, H, th, 0, H / 2, -D / 2 + th / 2],
-        [W, H, th, 0, H / 2, D / 2 - th / 2],
-        [th, H, D, -W / 2 + th / 2, H / 2, 0],
-        [th, H, D, W / 2 - th / 2, H / 2, 0],
-        [W + 0.08, 0.14, D + 0.08, 0, H + 0.07, 0],
-      ];
-      for (const [sx, sy, sz, px, py, pz] of parts) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), wood);
-        m.position.set(px, py, pz);
-        m.castShadow = true;
-        g.add(m);
-      }
-      for (const bx of [-0.4, 0.4]) {
-        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.1, H + 0.2, D + 0.1), brass);
-        strap.position.set(bx, (H + 0.2) / 2, 0);
-        g.add(strap);
-      }
-      const lock = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.06), brass);
-      lock.position.set(0, H - 0.12, D / 2 + 0.05);
-      g.add(lock);
-      const thing = this.addThing(`CHEST ${i + 1}`, g, CHEST_W[0], CHEST_W[1], [[x - W / 2, x + W / 2, CHEST_Z - D / 2, CHEST_Z + D / 2]], '#b7793f');
-      this.chestThings.push(thing);
-      // What is inside (there at every W, but hidden while the chest is there around it)
-      const inside = new THREE.Group();
-      inside.position.set(x, 0.12, CHEST_Z);
-      if (i === 0) inside.add(elephantToy());
-      else if (i === 1) inside.add(jasmine());
-      this.root.add(inside);
-    });
-    this.keyMesh = goldenKey();
-    this.keyMesh.position.set(CHEST_X[KEY_CHEST], 0.35, CHEST_Z);
-    this.root.add(this.keyMesh);
-    const sign = label('THREE SHUT CHESTS', '#fde68a', 3.0, 'one holds the key');
-    sign.position.set(CHEST_X[1], 2.7, CHEST_Z - 0.4);
-    this.root.add(sign);
+  private buildEar(): void {
+    this.ear = new Ear();
+    this.claps.forEach((c) => c.fill(0));
+    this.drumBeats = 0;
+    this.spoiled = 0;
+    this.waves = new ClapWaves();
+    this.gateEar = new GateEar();
+    this.gateEar.group.position.set(0, 2.9, GATE_Z + 0.55);
+    // The drum of the last round: only there near its own W
+    const drum = new THREE.Group();
+    drum.position.set(DRUM.x, 0, DRUM.z);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.6, 1.3, 24), mat(0x8a3b1e));
+    barrel.position.y = 0.65;
+    barrel.castShadow = true;
+    this.drumSkin = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.08, 24), mat(0xf3e3c3));
+    this.drumSkin.position.y = 1.33;
+    drum.add(barrel, this.drumSkin);
+    this.addThing('TEMPLE DRUM', drum, 0.2, 1, [[DRUM.x - 0.75, DRUM.x + 0.75, DRUM.z - 0.75, DRUM.z + 0.75]], '#c2603a', 1.4);
+    this.root.add(this.waves.group, this.gateEar.group);
   }
 
   private buildGate(): void {
@@ -425,37 +362,29 @@ export class Human4D_TempleOfW extends HumanStage {
 
   private buildSandal(): void {
     const r = this.root;
-    // The pedestal with the LEFT sandal
-    const ped = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 1.6), mat(0x8c6d4f));
-    ped.position.set(PEDESTAL.x, 0.5, PEDESTAL.z);
-    ped.castShadow = true;
-    r.add(ped);
-    this.walls.push({ rect: [PEDESTAL.x - 0.65, PEDESTAL.x + 0.65, PEDESTAL.z - 0.8, PEDESTAL.z + 0.8], top: 1.0 });
-    this.sandalBody = paduka();
-    this.sandal.add(this.sandalBody);
-    r.add(this.sandal);
-    const left = label('LEFT', '#fde68a', 1.3);
-    const right = label('RIGHT', '#86efac', 1.4);
-    left.position.y = 0.95;
-    right.position.y = 0.95;
-    right.visible = false;
-    this.sandal.add(left, right);
-    this.sandalLabels = { left, right };
-    const sign = label('THE LEFT SANDAL', '#fde68a', 2.8);
-    sign.position.set(PEDESTAL.x, 3.0, PEDESTAL.z);
-    r.add(sign);
+    this.toldUpsideDown = false;
+    this.turner = new SandalTurner(paduka());
+    this.turner.group.position.copy(FOOTPRINT);
+    r.add(this.turner.group);
+    WHEELS.forEach(([x, z], i) => {
+      const wx = FOOTPRINT.x + x, wz = FOOTPRINT.z + z;
+      this.walls.push({ rect: [wx - 0.4, wx + 0.4, wz - 0.4, wz + 0.4], top: 1.7 });
+      const sign = label(WHEEL_NAMES[i], i === 2 ? '#f0abfc' : '#fde68a', 1.7);
+      sign.position.set(wx, 2.25, wz);
+      r.add(sign);
+    });
     // The footprint stone: a RIGHT foot carved into it
-    const slabM = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.16, 2.2), mat(0x9a9188));
+    const slabM = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 3.2), mat(0x9a9188));
     slabM.position.set(FOOTPRINT.x, 0.08, FOOTPRINT.z);
     slabM.receiveShadow = true;
     r.add(slabM);
-    const print = new THREE.Mesh(footGeometry(0.06), new THREE.MeshStandardMaterial({ color: 0x3f3a36, roughness: 1, side: THREE.DoubleSide }));
-    print.scale.set(-1, 1, 1);
-    print.position.set(FOOTPRINT.x, 0.12, FOOTPRINT.z);
+    const print = new THREE.Mesh(footGeometry(0.03), new THREE.MeshStandardMaterial({ color: 0x3f3a36, roughness: 1, side: THREE.DoubleSide }));
+    print.scale.set(-PRINT_SIZE, 1, PRINT_SIZE);
+    print.position.set(FOOTPRINT.x, 0.14, FOOTPRINT.z);
     r.add(print);
-    const sign2 = label('THE RIGHT FOOTPRINT', '#86efac', 2.8, 'only a right sandal fits');
-    sign2.position.set(FOOTPRINT.x, 2.0, FOOTPRINT.z - 0.6);
-    r.add(sign2);
+    const sign = (this.footSign = label('A RIGHT FOOTPRINT · A LEFT SANDAL', '#86efac', 3.6, 'strap up, toes on toes'));
+    sign.position.set(FOOTPRINT.x, 4.4, FOOTPRINT.z - 0.8);
+    r.add(sign);
   }
 
   private buildShrine(): void {
@@ -468,30 +397,12 @@ export class Human4D_TempleOfW extends HumanStage {
     ring.rotation.x = Math.PI / 2;
     ring.position.set(SHRINE.x, 0.27, SHRINE.z);
     r.add(ring);
-    // The tesseract: 32 glowing edges and 16 corners, turning through W
-    const edgeGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true);
-    this.tessEdges = new THREE.InstancedMesh(edgeGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), this.tess.edges.length);
-    this.tessNodes = new THREE.InstancedMesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), this.tess.vertices.length);
-    this.tessGroup.add(this.tessEdges, this.tessNodes);
-    this.tessGroup.position.set(SHRINE.x, 2.9, SHRINE.z);
-    r.add(this.tessGroup);
+    this.cube = new CornersApart(1.7);
+    this.cube.group.position.set(SHRINE.x, 2.9, SHRINE.z);
+    r.add(this.cube.group);
     const sign = label('THE TESSERACT SHRINE', '#f0abfc', 3.2, 'hold SPACE here');
     sign.position.set(SHRINE.x, 5.3, SHRINE.z);
     r.add(sign);
-    // "Many moments at once": golden yous, appearing round the shrine
-    for (let i = 0; i < 6; i++) {
-      const g = new THREE.Group();
-      const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.05, 4, 10), this.momentMat);
-      b.position.y = 0.88;
-      const hd = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), this.momentMat);
-      hd.position.y = 1.68;
-      g.add(b, hd);
-      const a = (i / 6) * Math.PI * 2;
-      g.position.set(SHRINE.x + Math.cos(a) * 3.4, 0, SHRINE.z + Math.sin(a) * 3.4);
-      g.visible = false;
-      this.moments.push(g);
-      r.add(g);
-    }
   }
 
   // ───────────── W ─────────────
@@ -564,68 +475,71 @@ export class Human4D_TempleOfW extends HumanStage {
   protected onLockStart(lock: number): void {
     const intro = humanForm(4)?.lockIntros[lock];
     if (intro) this.ctx.narrate([intro]);
-    if (lock === 1) this.setCheckpoint(new THREE.Vector3(1.0, 0, 0.5), 0);
+    if (lock === 1) this.setCheckpoint(new THREE.Vector3(1.2, 0, -2), 0);
     else if (lock === 2) this.setCheckpoint(new THREE.Vector3(0, 0, GATE_Z - 3), 0);
-    else if (lock === 3) this.setCheckpoint(new THREE.Vector3(0, 0, SHRINE.z + 5), 0);
-  }
-
-  private reachIn(i: number): void {
-    if (this.lockIndex !== 1 || this.keyTaken) return;
-    this.looked.add(i);
-    if (i === KEY_CHEST) {
-      this.takeKey(false);
-      return;
-    }
-    this.ctx.audio.playPulse(330, 0.1, 'sine');
-    this.ctx.notifyCenterToast(i === 0 ? 'ONLY A LITTLE CLAY ELEPHANT IN THIS ONE · TRY ANOTHER CHEST' : 'ONLY JASMINE FLOWERS IN THIS ONE · TRY ANOTHER CHEST', 2.2);
-  }
-
-  private takeKey(byFriend: boolean): void {
-    if (this.keyTaken) return;
-    this.keyTaken = true;
-    this.keyHeld = !byFriend;
-    this.keyFly = 0;
-    this.keyFrom.copy(this.keyMesh.position);
-    if (byFriend) {
-      this.keyMesh.visible = false;
-      this.ctx.notifyCenterToast('A FRIEND REACHED IN ALONG W AND TOOK THE KEY · TO THE GATE!', 2.2);
-    } else {
-      this.ctx.audio.playPulse(880, 0.2, 'triangle');
-      this.ctx.notifyCenterToast('✦ YOU REACHED IN ALONG W AND TOOK THE KEY · THE CHEST NEVER OPENED ✦', 2.6);
+    else if (lock === 3) this.setCheckpoint(new THREE.Vector3(0, 0, SHRINE.z + 4.4), 0);
+    // (a saved game may begin past these)
+    if (lock >= 2) this.gateOpen = true;
+    if (lock >= 3) {
+      WHEELS.forEach((_, i) => (this.turner.turns[i] = i === 2 ? 2 : 0));
+      this.turner.placed = true;
     }
   }
 
-  private unlockGate(byFriend = false): void {
+  /** Your clap, or a friend's, sets out. */
+  private clapFrom(x: number, z: number, w: number, by: number): void {
+    this.waves.clap(x, z, w, by === this.team.rank ? 0xa78bfa : partColourHex(by, this.team));
+    this.ctx.audio.playImpact(0.12);
+    this.ear.clap(x, z, w, this.elapsed, by);
+  }
+
+  private clap(): void {
+    const mine = this.claps[this.team.rank % 3];
+    mine[0]++;
+    mine[1] = this.pos.x;
+    mine[2] = this.pos.z;
+    mine[3] = this.w;
+    this.clapFrom(this.pos.x, this.pos.z, this.w, this.team.rank);
+  }
+
+  private beatDrum(): void {
+    this.waves.clap(DRUM.x, DRUM.z, DRUM.w, 0xe07a4b);
+    this.ctx.audio.playPulse(132, 0.3, 'triangle');
+    this.drumSkin.position.y = 1.24;
+  }
+
+  private heard(e: EarEvent): void {
+    const audio = this.ctx.audio;
+    if (e === 'clean' || e === 'late') {
+      audio.playPulse(528 * (1 + 0.25 * (this.ear.count - 1)), 0.22, 'triangle');
+      if (e === 'late') this.ctx.notifyCenterToast('CLEAN, BUT TOO LONG AFTER THE LAST ONE · THIS IS ONE AGAIN', 1.8);
+    } else if (e === 'smeared') {
+      this.spoiled++;
+      this.gateEar.jolt();
+      audio.playErrorThud();
+      this.ctx.notifyCenterToast(this.spoiled % 3 === 1 ? 'IT SMEARED INTO THE LAST SOUND’S TAIL · WAIT UNTIL IT DIES AWAY' : 'SMEARED', 1.6);
+    } else if (e === 'faint') this.ctx.notifyCenterToast('TOO FAINT TO HEAR · THE EAR IS FAR FROM YOU, AND W COUNTS TOO', 2);
+    else if (e === 'same') this.ctx.notifyCenterToast('NOW SOMEONE ELSE’S CLAP', 1.4);
+    else {
+      audio.playClang(true);
+      if (e === 'done') this.openGate();
+      else this.ctx.notifyCenterToast(this.ear.round === 1 ? '✦ THE FIRST SEAL · NOW THE EAR HAS MOVED ALONG W ✦' : '✦ THE SECOND SEAL · AND NOW A DRUM ✦', 2.2);
+    }
+  }
+
+  private openGate(): void {
     if (this.gateOpen) return;
-    if (!byFriend && this.lockIndex === 1 && !(this.keyHeld || this.keyTaken)) return;
     this.gateOpen = true;
-    this.keyHeld = false;
-    this.keyMesh.visible = false;
-    if (!byFriend) this.solve(1);
+    if (!this.ear.done) this.ear.goTo(3);
+    this.solve(1);
   }
 
-  private pickUpSandal(): void {
-    if (this.lockIndex !== 2 || this.sandalState !== 'pedestal') return;
-    this.sandalState = 'carried';
-    this.sandalRight = false;
-    this.sandalAnchor = 0;
-    this.sandalTurn = 0;
-    this.ctx.audio.playPulse(523, 0.12, 'triangle');
-  }
-
-  private placeSandal(): void {
-    if (this.lockIndex !== 2 || this.sandalState !== 'carried') return;
-    if (this.sandalRight) {
-      this.sandalState = 'placed';
-      this.sandalPlaced = true;
-      this.solve(2);
-      return;
-    }
-    this.ctx.audio.playErrorThud();
-    this.ctx.notifyCenterToast(
-      this.sandalTurn > 0.08 ? 'IT’S ONLY PART-WAY TURNED THROUGH W · SLIDE ON, ALL THE WAY TO THE OTHER END' : 'IT’S STILL A LEFT SANDAL · SLIDE ALL THE WAY ALONG W AND BACK',
-      2.6
-    );
+  private turnSandal(i: number): void {
+    if (this.lockIndex !== 2 || this.turner.moving) return;
+    this.turner.turn(i);
+    this.toldUpsideDown = false;
+    this.ctx.audio.playWhoosh();
+    if (i === 2) this.ctx.audio.playTwoTones(264, 396, 1.3, 0.06);
   }
 
   // ───────────── per frame ─────────────
@@ -639,7 +553,7 @@ export class Human4D_TempleOfW extends HumanStage {
       th.alpha = a;
     }
     this.animate(dt, t);
-    this.updateSandal();
+    this.updateLock(dt, t, input);
 
     let prompt: string | undefined;
     let warp = this.sliding ? 0.12 : 0;
@@ -647,7 +561,6 @@ export class Human4D_TempleOfW extends HumanStage {
     const spot = this.spotInReach();
     const cellWallsThere = this.present(this.cellThing);
     const inCell = Math.abs(this.pos.x - CELL.x) < CELL_HALF && Math.abs(this.pos.z - CELL.z) < CELL_HALF;
-    const chestsThere = this.chestThings.some((c) => this.present(c));
     let line2 = '';
 
     // Shut in the cell (its walls are back): lift the camera to look down over them
@@ -671,44 +584,32 @@ export class Human4D_TempleOfW extends HumanStage {
           : 'THE WALLS AREN’T THERE AT THIS W! WALK IN, TO THE GOLDEN LOTUS';
       } else prompt = 'GO TO THE CELL WITH NO DOOR';
     } else if (this.lockIndex === 1) {
-      line2 = `THE CHESTS: ONLY FROM W ${CHEST_W[0].toFixed(1).replace('-', '−')} TO +1`;
-      const atGate = Math.hypot(this.pos.x, this.pos.z - (GATE_Z + 1.1)) < 2.6;
+      const place = this.ear.place, far = earDistance(this.pos.x, this.pos.z, this.w, place), noise = this.ear.noise(t), coming = this.ear.coming(t), quiet = noise <= QUIET && !coming;
+      line2 = `THE EAR: W ${place.w > 0 ? '+' : place.w < 0 ? '−' : ''}${Math.abs(place.w).toFixed(1)} · ${far.toFixed(1)} m FROM YOU${far > HEARD ? ' · TOO FAR' : ''}\nCLEAN CLAPS ${this.ear.count} / 3 · SEAL ${Math.min(3, this.ear.round + 1)} / 3 · ${quiet ? 'QUIET' : coming ? 'A SOUND IS ON ITS WAY' : 'STILL RINGING'}`;
+      strain = Math.max(strain, 0.35 * Math.cbrt(noise));
       if (inCell && cellWallsThere) prompt = 'YOU’RE SHUT IN THE CELL! SLIDE ALONG W (HOLD E) TO STEP OUT';
-      else if (spot) prompt = undefined;
-      else if (this.keyHeld || this.keyTaken) prompt = 'TAKE THE KEY TO THE INNER GATE';
-      else if (atGate) prompt = 'THE GATE IS LOCKED · THE KEY IS IN ONE OF THE THREE CHESTS';
-      else if (Math.abs(this.pos.x - CHEST_X[1]) < 5 && Math.abs(this.pos.z - CHEST_Z) < 4.5)
-        prompt = chestsThere ? 'ALL SHUT TIGHT · HOLD Q TO SLIDE ALONG W, UNTIL YOU CAN SEE INSIDE' : 'THEIR INSIDES ARE OPEN AT THIS W! STAND BY A CHEST AND REACH IN (SPACE)';
-      else prompt = 'GO TO THE THREE SHUT CHESTS';
+      else if (far > HEARD)
+        prompt =
+          Math.abs(place.w - this.w) > 0.3
+            ? `THE EAR IS AT ANOTHER W · HOLD ${place.w < this.w ? 'Q' : 'E'} TO GO TO IT`
+            : 'COME NEARER TO THE GATE THAT LISTENS';
+      else if (this.ear.round === 0 && this.ear.count === 0 && quiet) prompt = 'CLAP (SPACE), AND WATCH WHAT IT LEAVES BEHIND';
+      else if (this.team.size > 1) prompt = quiet ? 'QUIET · TAKE TURNS TO CLAP (SPACE)' : 'WAIT FOR THE TAIL TO DIE AWAY…';
+      else prompt = quiet ? 'QUIET · CLAP (SPACE)' : 'WAIT… LET THE DISC SHRINK INSIDE THE GOLD RING';
     } else if (this.lockIndex === 2) {
-      line2 =
-        this.sandalState !== 'carried' ? 'THE SANDAL: LEFT' : this.sandalRight ? 'THE SANDAL: RIGHT!' : this.sandalAnchor === 0 ? 'THE SANDAL: LEFT · TAKE IT TO AN END OF W' : `THE SANDAL: TURNING THROUGH W · ${Math.round(this.sandalTurn * 100)}%`;
-      if (spot) prompt = undefined;
-      else if (this.sandalState === 'pedestal') prompt = 'PICK UP THE LEFT SANDAL FROM ITS STONE';
-      else if (this.sandalState === 'carried') {
-        if (this.sandalRight) prompt = 'IT’S A RIGHT SANDAL NOW! PUT IT ON THE FOOTPRINT (SPACE)';
-        else if (this.sandalAnchor === 0) prompt = 'SLIDE ALL THE WAY ALONG W, TO ONE END: HOLD E (OR Q)';
-        else {
-          const key = this.sandalAnchor > 0 ? 'Q' : 'E';
-          prompt =
-            this.sandalTurn < 0.04
-              ? `AT THE END OF W! NOW SLIDE ALL THE WAY BACK, TO THE OTHER END: HOLD ${key}`
-              : `THE SANDAL IS TURNING THROUGH W… KEEP HOLDING ${key} · ${Math.round(this.sandalTurn * 100)}%`;
-        }
-      }
-      if (this.sandalState === 'carried') warp = Math.max(warp, Math.sin(this.sandalTurn * Math.PI) * 0.25);
+      const tn = this.turner, hid = Math.round(tn.hidden * 100);
+      line2 = `IT IS A ${tn.right ? 'RIGHT' : 'LEFT'} SANDAL${hid > 3 ? ` · ${hid}% OF ITS WIDTH IS OUT ALONG W` : ''}`;
+      warp = Math.max(warp, tn.moving ? tn.hidden * 0.3 : 0);
+      if (!spot) prompt = tn.moving ? undefined : 'THREE WHEELS TURN THE SANDAL · MAKE IT FIT THE RIGHT FOOTPRINT, STRAP UP';
     } else if (this.lockIndex === 3) {
       const k = this.holdToFinish(dt, input, SHRINE, 3.3, 2.5, 3);
       warp = Math.max(warp, k * 0.8);
       strain = Math.max(strain, k * 0.5);
-      this.momentMat.opacity = smooth(k) * 0.55;
-      this.moments.forEach((m, i) => {
-        m.visible = k > i / 7;
-        m.rotation.y = -((i / 6) * Math.PI * 2) + Math.PI / 2;
-      });
-      this.tessAngle += dt * k * 3;
-      line2 = 'MANY MOMENTS AT ONCE';
-      prompt = this.near(SHRINE, 3.3) ? (k > 0.02 ? `MANY MOMENTS AT ONCE… ${Math.round(k * 100)}%` : 'HOLD SPACE AT THE SHRINE') : 'GO TO THE TESSERACT SHRINE, BEYOND THE GATE';
+      this.cube.split = smooth(k);
+      this.cube.a += dt * k * 1.6;
+      this.cube.b += dt * k * 1.6;
+      line2 = k > 0.5 ? '32 CORNERS' : '16 CORNERS';
+      prompt = this.near(SHRINE, 3.3) ? (k > 0.02 ? `EVERY CORNER IS BECOMING TWO… ${Math.round(k * 100)}%` : 'HOLD SPACE AT THE SHRINE') : 'GO TO THE TESSERACT SHRINE, BEYOND THE GATE';
     }
 
     const sign = this.w >= 0 ? '+' : '−';
@@ -730,114 +631,49 @@ export class Human4D_TempleOfW extends HumanStage {
     }
   }
 
-  /** III: the carried sandal turns through W as you take it from one end of W to the other. */
-  private updateSandal(): void {
-    if (this.sandalState !== 'carried' || this.sandalRight) return;
-    if (this.sandalAnchor === 0) {
-      if (this.w >= END_W) this.sandalAnchor = 1;
-      else if (this.w <= -END_W) this.sandalAnchor = -1;
-      this.sandalTurn = 0;
-      return;
+  /** The puzzles' own time: claps on their way, the drum, the sandal's turns. */
+  private updateLock(dt: number, t: number, input: InputState): void {
+    if (this.lockIndex === 1 && !this.gateOpen) {
+      if (this.pressed(input, 'Space') && !this.spotInReach()) this.clap();
+      if ((this.team.size <= 1 || this.team.host) && this.ear.drumBeat(t)) {
+        this.drumBeats++;
+        this.beatDrum();
+      }
+      const e = this.ear.step(t, this.team.size);
+      if (e) this.heard(e);
     }
-    this.sandalTurn = this.sandalAnchor > 0 ? clamp01((END_W - this.w) / (2 * END_W)) : clamp01((this.w + END_W) / (2 * END_W));
-    if (this.sandalTurn >= 1) {
-      this.sandalRight = true;
-      this.ctx.audio.playPulse(988, 0.2, 'triangle');
-      this.ctx.notifyCenterToast('✦ IT TURNED THROUGH W… IT’S A RIGHT SANDAL NOW! ✦', 2.4);
+    this.waves.update(dt, this.w);
+    this.gateEar.update(dt, t, t, this.ear);
+    this.drumSkin.position.y += (1.33 - this.drumSkin.position.y) * Math.min(1, dt * 10);
+    this.turner.update(dt, t, this.team);
+    if (this.lockIndex !== 2) return;
+    const fit = this.turner.fit();
+    if (fit === 'fits') {
+      this.turner.placed = true;
+      this.ctx.audio.playPulse(1056, 0.2, 'triangle');
+      this.solve(2);
+    } else if (fit === 'upside-down' && !this.toldUpsideDown) {
+      this.toldUpsideDown = true;
+      this.ctx.audio.playErrorThud();
+      this.ctx.notifyCenterToast('THE OUTLINE FITS… BUT IT IS UPSIDE DOWN, STRAP TO THE GROUND', 2.6);
     }
   }
 
   private animate(dt: number, t: number): void {
     // The lotus inside the cell
     this.lotus.rotation.y = t * 0.4;
-    // The key: in its chest, flying to you, above your head, or gone
-    if (this.keyTaken && this.keyHeld) {
-      this.keyFly = Math.min(1, this.keyFly + dt / 0.7);
-      const above = new THREE.Vector3(this.pos.x, this.pos.y + 2.3, this.pos.z);
-      const k = smooth(this.keyFly);
-      this.keyMesh.position.lerpVectors(this.keyFrom, above, k);
-      this.keyMesh.position.y += Math.sin(k * Math.PI) * 1.2;
-      this.keyMesh.rotation.y = t * 2;
-      this.keyMesh.visible = true;
-    } else if (!this.keyTaken) {
-      this.keyMesh.rotation.y = t * 0.8;
-    } else {
-      this.keyMesh.visible = false;
-    }
     // The gate swings open (north, into the inner court)
     if (this.gateOpen) this.gateT = Math.min(1, this.gateT + dt / 1.4);
     const g = smooth(this.gateT);
     this.gateLeaves.forEach((p, i) => (p.rotation.y = (i === 0 ? 1 : -1) * g * 1.75));
-    this.gateSign.visible = !this.gateOpen;
+    this.tower.visible = this.pos.z > GATE_Z;
+    for (const leaf of this.gateLeaves) leaf.visible = this.pos.z > GATE_Z - 1.5;
+    this.footSign.visible = this.lockIndex < 3;
+    this.gateSign.visible = this.gateEar.group.visible = !this.gateOpen;
 
-    // The sandal: on its pedestal, carried above your head (turned to face the camera), or on the footprint
-    const turn = this.sandalRight ? 1 : this.sandalTurn;
-    const sx = Math.cos(Math.PI * turn);
-    if (this.sandalState === 'pedestal') {
-      this.sandal.position.set(PEDESTAL.x, 1.02, PEDESTAL.z);
-      this.sandal.rotation.set(0, 0, 0);
-      this.sandalBody.scale.set(1, 1, 1);
-    } else if (this.sandalState === 'carried') {
-      this.sandal.position.set(this.pos.x, this.pos.y + 2.25 + Math.sin(t * 2) * 0.05, this.pos.z);
-      this.sandal.rotation.set(0, this.camYaw, 0);
-      this.sandalBody.rotation.x = 1.0;
-      // (Edge-on, halfway through W, you only see a sliver of it)
-      this.sandalBody.scale.set(Math.abs(sx) < 0.06 ? 0.06 * Math.sign(sx || 1) : sx, 1, 1);
-    } else {
-      this.sandal.position.set(FOOTPRINT.x, 0.14, FOOTPRINT.z);
-      this.sandal.rotation.set(0, 0, 0);
-      this.sandalBody.rotation.x = 0;
-      this.sandalBody.scale.set(-1, 1, 1);
-    }
-    if (this.sandalState !== 'carried') this.sandalBody.rotation.x = 0;
-    if (this.sandalLabels) {
-      this.sandalLabels.left.visible = this.sandalState !== 'placed' && sx > 0.35;
-      this.sandalLabels.right.visible = this.sandalState === 'carried' && sx < -0.35;
-    }
-    // The tesseract turning through W
-    this.tessAngle += dt * 0.5;
-    this.drawTesseract();
-  }
-
-  private drawTesseract(): void {
-    const a = this.tessAngle;
-    const pts = this.tess.vertices.map((v) => {
-      let p = rotate4D(v, 'XW', a);
-      p = rotate4D(p, 'YZ', a * 0.55);
-      p = rotate4D(p, 'ZW', a * 0.3);
-      const q = project4DTo3D(p, 3.0);
-      return { v: new THREE.Vector3(q.x, q.y, q.z).multiplyScalar(0.85), w: p.w };
-    });
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    const d = new THREE.Vector3();
-    const mid = new THREE.Vector3();
-    const sc = new THREE.Vector3();
-    const col = new THREE.Color();
-    this.tess.edges.forEach(([i, j], n) => {
-      const A = pts[i].v;
-      const B = pts[j].v;
-      d.subVectors(B, A);
-      const len = d.length();
-      q.setFromUnitVectors(up, d.normalize());
-      mid.addVectors(A, B).multiplyScalar(0.5);
-      sc.set(1, len, 1);
-      m.compose(mid, q, sc);
-      this.tessEdges.setMatrixAt(n, m);
-      col.copy(CYAN).lerp(MAGENTA, clamp01(((pts[i].w + pts[j].w) / 2 + 0.9) / 1.8));
-      this.tessEdges.setColorAt(n, col);
-    });
-    pts.forEach((p, n) => {
-      m.makeTranslation(p.v.x, p.v.y, p.v.z);
-      this.tessNodes.setMatrixAt(n, m);
-      col.copy(CYAN).lerp(MAGENTA, clamp01((p.w + 0.9) / 1.8));
-      this.tessNodes.setColorAt(n, col);
-    });
-    this.tessEdges.instanceMatrix.needsUpdate = true;
-    this.tessNodes.instanceMatrix.needsUpdate = true;
-    if (this.tessEdges.instanceColor) this.tessEdges.instanceColor.needsUpdate = true;
-    if (this.tessNodes.instanceColor) this.tessNodes.instanceColor.needsUpdate = true;
+    this.cube.a += dt * 0.35;
+    this.cube.b += dt * 0.35;
+    this.cube.update();
   }
 
   // ───────────── the HUD and the rest ─────────────
@@ -849,10 +685,10 @@ export class Human4D_TempleOfW extends HumanStage {
         p = this.present(this.cellThing) ? new THREE.Vector3(CELL.x, 0, CELL.z + CELL_HALF + 1.4) : CELL.clone();
         break;
       case 1:
-        p = this.keyHeld || this.keyTaken ? new THREE.Vector3(0, 0, GATE_Z + 1.6) : new THREE.Vector3(CHEST_X[1], 0, CHEST_Z + 2.4);
+        p = new THREE.Vector3(0, 0, EAR.z + 3.5);
         break;
       case 2:
-        p = this.sandalState === 'pedestal' ? PEDESTAL.clone().setZ(PEDESTAL.z + 1.4) : this.sandalRight ? FOOTPRINT.clone() : null;
+        p = new THREE.Vector3(FOOTPRINT.x, 0, FOOTPRINT.z + 5.6);
         break;
       default:
         p = SHRINE.clone().setZ(SHRINE.z + 1.6);
@@ -864,8 +700,8 @@ export class Human4D_TempleOfW extends HumanStage {
   protected hints(): string[] {
     return [
       'Walk up to the cell with no door and HOLD E. Watch its walls fade away as your W goes past +0.3 (the world turns pink). Then walk straight in to the golden lotus.',
-      'Go to the three chests and HOLD Q until your W is below −0.4 (the world turns blue): the chests fade and you can see inside. Stand by the chest with the golden key and press SPACE. Then take the key to the inner gate and press SPACE.',
-      'Pick up the left sandal (SPACE). Hold E until your W is all the way at +1, then hold Q all the way down to −1. Watch it turn through W and come back as a RIGHT sandal. Then put it on the footprint (SPACE).',
+      'Stand a few steps from the gate. Clap once (SPACE) and WAIT until the disc over the gate shrinks inside its gold ring, then clap again, three times. When the ear moves along W, slide to it (Q / E) until the distance is under 8 m. When the drum joins in, wait for its tail to fade, then fit your three claps in before its next beat.',
+      'Turn the THROUGH W wheel twice: half way round. The sandal goes flat as paper and comes out as a right sandal. Then turn the FLAT wheel until its toes lie over the toes of the print. Leave the OVER wheel alone: it only puts the strap underneath.',
       'Walk up onto the round shrine with the turning tesseract and hold SPACE.',
     ];
   }
@@ -873,63 +709,62 @@ export class Human4D_TempleOfW extends HumanStage {
   protected resetLockState(): void {
     if (this.lockIndex === 0) this.w = 0;
     if (this.lockIndex === 1) {
-      if (!this.keyTaken) this.keyHeld = false;
+      this.ear.goTo(this.ear.round);
       this.w = 0;
     }
-    if (this.lockIndex === 2 && this.sandalState === 'carried') {
-      this.sandalState = 'pedestal';
-      this.sandalRight = false;
-      this.sandalAnchor = 0;
-      this.sandalTurn = 0;
-      this.w = 0;
-    }
+    if (this.lockIndex === 2) this.turner.restart();
     if (this.lockIndex === 3) this.holdT = 0;
   }
 
   protected stageShared(): SharedField[] {
     return [
-      {
-        key: 'key',
-        kind: 'max',
-        get: () => (this.keyTaken ? 1 : 0),
+      ...[0, 1, 2].map((i): SharedField => ({
+        key: `clap${i}`,
+        kind: 'any',
+        get: () => this.claps[i].slice(),
         set: (v) => {
-          if (Number(v) > 0 && !this.keyTaken) this.takeKey(true);
+          const c = v as number[], known = this.claps[i][0];
+          if (i === this.team.rank || c[0] === known) return;
+          c.forEach((n, k) => (this.claps[i][k] = n));
+          if (this.lockIndex === 1 && !this.gateOpen) this.clapFrom(c[1], c[2], c[3], i);
+        },
+      })),
+      {
+        key: 'round',
+        kind: 'max',
+        get: () => this.ear.round,
+        set: (v) => {
+          if (Number(v) > this.ear.round) this.ear.goTo(Number(v));
+          if (this.ear.done) this.openGate();
         },
       },
       {
-        key: 'gate',
-        kind: 'max',
-        get: () => (this.gateOpen ? 1 : 0),
+        key: 'drum',
+        kind: 'host',
+        get: () => this.drumBeats,
         set: (v) => {
-          if (Number(v) > 0) this.unlockGate(true);
+          if (Number(v) === this.drumBeats) return;
+          this.drumBeats = Number(v);
+          if (this.lockIndex !== 1 || !this.ear.place.drum || this.gateOpen) return;
+          this.ear.clap(DRUM.x, DRUM.z, DRUM.w, this.elapsed, -1);
+          this.beatDrum();
         },
       },
-      {
-        key: 'sandal',
-        kind: 'max',
-        get: () => (this.sandalPlaced ? 1 : 0),
-        set: (v) => {
-          if (Number(v) > 0 && !this.sandalPlaced) {
-            this.sandalPlaced = true;
-            this.sandalState = 'placed';
-            this.sandalRight = true;
-          }
-        },
-      },
+      ...[0, 1, 2].map((i): SharedField => ({
+        key: `turn${i}`,
+        kind: 'any',
+        get: () => this.turner.turns[i],
+        set: (v) => (this.turner.turns[i] = Number(v)),
+      })),
     ];
   }
 
   teamPart(): string | null {
     const lead = this.team.rank === 0;
     if (this.lockIndex === 0) return 'Slide along W (Q / E) until the cell’s walls fade, then walk in to the lotus. Everyone has their own W!';
-    if (this.lockIndex === 1)
-      return lead
-        ? 'Slide along W until you can see inside the chests, and reach in for the key (SPACE).'
-        : 'Slide along W and look inside the chests: tell your friend which one has the key. Then meet at the gate.';
+    if (this.lockIndex === 1) return 'Take turns: no two claps in a row from the same person, and each one only when the last has died away.';
     if (this.lockIndex === 2)
-      return lead
-        ? 'Carry the left sandal from one end of W to the other, then put it on the footprint.'
-        : 'Watch the sandal turn through W (you can carry it too, from the stone).';
+      return `Your wheel${this.team.size === 2 && lead ? 's' : ''} (${partName(this.team.rank, this.team)}): ${WHEEL_NAMES.filter((_, i) => isMyPart(i, this.team)).join(' and ')}. Agree which turns it needs.`;
     return null;
   }
 
@@ -956,7 +791,7 @@ export class Human4D_TempleOfW extends HumanStage {
     // One row per kind of thing: a bar where it exists along W
     const rows: { name: string; w0: number; w1: number; color: string; lock: number }[] = [
       { name: 'CELL WALLS', w0: CELL_W[0], w1: CELL_W[1], color: '#d6a36b', lock: 0 },
-      { name: 'CHESTS', w0: CHEST_W[0], w1: CHEST_W[1], color: '#b7793f', lock: 1 },
+      { name: 'THE EAR', w0: this.ear.place.w - 0.04, w1: this.ear.place.w + 0.04, color: '#ffd166', lock: 1 },
       { name: 'ELEPHANTS', w0: -1, w1: -0.55, color: '#22d3ee', lock: -1 },
       { name: 'LAMP TOWERS', w0: 0.55, w1: 1, color: '#e879f9', lock: -1 },
       { name: 'GATE, LOTUS…', w0: -1, w1: 1, color: '#94a3b8', lock: -1 },
@@ -983,11 +818,11 @@ export class Human4D_TempleOfW extends HumanStage {
     if (this.lockIndex === 2) {
       c.fillStyle = '#fde68a';
       c.fillText('SANDAL', 6, sy + 4);
-      const sx = this.sandalRight ? -1 : this.sandalState === 'carried' ? Math.cos(Math.PI * this.sandalTurn) : 1;
+      const sx = Math.cos((Math.PI / 2) * this.turner.turns[2]) || (this.turner.right ? -0.05 : 0.05);
       c.save();
-      c.translate(X(this.sandalState === 'carried' ? this.w : 0.0), sy);
-      c.scale(sx || 0.05, 1);
-      c.fillStyle = this.sandalRight ? '#86efac' : '#fbbf24';
+      c.translate(X(0), sy);
+      c.scale(sx, 1);
+      c.fillStyle = this.turner.right ? '#86efac' : '#fbbf24';
       c.beginPath();
       c.ellipse(0, 2, 5, 8, 0, 0, Math.PI * 2);
       c.fill();
@@ -995,26 +830,11 @@ export class Human4D_TempleOfW extends HumanStage {
       c.arc(4, -6, 3, 0, Math.PI * 2); // the big toe (on the right for a left foot)
       c.fill();
       c.restore();
-      c.fillStyle = this.sandalRight ? '#86efac' : '#fbbf24';
-      c.fillText(this.sandalRight ? 'RIGHT' : Math.abs(sx) < 0.35 ? 'EDGE-ON' : 'LEFT', x1 - 44, sy + 4);
+      c.fillStyle = this.turner.right ? '#86efac' : '#fbbf24';
+      c.fillText(this.turner.right ? 'RIGHT' : Math.abs(sx) < 0.35 ? 'EDGE-ON' : 'LEFT', x1 - 44, sy + 4);
     } else if (this.lockIndex === 3) {
-      // A little turning tesseract
-      const cx = (x0 + x1) / 2;
-      const a = this.tessAngle;
-      const P = this.tess.vertices.map((v) => {
-        let p = rotate4D(v, 'XW', a);
-        p = rotate4D(p, 'YZ', a * 0.55);
-        const q = project4DTo3D(p, 3.0);
-        return [cx + q.x * 9, sy + q.y * 9 - 2] as [number, number];
-      });
-      c.strokeStyle = 'rgba(240,171,252,0.8)';
-      c.lineWidth = 1;
-      for (const [i, j] of this.tess.edges) {
-        c.beginPath();
-        c.moveTo(P[i][0], P[i][1]);
-        c.lineTo(P[j][0], P[j][1]);
-        c.stroke();
-      }
+      c.fillStyle = '#f0abfc';
+      c.fillText('16 CORNERS, AND A FIFTH DIRECTION TO PART THEM', x0, sy + 4);
     }
     // You, and your friends, along W
     const yx = X(this.w);
@@ -1041,9 +861,9 @@ export class Human4D_TempleOfW extends HumanStage {
     void t;
     const captions = [
       'From 5D you see every W at once. The cell’s walls only reach part of the way along W: past their end, there is no wall.',
-      'The chests only exist for part of W. Slide past their end, and the key just lies there in the open.',
-      'Carried from one end of W to the other, the sandal turns through a direction 3D can’t point to, and comes back as its mirror.',
-      'Every slice of W is one moment of the temple. Next: many moments at once. That is time.',
+      'Distance counts W as well. The ear hears best from its own W, and every clap drags a tail: four is an even number of directions.',
+      'Turned half way round through W, a left sandal is a right one. Turned over in our own three directions, it is only upside down.',
+      'A tesseract has 16 corners. Pull each one along a direction at right angles to all four, and there are 32: a five-dimensional cube.',
     ];
     return { title: 'THE VIEW FROM 5D', tag: 'WHERE THINGS ARE ALONG W', caption: captions[Math.min(captions.length - 1, this.lockIndex)] };
   }
@@ -1093,55 +913,6 @@ function paduka(): THREE.Group {
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), mat(0xf5c451, { metalness: 0.6, roughness: 0.3 }));
   knob.position.set(0.07, 0.3, -0.33);
   g.add(post, knob);
-  return g;
-}
-
-function goldenKey(): THREE.Group {
-  const g = new THREE.Group();
-  const gold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.5, metalness: 0.7, roughness: 0.3 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 8, 20), gold);
-  ring.position.x = -0.22;
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8), gold);
-  shaft.rotation.z = Math.PI / 2;
-  shaft.position.x = 0.07;
-  const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.04), gold);
-  t1.position.set(0.2, -0.07, 0);
-  const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.09, 0.04), gold);
-  t2.position.set(0.12, -0.06, 0);
-  g.add(ring, shaft, t1, t2);
-  g.scale.setScalar(1.8);
-  return g;
-}
-
-function elephantToy(): THREE.Group {
-  const g = new THREE.Group();
-  const clay = mat(0xb45309);
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), clay);
-  body.scale.set(1.3, 0.9, 0.9);
-  body.position.y = 0.3;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), clay);
-  head.position.set(0.3, 0.38, 0);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.22, 6), clay);
-  trunk.position.set(0.4, 0.25, 0);
-  g.add(body, head, trunk);
-  for (const [x, z] of [[-0.15, -0.1], [-0.15, 0.1], [0.15, -0.1], [0.15, 0.1]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.18, 6), clay);
-    leg.position.set(x, 0.09, z);
-    g.add(leg);
-  }
-  return g;
-}
-
-function jasmine(): THREE.Group {
-  const g = new THREE.Group();
-  const white = mat(0xf8fafc);
-  const green = mat(0x15803d);
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2;
-    const f = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), i % 3 ? white : green);
-    f.position.set(Math.cos(a) * 0.32, 0.1, Math.sin(a) * 0.22);
-    g.add(f);
-  }
   return g;
 }
 

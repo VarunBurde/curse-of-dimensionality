@@ -99,7 +99,7 @@ export class BeingEyePanel {
       for (const sgn of [-1, 1]) {
         const x = mid + sgn * d * scale;
         c.fillRect(x - 0.5, cy - h * 0.06, 1, h * 0.12);
-        if (d % 4 === 0) c.fillText(String(d), x, h * 0.95);
+        if (d % 4 === 0) c.fillText(`${echoReturnTime(d).toFixed(2)}s`, x, h * 0.95);
       }
     }
 
@@ -116,13 +116,14 @@ export class BeingEyePanel {
       }
     }
 
-    // Echoes: a faint memory of the last reply, flaring when this ping's echo returns
+    // Echoes: nothing shows until this ping's echo is home, so further really is later
     const drawEchoes = (list: SonarView['ahead'], sgn: number) => {
       for (const e of list) {
         const x = mid + sgn * e.distance * scale;
         const t = echoReturnTime(e.distance);
         const since = view.pingAge - t;
-        const flare = since >= 0 ? Math.max(0, 1 - since / (view.pingInterval * 0.8)) : 0;
+        if (since < 0) continue;
+        const flare = Math.max(0, 1 - since / (view.pingInterval * 0.8));
         const height = h * (0.22 + 0.6 * e.strength) * (0.6 + 0.4 * flare);
         c.globalAlpha = 0.5 + 0.5 * flare;
         c.shadowColor = e.color;

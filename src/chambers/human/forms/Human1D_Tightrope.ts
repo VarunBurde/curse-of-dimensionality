@@ -66,9 +66,7 @@ const DOORS = [
 ];
 const DOOR_HALF = 0.2;
 /** Metres a second the clap travels (slowed down, so you can see and hear the echo). */
-const SOUND = 26;
-/** With no shut door ahead, the echo comes back from far away (a slow echo: the way is open). */
-const OPEN_ECHO = 15;
+const SOUND = 36;
 const QUICK = 6;
 
 // Breakout: the last span, between two anchor posts
@@ -126,7 +124,7 @@ export class Human1D_Tightrope extends HumanStage {
   private doorFlash = [0, 0, 0];
   private echoes: Echo[] = [];
   private ringPool: THREE.Mesh[] = [];
-  private verdict: { kind: 'quick' | 'far' | 'open'; at: number } | null = null;
+  private verdict: { kind: 'quick' | 'far' | 'open'; at: number; dist: number } | null = null;
   private hemi: THREE.HemisphereLight | null = null;
   private lantern!: THREE.PointLight;
   private dark = 0;
@@ -650,12 +648,12 @@ export class Human1D_Tightrope extends HumanStage {
       const v = this.verdict && t - this.verdict.at < 3 ? this.verdict.kind : null;
       if (z > TUNNEL_A) prompt = 'WALK INTO THE DARK TUNNEL (W)';
       else if (pending) prompt = 'LISTEN…';
-      else if (v === 'quick') prompt = 'QUICK ECHO! A DOOR IS SHUT JUST AHEAD · WAIT, THEN CLAP AGAIN';
-      else if (v === 'far') prompt = 'AN ECHO… A SHUT DOOR FURTHER ON · WALK A LITTLE, THEN CLAP';
+      else if (v === 'quick') prompt = 'QUICK ECHO! SOMETHING SOLID JUST AHEAD · WAIT, THEN CLAP AGAIN';
+      else if (v === 'far') prompt = 'A LATER ECHO… CLEAR FOR A WHILE · WALK A LITTLE, THEN CLAP';
       else if (v === 'open') prompt = 'SLOW ECHO… THE WAY AHEAD IS OPEN · WALK (W)!';
       else prompt = 'CLAP (SPACE) AND LISTEN FOR THE ECHO';
       const passed = DOORS.filter((d) => d.z > z).length;
-      metric = `IN THE DARK · DOORS PASSED ${passed} / 3\nQUICK ECHO = A SHUT DOOR CLOSE AHEAD · SLOW ECHO = THE WAY IS OPEN`;
+      metric = `IN THE DARK · DOORS PASSED ${passed} / 3\n${this.verdict ? `LAST ECHO: ${((2 * this.verdict.dist) / SOUND).toFixed(2)} S LATE = ${this.verdict.dist.toFixed(0)} M AWAY` : 'TWICE AS FAR = TWICE AS LATE'}`;
       strain = 0.05 + this.dark * 0.1;
     } else {
       if (space) this.clap(t);
@@ -719,12 +717,11 @@ export class Human1D_Tightrope extends HumanStage {
     let dist = 6;
     let door = -1;
     if (this.pos.z > TUNNEL_B && this.pos.z < TUNNEL_A + 3.5) {
-      dist = OPEN_ECHO;
+      dist = this.pos.z - TUNNEL_B + 2; // no shut door: it comes back from the rock past the far mouth, however far that is
       for (let i = 0; i < DOORS.length; i++) {
         const d = DOORS[i];
         if (d.z >= this.pos.z - 0.05) continue;
         const dd = this.pos.z - d.z;
-        if (dd > OPEN_ECHO) break;
         if (this.doorShut(i, t + dd / SOUND)) {
           dist = dd;
           door = i;
@@ -828,7 +825,7 @@ export class Human1D_Tightrope extends HumanStage {
       if (!e.heard && age >= (2 * d) / SOUND) {
         e.heard = true;
         this.ctx.audio.playPulse(990, e.door >= 0 ? 0.13 : 0.05, 'square'); // the echo: a little lower
-        this.verdict = { kind: e.door < 0 ? 'open' : e.dist < QUICK ? 'quick' : 'far', at: t };
+        this.verdict = { kind: e.door < 0 ? 'open' : e.dist < QUICK ? 'quick' : 'far', at: t, dist: d };
       }
       const back = e.dist > 0 && !goOut;
       const rz = goOut ? e.z - SOUND * age : e.z - d + SOUND * (age - d / SOUND);

@@ -118,7 +118,7 @@ export const STAGE_STORIES: StageStory[] = [
       can: [
         'Feel vibration passing through it: its only sense',
         'Pulse in rhythm (SPACE)',
-        'Lean toward a cold or a warm tide (A / D)',
+        'Push in time, and find a note hidden in a hum (A / D)',
       ],
       cannot: [
         'Move: there is nowhere to go',
@@ -153,8 +153,8 @@ export const STAGE_STORIES: StageStory[] = [
       intro:
         'Nārāyaṇa, Nārāyaṇa! A worm swims a thousand miles and its little shadow goes nowhere. Can you hear my string, little spark?',
       locks: [
-        'Three places on the thread. One place in the dark. You heard every note, and you never moved an inch.',
-        'Cold on one side, warm on the other. You, a point, have just discovered “sides”.',
+        'So small, and you rang a bell the size of a temple! Not by pushing hard: by pushing at the right moment. Remember that. You will need it at the very top.',
+        'One hum, taken apart into pure notes until nothing was left. Your ear does this every moment, and never brags about it.',
         'You kept the rhythm! A point has no size at all, yet it knows “before” and “after”. And that last one, clap · clap-clap · pause · clap… I didn’t make it up. It came from far, far away. I wonder who sent it.',
         'Perfectly in tune! When two notes are nearly the same they wobble; when they are exactly the same, the wobble disappears. Musicians tune their instruments this very way.',
         'Stillness! Two waves, exactly opposite, cancel each other out. Noise-cancelling headphones do just this.',
@@ -211,7 +211,7 @@ export const STAGE_STORIES: StageStory[] = [
       locks: [
         'A wall appeared and vanished? It was never a wall, only a slice of something round passing through.',
         'You slipped inside the ring! It was hollow all along; you just couldn’t see around it.',
-        'A square, a circle and a triangle, and you never saw any of them! Only their slices, growing and shrinking. Clever worm.',
+        'Not one bead passed another, and still your push went right through! That is how a knock crosses a wall, and how a voice crosses a room.',
         'Through three doors you could not see, by echoes alone! Bats and dolphins find their way exactly like that.',
         'Round and back again! Your line was never straight: it is Ananta’s coil, biting its own tail. A circle is still only one direction, if you’re a worm.',
         'Feel that? The line is bending. Ananta has stirred, and your world just grew a second direction!',
@@ -326,7 +326,7 @@ export const STAGE_STORIES: StageStory[] = [
       locks: [
         'To the flatworm, the ring vanished and came back on the other side of a solid wall. All you did was lift it!',
         'One block, three shadows! From each side it shows a different face. A 3D thing is always more than what one side shows.',
-        'Tiny as a mouse, tall as a tower, just like Hanumān slipping into Laṅkā! To a flatworm you would look like a circle that grows and shrinks.',
+        'Round it went, always falling, never landing, and home to your hand! The Moon does the very same. With one direction more, no path like that would hold.',
         'Only from one place does the jumble become a lotus. Your two eyes found the one view that makes it whole. Nārāyaṇa!',
         'Tiny, you weighed almost nothing; giant, you weighed more than you could carry. Galileo saw it too: that is why an ant lifts its own weight many times over and an elephant needs legs like pillars.',
         'Left became right without breaking! You turned it through a direction you cannot even point to.',
@@ -361,12 +361,12 @@ export const STAGE_STORIES: StageStory[] = [
       name: 'ŚRĪ KṚṢṆA',
       kidLine: 'Kṛṣṇa can be in many places at once! He showed Arjuna His giant form, with countless faces and arms, shining like a thousand suns.',
       epithet: 'who is Time itself, present in many places at once',
-      dimension: 'Not held by one moment: He sees time as a 5th direction',
-      gift: 'Many moments at once: a copy of you from another moment',
+      dimension: 'Not held by one place: He is in every palace at once',
+      gift: 'A story of being many at once, and the courage to look for a fifth direction',
       story: [
         'Nārada once visited Dvārakā, curious how Kṛṣṇa could live with 16,108 queens. He walked from palace to palace, and found Kṛṣṇa in every one at the same moment, doing something different in each.',
         'In the Gītā He tells Arjuna, “I am Time” (kālo ’smi, 11.32), and shows him past and future all at once. To Kṛṣṇa, every moment is open, the way every inside of a box is open to you now.',
-        'Three plates in three W-slices must be pressed at once. You cannot do it alone, unless you learn to be more than one.',
+        'The gift He lends here is a story, not a fifth dimension: to be in more than one place. The next direction is something else, and you must open it yourself.',
       ],
       quote: {
         original: 'विष्टभ्याहमिदं कृत्स्नमेकांशेन स्थितो जगत् ॥',
@@ -382,11 +382,11 @@ export const STAGE_STORIES: StageStory[] = [
         'Now you can see inside every box in creation, and still you are stuck in one “now”. I know Someone who isn’t. I have seen Him in sixteen thousand places at once!',
       locks: [
         'You carried the core across shifting slices. Floors vanished, walls appeared, and you kept walking.',
-        'Sealed in every W-slice at once! Even a four-dimensional thief could not slip out of that.',
+        'Eight walls, and it is held! Six were never enough: it slipped out past every one of them, along W.',
         'You took the key out of a locked chest without touching the lid! To a 4D being, every closed box is as open as a square drawn on paper.',
         'Not one thread cut, and the knot is a plain loop! In four dimensions every knot falls open. Sailors would be very confused.',
         'Three shadows, one tesseract! A 4D shape casts 3D shadows the way your toys cast flat ones in Flatland. Turn it, and the shadow changes.',
-        'Three of you, at once, on three plates, each a copy of you from a different moment! Now you understand what I saw in Dvārakā. Next stop: time itself. Nārāyaṇa!',
+        'Two turns at once, and every corner went round its own perfect circle. Then sixteen became thirty-two. That is a fifth direction, and somewhere along it a girl is ringing a bell. Nārāyaṇa!',
       ],
     },
   },
@@ -452,20 +452,20 @@ export const STAGE_STORIES: StageStory[] = [
   {
     stageIndex: 6,
     creature: {
-      name: 'AJITA · WHO SEES EVERY BRANCH',
-      kidLine: 'Every time I choose, the world splits like a tree branch. I can step sideways into the world where I chose the other way!',
-      subtitle: 'a human who can step between possible worlds',
+      name: 'AJITA · WHO IS TWO PLACES',
+      kidLine: 'One of me took to the road. One of me stayed home. To say where we both are, you need six numbers!',
+      subtitle: 'two people, one point in six dimensions',
       can: [
-        'See the other branches of the world (the ghostly ones beside you)',
-        'Step sideways into the next branch (Q / E)',
-        'Carry what you hold from one branch into another',
+        'Move two people with one step',
+        'See a place and a speed as one point on a map',
+        'Turn a thing in any of 15 flat planes',
       ],
       cannot: [
-        'Jump to a far-away branch in one step: you walk branch by branch',
-        'Reach a world that grew from a different beginning',
-        'Change the laws of nature: every branch has the same rules',
+        'Pass a wall just because the other one can',
+        'Guess where a kite will land from almost knowing where it began',
+        'Turn seven directions at once, yet',
       ],
-      senses: 'A crowd of almost-the-same worlds, side by side, each one a different choice.',
+      senses: 'Two rooms at once, and the one point that is both.',
       emblem: 'timeweave',
     },
     watcher: {
@@ -493,14 +493,14 @@ export const STAGE_STORIES: StageStory[] = [
     },
     narada: {
       intro:
-        'Every choice you make, the world makes a copy and lets the copy choose the other way. Most people only ever see their own branch. You, my friend, are about to see the whole tree.',
+        'Every choice leaves someone behind. One Ajita climbed the ladder. One stayed home. People think that makes two stories. From here it is one point, and it takes six numbers to say where it is.',
       locks: [
-        'You fed the calf AND opened the gate! Not by cheating: in one branch you chose one, in the other you chose the other. Both happened.',
-        'Three keys from three worlds! Each world was missing something the others had. You stitched them together.',
-        'Lamps saved in one branch, garlands in the other, and both together on one shrine! Every choice you didn’t make is still growing somewhere.',
-        'Three half-built bridges, and you crossed on all of them at once. That is how a sixth-dimensional traveller crosses a river.',
-        'Two tiny choices, and four very different worlds! A breeze here, a closed window there… Small choices grow into big differences.',
-        'Brahmā folds the whole tree like a cloth… every branch touches every other. Hold on!',
+        'Two rooms, two walks, and one step that did both. The walls were what brought you together. They often are.',
+        'You were in the right place many times. You arrived only when you also moved the right way. That is six numbers, not three.',
+        'Three ways to turn in our world, fifteen in this one. The key was never broken. It was only pointing somewhere you could not look.',
+        'In the lane it looked impossible. On the map it was a walk through an open field. Robots move that way, and so do good removal men.',
+        'No luck anywhere in that wind, and nobody could have told you. Edward Lorenz found that in 1963, with a computer, some rounding, and a cup of coffee.',
+        'He was happy, and you went on anyway. Look: only one light. Saṃśaya will not offer you that twice.',
       ],
     },
   },
@@ -515,7 +515,7 @@ export const STAGE_STORIES: StageStory[] = [
       can: [
         'Choose any world that could have grown from the same beginning (Q / E rain, Z / C cold)',
         'Fold to it in one step, without walking the long way through time (SPACE)',
-        'Bring things from one possible world to another',
+        'Make a third arrow from any two (it works only in 3D and in 7D)',
       ],
       cannot: [
         'Reach a world that began differently (with a different Big Bang)',
@@ -551,10 +551,10 @@ export const STAGE_STORIES: StageStory[] = [
         'Walking from branch to branch is slow, like visiting every house in a city to find one friend. Fold the city instead! Gaṅgā has been doing it since the beginning of time.',
       locks: [
         'You didn’t dig a riverbed or wait a thousand years. You folded over to the world where the rain never came, and walked across.',
-        'A world with an ice age, folded right under your feet! The lake froze, and the island was yours.',
-        'Three seeds from three worlds that never met, until you folded them together. Gaṅgā would be proud.',
-        'A sand dune from one world, an ice bridge from another, and you climbed them both. Gaṅgā flows through worlds; so, now, do you.',
-        'Sunshine and rain together, and there it is: a bridge of colours! Even a rainbow needs exactly the right world.',
+        'Two arrows make a third. In your old world and in this one, and in no other! And turn the pair round, and the third turns round too.',
+        'Three questions, seven lamps, and the liar is found. Every message sent between the stars is checked in this very way.',
+        'The same stones in the same order, and yet up or down. I have known arguments like that.',
+        'You stood under a bow that nobody else will ever see. Everyone has their own, always, wherever they stand.',
         'Every world here began from the same first moment. But what if the beginning had been different? Hold on to your matter…',
       ],
     },
@@ -568,12 +568,12 @@ export const STAGE_STORIES: StageStory[] = [
       kidLine: 'I can turn energy into matter, like making a stone out of light, and turn matter back into energy again!',
       subtitle: 'a human at the beginning of universes',
       can: [
-        'Create matter out of energy (Q): a stone, a star’s first spark',
-        'Destroy matter back into energy (E), and use that energy again',
+        'Turn light into matter and its mirror twin (Q / E)',
+        'Bring the two together again: light (SPACE)',
         'Choose how much matter a new universe begins with',
       ],
       cannot: [
-        'Make something from nothing: every stone costs energy',
+        'Make a stone without its anti-stone',
         'Change the laws of nature (that is 9D)',
         'Make a universe with too little matter shine, or with too much survive',
       ],
@@ -604,11 +604,11 @@ export const STAGE_STORIES: StageStory[] = [
       intro:
         'Every universe begins with a measure of matter, like a cook measuring flour. Too little, and nothing rises; too much, and it’s a brick. Shall we bake?',
       locks: [
-        'Stones out of light, and light out of stones! You didn’t make anything from nothing: you only changed energy’s costume.',
+        'Two by two, a stone and its mirror twin! In 2021 people smashed light into light and counted the pairs that came out. So it is all quite true. Don’t step on the other ones.',
         'Just the right amount! Too little and the universe stays a thin dark fog; too much and it crushes itself. Yours made stars.',
-        'You squeezed matter together until it lit itself. That’s all a star is: matter, pressed so hard it shines.',
-        'Not too hot, not too cold: a planet with oceans! Scientists call that the “Goldilocks zone”. Every world with life needs one.',
-        'Flash! Matter met its mirror twin, and both turned into pure light. Making and unmaking, in one bright moment.',
+        'It caught, and it will go on burning. So many almost-stars never do; the sky is full of brown ones, slowly cooling. I play for those.',
+        'Not too hot, not too cold: a planet with oceans! Twice as far, a quarter as warm: your star’s light does its own sums.',
+        'It dropped straight in! Two worlds in one, and not a hair of space between. At seven, no. At nine, it rattles. Only at eight. Two hundred and forty lights, and I had tuned for none of them.',
         'Every universe here obeyed the same laws. Now… what if the laws themselves could change? Mind your step: gravity is about to become a dial.',
       ],
     },
@@ -619,11 +619,11 @@ export const STAGE_STORIES: StageStory[] = [
     stageIndex: 9,
     creature: {
       name: 'AJITA · WHO TURNS THE LAWS',
-      kidLine: 'Here the laws of nature are dials! I can make gravity weak and leap like Hanumān, or bend space like a trampoline.',
+      kidLine: 'Here the laws of nature are dials! I can make gravity weak and leap like Hanumān. But there are so MANY directions to look in…',
       subtitle: 'a human who can change the rules of a world',
       can: [
         'Turn gravity down or up (Q / E), and jump (SPACE)',
-        'Bend space itself, so far things come near (Z / C)',
+        'Search nine directions, one at a time',
         'Feel what each law does to a whole world',
       ],
       cannot: [
@@ -663,10 +663,10 @@ export const STAGE_STORIES: StageStory[] = [
         'Here the roads are made of law itself. Gravity is a dial, distance is a dial, and somewhere above, a river is falling from beyond the universe. Mind your head!',
       locks: [
         'Light as a feather: laghimā! With gravity weak, every jump becomes a leap. Hanumān would approve.',
-        'You didn’t build a bridge. You bent the space between the cliffs until they almost touched. That’s what gravity really is: bent space.',
-        'Gaṅgā arrives gently, spiralling down through Śiva’s coils, and the dry land drinks. You chose the laws that let a world live.',
+        'One lamp in nineteen thousand six hundred and eighty-three, in eighteen breaths! Everything at once is hopeless. One thing at a time is nothing at all. I have lived a very long while and that is most of what I know.',
+        'Gaṅgā arrives gently, resting in Śiva’s locks on the way, and the dry land drinks. Half the hurry needs a quarter of the height: remember that when you are cross.',
         'You turned up the magnet law and the iron obeyed. Gravity, magnets, light: every pull in nature is a law, and here every law is a dial.',
-        'You bent space, and the starlight curved around the planet! Astronomers see exactly this when light passes a heavy galaxy.',
+        'One star, seen twice, once on each side of something dark! Astronomers have photographs of exactly this.',
         'The comet is yours. Near a heavy star, time really does run slow: clocks on satellites have to be corrected for it every day. Every choice up here has a price somewhere else.',
         'Every law at once… What decides the laws? Something very, very small, curled up inside every point. Let’s go and look.',
       ],
@@ -683,7 +683,7 @@ export const STAGE_STORIES: StageStory[] = [
       can: [
         'Shrink to the size of an ant, and smaller (Z)',
         'Walk around a curled-up dimension and come back where you began',
-        'Tune the curled shape that decides a universe’s laws (Q / E)',
+        'Feel the pull that gives a hidden direction away, and make a small circle sing a big one’s song',
       ],
       cannot: [
         'See the curled dimensions at normal size: they are far too small',
@@ -719,8 +719,8 @@ export const STAGE_STORIES: StageStory[] = [
         'A rope from far away is a line. Ask an ant, and it is a whole round road! Shrink down, friend. The biggest secrets in the universe are very, very small.',
       locks: [
         'You walked around the rope, under the knot, and out the other side! That “around” direction was there all along, just curled up too small to see.',
-        'All three curls seen, and the smallest cost the most. To see smaller you need shorter waves, and shorter waves need more energy: that is why the hidden dimensions are still hidden. The lotus opens; its shape is the recipe for every law you met in 9D.',
-        'You chose the universe Brahmā will shape. Stars, rivers, worms, flatworms, people… it all begins with a lotus.',
+        'Four times, sixteen, sixty-four… the pull gave them away! People weigh things a hair apart to look for exactly this. Nothing yet, down to the width of a hair.',
+        'A speck of a circle, singing the song of a giant one, and no string could tell them apart! Behind the last door: stars, rivers, worms, flatworms, people. Brahmā will be pleased.',
         'Off one edge and back on the other! Two curled dimensions make a donut-shaped world. String theory needs six of them, all curled at once.',
         'Three strings, three patterns, three particles! Some scientists think everything is made of tiny vibrating strings. I always said music came first.',
         'Up the stem, up out of the universe itself! What could be outside everything? Something even greater.',
@@ -737,7 +737,7 @@ export const STAGE_STORIES: StageStory[] = [
       subtitle: 'a human standing outside every universe',
       can: [
         'Walk among universes floating like bubbles',
-        'Move two sheet-worlds along the 11th dimension until they touch (Q / E)',
+        'Push two swinging sheet-worlds until they touch (Q / E)',
         'Send your light down to the sparks still climbing (SPACE)',
       ],
       cannot: [
@@ -776,10 +776,10 @@ export const STAGE_STORIES: StageStory[] = [
         'You made it. Look down: every world you crawled through is a bubble on His breath. And look beneath Him. Does that coil look familiar? Nārāyaṇa, Nārāyaṇa!',
       locks: [
         'You walked across on a string, because it was never only a string! Make strings pull hard enough on each other and an eleventh dimension opens up: that was Witten’s great surprise in 1995, and its name is M-theory.',
-        'Two worlds touched, and a new universe flashed into being! Some scientists think our own Big Bang began just like that.',
+        'Small pushes, at the right moment, and two worlds touched! It is how you woke your first bell. Some scientists think our Big Bang began like this. Nobody has shown it yet.',
         'Wait… that rhythm. The song that woke the little spark at the very beginning… was YOU, all along, sending your light back down. And who taught it to you? Tārā.',
-        'Every little shadow moved when you moved. Even that first spark was you, Ajita. You’ve been here all along.',
-        'A ripe mango, from a universe where time runs fast! Mmm. In Brahmā’s world a song lasts an age; in that bubble, a summer lasts a minute.',
+        'Eleven worlds, and nobody had to tell you how. Every little shadow moved when you moved. Even that first spark was you, Ajita.',
+        'Three ripe mangoes! You read their clocks, not yours. King Kakudmi waited for one song in Brahmā’s world, and came home ages late.',
         'Smaller than the smallest, greater than the greatest. Go back to the beginning, little spark. This time you know who is inside.',
       ],
     },

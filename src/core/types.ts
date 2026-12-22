@@ -223,6 +223,10 @@ export interface ChamberController {
   usablePowers?(): PowerId[];
   /** Human-scale stages: draw this world as seen from one dimension up (the side panel). */
   drawHigherView?(c: CanvasRenderingContext2D, w: number, h: number, t: number): HigherView;
+  /** The puzzle now being played is read from that panel: open it without being asked. */
+  needsView?(): boolean;
+  /** True while the current puzzle fills the sky itself, so the statue there steps aside. */
+  clearSky?(): boolean;
   /** Realistic chambers (PBR humans, HDR light) get filmic tone mapping + sRGB output. */
   readonly realisticOutput?: boolean;
   dispose(): void;
@@ -238,18 +242,18 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#FFFFFF',
     parSeconds: 45,
     casualMinutes: 4,
-    shortDesc: 'Guide a worm to three bells on a line. As the spark in its shadow, hear every note in one place. Feel the tides and match Nārada’s rhythm to stretch into a line.',
+    shortDesc: 'A point has nowhere to go, but it can feel time. Ring a bell you cannot see with small pushes, take a hum apart into pure notes, and match Nārada’s rhythm to stretch into a line.',
     poeticScript:
       'Before distance, there is only sound. A string you cannot see is singing through you—hold both of its notes, and become its length.',
     lockTitles: [
       'LOCK I · THE DISTANT BELL',
-      'LOCK II · COLD AND WARM TIDES',
+      'LOCK II · THREE NOTES IN ONE SOUND',
       'LOCK III · NĀRADA’S RHYTHM (LISTEN, THEN ANSWER)',
       'LOCK IV · TUNE TO NĀRADA’S NOTE (THE WOBBLE)',
       'LOCK V · MAKE THE SHAKING STOP (OPPOSITE WAVES)',
       'BREAKOUT · TWO NOTES MAKE A LINE (0D → 1D)',
     ],
-    controlsHint: '<strong>SPACE</strong> Harmonic Pulse · <strong>A</strong> Cold Phase (−X) · <strong>D</strong> Warm Phase (+X) · <strong>A+D</strong> Tear 0D → 1D',
+    controlsHint: '<strong>A / D</strong> Push, or slide your note · <strong>SPACE</strong> Hush, take, tap · <strong>A+D</strong> Stretch into a line',
   },
   {
     index: 1,
@@ -260,13 +264,13 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#67F5D8',
     parSeconds: 90,
     casualMinutes: 7,
-    shortDesc: 'Swim a single line that is secretly part of Ananta’s endless body, read His passing coils as walls that grow, split and vanish, name flat shapes from their slices alone, and swim through the dark by echoes.',
+    shortDesc: 'Swim a single line that is secretly part of Ananta’s endless body, read His passing coils as walls that grow, split and vanish, send a push through a row nobody can pass, and swim through the dark by echoes.',
     poeticScript:
       'On a living thread, every barrier seems eternal. Yet walls bloom from nothing, split hollow, and vanish—the line you swim on is Someone breathing.',
     lockTitles: [
       'LOCK I · 2D DISK CROSS-SECTION',
       'LOCK II · INSIDE THE 2D HOLLOW RING',
-      'LOCK III · WHICH SHAPE PASSED THROUGH?',
+      'LOCK III · THE PUSH THAT PASSES THROUGH',
       'LOCK IV · SWIM IN THE DARK (ECHOES ONLY)',
       'LOCK V · THE LINE THAT CURLS BACK',
       'BREAKOUT · EULER BUCKLING (1D → 2D)',
@@ -308,13 +312,13 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#10B981',
     parSeconds: 365,
     casualMinutes: 25,
-    shortDesc: 'Explore Hanumān’s temple: steer your own shadow to lift a ring, turn one block into three shapes, go tiny and giant, find the hidden lotus, feel how weight outgrows strength, flip a crystal through W, W-Blink into sealed boxes, and raise the only five perfect solids.',
+    shortDesc: 'Explore Hanumān’s temple: steer your own shadow to lift a ring, turn one block into three shapes, throw a lamp that keeps falling and always comes home, find the hidden lotus, go tiny and giant and feel how weight outgrows strength, flip a crystal through W, W-Blink into sealed boxes, and raise the only five perfect solids.',
     poeticScript:
       'You tower like a god above a flat worm’s cage—yet six walls hold you. One who grows and shrinks at will is watching. Turn your hand through W, and leap after Him.',
     lockTitles: [
       'LOCK I · THE WORM IN YOUR SHADOW',
       'LOCK II · ONE BLOCK, THREE HOLES',
-      'LOCK III · RĀMA’S RING (TINY & GIANT)',
+      'LOCK III · THE LAMP THAT KEEPS FALLING',
       'LOCK IV · THE HIDDEN PICTURE',
       'LOCK V · THE SQUARE–CUBE LAW',
       'LOCK VI · LEFT BECOMES RIGHT THROUGH W',
@@ -333,18 +337,18 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#00F0FF',
     parSeconds: 165,
     casualMinutes: 10,
-    shortDesc: 'Carry a core through shifting W-slices, seal it in all eight cells, take a key from a sealed chest, untie a knot without cutting it, and learn from Kṛṣṇa, who is Time itself, how to be in three places at once.',
+    shortDesc: 'Carry a core through shifting W-slices, seal it in all eight cells, take a key from a sealed chest, untie a knot without cutting it, turn a tesseract two ways at once, and open a fifth direction.',
     poeticScript:
-      'Even across four directions, you are still one self in one moment. He is Time itself, and was found in every palace at once. Step into time, and be more than one.',
+      'You turned two ways at once, in planes that share a single point, and every corner went round its own circle. Now each corner is two. There is a direction you have not walked yet. She is on the far side of it.',
     lockTitles: [
       'LOCK I · CONTINUOUS W-SLICE TRAVERSAL',
-      'LOCK II · 8-CELL HYPERSPACE CONTAINMENT',
+      'LOCK II · EIGHT WALLS',
       'LOCK III · REACH INTO THE CLOSED CHEST',
       'LOCK IV · UNTIE THE KNOT WITHOUT CUTTING',
       'LOCK V · THE SHADOW OF A TESSERACT',
-      'BREAKOUT · MANY MOMENTS AT ONCE (4D → 5D)',
+      'BREAKOUT · THE DOUBLE SPIN (4D → 5D)',
     ],
-    controlsHint: '<strong>WASD</strong> Move · <strong>Q / E</strong> Slide W-Axis (−2..+2) · <strong>SPACE</strong> Carry / Seal / Fork 5D Self',
+    controlsHint: '<strong>WASD</strong> Move · <strong>Q / E</strong> Slide W-Axis (−2..+2) · <strong>SPACE</strong> Carry / Shut / Use · <strong>Z / C</strong> Turn through W',
   },
   {
     index: 5,
@@ -373,23 +377,23 @@ export const STAGE_CATALOG: StageMetadata[] = [
     index: 6,
     id: '6d-branches',
     dimTag: '6D',
-    title: 'THE TREE OF CHOICES',
-    axesLabel: 'SIX DIRECTIONS · 15 PLANES OF TURNING · SIDDHI OF BRANCHES',
+    title: 'THE OTHER PATH',
+    axesLabel: 'SIX NUMBERS · TWO LIVES · 15 PLANES OF TURNING',
     accentHex: '#F59E0B',
-    parSeconds: 150,
-    casualMinutes: 9,
-    shortDesc: 'Every choice splits the world in two. Make a choice, step sideways into the world where you chose the other way, gather keys from three worlds, and cross a bridge built across three branches.',
+    parSeconds: 170,
+    casualMinutes: 16,
+    shortDesc: 'Two people need three numbers each to say where they are. Together that is six: one point in six dimensions. Move the Ajita who left and the Ajita who stayed as one.',
     poeticScript:
-      'You chose, and the world chose with you. But the other choice did not vanish. It grew its own branch. Brahmā’s four faces see them all.',
+      'You chose, and the other choice did not vanish. One of you took to the road, and one stayed home. Brahmā’s four faces see them both, as a single light.',
     lockTitles: [
-      'LOCK I · THE CALF AND THE GATE (YOUR CHOICE)',
-      'LOCK II · THREE KEYS IN THREE WORLDS',
-      'LOCK III · THE RAIN FESTIVAL',
-      'LOCK IV · THE BRIDGE OF THREE BRANCHES',
+      'LOCK I · TWO HOMES, ONE STEP',
+      'LOCK II · WHERE, AND HOW FAST',
+      'LOCK III · FIFTEEN TURNS',
+      'LOCK IV · THE LADDER AND THE CROOKED GATE',
       'LOCK V · THE BUTTERFLY’S WING',
-      'BREAKOUT · FOLD THE WHOLE TREE (6D → 7D)',
+      'BREAKOUT · TWO LIVES, ONE LIGHT (6D → 7D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Step into the next branch · <strong>SPACE</strong> Use / Choose',
+    controlsHint: '<strong>WASD</strong> Walk / push · <strong>Q / E</strong> Which one / turn · <strong>SPACE</strong> Use / both',
   },
   {
     index: 7,
@@ -400,18 +404,18 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#38BDF8',
     parSeconds: 150,
     casualMinutes: 9,
-    shortDesc: 'Fold the plane of possible worlds so any two touch: jump to the world where the river dried or the lake froze, gather seeds from three worlds, and climb a dune from one world onto ice from another.',
+    shortDesc: 'Fold to the world where the river dried, grow bridges from pairs of pillars, catch the lamp that lies, raise a stair with nothing but brackets, and stand under your own rainbow.',
     poeticScript:
       'Walking from branch to branch is slow. Fold the map, and far places touch. Gaṅgā flows through three worlds at once; follow her.',
     lockTitles: [
       'LOCK I · THE DRY RIVERBED',
-      'LOCK II · THE FROZEN LAKE',
-      'LOCK III · THREE SEEDS, THREE WORLDS',
-      'LOCK IV · A DUNE FROM ONE WORLD, ICE FROM ANOTHER',
+      'LOCK II · THE THIRD ARROW',
+      'LOCK III · THE LAMP THAT LIES',
+      'LOCK IV · ORDER IS NOT ENOUGH',
       'LOCK V · THE RAINBOW BRIDGE',
       'BREAKOUT · NEW BEGINNINGS (7D → 8D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Less / more rain · <strong>Z / C</strong> Warmer / colder · <strong>SPACE</strong> Fold to that world',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>SPACE</strong> Touch / use / fold · <strong>Q / E</strong> Less / more rain · <strong>Z / C</strong> Warmer / colder',
   },
   {
     index: 8,
@@ -422,7 +426,7 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#FB7185',
     parSeconds: 150,
     casualMinutes: 9,
-    shortDesc: 'Create matter out of energy and destroy it back again: build a path over the void, seed a universe with just the right amount, light a star, and make a planet where oceans can be.',
+    shortDesc: 'Turn light into stones and their mirror twins, seed a universe with just the right amount, light a star that lasts, make a planet where oceans can be, and find the one place where a second world fits inside the first.',
     poeticScript:
       'Every universe begins with a measure of matter. Too little, and it stays dark; too much, and it crushes itself. Śiva dances, and worlds are made and unmade.',
     lockTitles: [
@@ -430,10 +434,10 @@ export const STAGE_CATALOG: StageMetadata[] = [
       'LOCK II · THE GOLDEN SEED (JUST RIGHT)',
       'LOCK III · LIGHT A STAR',
       'LOCK IV · NOT TOO HOT, NOT TOO COLD (MAKE A PLANET)',
-      'LOCK V · MATTER MEETS ANTIMATTER',
+      'LOCK V · THE GAP THAT FITS A SECOND WORLD',
       'BREAKOUT · INTO THE LAWS (8D → 9D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Q</strong> Create matter · <strong>E</strong> Destroy matter · <strong>SPACE</strong> Use',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Make, more / less · <strong>SPACE</strong> Use',
   },
   {
     index: 9,
@@ -444,19 +448,19 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#3B82F6',
     parSeconds: 150,
     casualMinutes: 9,
-    shortDesc: 'Change the laws of nature themselves: turn gravity down and leap like Hanumān, bend space to close a chasm, soften Gaṅgā’s fall, and turn up the magnet law to raise an iron path.',
+    shortDesc: 'Find one lamp among 19,683, one direction at a time. Leap like Hanumān, break Gaṅgā’s fall into gentle drops, bend starlight round a dark star, and choose at the slow star whose years to spend.',
     poeticScript:
       'Every world has rules: how hard things fall, how space bends. Here the rules are dials. A river is falling from beyond the universe. Make her fall gently.',
     lockTitles: [
       'LOCK I · LIGHT AS A FEATHER (LOW GRAVITY)',
-      'LOCK II · BEND THE SPACE',
+      'LOCK II · THE CURSE OF DIMENSIONALITY',
       'LOCK III · SOFTEN GAṄGĀ’S FALL',
       'LOCK IV · THE MAGNET LAW',
       'LOCK V · BEND THE LIGHT',
       'LOCK VI · THE SLOW STAR',
       'BREAKOUT · EVERY LAW AT ONCE (9D → 10D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>SPACE</strong> Jump / Use · <strong>Q / E</strong> Gravity down / up · <strong>Z / C</strong> Bend space less / more',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>SPACE</strong> Jump / Use · <strong>Q / E</strong> Turn a dial down / up · <strong>Z / C</strong> Aim',
   },
   {
     index: 10,
@@ -467,18 +471,18 @@ export const STAGE_CATALOG: StageMetadata[] = [
     accentHex: '#C084FC',
     parSeconds: 150,
     casualMinutes: 9,
-    shortDesc: 'Shrink until a rope becomes a tube you can walk around, probe the curled-up dimensions hidden in every point with just enough energy, choose the universe Brahmā will shape, and explore a donut world where every edge wraps.',
+    shortDesc: 'Shrink until a rope becomes a tube you can walk around, feel the pull that gives hidden directions away, make a tiny circle sing a big one’s song, and explore a donut world where every edge wraps.',
     poeticScript:
       'A rope looks like a line until you are as small as an ant. Inside every point hide tiny curled dimensions, folded like a lotus bud. Their shape decides what a universe can be.',
     lockTitles: [
       'LOCK I · THE ROPE IS A TUBE (CURLED DIMENSION)',
-      'LOCK II · TOO SMALL TO SEE (PROBE THE CURLS)',
-      'LOCK III · CHOOSE A UNIVERSE',
+      'LOCK II · THE PULL THAT GIVES IT AWAY',
+      'LOCK III · BIG OR SMALL?',
       'LOCK IV · THE DONUT WORLD (TWO CURLED DIMENSIONS)',
       'LOCK V · THE COSMIC VEENA',
       'BREAKOUT · UP THE LOTUS STEM (10D → 11D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Z</strong> Shrink / grow · <strong>Q / E</strong> Less / more probe energy · <strong>SPACE</strong> Use / Choose',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Z</strong> Shrink / grow · <strong>Q / E</strong> Less / more · <strong>SPACE</strong> Use',
   },
   {
     index: 11,
@@ -494,12 +498,12 @@ export const STAGE_CATALOG: StageMetadata[] = [
       'Look: every world you crawled through is a bubble on His breath. Two sheets touch, and a universe begins. Now return. The Greatest is waiting inside the smallest point.',
     lockTitles: [
       'LOCK I · THE ELEVENTH DIMENSION GROWS',
-      'LOCK II · TWO SHEETS TOUCH (A NEW BIG BANG)',
+      'LOCK II · TWO SHEETS TOUCH (A NEW BIG BANG?)',
       'LOCK III · SEND YOUR LIGHT DOWN',
       'LOCK IV · ANANTA’S COIL (REMEMBER THE CLIMB)',
       'LOCK V · CLOCKS OF OTHER UNIVERSES',
       'FINALE · SMALLER THAN THE SMALLEST (11D → 0D)',
     ],
-    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Weaker / stronger coupling · push the sheets apart / together · <strong>SPACE</strong> Use',
+    controlsHint: '<strong>WASD</strong> Walk · <strong>Q / E</strong> Halve / double · push top / bottom · <strong>SPACE</strong> Use',
   },
 ];

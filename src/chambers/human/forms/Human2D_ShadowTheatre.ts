@@ -3,6 +3,7 @@ import { ChamberUpdateResult, HigherView, InputState, PowerId, SharedField } fro
 import { stageMeta } from '../../../core/StageMeta';
 import { humanForm } from '../../../core/HumanForms';
 import { HumanCharacter, loadHumanAssets } from '../../../entities/HumanCharacter';
+import { across, BELLS, gapAt, GATE_X, GROUND, hitsGate, LAMP_Z, rings, ROUNDS, SCREEN_Z, shadowAt, shadowSize as shadowK, shadowTop, TOO_LOW } from '../../../core/TwoDirections';
 import { HumanStage } from '../HumanStage';
 import { clamp01, glowMat, hut, lerp, mat, slab, smooth, starField, tree } from '../WorldKit';
 
@@ -14,10 +15,9 @@ import { clamp01, glowMat, hut, lerp, mat, slab, smooth, starField, tree } from 
  * and to your shadow those painted walls are real walls. You are the one who can see "up" (out of
  * the screen, into the room) and help it.
  *
- *  I    The ball's shadow: a ball, a cube and a cone pass through the screen one at a time. On the
- *       screen you only see the slice where each one cuts it (ball: a circle that grows and shrinks;
- *       cube: a square that stays the same; cone, point first: a dot that grows and then vanishes
- *       all at once). Stand on the matching picture tile and press SPACE.
+ *  I    The shadow that outruns you: nearer the lamp your shadow is taller, and slides faster than you
+ *       walk by the same factor. Grow to touch a high bell, then shrink to slip under the gate it
+ *       opened. Co-op: the gate stays up only while a friend's shadow holds the bell.
  *  II   Turn it to fit the door: a small cone on a turntable by the lamp casts a big shadow on the
  *       round door. Q / E turn it: side-on it's a triangle, pointing at the lamp it's a circle. A
  *       circle fits, the door opens, and your shadow walks through.
@@ -27,47 +27,22 @@ import { clamp01, glowMat, hut, lerp, mat, slab, smooth, starField, tree } from 
  *       steps into you, in 3D.
  *
  * The shadow is a real flattened copy of your body (same pose, every frame) laid on the screen.
- * Its x is your x; it grows as you walk back toward the lamp. Painted walls block your shadow,
+ * In I it falls exactly where the lamp throws it. After that its x is your x (shortcut: so painted walls can
+ * stop you as straight lines across the room); it grows as you walk back toward the lamp. Painted walls block your shadow,
  * so they stop you (they are walls along x across the whole room, too low to stop the camera).
  */
 
 /** The screen: the vertical plane z = S, facing the room (+z). */
-const S = -6;
+const S = SCREEN_Z;
 const SCREEN_W = 22;
 const SCREEN_H = 6.4;
 /** The painted ground line your shadow stands on. */
-const GROUND_Y = 0.45;
-const LAMP = new THREE.Vector3(0, 2.0, 8.5);
-const MAX_K = 2.1;
+const GROUND_Y = GROUND;
+const LAMP = new THREE.Vector3(0, 2.0, LAMP_Z);
 const SHADOW_COL = new THREE.Color(0x1c120b);
 const LIFT_COL = new THREE.Color(0x8b7bd8);
 const GOLD_COL = new THREE.Color(0xf5c451);
 const HALL: [number, number, number, number] = [-10.6, 10.6, S + 0.9, 9.0];
-
-// ---- I: the visitors ----
-type Kind = 'ball' | 'cube' | 'cone';
-const ORDER: Kind[] = ['ball', 'cube', 'cone'];
-const NAME: Record<Kind, string> = { ball: 'BALL', cube: 'CUBE', cone: 'CONE' };
-const TILES: { kind: Kind; x: number }[] = [
-  { kind: 'cube', x: -8.3 },
-  { kind: 'ball', x: -5.5 },
-  { kind: 'cone', x: -2.8 },
-];
-const TILE_Z = -2.2;
-const VISIT_X = -5.5;
-const VISIT_Y = 4.3;
-/** One pass: fade in behind the screen, glide through it, fade out, a little pause. */
-const PASS_T = 8;
-const PASS_Z = 1.6;
-const BALL_R = 1.0;
-const CUBE_A = 1.7;
-const CONE_R = 1.0;
-const CONE_H = 2.0;
-const WRONG: Record<Kind, string> = {
-  ball: 'NOT THE BALL · A BALL’S SLICE IS A CIRCLE THAT GROWS, THEN SHRINKS AGAIN · WATCH ONCE MORE',
-  cube: 'NOT THE CUBE · A CUBE’S SLICE IS A SQUARE THAT STAYS THE SAME SIZE · WATCH ONCE MORE',
-  cone: 'NOT THE CONE · A CONE COMES POINT FIRST: A DOT THAT GROWS, THEN VANISHES ALL AT ONCE · WATCH AGAIN',
-};
 
 // ---- II: the cone and the round door ----
 const DOOR_X = 0;
@@ -96,11 +71,6 @@ const LIFT_Z = 2.2;
 const EDGE_X = 9.0;
 const PEEL_S = 2.5;
 
-/** How much bigger your shadow is than you, standing at z (bigger nearer the lamp). */
-function shadowK(z: number): number {
-  return THREE.MathUtils.clamp((LAMP.z - S) / Math.max(0.5, LAMP.z - z), 1, MAX_K);
-}
-
 function bonesOf(o: THREE.Object3D): THREE.Bone[] {
   const out: THREE.Bone[] = [];
   o.traverse((c) => {
@@ -124,16 +94,18 @@ export class Human2D_ShadowTheatre extends HumanStage {
   private friendMat = new THREE.MeshBasicMaterial({ color: 0x2a1a12, side: THREE.DoubleSide, fog: false });
 
   // ---- I ----
-  private visitorsDone = 0;
-  private passT = 0;
-  private visitors = {} as Record<Kind, THREE.Group>;
-  private visitorMats = {} as Record<Kind, THREE.Material[]>;
-  private sliceCircle = new THREE.Group();
-  private sliceSquare = new THREE.Group();
-  private sliceNow: { shape: 'circle' | 'square'; size: number } | null = null;
-  private tileRings: Record<Kind, THREE.MeshBasicMaterial> = {} as Record<Kind, THREE.MeshBasicMaterial>;
-  private tileToys: THREE.Object3D[] = [];
-  private tileLabels: THREE.Sprite[] = [];
+  private round = 0;
+  /** Seconds the gate still has. */
+  private left = 0;
+  private wasRinging = false;
+  private safe = new THREE.Vector2();
+  private bumped = 0;
+  private bells: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
+  private bellGlow = [0, 0];
+  private gate!: THREE.Mesh;
+  private shownGap = 1;
+  /** 1 while the shadow falls where the lamp throws it. */
+  private thrown = 1;
 
   // ---- II ----
   private coneAngle = 0;
@@ -174,7 +146,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
   }
 
   protected startPose() {
-    return { pos: new THREE.Vector3(-6.2, 0, 1.6), yaw: 0 };
+    return { pos: new THREE.Vector3(-6.5, 0, -2.5), yaw: 0 };
   }
 
   // ───────────── the world ─────────────
@@ -184,8 +156,8 @@ export class Human2D_ShadowTheatre extends HumanStage {
     // A flatter camera, so the whole screen is in view
     this.camPitch = 0.2;
     this.camDist = 9;
-    this.visitorsDone = 0;
-    this.passT = 0;
+    this.round = 0;
+    this.left = 0;
     this.coneAngle = 0;
     this.doorOpen = false;
     this.doorT = 0;
@@ -197,8 +169,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
     this.buildBooth();
     this.buildFlatWorld();
     this.buildLamp();
-    this.buildVisitors();
-    this.buildTiles();
+    this.buildBells();
     this.buildStand();
     this.buildShadow();
     // A short beacon: a tall one would stand in front of the screen
@@ -213,15 +184,6 @@ export class Human2D_ShadowTheatre extends HumanStage {
     this.walls.push({ rect: [DOOR_X - DOOR_HALF - 0.25, DOOR_X + DOOR_HALF + 0.25, S, 12], top: 1.0, on: () => !this.doorOpen });
     this.walls.push({ rect: [HOP_X0 - 0.25, HOP_X1 + 0.25, S, 12], top: 1.0 });
 
-    // The three picture tiles (lock I)
-    for (const t of TILES) {
-      this.spots.push({
-        pos: new THREE.Vector3(t.x, 0, TILE_Z),
-        radius: 0.95,
-        prompt: () => (this.lockIndex === 0 && this.visitorsDone < 3 ? `IT WAS THE ${NAME[t.kind]}!` : null),
-        use: () => this.answer(t.kind),
-      });
-    }
   }
 
   private buildVillage(): void {
@@ -440,94 +402,21 @@ export class Human2D_ShadowTheatre extends HumanStage {
     r.add(lampSign);
   }
 
-  private buildVisitors(): void {
-    // Glass, so you can watch the screen through them
-    const glass = (color: number) =>
-      new THREE.MeshStandardMaterial({ color, emissive: 0x1e40af, emissiveIntensity: 0.45, roughness: 0.12, metalness: 0.05, transparent: true, opacity: 0.42, depthWrite: false });
-    const make = (kind: Kind, geo: THREE.BufferGeometry, color: number) => {
-      const g = new THREE.Group();
-      const m = glass(color);
-      const body = new THREE.Mesh(geo, m);
-      const lineMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.95, depthWrite: false, fog: false });
-      const lines = new THREE.Group();
-      if (kind === 'ball') {
-        // A few hoops round the ball, so you can see it's round
-        for (let i = 0; i < 3; i++) {
-          const hoop = new THREE.Mesh(new THREE.TorusGeometry(BALL_R, 0.02, 6, 48), lineMat);
-          hoop.rotation.set(i === 0 ? Math.PI / 2 : 0, i * (Math.PI / 3), 0);
-          lines.add(hoop);
-        }
-      } else {
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.95 }));
-        lines.add(edges);
-        lineMat.dispose();
-      }
-      if (kind === 'cone') {
-        body.rotation.x = Math.PI / 2;
-        lines.rotation.x = Math.PI / 2;
-      }
-      g.add(body, lines);
-      g.visible = false;
-      this.root.add(g);
-      this.visitors[kind] = g;
-      const mats: THREE.Material[] = [m];
-      lines.traverse((o) => {
-        const mm = (o as THREE.Mesh).material as THREE.Material | undefined;
-        if (mm && !mats.includes(mm)) mats.push(mm);
-      });
-      this.visitorMats[kind] = mats;
-    };
-    make('ball', new THREE.SphereGeometry(BALL_R, 32, 20), 0x60a5fa);
-    make('cube', new THREE.BoxGeometry(CUBE_A, CUBE_A, CUBE_A), 0x60a5fa);
-    make('cone', new THREE.ConeGeometry(CONE_R, CONE_H, 32), 0x60a5fa);
-
-    // The slice on the screen: deep red with a gold rim (a circle or a square)
-    const rim = new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, fog: false });
-    const fill = new THREE.MeshBasicMaterial({ color: 0x881337, side: THREE.DoubleSide, fog: false });
-    const cr = new THREE.Mesh(new THREE.CircleGeometry(1, 64), rim);
-    const cf = new THREE.Mesh(new THREE.CircleGeometry(1, 64), fill);
-    cf.position.z = 0.004;
-    cr.name = 'rim';
-    cf.name = 'fill';
-    this.sliceCircle.add(cr, cf);
-    const sr = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), rim);
-    const sf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fill);
-    sf.position.z = 0.004;
-    sr.name = 'rim';
-    sf.name = 'fill';
-    this.sliceSquare.add(sr, sf);
-    for (const s of [this.sliceCircle, this.sliceSquare]) {
-      s.position.set(VISIT_X, VISIT_Y, S + 0.08);
-      s.visible = false;
-      this.root.add(s);
+  /** Lock I, painted on the screen: two high bells and a stone gate that hangs from the top. */
+  private buildBells(): void {
+    const flat = (color: number) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, fog: false });
+    for (const b of BELLS) {
+      const rope = new THREE.Mesh(new THREE.PlaneGeometry(0.05, SCREEN_H - b.y), flat(0x3f2a16));
+      rope.position.set(b.x, (SCREEN_H + b.y) / 2 + 0.3, S + 0.02);
+      const bell = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), flat(0xd97706));
+      bell.position.set(b.x, b.y + 0.42, S + 0.03);
+      const lip = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.12), flat(0x7c2d12));
+      lip.position.set(b.x, b.y + 0.06, S + 0.034);
+      this.bells.push(bell);
+      this.root.add(rope, bell, lip);
     }
-  }
-
-  private buildTiles(): void {
-    const toyMat: Record<Kind, THREE.Material> = { ball: mat(0xef4444), cube: mat(0x3b82f6), cone: mat(0xf59e0b) };
-    for (const t of TILES) {
-      const tile = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 1.7), mat(0x5b3a22));
-      tile.position.set(t.x, 0.03, TILE_Z);
-      tile.receiveShadow = true;
-      const pic = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshStandardMaterial({ map: tileTexture(t.kind), roughness: 0.8 }));
-      pic.rotation.x = -Math.PI / 2;
-      pic.position.set(t.x, 0.065, TILE_Z);
-      const ringMat = glowMat(0xfde68a, 0.55);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.1, 4, 1), ringMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.rotation.z = Math.PI / 4;
-      ring.position.set(t.x, 0.07, TILE_Z);
-      this.tileRings[t.kind] = ringMat;
-      const toyGeo = t.kind === 'ball' ? new THREE.SphereGeometry(0.28, 20, 14) : t.kind === 'cube' ? new THREE.BoxGeometry(0.46, 0.46, 0.46) : new THREE.ConeGeometry(0.28, 0.6, 20);
-      const toy = new THREE.Mesh(toyGeo, toyMat[t.kind]);
-      toy.position.set(t.x, 0.7, TILE_Z);
-      toy.castShadow = true;
-      this.tileToys.push(toy);
-      const label = plate(NAME[t.kind], '#fde68a', 2.1);
-      label.position.set(t.x, 1.35, TILE_Z + 0.2);
-      this.tileLabels.push(label);
-      this.root.add(tile, pic, ring, toy, label);
-    }
+    this.gate = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1), new THREE.MeshBasicMaterial({ map: brickTexture('#57534e', '#3f3b37', 2, 12), side: THREE.DoubleSide, fog: false }));
+    this.root.add(this.gate);
   }
 
   private buildStand(): void {
@@ -590,6 +479,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
           const m = o as THREE.Mesh;
           if (m.isMesh) {
             m.material = this.shadowMat;
+            if (m.geometry.type === 'PlaneGeometry') m.visible = false; // the blob under the feet: a black box on the screen
             m.castShadow = false;
             m.receiveShadow = false;
             m.frustumCulled = false;
@@ -623,7 +513,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
     const intro = humanForm(2)?.lockIntros[lock];
     if (intro) this.ctx.narrate([intro]);
     if (lock === 0) {
-      this.passT = 0;
+      this.left = 0;
     } else if (lock === 1) {
       this.setCheckpoint(new THREE.Vector3(-3.6, 0, 0.6), 0);
     } else if (lock === 2) {
@@ -631,26 +521,6 @@ export class Human2D_ShadowTheatre extends HumanStage {
       this.setCheckpoint(new THREE.Vector3(2.6, 0, -3), 0);
     } else if (lock === 3) {
       this.setCheckpoint(new THREE.Vector3(GOAL_X, 0, -3), 0);
-    }
-  }
-
-  private answer(kind: Kind): void {
-    if (this.lockIndex !== 0 || this.visitorsDone >= 3) return;
-    const want = ORDER[this.visitorsDone];
-    if (kind === want) {
-      this.visitorsDone += 1;
-      this.passT = -1.2;
-      if (this.visitorsDone >= 3) {
-        this.solve(0);
-      } else {
-        this.ctx.audio.playPulse(784, 0.2, 'triangle');
-        this.ctx.notifyCenterToast(`✦ YES! IT WAS THE ${NAME[kind]} ✦ · ${this.visitorsDone} / 3 · WATCH FOR THE NEXT ONE`, 2.4);
-      }
-    } else {
-      this.ctx.audio.playErrorThud();
-      this.ctx.notifyCenterToast(WRONG[kind], 3.2);
-      // Show it again from the start
-      this.passT = 0;
     }
   }
 
@@ -676,7 +546,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
     this.lastMoveX = (input.keys.has('KeyD') ? 1 : 0) - (input.keys.has('KeyA') ? 1 : 0);
     if (this.pressed(input, 'KeyF')) this.tryHop();
     this.updateHop(dt);
-    this.updateVisitors(dt, t);
+    this.updateBells(dt, t);
     this.updateCone(dt, input);
     this.updateShadow();
     this.updateFriends();
@@ -686,12 +556,19 @@ export class Human2D_ShadowTheatre extends HumanStage {
     let metric = '';
     let strain = 0;
     let warp = 0;
-    const spot = this.spotInReach();
 
     if (this.lockIndex === 0) {
-      const passing = !!this.sliceNow;
-      metric = `THINGS NAMED · ${'●'.repeat(this.visitorsDone)}${'○'.repeat(3 - this.visitorsDone)} · watch the SCREEN, not the room`;
-      if (!spot) prompt = passing ? 'WATCH THE SCREEN! SOMETHING IS PASSING THROUGH IT…' : `WHAT WAS IT? STAND ON ITS PICTURE AND PRESS SPACE (${this.visitorsDone + 1} / 3)`;
+      const k = shadowK(this.pos.z), bell = BELLS[ROUNDS[this.round].bell], open = this.left > 0;
+      const under = Math.abs(shadowAt(this.pos.x, this.pos.z) - bell.x) < 0.75;
+      metric = `YOUR SHADOW: ×${k.toFixed(2)} AS TALL · ×${k.toFixed(2)} AS FAST\nBELLS ${'●'.repeat(this.round)}${'○'.repeat(3 - this.round)}${open ? ` · GATE ${'▮'.repeat(Math.ceil(this.left))}` : ''}`;
+      prompt = open
+        ? this.team.size > 1 && this.wasRinging && rings(ROUNDS[this.round].bell, this.pos.x, this.pos.z)
+          ? 'STAY! YOUR SHADOW IS HOLDING THE GATE UP'
+          : 'GO SMALL (TOWARD THE SCREEN) AND SLIP UNDER THE GATE'
+        : under
+          ? 'TALLER! WALK BACK TOWARD THE LAMP (S)'
+          : 'BRING YOUR SHADOW UNDER THE GLOWING BELL';
+      strain = open ? 0.25 : 0.05;
     } else if (this.lockIndex === 1) {
       const round = Math.abs(Math.cos(this.coneAngle)) < ROUND_COS;
       const shape = round ? 'A CIRCLE' : Math.abs(Math.cos(this.coneAngle)) > 0.85 ? 'A TRIANGLE' : 'IN BETWEEN';
@@ -774,62 +651,74 @@ export class Human2D_ShadowTheatre extends HumanStage {
     }
   }
 
-  /** Lock I: the visitors glide through the screen; the screen shows only their slice. */
-  private updateVisitors(dt: number, t: number): void {
-    const active = this.lockIndex === 0 && this.visitorsDone < 3;
-    this.sliceNow = null;
-    for (const k of ORDER) this.visitors[k].visible = false;
-    if (active) {
-      this.passT += dt;
-      if (this.passT >= PASS_T) this.passT -= PASS_T;
-      const kind = ORDER[this.visitorsDone];
-      const p = Math.max(0, this.passT);
-      let z = S - PASS_Z;
-      let a = 0;
-      if (this.passT < 0) a = 0;
-      else if (p < 0.6) a = p / 0.6;
-      else if (p < 5.6) {
-        z = lerp(S - PASS_Z, S + PASS_Z, (p - 0.6) / 5);
-        a = 1;
-      } else if (p < 6.4) {
-        z = S + PASS_Z;
-        a = 1 - (p - 5.6) / 0.8;
+  /** Lock I: a tall shadow rings the bell, a small one gets under the gate. */
+  private updateBells(dt: number, t: number): void {
+    const { audio } = this.ctx;
+    this.thrown += (Number(this.lockIndex === 0) - this.thrown) * Math.min(1, dt * 3);
+    this.bumped = Math.max(0, this.bumped - dt);
+    if (this.lockIndex === 0) {
+      const r = ROUNDS[this.round], team = this.team.size > 1;
+      let ringing = rings(r.bell, this.pos.x, this.pos.z);
+      for (const f of this.friends) ringing ||= rings(r.bell, f.x, f.z);
+      if (ringing && !this.wasRinging) {
+        audio.playTwoTones(r.bell ? 784 : 659, r.bell ? 1175 : 988, 0.9, 0.2);
+        this.bellGlow[r.bell] = 1;
+        if (this.round === 0) this.nextRound();
       }
-      const g = this.visitors[kind];
-      g.visible = a > 0.01;
-      g.position.set(VISIT_X, VISIT_Y, z);
-      g.rotation.y = kind === 'cone' ? 0 : t * 0.25;
-      this.visitorMats[kind].forEach((m, i) => (m.opacity = (i === 0 ? 0.42 : 0.95) * a));
-      if (a > 0.01) this.sliceNow = sliceAt(kind, z);
-    }
-    const sl = this.sliceNow;
-    this.sliceCircle.visible = !!sl && sl.shape === 'circle';
-    this.sliceSquare.visible = !!sl && sl.shape === 'square';
-    if (sl) {
-      const grp = sl.shape === 'circle' ? this.sliceCircle : this.sliceSquare;
-      const rim = grp.getObjectByName('rim')!;
-      const fill = grp.getObjectByName('fill')!;
-      if (sl.shape === 'circle') {
-        const rr = Math.max(0.02, sl.size);
-        fill.scale.set(rr, rr, 1);
-        rim.scale.set(rr + 0.07, rr + 0.07, 1);
-      } else {
-        fill.scale.set(sl.size, sl.size, 1);
-        rim.scale.set(sl.size + 0.14, sl.size + 0.14, 1);
+      this.wasRinging = ringing;
+      // Alone the bell gives you some seconds. With friends the gate is up for as long as a shadow holds the bell
+      if (this.round > 0) {
+        if (ringing) this.left = team ? Math.max(1, ROUNDS[this.round].seconds) : r.seconds;
+        else if (team) this.left = Math.min(this.left, 0.8) - dt;
+        else this.left -= dt;
       }
-    }
-    // The picture tiles: done ones glow green
-    for (const tl of TILES) {
-      const done = ORDER.indexOf(tl.kind) < this.visitorsDone;
-      const m = this.tileRings[tl.kind];
-      m.color.setHex(done ? 0x4ade80 : 0xfde68a);
-      m.opacity = this.lockIndex === 0 ? (done ? 0.95 : 0.4 + Math.sin(t * 3) * 0.15) : 0.25;
-    }
-    this.tileToys.forEach((toy, i) => {
-      toy.rotation.y = t * 0.8 + i;
-      toy.position.y = 0.7 + Math.sin(t * 2 + i) * 0.05;
+      let gap = gapAt(this.round, this.left);
+      if (this.left > 0 && r.sinks && gap < TOO_LOW) {
+        this.left = 0;
+        gap = gapAt(this.round, 0);
+        audio.playImpact(0.5);
+        this.ctx.notifyCenterToast('THE GATE IS DOWN · RING AGAIN', 1.4);
+      }
+      this.left = Math.max(0, this.left);
+      // Stone stops a shadow, so it stops you
+      if (hitsGate(this.pos.x, this.pos.z, gap)) {
+        const { x, y: z } = this.safe;
+        if (!hitsGate(x, this.pos.z, gap)) this.pos.x = x; // slide along it
+        else if (!hitsGate(this.pos.x, z, gap)) this.pos.z = z;
+        else if (!hitsGate(x, z, gap)) this.pos.set(x, this.pos.y, z);
+        else this.pos.x += Math.sign(this.pos.x * shadowK(this.pos.z) - GATE_X || 1) * dt * 3; // it came down on you: slide out
+        if (this.bumped === 0 && this.lastMoveX !== 0) {
+          this.bumped = 0.8;
+          audio.playPulse(150, 0.12, 'triangle');
+          if (this.left > 0) this.ctx.notifyCenterToast('TOO TALL! CLOSER TO THE SCREEN (W) MAKES YOU SMALL', 1.4);
+        }
+      }
+      this.safe.set(this.pos.x, this.pos.z);
+      if (this.round > 0 && this.left > 0 && across(this.round, this.pos.x, this.pos.z)) this.nextRound();
+      this.shownGap += (gap - this.shownGap) * Math.min(1, dt * 10);
+    } else this.shownGap += (3.3 - this.shownGap) * Math.min(1, dt * 2);
+    const high = SCREEN_H - this.shownGap;
+    this.gate.scale.y = high;
+    this.gate.position.set(GATE_X, this.shownGap + high / 2, S + 0.02);
+    this.bells.forEach((b, i) => {
+      this.bellGlow[i] = Math.max(0, this.bellGlow[i] - dt * 0.8);
+      const now = this.lockIndex === 0 && ROUNDS[this.round].bell === i;
+      b.material.color.setHex(now ? 0xfbbf24 : 0x9a6a2a);
+      b.scale.setScalar(1 + this.bellGlow[i] * 0.35 + (now ? 0.1 * Math.sin(t * 4) : 0));
     });
-    for (const l of this.tileLabels) l.visible = this.lockIndex === 0;
+  }
+
+  private nextRound(): void {
+    if (this.lockIndex !== 0) return;
+    this.left = 0;
+    this.wasRinging = false;
+    if (this.round >= ROUNDS.length - 1) {
+      this.solve(0);
+      return;
+    }
+    this.round += 1;
+    this.ctx.audio.playPulse(880, 0.16, 'triangle');
+    this.ctx.notifyCenterToast(this.round === 1 ? '✦ TALL ENOUGH! ✦ RING IT AGAIN: IT LIFTS THE GATE' : '✦ UNDER IT! ✦ NOW THE OTHER BELL, AND BACK, WHILE THE GATE SINKS', 2.6);
   }
 
   /** Lock II: Q / E turn the cone on its turntable; a round shadow opens the round door. */
@@ -881,7 +770,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
     const k = shadowK(this.pos.z);
     const lift = this.hopLift;
     const peel = smooth(clamp01(this.peel));
-    const sx = this.pos.x;
+    const sx = lerp(this.pos.x, shadowAt(this.pos.x, this.pos.z), this.thrown);
     const sy = GROUND_Y + this.pos.y * 0.25 * k;
     // (Hopping, it steps UP: out of the screen, into the room, the direction the screen hasn't got)
     const sz = S + 0.05 + lift * LIFT_Z;
@@ -908,7 +797,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
       g.visible = !!f;
       if (!f) return;
       const k = shadowK(f.z);
-      g.position.set(f.x, GROUND_Y + Math.max(0, f.y) * 0.25 * k, S + 0.045);
+      g.position.set(lerp(f.x, shadowAt(f.x, f.z), this.thrown), GROUND_Y + Math.max(0, f.y) * 0.25 * k, S + 0.045);
       g.scale.set(k, k, 0.012);
     });
   }
@@ -950,7 +839,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
 
   protected hints(): string[] {
     return [
-      'Watch the SCREEN, not the room. A circle that grows and then shrinks is the BALL. A square that stays the same size is the CUBE. A dot that grows into a big circle and then vanishes all at once is the CONE (it comes point first). Then stand on that picture and press SPACE.',
+      'Watch your shadow on the screen. Walk back toward the lamp (S) and it grows, and slides faster too. Bring it under the glowing bell and grow until its head touches. The gate lifts: now walk toward the screen (W) to shrink, and slip under it.',
       'Walk to the stand by the lamp (the beacon) and hold Q or E. Watch the cone’s shadow on the screen: stop when it is a round circle inside the gold ring. Then walk right, through the open door.',
       'Walk right until your shadow bumps into the tall grey wall on the screen. Then press F: you step up out of the screen and land on the other side. Walk on to the gold flag.',
       'Walk right to the bright, glowing edge of the screen, and hold SPACE until your shadow peels right off the screen.',
@@ -958,7 +847,7 @@ export class Human2D_ShadowTheatre extends HumanStage {
   }
 
   protected resetLockState(): void {
-    if (this.lockIndex === 0) this.passT = 0;
+    if (this.lockIndex === 0) this.left = 0;
     if (this.lockIndex === 1 && !this.doorOpen) {
       this.coneAngle = 0;
       this.fitHold = 0;
@@ -972,18 +861,14 @@ export class Human2D_ShadowTheatre extends HumanStage {
 
   protected stageShared(): SharedField[] {
     return [
-      {
-        key: 'visitors',
-        kind: 'max',
-        get: () => this.visitorsDone,
-        set: (v) => {
-          const n = Math.min(3, Number(v));
-          if (n > this.visitorsDone) {
-            this.visitorsDone = n;
-            this.passT = -1.2;
-          }
-        },
-      },
+      { key: 'shadowRound', kind: 'max', get: () => this.round, set: (v) => {
+        const n = Math.min(ROUNDS.length - 1, Number(v));
+        if (n > this.round) {
+          this.round = n;
+          this.left = 0;
+          this.wasRinging = false;
+        }
+      } },
       { key: 'cone', kind: 'any', get: () => Math.round(this.coneAngle * 100) / 100, set: (v) => (this.coneAngle = Number(v)) },
       {
         key: 'door',
@@ -999,9 +884,11 @@ export class Human2D_ShadowTheatre extends HumanStage {
   teamPart(): string | null {
     const lead = this.team.rank === 0;
     if (this.lockIndex === 0)
-      return lead
-        ? 'Watch the screen and name each thing passing through: stand on its picture and press SPACE.'
-        : 'Watch the screen too: tell your friend which picture to stand on (anyone can answer).';
+      return this.round === 0
+        ? 'Any of you: make your shadow tall enough to ring the bell.'
+        : (this.round === 1) === lead
+          ? 'Hold the bell with your tall shadow: the gate stays up only while you do.'
+          : 'Shrink toward the screen and slip under the gate while your friend holds the bell.';
     if (this.lockIndex === 1)
       return lead
         ? 'At the stand by the lamp, turn the cone (Q / E) until its shadow is a circle in the round door.'
@@ -1079,34 +966,14 @@ export class Human2D_ShadowTheatre extends HumanStage {
       c.stroke();
     };
 
-    // Lock I: the visitor crossing the line, and the slice where it touches
-    if (this.lockIndex === 0 && this.visitorsDone < 3) {
-      const kind = ORDER[this.visitorsDone];
-      const g = this.visitors[kind];
-      if (g.visible) {
-        const vz = g.position.z;
-        c.strokeStyle = 'rgba(125,211,252,0.95)';
-        c.fillStyle = 'rgba(125,211,252,0.2)';
-        c.lineWidth = 1.5;
-        c.beginPath();
-        if (kind === 'ball') c.ellipse(X(vz), Y(VISIT_Y), BALL_R * sz, BALL_R * sy, 0, 0, Math.PI * 2);
-        else if (kind === 'cube') c.rect(X(vz - CUBE_A / 2), Y(VISIT_Y + CUBE_A / 2), CUBE_A * sz, CUBE_A * sy);
-        else {
-          c.moveTo(X(vz + CONE_H / 2), Y(VISIT_Y));
-          c.lineTo(X(vz - CONE_H / 2), Y(VISIT_Y + CONE_R));
-          c.lineTo(X(vz - CONE_H / 2), Y(VISIT_Y - CONE_R));
-          c.closePath();
-        }
-        c.fill();
-        c.stroke();
-        label('A 3D THING', X(vz) + BALL_R * sz + 4, Y(VISIT_Y) + 4, '#7dd3fc');
-      }
-      const sl = this.sliceNow;
-      if (sl) {
-        const half = sl.shape === 'circle' ? sl.size : sl.size / 2;
-        segment(VISIT_Y - half, VISIT_Y + half, '#f43f5e');
-        label('SLICE', sx + 6, Y(VISIT_Y + half) - 2, '#fda4af');
-      }
+    // Lock I: the bell's height, and how low the gate hangs
+    if (this.lockIndex === 0) {
+      const b = BELLS[ROUNDS[this.round].bell];
+      segment(b.y, b.y + 0.5, '#fbbf24');
+      label('BELL', sx + 7, Y(b.y + 0.3), '#fbbf24');
+      segment(this.shownGap, SCREEN_H, 'rgba(87,83,78,0.9)', sx - 7);
+      const top = shadowTop(this.pos.z);
+      label(`×${shadowK(this.pos.z).toFixed(2)}`, sx + 7, Y(top), '#e2e8f0');
     }
 
     // Lock II: the cone on its stand, the rays past it, and its shadow on the door
@@ -1174,28 +1041,13 @@ export class Human2D_ShadowTheatre extends HumanStage {
     label(off ? (peel > 0 ? 'STEPPING OUT!' : 'UP, OUT OF THE SCREEN!') : 'YOUR SHADOW', shX + 7, Y((shY0 + shY1) / 2) + 4, off ? '#c4b5fd' : '#fbbf24');
     void t;
     const captions = [
-      'From the side, the screen is just a line. A ball crossing it only ever touches the line in one slice at a time.',
+      'One straight ray from the lamp, past your head, to the screen. Step toward the lamp and the ray tips up: your shadow grows.',
       'Rays from the lamp pass the cone and land on the screen. Point the cone at the lamp, and its shadow comes out round.',
       'Your shadow is only a line on the screen. “Up” for it is out of the screen, into the room: that is how you hop.',
       'Step right off the line, into the room. Depth is the third direction.',
     ];
     return { title: 'THE VIEW FROM 3D', tag: 'THE SCREEN FROM THE SIDE', caption: captions[Math.min(captions.length - 1, this.lockIndex)] };
   }
-}
-
-/** Where a visitor centred at zc cuts the screen (null: it doesn't touch it). */
-function sliceAt(kind: Kind, zc: number): { shape: 'circle' | 'square'; size: number } | null {
-  const d = S - zc;
-  if (kind === 'ball') {
-    const q = BALL_R * BALL_R - d * d;
-    return q > 0 ? { shape: 'circle', size: Math.sqrt(q) } : null;
-  }
-  if (kind === 'cube') return Math.abs(d) < CUBE_A / 2 ? { shape: 'square', size: CUBE_A } : null;
-  // The cone comes point first: its tip is at zc + H/2, its base at zc − H/2
-  const tip = zc + CONE_H / 2;
-  const base = zc - CONE_H / 2;
-  if (S < base || S > tip) return null;
-  return { shape: 'circle', size: CONE_R * ((tip - S) / CONE_H) };
 }
 
 /** Shape UVs are in shape units: stretch them to 0..1 over a box. */
@@ -1322,67 +1174,6 @@ function glowTexture(): THREE.CanvasTexture {
     rg.addColorStop(1, 'rgba(255,160,80,0)');
     g.fillStyle = rg;
     g.fillRect(0, 0, 64, 64);
-  });
-}
-
-function tileTexture(kind: Kind): THREE.CanvasTexture {
-  return canvasTex(256, 256, (g) => {
-    g.fillStyle = '#f5e6c8';
-    g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = '#7c2d12';
-    g.lineWidth = 10;
-    g.strokeRect(8, 8, 240, 240);
-    g.lineWidth = 5;
-    if (kind === 'ball') {
-      const rg = g.createRadialGradient(108, 92, 8, 128, 112, 70);
-      rg.addColorStop(0, '#fca5a5');
-      rg.addColorStop(1, '#b91c1c');
-      g.fillStyle = rg;
-      g.beginPath();
-      g.arc(128, 112, 66, 0, Math.PI * 2);
-      g.fill();
-    } else if (kind === 'cube') {
-      g.fillStyle = '#60a5fa';
-      g.beginPath();
-      g.moveTo(128, 40);
-      g.lineTo(196, 76);
-      g.lineTo(128, 112);
-      g.lineTo(60, 76);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#2563eb';
-      g.beginPath();
-      g.moveTo(60, 76);
-      g.lineTo(128, 112);
-      g.lineTo(128, 184);
-      g.lineTo(60, 148);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#1d4ed8';
-      g.beginPath();
-      g.moveTo(196, 76);
-      g.lineTo(128, 112);
-      g.lineTo(128, 184);
-      g.lineTo(196, 148);
-      g.closePath();
-      g.fill();
-    } else {
-      g.fillStyle = '#f59e0b';
-      g.beginPath();
-      g.moveTo(128, 36);
-      g.lineTo(186, 168);
-      g.lineTo(70, 168);
-      g.closePath();
-      g.fill();
-      g.fillStyle = '#b45309';
-      g.beginPath();
-      g.ellipse(128, 168, 58, 16, 0, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = '#3b1d0e';
-    g.font = 'bold 44px "Space Grotesk", sans-serif';
-    g.textAlign = 'center';
-    g.fillText(NAME[kind], 128, 236);
   });
 }
 

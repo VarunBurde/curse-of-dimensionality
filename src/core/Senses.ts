@@ -21,7 +21,7 @@ export interface LineObject {
 }
 
 /** Speed of the ping, in world units per second (sets how long each echo takes to return). */
-export const SONAR_SPEED = 48;
+export const SONAR_SPEED = 32;
 
 function falloff(distance: number, range: number): number {
   return Math.max(0, 1 - distance / range) ** 0.6;

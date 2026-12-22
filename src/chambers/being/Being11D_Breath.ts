@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { AudioHooks, ChamberUpdateResult, InputState, PowerId, SharedField } from '../../core/types';
 import { BeingStage } from './BeingStage';
 import { clamp01, glowMat, lerp, smooth, textSprite } from '../human/WorldKit';
+import { Shells } from './eleven/Shells';
+import { GUESTS } from '../../core/ElevenDirections';
+import { partName, partOwner } from '../../core/TeamParts';
+import { keepsTime } from '../human/Pushes';
 import { bubbleMaterial, miniGalaxy, radiance } from '../human/ocean/Cosmic';
 import { Bacterium1D, Flatworm2D } from '../../entities/DimensionalBeings';
 import { playTaraRhythm, setLoopRevealed, TARA_RHYTHM, taraAt, TaraMoment } from '../../core/TaraStory';
@@ -12,9 +16,9 @@ import { drawTaraScene } from '../../ui/TaraArt';
  * sheets, rising and sinking with a great slow breath (Mahā-Viṣṇu is shown only as that breath of
  * light, never as a figure).
  *
- *  I    Two sheets touch: two sheet-universes ("branes") float apart along the 11th dimension.
- *       Hold E to push them together (Q pulls them apart). When they touch: a flash, and a new
- *       universe blooms where they met (a Big Bang, in one idea of string theory).
+ *  I    What can hold what: a loop holds a dot on a page, a shell holds a dot in a room. In M-theory's
+ *       ten directions a 7-sphere holds a sheet (M2) and a 4-sphere holds a 5-sheet (M5): guest and
+ *       shell always add up to nine. Offer a shell (A / D) and close it (SPACE).
  *  II   Send your light down: four windows into 0D, 1D, 2D and 3D, each with a little spark still
  *       climbing. Choose a window (A / D) and send it your light (SPACE). All four. The 3D window
  *       shows Tārā, old now, on her porch: your light rings her bell in your rhythm. The 0D window
@@ -40,9 +44,6 @@ const SHEET_W = 10;
 const SHEET_H = 5;
 const SHEET_TILT = -1.05; // leaning back, so you see both sheets from the front
 const GAP0 = 5.6;
-const GAP_MAX = 6.4;
-const PUSH = 1.9;
-const BLOOM_S = 2.4;
 
 // Lock II: the windows
 const WIN_Y = -1.4;
@@ -317,9 +318,12 @@ function gridTexture(css: string): THREE.CanvasTexture {
 
 export class Being11D_Breath extends BeingStage {
   // Lock I
+  private shells = new Shells(new THREE.Vector3(2, 1.4, 0));
+  /** Closings so far, by anyone (shared). */
+  private closings = 0;
+  private seenClosings = 0;
+  /** The sheets still float in the finale. */
   private gap = GAP0;
-  private touched = false;
-  private bloomT = 0;
   // Lock II
   private sent = [false, false, false, false];
   private winSel = 0;
@@ -400,6 +404,7 @@ export class Being11D_Breath extends BeingStage {
     }
     this.root.add(this.cosmos);
     this.buildSheets();
+    this.root.add(this.shells.group);
     this.buildWindows();
     this.buildBubbles();
     this.buildHome();
@@ -618,7 +623,7 @@ export class Being11D_Breath extends BeingStage {
 
   protected onLockStart(lock: number): void {
     if (lock === 0) {
-      this.ctx.grantPower('brane');
+      this.shells.goTo(this.shells.round);
     } else if (lock === 1) {
       this.winSel = 0;
       this.refreshTara();
@@ -636,8 +641,7 @@ export class Being11D_Breath extends BeingStage {
   protected resetLockState(): void {
     const lock = this.lockIndex;
     if (lock === 0) {
-      if (this.touched) return;
-      this.gap = GAP0;
+      if (keepsTime(this.team)) this.shells.goTo(this.shells.round);
     } else if (lock === 1) {
       // Co-op: the lit windows are shared (and only go forward), so R keeps them for the team
       if (this.teamSize > 1) return;
@@ -665,12 +669,12 @@ export class Being11D_Breath extends BeingStage {
   }
 
   usablePowers(): PowerId[] {
-    return this.lockIndex === 0 ? ['brane'] : [];
+    return [];
   }
 
   protected hints(): string[] {
     return [
-      'Hold E to push the two glowing sheets together along the 11th dimension (Q pulls them apart). Keep holding E until the gap is zero and they touch.',
+      'Look at the row of bars: one for each direction of the space. Yellow ones belong to the guest, blue ones to the shell. Use A / D until every bar is filled and none is crossed: a dark bar is a way out, a crossed one is a crash. Then press SPACE.',
       'Press A or D to choose a window (0D, 1D, 2D or 3D) and press SPACE to send your light down into it. Do all four windows. Watch and listen at the 3D window (Tārā’s) and at the 0D one.',
       'The thin string is a membrane wrapped round the 11th dimension, which is too small to see while the coupling is weak. Hold E to turn the coupling up until the string swells into a green tube (not red: too wide), then hold D to glide across to the far shore.',
       'Hold SPACE and keep holding it: everything folds back into one point, and you are home.',
@@ -681,12 +685,13 @@ export class Being11D_Breath extends BeingStage {
     const lock = this.lockIndex;
     this.toastCd = Math.max(0, this.toastCd - dt);
     this.focusGlow = 0.5;
-    this.sheetsGroup.visible = lock === 0 || lock === 3;
+    this.sheetsGroup.visible = lock === 3;
+    this.shells.group.visible = lock === 0;
     this.portalsGroup.visible = lock === 1 || lock === 3;
     this.bubblesGroup.visible = lock === 2 || lock === 3;
 
     let r: Partial<ChamberUpdateResult>;
-    if (lock === 0) r = this.tickSheets(dt, t, input);
+    if (lock === 0) r = this.tickShells(dt, t, input);
     else if (lock === 1) r = this.tickWindows(dt, t, input);
     else if (lock === 2) r = this.tickBubbles(dt, t, input);
     else r = this.tickFinale(dt, t, input);
@@ -714,47 +719,66 @@ export class Being11D_Breath extends BeingStage {
     return r;
   }
 
-  // Lock I · two sheets touch
-  private tickSheets(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
-    let pushing = 0;
-    if (!this.touched) {
-      pushing = this.axis(input, ['KeyQ'], ['KeyE']);
-      if (pushing !== 0) {
-        this.gap = Math.max(0, Math.min(GAP_MAX, this.gap - pushing * PUSH * dt));
-        this.focusGlow = 0.85;
-      }
-      if (this.gap <= 0.1) this.touched = true;
+  // Lock I · what can hold what
+  private tickShells(dt: number, t: number, input: InputState): Partial<ChamberUpdateResult> {
+    const q = this.shells, solo = this.team.size <= 1, mine = solo || this.team.rank === partOwner(q.round, this.team);
+    if (q.done) {
+      this.solve(0);
+      return {};
     }
-    if (this.touched) {
-      if (this.bloomT === 0) {
-        this.ctx.audio.playTwoTones(392, 587.33, 2.2, 0.22);
-        this.ctx.notifyCenterToast('FLASH! THE SHEETS TOUCHED · A NEW UNIVERSE IS BORN!', 2.4);
+    const by = (this.pressed(input, 'KeyD') || this.pressed(input, 'ArrowRight') ? 1 : 0) - (this.pressed(input, 'KeyA') || this.pressed(input, 'ArrowLeft') ? 1 : 0);
+    if (q.shut < 0 && by) {
+      if (!mine) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(`THIS GUEST IS ${partName(q.round, this.team)} TO FIT · YOU CLOSE IT`, 1.5);
+      } else {
+        q.offer(q.shell + by);
+        this.ctx.audio.playPulse(196 * 2 ** (q.shell / 6), 0.12, 'triangle');
       }
-      this.bloomT += dt;
-      // They bounce gently apart again
-      this.gap = lerp(0, 2.2, smooth(clamp01((this.bloomT - 0.5) / 1.5)));
-      if (this.bloomT >= BLOOM_S) this.solve(0);
     }
-    this.drawSheets(t);
-    const f = this.touched ? clamp01(this.bloomT / 1.1) : 0;
-    this.flash.scale.setScalar(2 + f * 34);
-    (this.flash.material as THREE.SpriteMaterial).opacity = this.touched ? Math.max(0, 1 - f) * 0.95 : 0;
-    this.newborn.visible = this.touched;
-    this.newborn.scale.setScalar(Math.max(0.01, smooth(clamp01((this.bloomT - 0.2) / 1.4))));
-
-    this.tmpV.set(SHEET_C.x - 6.4, SHEET_C.y + 0.1, 0.8);
+    if (q.shut < 0 && this.pressed(input, 'Space')) {
+      // One fits the shell, another closes it
+      if (!solo && mine) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast('ANOTHER PLAYER CLOSES IT', 1.4);
+      } else this.closings++;
+    }
+    if (this.closings > this.seenClosings) {
+      this.seenClosings = this.closings;
+      q.shut = 0;
+      if (q.slack === 0) this.ctx.audio.playTwoTones(392, 587, 1.2, 0.2);
+      else {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(q.slack > 0 ? 'IT SLIPS OUT THROUGH A FREE DIRECTION' : 'THEY CRASH: BOTH FILL THE SAME DIRECTION', 1.6);
+      }
+    }
+    if (q.update(dt, t)) {
+      if (q.slack !== 0) q.shut = -1;
+      else if (keepsTime(this.team)) this.nextGuest(q.round + 1);
+    }
+    this.tmpV.set(-3.4, 1.2, 0.8);
     this.beingAt.lerp(this.tmpV, Math.min(1, dt * 4));
+    return {
+      metricText: `GUEST ${Math.min(q.round + 1, GUESTS.length)} / ${GUESTS.length}`,
+      centerPrompt: q.shut >= 0 ? undefined : solo ? 'A / D · CHOOSE A SHELL · SPACE · CLOSE IT' : mine ? 'A / D · CHOOSE THE SHELL · A FRIEND CLOSES IT' : 'SPACE · CLOSE IT WHEN EVERY BAR IS FILLED ONCE',
+      warpPulse: q.shut >= 0 && q.slack === 0 ? 0.2 : 0,
+    };
+  }
+  private nextGuest(round: number): void {
+    if (round <= this.shells.round) return;
+    this.shells.goTo(round);
+    this.ctx.audio.playLockChime(1);
+    // What the last two have in common
+    if (round === GUESTS.length) this.ctx.notifyCenterToast('2 WITH 7 · 5 WITH 4 · ALWAYS NINE', 2.6);
+  }
 
-    const metric = `GAP BETWEEN THE SHEETS: ${this.gap.toFixed(1)}${this.touched ? ' · THEY TOUCHED!' : ''}\n(along the 11th dimension · 0 = touching)`;
-    const prompt = this.touched
-      ? 'A NEW UNIVERSE IS BLOOMING WHERE THEY MET!'
-      : pushing > 0
-        ? 'PUSHING THEM TOGETHER… KEEP HOLDING E'
-        : pushing < 0
-          ? 'PULLING THEM APART (Q) · HOLD E TO PUSH THEM TOGETHER'
-          : 'HOLD E · PUSH THE TWO SHEETS TOGETHER';
-    const warp = this.touched ? Math.max(0, 1 - this.bloomT / 1.4) * 0.6 : 0;
-    return { metricText: metric, centerPrompt: prompt, warpPulse: warp, strainLevel: 0.1 + (1 - this.gap / GAP_MAX) * 0.15, activePowers: pushing !== 0 ? ['brane'] : [] };
+  clearSky(): boolean {
+    return this.lockIndex === 0;
+  }
+
+  teamPart(): string | null {
+    if (this.lockIndex !== 0) return super.teamPart();
+    return this.team.rank === partOwner(this.shells.round, this.team) ? 'This guest is yours: choose the shell that holds it (A / D).' : 'You close the shell (SPACE), once every direction is filled exactly once.';
   }
 
   private drawSheets(t: number): void {
@@ -782,8 +806,7 @@ export class Being11D_Breath extends BeingStage {
     this.arrowTips[1].quaternion.setFromUnitVectors(this.tmpV.set(0, -1, 0), this.n11);
     for (const tip of this.arrowTips) tip.visible = this.gap > 0.4;
     this.arrowLabel.position.set(SHEET_C.x + SHEET_W / 2 + 0.7, SHEET_C.y + Math.max(1.0, half * this.n11.y + 0.9), SHEET_C.z + 0.6);
-    this.arrowLabel.visible = this.lockIndex === 0;
-    this.sheetLabel.visible = this.lockIndex === 0;
+    this.arrowLabel.visible = this.sheetLabel.visible = false;
     this.newbornMat.uniforms.uTime.value = t;
     this.newborn.rotation.y = t * 0.3;
   }
@@ -1070,9 +1093,18 @@ export class Being11D_Breath extends BeingStage {
 
   protected stageShared(): SharedField[] {
     return [
-      { key: 'gap', kind: 'any', get: () => this.gap, set: (v) => (this.gap = Math.max(0, Math.min(GAP_MAX, Number(v)))) },
+      { key: 'guest', kind: 'max', get: () => this.shells.round, set: (v) => this.nextGuest(Number(v)) },
+      {
+        key: 'shell',
+        kind: 'any',
+        get: () => [this.shells.round, this.shells.shell],
+        set: (v) => {
+          const [round, k] = (v as number[]).map(Number);
+          if (round === this.shells.round && k !== this.shells.shell) this.shells.offer(k);
+        },
+      },
+      { key: 'closings', kind: 'max', get: () => this.closings, set: (v) => (this.closings = Math.max(this.closings, Number(v))) },
       { key: 'coupling', kind: 'any', get: () => Math.round(this.coupling * 400) / 400, set: (v) => (this.coupling = clamp01(Number(v))) },
-      { key: 'touched', kind: 'max', get: () => this.touched, set: (v) => (this.touched = this.touched || Boolean(v)) },
       {
         key: 'sent',
         kind: 'max',

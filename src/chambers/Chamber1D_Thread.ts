@@ -10,9 +10,11 @@ import {
   SharedField,
 } from '../core/types';
 import { computeSonar, echoReturnTime, LineObject } from '../core/Senses';
+import { LINE_END, PROPS, PUSHES, pushNeeded } from '../core/OneDirections';
+import { PushRow } from './thread/PushRow';
 
 const SONAR_RANGE = 16;
-const PING_INTERVAL = 0.9;
+const PING_INTERVAL = 1.1;
 const BODY_HALF = 0.36;
 import { slice2DWithLine } from '../core/mathND';
 import { ProjectionBeam } from '../entities/ProjectionBeam';
@@ -78,30 +80,26 @@ export class Chamber1D_Thread implements ChamberController {
   private teamSize = 1;
   private diskLift = 0;
   private phageHold = 0;
+  private myHand = false;
   private breakoutTimer = 0;
   private hintIntensity = 0;
 
-  // ---- Lock III: which 2D shape is passing through? (read it from how its slice changes) ----
-  private shapeGroup = new THREE.Group();
-  private shapeGhosts: Record<'circle' | 'square' | 'triangle', THREE.Mesh> = {} as Record<'circle' | 'square' | 'triangle', THREE.Mesh>;
-  private shapeOrder: ('circle' | 'square' | 'triangle')[] = ['square', 'circle', 'triangle'];
-  private shapeRound = 0;
-  private shapeClock = 0;
-  private shapeReveal = 0;
-  private readonly shapeX = 5.4;
-  private readonly answerZones: { kind: 'circle' | 'square' | 'triangle'; x: number }[] = [
-    { kind: 'circle', x: -3.6 },
-    { kind: 'square', x: -1.0 },
-    { kind: 'triangle', x: 1.6 },
-  ];
-  private answerMarkers: THREE.Object3D[] = [];
+  // ---- Lock III: the push that passes through ----
+  private row = new PushRow();
 
   // ---- Lock IV: swim in the dark. The doors are invisible; only your sonar finds them. ----
   private readonly darkDoors = [
-    { x: -2.2, w: 0.45, speed: 0.9, phase: 0 },
-    { x: 1.6, w: 0.45, speed: 1.25, phase: 2 },
-    { x: 5.2, w: 0.45, speed: 0.7, phase: 4 },
+    { x: -2.2, w: 0.45, speed: 0.9, phase: 0, slide: 0 },
+    { x: 1.6, w: 0.45, speed: 1.25, phase: 2, slide: 0 },
+    { x: 5.0, w: 0.45, speed: 0.7, phase: 4, slide: 1.3 }, // this one also slides: its echo comes sooner, then later
   ];
+  private doorClock = 0;
+  private doorHold = 0;
+
+  // ---- Breakout: two props hold the line straight ----
+  private props = [true, true];
+  private propMeshes: THREE.Group[] = [];
+  private push = 0;
   private darkVeil!: THREE.Mesh;
 
   // ---- Lock V: the line that curls back (go off one end, come in at the other) ----
@@ -133,9 +131,11 @@ export class Chamber1D_Thread implements ChamberController {
     this.buckleProgress = 0;
     this.breakoutTimer = 0;
     this.hintIntensity = 0;
-    this.shapeRound = 0;
-    this.shapeClock = 0;
-    this.shapeReveal = 0;
+    this.push = 0;
+    this.props = [true, true];
+    this.row = new PushRow();
+    this.row.group.visible = false;
+    this.root.add(this.row.group);
 
     this.framedWidth = 0;
     this.frameThread();
@@ -407,7 +407,21 @@ export class Chamber1D_Thread implements ChamberController {
     this.sporeLayerFar = this.createSporeField(280, 0x818cf8, 0.075, -6.0, -16.0, 0.35);
     this.root.add(this.sporeLayerNear, this.sporeLayerFar);
 
-    this.buildShapeLock();
+    this.propMeshes = PROPS.map((x) => {
+      const g = new THREE.Group();
+      const steel = new THREE.MeshStandardMaterial({ color: 0xf5c451, emissive: 0x7a4b00, roughness: 0.35, metalness: 0.6 });
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.5, 12), steel);
+      post.position.y = -0.95;
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.07, 10, 28), steel);
+      collar.rotation.y = Math.PI / 2;
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.5), steel);
+      foot.position.y = -1.7;
+      g.add(post, collar, foot);
+      g.position.x = x;
+      g.visible = false;
+      this.root.add(g);
+      return g;
+    });
     // A dark veil behind the wire: in the dark lock, only the wire, you and your echoes remain
     this.darkVeil = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 40),
@@ -467,55 +481,6 @@ export class Chamber1D_Thread implements ChamberController {
     );
   }
 
-  /** Three 2D visitors (circle, square, triangle) and three answer marks on the wire. */
-  private buildShapeLock(): void {
-    this.shapeGroup = new THREE.Group();
-    const ghost = (geo: THREE.BufferGeometry, color: number) => {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false }));
-      m.position.z = -0.1;
-      this.shapeGroup.add(m);
-      return m;
-    };
-    this.shapeGhosts.circle = ghost(new THREE.CircleGeometry(2.2, 48), 0xf472b6);
-    this.shapeGhosts.square = ghost(new THREE.PlaneGeometry(3.6, 3.6), 0x60a5fa);
-    const tri = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-2, -1.8, 0), new THREE.Vector3(2, -1.8, 0), new THREE.Vector3(0, 1.8, 0)]);
-    tri.setIndex([0, 1, 2]);
-    this.shapeGhosts.triangle = ghost(tri, 0xfacc15);
-    // Answer marks above the wire: an outline of each shape over its spot
-    const outline = (pts: THREE.Vector3[], color: number) =>
-      new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
-    this.answerMarkers = this.answerZones.map((z) => {
-      const g = new THREE.Group();
-      let shape: THREE.LineLoop;
-      if (z.kind === 'circle') {
-        const pts: THREE.Vector3[] = [];
-        for (let i = 0; i < 32; i++) pts.push(new THREE.Vector3(Math.cos((i / 32) * Math.PI * 2) * 0.45, Math.sin((i / 32) * Math.PI * 2) * 0.45, 0));
-        shape = outline(pts, 0xf472b6);
-      } else if (z.kind === 'square') {
-        shape = outline([new THREE.Vector3(-0.42, -0.42, 0), new THREE.Vector3(0.42, -0.42, 0), new THREE.Vector3(0.42, 0.42, 0), new THREE.Vector3(-0.42, 0.42, 0)], 0x60a5fa);
-      } else {
-        shape = outline([new THREE.Vector3(-0.48, -0.4, 0), new THREE.Vector3(0.48, -0.4, 0), new THREE.Vector3(0, 0.45, 0)], 0xfacc15);
-      }
-      const stem = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.9), new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.5 }));
-      stem.position.y = -0.95;
-      g.add(shape, stem);
-      g.position.set(z.x, 1.55, 0);
-      this.shapeGroup.add(g);
-      return g;
-    });
-    this.shapeGroup.visible = false;
-    this.root.add(this.shapeGroup);
-  }
-
-  /** Width of the visitor's slice where it crosses the wire (its centre is `y` above the wire). */
-  private shapeSlice(kind: 'circle' | 'square' | 'triangle', y: number): number {
-    if (kind === 'circle') return Math.abs(y) < 2.2 ? 2 * Math.sqrt(2.2 * 2.2 - y * y) : 0;
-    if (kind === 'square') return Math.abs(y) < 1.8 ? 3.6 : 0;
-    // Triangle: base 4 wide at its bottom, a point at its top. The wire is at -y in shape space.
-    const sy = -y;
-    return sy >= -1.8 && sy <= 1.8 ? (4 * (1.8 - sy)) / 3.6 : 0;
-  }
-
   resetCurrentLock(): void {
     this.framedWidth = 0;
     this.playerX = -7.5;
@@ -541,12 +506,12 @@ export class Chamber1D_Thread implements ChamberController {
       return 'HINT: The red wall never opens. Swim the other way (A), right to the left end of your line, and keep swimming: you will come back in from the right end, on the other side of the wall.';
     }
     if (this.lockIndex === 3) {
-      return 'HINT: Look at the sonar strip at the bottom: the grey echoes ahead of you are the hidden doors. When the echo just ahead of you vanishes, the door is open: swim (D) through quickly. Keep going until you reach the green beacon.';
+      return 'HINT: Every ping goes out, bounces and comes home: twice as far, twice as late. A blip close beside you on the strip means something solid is right ahead, so wait. When the blip jumps far away, the way is clear: swim (D). The third door slides as well, so watch its blip drift.';
     }
     if (this.lockIndex === 2) {
-      return 'HINT: Watch the golden slice as the shape passes. A SQUARE pops in full width and pops out. A CIRCLE grows smoothly and shrinks smoothly. A TRIANGLE starts wide and shrinks steadily to nothing (or the other way). Swim under the matching outline and press SPACE.';
+      return 'HINT: With equal beads, as many fly off the far end as you strike in. Beads struck in from the right fly off the left. The big gold bead is three times as heavy: a light bead bounces back off it, so try two from each side.';
     }
-    return 'INTUITION: Push the golden crystal flush to the right anchor (+8.6), brace against it, and HOLD SPACE as compression buckles the 1D filament into 2D!';
+    return 'HINT: A short line is stiff, a long one bends. Swim to each golden prop and press SPACE to pull it out. Then push the crystal flush to the right end and HOLD SPACE.';
   }
 
   private renderSliceBars(
@@ -581,11 +546,10 @@ export class Chamber1D_Thread implements ChamberController {
       { min: -10.4, max: -9.6, strength: 0.7, color: '#94a3b8' },
       { min: 9.6, max: 10.4, strength: 0.7, color: '#94a3b8' },
     ];
-    this.echoes = computeSonar(this.playerX, BODY_HALF, [...this.lineObjects, ...ends], SONAR_RANGE);
-
     this.pingAge += dt;
     if (this.pingAge >= PING_INTERVAL) {
       this.pingAge = 0;
+      this.echoes = computeSonar(this.playerX, BODY_HALF, [...this.lineObjects, ...ends], SONAR_RANGE);
       this.echoesHeard.clear();
       this.ctx.audio.playPulse(1320, 0.035, 'sine');
     }
@@ -618,6 +582,11 @@ export class Chamber1D_Thread implements ChamberController {
     const z = Math.max(12.9, span / (2 * camera.aspect * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)));
     camera.position.set(x, 0, z);
     camera.lookAt(x, 0, 0);
+  }
+
+  /** The row runs the whole width: nothing should stand behind it. */
+  clearSky(): boolean {
+    return this.lockIndex === 2;
   }
 
   getFocusPoint(): THREE.Vector3 {
@@ -680,7 +649,11 @@ export class Chamber1D_Thread implements ChamberController {
     this.ghostDiskGroup.visible = this.lockIndex === 0;
     this.ghostRingGroup.visible = this.lockIndex === 1;
     this.ghostCrescentGroup.visible = this.lockIndex === 5;
-    this.shapeGroup.visible = this.lockIndex === 2;
+    this.row.group.visible = this.lockIndex === 2;
+    this.propMeshes.forEach((m, i) => {
+      m.visible = this.lockIndex === 5 && m.position.y > -7;
+      if (!this.props[i]) m.position.y -= dt * 9;
+    });
     this.darkVeil.visible = this.lockIndex === 3;
     this.loopArc.visible = this.lockIndex === 4;
     this.loopWall.visible = this.lockIndex === 4;
@@ -703,8 +676,7 @@ export class Chamber1D_Thread implements ChamberController {
 
       // With friends, the player holding Ananta's Hand can lift the disk clear of the wire
       if (this.teamSize > 1) {
-        const lifting = input.keys.has('KeyQ') || input.keys.has('KeyE');
-        this.diskLift = Math.max(0, Math.min(1, this.diskLift + (lifting ? 1.6 : -0.7) * dt));
+        this.diskLift = this.hand(this.diskLift, input, 1.6, 0.7, dt);
       }
       const diskY = THREE.MathUtils.lerp(Math.sin(elapsed * 1.15) * 3.85, 4.4, this.diskLift);
       this.ghostDiskGroup.position.set(0, diskY, -0.08);
@@ -775,8 +747,7 @@ export class Chamber1D_Thread implements ChamberController {
 
       // Crimson Phage sweeps relentlessly across the 1D thread
       if (this.teamSize > 1) {
-        const holding = input.keys.has('KeyQ') || input.keys.has('KeyE');
-        this.phageHold = Math.max(0, Math.min(1, this.phageHold + (holding ? 3 : -2) * dt));
+        this.phageHold = this.hand(this.phageHold, input, 3, 2, dt);
       }
       this.sweeperX += this.sweeperDir * 5.0 * dt * (1 - this.phageHold);
       if (this.sweeperX < -8.8) this.sweeperDir = 1;
@@ -814,64 +785,32 @@ export class Chamber1D_Thread implements ChamberController {
 
       if (Math.abs(this.playerX - 7.8) < 0.75) {
         this.lockIndex = 2;
-        this.playerX = -6.0;
-        this.prevPlayerX = -6.0;
-        this.shapeClock = 0;
+        this.placeForLock(2);
         this.ctx.audio.playLockChime(2);
         this.ctx.notifyLockSolved(1);
-        this.ctx.notifyCenterToast('LOCK II SOLVED · WHICH SHAPES ARE PASSING THROUGH?', 2.4);
+        this.ctx.notifyCenterToast('LOCK II SOLVED · NOW, A ROW YOU CANNOT PASS', 2.4);
       }
     } else if (this.lockIndex === 2) {
-      // Lock III: a 2D visitor crosses the wire again and again; name it from its slice
+      // Lock III: nothing can pass on a line, but a push can
       this.sweeperGroup.visible = false;
       this.prismBlockGroup.visible = false;
       this.goalGroup.visible = false;
-      const kind = this.shapeOrder[Math.min(2, this.shapeRound)];
-      this.shapeClock += dt;
-      const y = 4.4 - ((this.shapeClock * 1.45) % 8.8); // slides down through the wire, again and again
-      this.shapeReveal = Math.max(0, this.shapeReveal - dt * 0.35);
-      for (const k of ['circle', 'square', 'triangle'] as const) {
-        const g = this.shapeGhosts[k];
-        g.visible = k === kind;
-        g.position.set(this.shapeX, y, -0.1);
-        (g.material as THREE.MeshBasicMaterial).opacity = 0.03 + Math.max(this.hintIntensity, this.shapeReveal) * 0.45;
+      this.renderSliceBars([], null);
+      const done = this.row.update(dt, input, this.ctx.audio, (text) => this.ctx.notifyCenterToast(text, 1.8));
+      this.row.draw(dt, elapsed);
+      const half = (PUSHES[Math.min(this.row.round, PUSHES.length - 1)].row.length - 1) * 0.305 + 0.3;
+      this.lineObjects = [{ min: -half, max: half, strength: 1, color: '#7dd3fc' }];
+      const w = this.row.want;
+      metricText = `ROW ${Math.min(PUSHES.length, this.row.round + 1)} / ${PUSHES.length} · WANTED: ${w.left} OFF THE LEFT, ${w.right} OFF THE RIGHT\nSTRIKING IN: ${this.row.near} FROM THE LEFT, ${this.row.far} FROM THE RIGHT`;
+      centerPrompt = this.row.moving ? 'NOBODY PASSES. THE PUSH DOES…' : 'FILL THE GREEN RINGS · SPACE TO STRIKE';
+      strain = this.row.moving ? 0.35 : 0.15;
+      if (done) {
+        this.lockIndex = 3;
+        this.placeForLock(3);
+        this.ctx.audio.playLockChime(2);
+        this.ctx.notifyLockSolved(2);
+        this.ctx.notifyCenterToast('THE FAR END ANSWERED YOU · NOW, INTO THE DARK', 2.4);
       }
-      const w = this.shapeSlice(kind, y);
-      const seg = w > 0.02 ? [{ min: this.shapeX - w / 2, max: this.shapeX + w / 2 }] : [];
-      this.renderSliceBars(seg, null);
-      // Its slice is solid: you can't swim through it
-      for (const sg of seg) {
-        if (nextX + 0.3 > sg.min && nextX - 0.3 < sg.max) nextX = this.playerX < (sg.min + sg.max) * 0.5 ? sg.min - 0.32 : sg.max + 0.32;
-      }
-      this.playerX = Math.max(-9.5, Math.min(9.5, nextX));
-      this.lineObjects = [...seg.map((sg) => ({ ...sg, strength: 1, color: '#f5c451' })), ...this.answerZones.map((z) => ({ min: z.x - 0.3, max: z.x + 0.3, strength: 0.35, color: '#94a3b8', soft: true }))];
-
-      const zone = this.answerZones.find((z) => Math.abs(this.playerX - z.x) < 0.7);
-      this.answerMarkers.forEach((m, i) => m.scale.setScalar(zone && zone === this.answerZones[i] ? 1.35 : 1));
-      if (zone && input.justPressed.has('Space')) {
-        if (zone.kind === kind) {
-          this.shapeRound += 1;
-          this.shapeReveal = 1;
-          this.shapeClock = 0;
-          this.ctx.audio.playPulse(660 + this.shapeRound * 110, 0.22, 'triangle');
-          this.ctx.notifyCenterToast(`YES! IT WAS A ${kind.toUpperCase()} · ${this.shapeRound} / 3`, 1.8);
-          if (this.shapeRound >= 3) {
-            this.lockIndex = 3;
-            this.playerX = -4.3; // just right of the panels, so you can see yourself
-            this.prevPlayerX = -4.3;
-            this.ctx.audio.playLockChime(2);
-            this.ctx.notifyLockSolved(2);
-            this.ctx.notifyCenterToast('THREE SHAPES, KNOWN BY THEIR SLICES · NOW, INTO THE DARK', 2.4);
-          }
-        } else {
-          this.shapeReveal = 1;
-          this.ctx.audio.playErrorThud();
-          this.ctx.notifyCenterToast(`NOT A ${zone.kind.toUpperCase()} · WATCH HOW ITS SLICE GROWS AND SHRINKS`, 2.0);
-        }
-      }
-      metricText = `VISITOR ${Math.min(3, this.shapeRound + 1)} / 3 · SLICE WIDTH ON YOUR WIRE: ${w.toFixed(2)}\nSquare: pops in and out · Circle: smooth swell · Triangle: steady shrink`;
-      centerPrompt = zone ? `IS IT A ${zone.kind.toUpperCase()}? PRESS [SPACE]` : 'WATCH THE SLICE, THEN SWIM UNDER THE SHAPE IT IS';
-      strain = 0.15 + (w / 4) * 0.2;
     } else if (this.lockIndex === 3) {
       // Lock IV: swim in the dark. Three doors open and shut; nothing shows them but your echoes.
       this.sweeperGroup.visible = false;
@@ -880,9 +819,15 @@ export class Chamber1D_Thread implements ChamberController {
       this.goalGroup.position.set(8.2, 0, 0);
       this.hollowPocketMesh.visible = false;
       this.renderSliceBars([], null); // nothing to see: only to hear
+      // With friends, Ananta's Hand can hold every door just as it is
+      if (this.teamSize > 1) this.doorHold = this.hand(this.doorHold, input, 4, 4, dt);
+      this.doorClock += dt * (1 - this.doorHold);
       const solids = this.darkDoors
-        .filter((d) => Math.sin(elapsed * d.speed + d.phase) > -0.25)
-        .map((d) => ({ min: d.x - d.w, max: d.x + d.w }));
+        .filter((d) => Math.sin(this.doorClock * d.speed + d.phase) > -0.25)
+        .map((d) => {
+          const x = d.x + d.slide * Math.sin(this.doorClock * 0.8);
+          return { min: x - d.w, max: x + d.w };
+        });
       for (const seg of solids) {
         if (nextX + 0.3 > seg.min && nextX - 0.3 < seg.max) nextX = this.playerX < (seg.min + seg.max) * 0.5 ? seg.min - 0.32 : seg.max + 0.32;
       }
@@ -891,15 +836,12 @@ export class Chamber1D_Thread implements ChamberController {
         ...solids.map((sg) => ({ ...sg, strength: 1, color: '#cbd5e1' })),
         { min: 7.7, max: 8.7, strength: 0.55, color: '#10b981', soft: true },
       ];
-      const ahead = this.darkDoors.find((d) => d.x > this.playerX + 0.2);
-      const aheadOpen = ahead ? !solids.some((sg) => sg.min === ahead.x - ahead.w) : true;
       const passed = this.darkDoors.filter((d) => d.x < this.playerX).length;
-      metricText = `IN THE DARK · DOORS PASSED ${passed} / 3\nOnly echoes now: watch the sonar strip below.`;
-      centerPrompt = !ahead
-        ? 'NO MORE DOORS · SWIM TO THE BEACON [D]'
-        : aheadOpen
-          ? 'THE ECHO AHEAD IS GONE · THE DOOR IS OPEN, SWIM! [D]'
-          : 'AN ECHO AHEAD: A DOOR IS SHUT. WAIT FOR ITS ECHO TO VANISH';
+      const echo = this.echoes.ahead[0];
+      const late = echo ? echoReturnTime(echo.distance) : 0;
+      const home = !!echo && this.pingAge >= late;
+      metricText = `IN THE DARK · DOORS PASSED ${passed} / 3\n${echo ? `LAST ECHO AHEAD: ${late.toFixed(2)} S LATE = ${echo.distance.toFixed(1)} AWAY` : 'LISTENING…'}`;
+      centerPrompt = passed === 3 ? 'NO MORE DOORS · SWIM TO THE GREEN BEACON [D]' : !echo || !home ? 'PING…' : echo.distance < 1.6 ? 'IT CAME STRAIGHT BACK: SOLID, RIGHT AHEAD' : 'A LATE ECHO: THE WAY IS CLEAR THAT FAR';
       strain = 0.2;
       if (this.playerX > 7.6) {
         this.lockIndex = 4;
@@ -1010,25 +952,44 @@ export class Chamber1D_Thread implements ChamberController {
           { min: this.prismX - 0.48, max: this.prismX + 0.48, strength: 1, color: '#f5c451' },
         ];
 
+        // Pull the props, left one first (alone: SPACE beside it; with friends: Ananta's Hand, Q / E)
+        const nextProp = this.props.indexOf(true);
+        const hand = input.justPressed.has('KeyQ') || input.justPressed.has('KeyE');
+        const beside = nextProp >= 0 && Math.abs(this.playerX - PROPS[nextProp]) < 0.9;
+        if (nextProp >= 0 && (this.teamSize > 1 ? hand : beside && input.justPressed.has('Space'))) {
+          this.props[nextProp] = false;
+          this.ctx.audio.playClang();
+          this.ctx.notifyCenterToast(`A PROP IS OUT · THE LINE NOW BENDS UNDER ${pushNeeded(this.props).toFixed(1)}× THE PUSH, NOT ${nextProp ? '2.3' : '9.0'}×`, 2.2);
+        }
+        const needed = pushNeeded(this.props);
         const prismLocked = this.prismX >= 8.45;
         const playerBraced = prismLocked && this.playerX >= 7.2;
 
-        if (playerBraced && input.keys.has('Space')) {
-          this.buckleProgress = Math.min(1, this.buckleProgress + dt * 0.55);
-          this.ctx.audio.setTensionModulation(0.4 + this.buckleProgress * 0.6);
-        } else {
-          this.buckleProgress = Math.max(0, this.buckleProgress - dt * 0.25);
-        }
+        // The push grows and the line stays dead straight, until the push it needs: then it gives all at once
+        const pushing = playerBraced && input.keys.has('Space');
+        this.push = Math.max(0, Math.min(1.1, this.push + (pushing ? 0.6 : -1.2) * dt));
+        if (this.push >= needed) this.buckleProgress = Math.min(1, this.buckleProgress + dt * 1.6);
+        else this.buckleProgress = Math.max(0, this.buckleProgress - dt);
+        if (pushing) this.ctx.audio.setTensionModulation(0.3 + this.push * 0.6);
 
         strain = 0.2 + this.buckleProgress * 0.75;
         warp = this.buckleProgress * 0.25;
 
-        metricText = `PRISM LOCKED AT +X ANCHOR: ${prismLocked ? 'YES' : 'PUSH RIGHT ->'}\nFILAMENT BUCKLING STRESS: ${Math.round(this.buckleProgress * 100)}%`;
-        centerPrompt = !prismLocked
-          ? 'PUSH GOLDEN PRISM TO RIGHT END-CAP'
-          : playerBraced
-            ? 'ZERO ROOM ON X · HOLD [SPACE] TO BUCKLE INTO +Y'
-            : 'BRACE AGAINST LOCKED PRISM';
+        metricText = `YOUR PUSH ${this.push.toFixed(1)}× · THIS LINE BENDS AT ${needed.toFixed(1)}×\nPROPS STANDING: ${this.props.filter(Boolean).length} · SHORTER FREE LINE = STIFFER LINE`;
+        centerPrompt =
+          nextProp >= 0
+            ? this.teamSize > 1
+              ? 'ANANTA’S HAND: PULL THE PROPS OUT [Q / E]'
+              : beside
+                ? 'PULL THIS PROP OUT [SPACE]'
+                : pushing
+                  ? 'THE PROPS HOLD IT STRAIGHT · PULL THEM OUT FIRST'
+                  : 'SWIM TO THE GOLDEN PROP'
+            : !prismLocked
+              ? 'PUSH THE GOLDEN CRYSTAL TO THE RIGHT END'
+              : playerBraced
+                ? 'HOLD [SPACE] AND PUSH'
+                : 'BRACE AGAINST THE CRYSTAL';
 
         if (this.buckleProgress >= 1) {
           this.breakoutTimer = 0.001;
@@ -1042,11 +1003,14 @@ export class Chamber1D_Thread implements ChamberController {
     // Deform 1D filament & halo vertices upward along +Y as buckleProgress grows!
     const posAttr = this.filamentLine.geometry.getAttribute('position') as THREE.BufferAttribute;
     const haloAttr = this.filamentHaloLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const pieces = 1 + Number(this.props[0]) + Number(this.props[1]);
     for (let i = 0; i <= this.lineSegments; i++) {
       const t = i / this.lineSegments;
-      const x = -10.5 + t * 21.0;
+      const x = -LINE_END + t * 2 * LINE_END;
       const arch = Math.sin(t * Math.PI);
-      const y = arch * arch * this.buckleProgress * 4.2;
+      // While it still holds it only shivers, in as many waves as there are free pieces
+      const shiver = this.buckleProgress > 0 ? 0 : this.push * 0.07 * Math.sin(t * Math.PI * pieces) * Math.sin(elapsed * 38);
+      const y = arch * arch * this.buckleProgress * 4.2 + shiver;
       posAttr.setXYZ(i, x, y, 0);
       haloAttr.setXYZ(i, x, y + Math.sin(t * 28 - elapsed * 4.0) * 0.035, -0.04);
     }
@@ -1091,7 +1055,11 @@ export class Chamber1D_Thread implements ChamberController {
       lockIndex: this.lockIndex,
       controlsOverride: this.lockIndex === 0
         ? '<strong>A / D</strong> Swim left / right · <strong>W / S</strong> 2D up / down' + (this.teamSize > 1 ? ' · <strong>Q / E</strong> Lift disk' : '')
-        : undefined,
+        : this.lockIndex === 2
+          ? '<strong>A / D</strong> Fewer / more from the left · <strong>Q / E</strong> Fewer / more from the right · <strong>SPACE</strong> Strike'
+          : this.teamSize > 1 && this.lockIndex === 3
+            ? '<strong>A / D</strong> Swim · <strong>Q / E</strong> Hold the doors still'
+            : undefined,
       metricText,
       centerPrompt,
       strainLevel: strain,
@@ -1119,9 +1087,8 @@ export class Chamber1D_Thread implements ChamberController {
       this.playerX = -7.5;
       this.prevPlayerX = -7.5;
     } else if (lock === 2) {
-      this.playerX = -6.0;
-      this.prevPlayerX = -6.0;
-      this.shapeClock = 0;
+      this.playerX = -9.1;
+      this.prevPlayerX = -9.1;
     } else if (lock === 3) {
       this.playerX = -4.3;
       this.prevPlayerX = -4.3;
@@ -1133,10 +1100,22 @@ export class Chamber1D_Thread implements ChamberController {
       this.playerX = -5.0;
       this.prevPlayerX = -5.0;
       this.buckleProgress = 0;
+      this.push = 0;
     }
   }
 
+  /** Ananta's Hand (Q / E). Only the player holding lets go, or every other screen would pull it down again. */
+  private hand(value: number, input: InputState, up: number, down: number, dt: number): number {
+    const on = input.keys.has('KeyQ') || input.keys.has('KeyE');
+    if (on) this.myHand = true;
+    if (!this.myHand) return value;
+    const next = Math.max(0, Math.min(1, value + (on ? up : -down) * dt));
+    if (!on && next === 0) this.myHand = false;
+    return next;
+  }
+
   setTeamSize(players: number): void {
+    if (players < this.teamSize) this.diskLift = this.phageHold = this.doorHold = 0; // the one holding may have left
     this.teamSize = players;
   }
 
@@ -1149,7 +1128,10 @@ export class Chamber1D_Thread implements ChamberController {
       { key: 'sweeperX', kind: 'host', get: () => this.sweeperX, set: (v) => (this.sweeperX = v as number) },
       { key: 'sweeperDir', kind: 'host', get: () => this.sweeperDir, set: (v) => (this.sweeperDir = v as number) },
       { key: 'prismX', kind: 'any', get: () => this.prismX, set: (v) => (this.prismX = v as number) },
-      { key: 'shapeRound', kind: 'max', get: () => this.shapeRound, set: (v) => (this.shapeRound = Math.max(this.shapeRound, v as number)) },
+      ...this.row.fields(),
+      { key: 'doorClock', kind: 'host', get: () => this.doorClock, set: (v) => (this.doorClock = v as number) },
+      { key: 'doorHold', kind: 'any', get: () => this.doorHold, set: (v) => (this.doorHold = v as number) },
+      { key: 'propsOut', kind: 'max', get: () => this.props.reduce((n, up) => n + Number(!up), 0), set: (v) => this.props.forEach((_, i) => { if (i < Number(v)) this.props[i] = false; }) },
     ];
   }
 

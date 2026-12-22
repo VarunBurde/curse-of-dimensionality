@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { twoWaves } from '../../../core/ZeroDirections';
 import { ChamberUpdateResult, HigherView, InputState, SharedField } from '../../../core/types';
 import { stageMeta } from '../../../core/StageMeta';
 import { humanForm } from '../../../core/HumanForms';
@@ -48,6 +49,8 @@ const PHASE_START = 0.7;
 /** The pool's wave: radians a second, and radians per metre (for the rings). */
 const WAVE_W = 4.4;
 const WAVE_K = 4.2;
+/** How far from the lotus each wave starts (the far rim, and your paddle). */
+const SOURCE = '2.45';
 
 // The veena (in the middle, lying east–west) and the bindu floating above its string
 const VEENA = new THREE.Vector3(0, 0, -0.3);
@@ -484,17 +487,21 @@ export class Human0D_Bells extends HumanStage {
     bottom.rotation.x = -Math.PI / 2;
     bottom.position.y = -0.6;
     g.add(bottom);
-    // The water: rings run out from the lotus, as tall as the two waves together
+    // The water: one wave from the far rim, one from your paddle. They can cancel at the lotus,
+    // but never everywhere at once
     this.waterMat = new THREE.ShaderMaterial({
       transparent: true,
-      uniforms: { uTime: { value: 0 }, uAmp: { value: 1 }, uShift: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uAmp: { value: 1 }, uPhase: { value: 0 } },
       vertexShader: /* glsl */ `
-        uniform float uTime; uniform float uAmp; uniform float uShift;
+        uniform float uTime; uniform float uPhase;
         varying float vH; varying float vR;
         void main() {
           float r = length(position.xy);
           vR = r;
-          float h = uAmp * sin(r * ${WAVE_K.toFixed(2)} - uTime * ${WAVE_W.toFixed(2)} + uShift) * smoothstep(0.0, 0.5, r);
+          float a = distance(position.xy, vec2(${SOURCE}, 0.0)) - ${SOURCE};
+          float b = distance(position.xy, vec2(-${SOURCE}, 0.0)) - ${SOURCE};
+          float wt = uTime * ${WAVE_W.toFixed(2)};
+          float h = (sin(a * ${WAVE_K.toFixed(2)} - wt) + sin(b * ${WAVE_K.toFixed(2)} - wt + uPhase)) * 0.5;
           vH = h;
           vec3 p = position;
           p.z += h * 0.07;
@@ -720,8 +727,8 @@ export class Human0D_Bells extends HumanStage {
         : calm
           ? earlier || later
             ? 'STILL! LET GO OF Q / E…'
-            : `THE WATER IS STILL! HOLD IT… ${Math.round((this.calmHold / HOLD_STILL) * 100)}%`
-          : 'HOLD Q (EARLIER) OR E (LATER) UNTIL THE WATER GOES STILL';
+            : `THE LOTUS IS STILL! HOLD IT… ${Math.round((this.calmHold / HOLD_STILL) * 100)}%`
+          : 'HOLD Q (EARLIER) OR E (LATER) UNTIL THE LOTUS SITS STILL';
       strain = 0.05 + amp * 0.2;
     } else {
       const at = this.near(VEENA_SPOT, VEENA_REACH);
@@ -900,15 +907,19 @@ export class Human0D_Bells extends HumanStage {
     // The pool: the two waves together
     const amp = Math.abs(Math.cos(this.phase / 2));
     this.ampShown += (amp - this.ampShown) * Math.min(1, dt * 3);
+    // At the lotus the two waves have come equally far, so only their timing counts
     const shift = this.phase / 2 + (Math.cos(this.phase / 2) < 0 ? Math.PI : 0);
     this.waterMat.uniforms.uTime.value = t;
     this.waterMat.uniforms.uAmp.value = this.ampShown;
-    this.waterMat.uniforms.uShift.value = shift;
+    this.waterMat.uniforms.uPhase.value = this.phase;
     const bob = Math.sin(t * WAVE_W - shift) * this.ampShown;
     this.lotus.position.y = 0.07 + bob * 0.09;
     this.lotus.rotation.z = bob * 0.12;
     this.lotus.rotation.x = Math.cos(t * WAVE_W - shift) * this.ampShown * 0.08;
-    this.pads.forEach((p, i) => (p.position.y = 0.08 + Math.sin(t * WAVE_W - shift - 3 - i) * this.ampShown * 0.05));
+    this.pads.forEach((p) => {
+      const { x, z } = p.position, s = Number(SOURCE);
+      p.position.y = 0.08 + twoWaves(Math.hypot(x - s, z) - s, Math.hypot(x + s, z) - s, WAVE_K, t * WAVE_W, this.phase) * 0.06;
+    });
     this.paddle.rotation.z = Math.sin(t * WAVE_W - this.phase) * 0.3;
     // The two-wave picture only matters (and is only shown) while you still the pool
     this.diagram.sprite.visible = this.lockIndex === 2;

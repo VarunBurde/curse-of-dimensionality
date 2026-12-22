@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { ACTS, actOf, CHAPTERS } from '../src/core/Chapters';
 import { KEEPSAKES, KeepsakeStore, StarSculpture } from '../src/core/Keepsakes';
-import { CHIMES, aligned, swim } from '../src/core/Resonance';
 import { type ChamberContext, STAGE_CATALOG } from '../src/core/types';
 import { Chamber0D_Singularity } from '../src/chambers/Chamber0D_Singularity';
 import { meadow, peaks } from '../src/render/Landscape';
@@ -55,46 +54,31 @@ describe('Letters from home', () => {
 describe('The distant bell', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  it('can swim to all three notes with short taps or sustained input', () => {
-    for (const held of [true, false]) {
-      let x = 0;
-      for (const [i, target] of CHIMES.entries()) {
-        expect(aligned(x, i)).toBe(false);
-        const d = Math.sign(target-x);
-        for (let k = 0; k < 300 && !aligned(x, i); k++) x = swim(x, held ? d : 0, held ? 0 : d, i, 1/60);
-        expect(aligned(x, i)).toBe(true);
-      }
-    }
-    expect(swim(1,1,1,1,.05)).toBe(1);
-    expect(swim(-1,-1,-1,0,.05)).toBe(-1);
-  });
-
-  it('shares the normalised position, rejects misses and advances once', () => {
+  it('rings the distant bells by pushing in time, and advances once', () => {
     vi.stubGlobal('window', {innerWidth: 800, innerHeight: 400});
     vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
     const solved = vi.fn();
     const ctx = {
       camera: new THREE.PerspectiveCamera(55, 2), scene: new THREE.Scene(),
-      audio: {playPulse: vi.fn(), setDimensionAmbience: vi.fn(), playLockChime: vi.fn(), setTensionModulation: vi.fn()},
+      audio: {playPulse: vi.fn(), setDimensionAmbience: vi.fn(), playLockChime: vi.fn(), playTwoTones: vi.fn(), playErrorThud: vi.fn(), setTensionModulation: vi.fn()},
       notifyCenterToast: vi.fn(), notifyLockSolved: solved,
     } as unknown as ChamberContext;
     const chamber = new Chamber0D_Singularity();
     chamber.enter(ctx);
     const fields = chamber.sharedFields();
-    const position = fields.find(f => f.key === 'threadPosition')!;
-    const notes = fields.find(f => f.key === 'harmonicHits')!;
-    const pulse = () => chamber.update(1/60, 0, {keys: new Set(), justPressed: new Set(['Space']),
+    const swing = fields.find(f => f.key === 'bellSwing')!, round = fields.find(f => f.key === 'bellRound')!;
+    const step = (key?: string) => chamber.update(1/60, 0, {keys: new Set(), justPressed: new Set(key ? [key] : []),
       mouseDown: false, mouseJustClicked: false, mouseNDC: new THREE.Vector2(), mouseDelta: new THREE.Vector2(), wheelDelta: 0});
-    pulse();
-    expect(notes.get()).toBe(0);
-    for (const target of CHIMES) {
-      position.set(target);
-      pulse();
-      pulse();
+    for (let i = 0; i < 600; i++) step('KeyD'); // hammering one way rings nothing
+    expect(round.get()).toBe(0);
+    let last = step();
+    for (let i = 0; i < 4000 && last.lockIndex === 0; i++) {
+      const [r, ...x] = swing.get() as number[], want = r === 2 ? 1 : 0, at = x[want * 2], v = x[want * 2 + 1];
+      last = step(Math.abs(at) < 0.12 ? (v > 0 ? 'KeyD' : 'KeyA') : undefined);
     }
     expect(solved).toHaveBeenCalledExactlyOnceWith(0);
-    expect(notes.get()).toBe(3);
-    expect(pulse().lockIndex).toBe(1);
+    expect(round.get()).toBe(3);
+    expect(last.lockIndex).toBe(1);
     chamber.dispose();
     expect(ctx.scene.children).toHaveLength(0);
   });

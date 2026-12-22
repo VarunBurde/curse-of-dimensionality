@@ -285,30 +285,36 @@ Bhāgavatam.
 
 ## Puzzles per world (81 in all)
 
-- **0D:** feel the beat, the cold and warm tides, answer Nārada's rhythm, tune to his note (beats), make the shaking stop (opposite waves), tear into a line
-- **1D:** the passing disk, the hollow ring, name flat shapes from their slices, swim in the dark by echoes, the line that curls back, buckle into 2D
+- **0D:** the distant bell (small pushes in its own rhythm), three notes in one sound, answer Nārada's rhythm, tune to his note (beats), make the shaking stop (opposite waves), tear into a line
+- **1D:** the passing disk, the hollow ring, the push that passes through a row of beads, swim in the dark by how late echoes come, the line that curls back, pull the props and buckle into 2D
 - **2D:** a ten-page storybook (visitors, donut bridge, shadow doors, sun mirrors, the sealed vault, Gaṅgā's drops, paper boxes, the backwards key, three strides, lifted out)
-- **3D:** Hanumān's temple, nine trials
-- **4D:** W-slice bridges, the 8-cell cage, reach into a sealed chest, untie a knot without cutting it, the shadow of a tesseract, many moments at once
+- **3D:** Hanumān's temple, nine trials, among them the lamp that keeps falling (1/r² orbits, and √2 to escape) and the square–cube law, which opens with the mouse door
+- **4D:** W-slice bridges, eight walls round a living core, reach into a sealed chest, untie a knot without cutting it, the shadow of a tesseract, the double spin. As a human: a cell with no door, the clap that will not end, left sandal and right sandal
 - **5D:** the room 4D could not open, the stones that swell, the rod that looks too short, round the hidden circle (an idea, not proven), the moon that will not stay, the bell across time, a sixth direction
-- **6D:** the calf and the gate, three keys in three branches, the rain festival, the bridge of three branches, the butterfly's wing, fold the tree
-- **7D:** the dry riverbed, the frozen lake, three seeds from three worlds, a dune from one world and ice from another, the rainbow bridge, Gaṅgā's ghat
-- **8D:** stones from light, the golden seed (just right), light a star, make a planet in the Goldilocks zone, matter meets antimatter, Śiva's ring
-- **9D:** low gravity, bend the space, soften Gaṅgā's fall, the magnet law, bend the light, the slow star, her spray
-- **10D:** the rope is a tube, tune the lotus, choose a universe, the donut world, the cosmic veena, up the lotus stem
-- **11D:** ride the breath, two sheets touch, send your light down, Ananta's coil (remember the climb), clocks of other universes, home to 0D
+- **6D:** two homes, one step; where, and how fast; fifteen turns; the ladder and the crooked gate; the butterfly's wing; two lives, one light
+- **7D:** the dry riverbed, the third arrow, the lamp that lies, order is not enough, the rainbow bridge, new beginnings
+- **8D:** stones from light, the golden seed (just right), light a star, make a planet in the Goldilocks zone, the gap that fits a second world, Śiva's ring
+- **9D:** low gravity, the curse of dimensionality (one lamp in 19,683), soften Gaṅgā's fall (√2gh), the magnet law, bend the light round both sides, the slow star, her spray
+- **10D:** the rope is a tube, the pull that gives it away, big or small?, the donut world, the cosmic veena, up the lotus stem
+- **11D:** the eleventh dimension grows (a road as wide as the string coupling), two sheets touch, send your light down, Ananta's coil (eleven small echoes of the climb), clocks of other universes, home to 0D
 
 ## Every puzzle explores its dimension
 
 **The worlds' own puzzles explore their dimension too.** Every world puzzle is about what its
 dimension is like, not a mini-game dressed in its colours. The ones that weren't were rebuilt:
-0D begins with *The Distant Bell*. The worm swims to three bells at different positions on a
-line. Each note falls on the same motionless point below. That point is Ajita.
+0D begins with *The Distant Bell*: small pushes in a bell's own rhythm grow into a great swing
+(resonance). The worm above rides that swing, and its shadow never leaves the one motionless point
+below. That point is Ajita. Then *Three Notes in One Sound*: a hum taken apart into pure notes (Fourier).
+At 1D *The Push That Passes Through* is a row of beads nobody can pass, though a push can (elastic collisions:
+momentum and energy both stay the same), echoes come back as late as they are far, and the line buckles only
+once its props are out (Euler: half the free length is four times as stiff). At 3D *The Lamp That Keeps Falling*
+is thrown round a heavy stone under a true 1/r² pull. In the Shadow Theatre, *The Shadow That Outruns You* is
+similar triangles: twice as tall is also twice as fast.
 Flatland's pages 4, 7 and 9 are *The Flatlander's Eye* (count a citizen's
 sides from how light falls along your one-line eye, as in Abbott's *Flatland*), *The Longest Thread*
 (the same thread holds the most as a circle: Dido's problem) and *The Page with One Side* (a Möbius
 strip: walk off one edge and you are on the back); the temple's courts are *The Square–Cube Law*
-(Galileo 1638: weight grows as size³, strength as size²; the tiny, normal and giant sizes each pass
+(it opens with a mouse door that teaches Z and X; Galileo 1638: weight grows as size³, strength as size²; the tiny, normal and giant sizes each pass
 one test) and *Only Five Perfect Solids* (faces whose corner angles add to less than 360° fold into a
 solid; Euclid, *Elements* XIII); 10D's lotus is *Too Small to See* (each curl shows only to a probe
 with enough energy, smaller curls need more, and the probes share one budget); and 11D opens with
@@ -327,8 +333,7 @@ browser (`cod.stageSiddhis.v1`).
 Several worlds ask you to choose:
 
 - **5D:** whether to rewind the old woman's years. Rewinding a life also rewinds its memories.
-- **6D:** the calf or the gate, and the lamps or the garlands. Both choices happen, each in its
-  own branch, and you need both.
+- **6D:** the calf or the gate. Both choices happen, each in its own branch, and you need both.
 - **9D:** the slow star or the long way: your time, or Tārā's.
 - **10D:** which universe Brahmā will shape.
 

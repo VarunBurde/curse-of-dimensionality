@@ -4,7 +4,7 @@ export const ACTS = ['I  ·  The shadow', 'II  ·  The promise', 'III  ·  The d
 export const CHAPTERS = [
   {
     name: 'The First Sound', key: 'Spark',
-    preview: 'Swim the thread above a moonlit pool. Three bells hang in different places, yet their light keeps falling on one point.',
+    preview: 'Ring a bell you cannot see, with pushes too small to matter. Take a hum apart until it is silent. All from a single point.',
     hook: '“Ajita? If you can hear me, ring it back.” A girl’s voice reaches you in the dark. You remember the sound of her bell. You’ve forgotten how to move.',
   },
   {
@@ -49,7 +49,7 @@ export const CHAPTERS = [
   },
   {
     name: 'The Slow Star', key: 'Laws',
-    preview: 'Turn gravity down and bend space. At the slow star, a shortcut comes at a cost.',
+    preview: 'Search nine directions for one lamp. At the slow star, a shortcut comes at a cost.',
     hook: 'A heavy star offers a shortcut. Your wrist will feel a moment pass. At home, Tārā may live through forty monsoons. Choose your way carefully.',
   },
   {

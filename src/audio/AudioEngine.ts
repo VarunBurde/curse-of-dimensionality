@@ -60,6 +60,9 @@ export class AudioEngine implements AudioHooks {
   private droneFilter: BiquadFilterNode | null = null;
   private droneOscs: OscillatorNode[] = [];
   private droneGains: GainNode[] = [];
+  /** One soft high voice for each puzzle solved in this chapter. */
+  private solvedGains: GainNode[] = [];
+  private solved = 0;
   private muted = false;
   private currentDim = 0;
   /** The stage (0–11) whose drone is playing (currentDim is its original-stage voice count). */
@@ -131,7 +134,27 @@ export class AudioEngine implements AudioHooks {
       this.droneGains.push(g);
     }
 
+    this.solvedGains = [2, 4, 5, 3, 6].map((h, i) => {
+      const osc = this.ctx!.createOscillator(), g = this.ctx!.createGain();
+      let f = this.harmonicFreqs[h % this.harmonicFreqs.length];
+      while (f < 260) f *= 2;
+      while (f > 800) f /= 2;
+      osc.frequency.value = f;
+      osc.detune.value = i % 2 ? 4 : -4;
+      g.gain.value = 0;
+      osc.connect(g).connect(this.musicGain!);
+      osc.start();
+      return g;
+    });
+
     this.setDimensionAmbience(this.currentStage);
+  }
+
+  /** The music grows by a voice with each puzzle solved. */
+  setSolved(count: number): void {
+    if (count === this.solved) return;
+    this.solved = count;
+    if (this.ctx) this.solvedGains.forEach((g, i) => g.gain.setTargetAtTime(i < count ? 0.035 / Math.sqrt(i + 1) : 0, this.now(), 1.5));
   }
 
   toggleMute(): boolean {
@@ -169,6 +192,7 @@ export class AudioEngine implements AudioHooks {
     const dimIndex = ORIGINAL_STAGE[Math.max(0, Math.min(ORIGINAL_STAGE.length - 1, stageIndex))];
     this.currentStage = stageIndex;
     this.currentDim = dimIndex;
+    this.setSolved(0);
     if (!this.ctx || !this.droneFilter) return;
     const now = this.now();
 

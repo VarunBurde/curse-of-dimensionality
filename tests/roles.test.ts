@@ -29,6 +29,13 @@ describe('Co-op jobs: everyone has a different power', () => {
     expect(blockedKeys(0, [1], 3, 2).has('KeyA')).toBe(false); // 0D tear: everyone holds A+D
   });
 
+  it('in 4D everyone shuts a wall of their own, and has a turn of the double spin', () => {
+    for (const job of [0, 1, 2]) {
+      expect(blockedKeys(4, [job], 3, 1).has('Space')).toBe(false);
+      for (const key of ['KeyQ', 'KeyE', 'KeyZ', 'KeyC', 'Space']) expect(blockedKeys(4, [job], 3, 5).has(key), `${job} ${key}`).toBe(false);
+    }
+  });
+
   it('solo players keep every power', () => {
     expect(jobsFor(3, 0, 1)).toEqual([0, 1, 2]);
     expect(blockedKeys(3, [0, 1, 2], 1, 0).size).toBe(0);

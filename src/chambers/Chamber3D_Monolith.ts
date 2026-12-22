@@ -20,6 +20,7 @@ import { FLATLAND, castOnPage, tiltLight } from '../core/Projection';
 import { ProjectionBeam } from '../entities/ProjectionBeam';
 import { PaperPal } from '../entities/FriendlyCreatures';
 import { GlassShadow } from './temple/GlassShadow';
+import { FallingLamp } from './temple/FallingLamp';
 import { SquareCube } from './temple/SquareCube';
 import { PlatonicSolids } from './temple/PlatonicSolids';
 
@@ -45,7 +46,7 @@ export type PerspectiveMode3D = 'human_pov' | 'third_person' | 'higher_being';
 // ---- The nine locks of the temple, in order ----
 const L_FLAT = 0; // Human over Flatland (central hall)
 const L_BLOCK = 1; // One Block, Three Holes (east wing)
-const L_RING = 2; // Rāma's Ring: tiny & giant (west wing)
+const L_ORBIT = 2; // The lamp that keeps falling (west wing)
 const L_PICTURE = 3; // The Hidden Picture (north court)
 const L_SIZE = 4; // The Square–Cube Law (north-west court, through the north court's west gate)
 const L_CRYSTAL = 5; // Left becomes right through W (central hall)
@@ -74,7 +75,7 @@ interface Wing {
 
 const WINGS: Wing[] = [
   { title: 'ONE BLOCK, THREE HOLES', door: rect(7.0, 9.9, -1.2, 1.2), area: rect(9.6, 19.6, -5.4, 5.4), opensAt: L_BLOCK, gate: [9, 0], along: 'x' },
-  { title: 'RĀMA’S RING', door: rect(-9.9, -7.0, -1.2, 1.2), area: rect(-22.2, -9.6, -5.4, 5.4), opensAt: L_RING, gate: [-9, 0], along: 'x' },
+  { title: 'THE LAMP THAT KEEPS FALLING', door: rect(-9.9, -7.0, -1.2, 1.2), area: rect(-22.2, -9.6, -5.4, 5.4), opensAt: L_ORBIT, gate: [-9, 0], along: 'x' },
   { title: 'THE HIDDEN PICTURE', door: rect(-1.2, 1.2, -9.9, -7.0), area: rect(-8.4, 8.4, -22.2, -9.6), opensAt: L_PICTURE, gate: [0, -9], along: 'z' },
   { title: 'THE SEALED BOXES', door: rect(-1.2, 1.2, 7.0, 9.9), area: rect(-8.4, 8.4, 9.6, 22.2), opensAt: L_BOXES, gate: [0, 9], along: 'z' },
   // The corner courts, reached through the side walls of the north and south courts
@@ -91,13 +92,12 @@ const HOLE_Y = 1.35;
 const HOLE_Z = [-3.2, 0, 3.2];
 const HOLE_NAMES = ['CIRCLE', 'SQUARE', 'TRIANGLE'];
 
-// ---- Lock III: Rāma's Ring ----
-const ROOM_OBSTACLE = rect(-22.9, -16.5, -5.9, -1.1);
-const ROOM_INSIDE = rect(-22.2, -17.25, -5.2, -1.8);
-const ROOM_DOOR = rect(-17.6, -15.9, -3.75, -3.25);
-const RING_SPOT = new THREE.Vector3(-20.4, 0.24, -3.5);
-const ALTAR = new THREE.Vector3(-19.5, 4.2, 3.4);
-const ALTAR_OBSTACLE = rect(-20.6, -18.4, 2.3, 4.5);
+// ---- Lock V: the little room with the mouse door (north-west court) ----
+const ROOM_DX = -0.9;
+const ROOM_DZ = -6;
+const ROOM_OBSTACLE = rect(-22.9 + ROOM_DX, -16.5 + ROOM_DX, -5.9 + ROOM_DZ, -1.1 + ROOM_DZ);
+const ROOM_INSIDE = rect(-22.2 + ROOM_DX, -17.25 + ROOM_DX, -5.2 + ROOM_DZ, -1.8 + ROOM_DZ);
+const ROOM_DOOR = rect(-17.6 + ROOM_DX, -15.9 + ROOM_DX, -3.75 + ROOM_DZ, -3.25 + ROOM_DZ);
 const SIZE_SCALE = { tiny: 0.3, normal: 1, giant: 2.3 } as const;
 type SizeMode = keyof typeof SIZE_SCALE;
 
@@ -341,12 +341,13 @@ export class Chamber3D_Monolith implements ChamberController {
   private holePanes: THREE.Mesh[] = [];
   private silhouettes: THREE.Mesh[] = [];
 
-  // Lock III: Rāma's Ring (Hanumān's size)
+  // Hanumān's size (tiny Z, giant X)
   private sizeMode: SizeMode = 'normal';
   private sizeScale = 1;
-  private ramaRing = new THREE.Group();
-  private ramaState = 0; // 0 in the little room, 1 carried, 2 on the altar
-  private ramaMine = false;
+  // Lock III: the lamp that keeps falling
+  private orbit!: FallingLamp;
+  /** The little room's roof and near wall: cut away while you are inside. */
+  private roomFront: THREE.Object3D[] = [];
 
   // Lock IV: The Hidden Picture
   private fragments: { mesh: THREE.Mesh; a: THREE.Vector3; b: THREE.Vector3; k: number }[] = [];
@@ -471,8 +472,6 @@ export class Chamber3D_Monolith implements ChamberController {
     this.holesDone = [false, false, false];
     this.sizeMode = 'normal';
     this.sizeScale = 1;
-    this.ramaState = 0;
-    this.ramaMine = false;
     this.pictureCollapse = 0;
     this.pictureSolved = false;
     this.alignHold = 0;
@@ -682,12 +681,13 @@ export class Chamber3D_Monolith implements ChamberController {
 
     // ---- The four new trials ----
     this.buildBlockTrial(marbleMat);
-    this.buildRingTrial(marbleMat, brassMat);
+    this.buildMouseRoom();
     this.buildPictureTrial();
     this.buildBoxesTrial(brassMat);
+    this.orbit = new FallingLamp();
     this.sizeCourt = new SquareCube();
     this.solidsCourt = new PlatonicSolids();
-    this.root.add(this.sizeCourt.group, this.solidsCourt.group);
+    this.root.add(this.orbit.group, this.sizeCourt.group, this.solidsCourt.group);
 
     // ---- Lock V: Chiral Crystal, 4D XW Rotation Well, Right-Handed Vault Receptacle ----
     this.crystalMat = new THREE.MeshStandardMaterial({
@@ -1097,7 +1097,10 @@ export class Chamber3D_Monolith implements ChamberController {
     this.root.add(this.blockMesh);
   }
 
-  private buildRingTrial(marbleMat: THREE.MeshStandardMaterial, brassMat: THREE.MeshStandardMaterial): void {
+  private buildMouseRoom(): void {
+    const room = new THREE.Group();
+    room.position.set(ROOM_DX, 0, ROOM_DZ);
+    this.root.add(room);
     // The little room: four walls and a roof; a mouse door in the east wall
     const wallMat = this.stoneMat;
     const H = 2.4;
@@ -1108,12 +1111,13 @@ export class Chamber3D_Monolith implements ChamberController {
       m.position.set(x, y, z);
       m.castShadow = true;
       m.receiveShadow = true;
-      this.root.add(m);
+      room.add(m);
+      return m;
     };
     box(x1 - x0, H, T, (x0 + x1) / 2, H / 2, z0 + T / 2);
-    box(x1 - x0, H, T, (x0 + x1) / 2, H / 2, z1 - T / 2);
+    const nearWall = box(x1 - x0, H, T, (x0 + x1) / 2, H / 2, z1 - T / 2);
     box(T, H, z1 - z0, x0 + T / 2, H / 2, (z0 + z1) / 2);
-    box(x1 - x0 + 0.3, 0.22, z1 - z0 + 0.3, (x0 + x1) / 2, H + 0.11, (z0 + z1) / 2);
+    const roof = box(x1 - x0 + 0.3, 0.22, z1 - z0 + 0.3, (x0 + x1) / 2, H + 0.11, (z0 + z1) / 2);
     const doorShape = new THREE.Shape()
       .moveTo(z0, 0)
       .lineTo(-3.85, 0)
@@ -1129,74 +1133,37 @@ export class Chamber3D_Monolith implements ChamberController {
     doorWall.rotation.y = -Math.PI / 2;
     doorWall.position.set(x1, 0, 0);
     doorWall.castShadow = true;
-    this.root.add(doorWall);
+    room.add(doorWall);
     const doorGlow = new THREE.Mesh(
       new THREE.TorusGeometry(0.4, 0.03, 8, 32, Math.PI),
       new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffa53a, emissiveIntensity: 1.4 })
     );
     doorGlow.rotation.y = Math.PI / 2;
     doorGlow.position.set(x1 + 0.02, 0.4, -3.5);
-    this.root.add(doorGlow);
+    room.add(doorGlow);
     const roomSign = makeLabel();
-    roomSign.draw('RĀMA’S RING', 'IS INSIDE · TINY DOOR →', false);
+    roomSign.draw('THE LITTLE FLAME', 'IS INSIDE · TINY DOOR →', false);
     roomSign.sprite.position.set(-19.7, H + 1.0, -3.5);
     roomSign.sprite.scale.set(3.6, 0.9, 1);
-    this.root.add(roomSign.sprite);
+    this.roomFront = [nearWall, roof, roomSign.sprite];
+    room.add(roomSign.sprite);
 
-    // Inside: a warm wooden floor, a lamp, a velvet cushion with the ring on it
+    // Inside: a warm wooden floor, a lamp, a velvet cushion with the flame on it
     const oak = loadPBRSet('oak_veneer_01', 1.2);
     const inside = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - 2 * T, z1 - z0 - 2 * T), new THREE.MeshStandardMaterial({ ...oak, roughness: 0.6 }));
     inside.rotation.x = -Math.PI / 2;
     inside.position.set((x0 + x1) / 2, 0.006, (z0 + z1) / 2);
     inside.receiveShadow = true;
-    this.root.add(inside);
+    room.add(inside);
     const roomLight = new THREE.PointLight(0xffc27a, 3.2, 7, 1.5);
     roomLight.position.set(-19.7, 1.7, -3.5);
-    this.root.add(roomLight);
+    room.add(roomLight);
     const cushion = new THREE.Mesh(
       new THREE.CylinderGeometry(0.34, 0.38, 0.14, 28),
       new THREE.MeshStandardMaterial({ color: 0xb3123a, roughness: 0.85 })
     );
-    cushion.position.set(RING_SPOT.x, 0.07, RING_SPOT.z);
-    this.root.add(cushion);
-
-    const gold = new THREE.MeshStandardMaterial({ color: 0xffd36b, metalness: 1, roughness: 0.18, emissive: 0x8a5a10, emissiveIntensity: 0.5 });
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.035, 14, 40), gold);
-    band.rotation.x = Math.PI / 2;
-    const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.06, 0),
-      new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x1d4ed8, emissiveIntensity: 1.6, roughness: 0.1 })
-    );
-    gem.position.set(0, 0.03, 0.15);
-    this.ramaRing = new THREE.Group();
-    this.ramaRing.add(band, gem);
-    this.ramaRing.position.copy(RING_SPOT);
-    this.root.add(this.ramaRing);
-
-    // The high altar: Sītā's lotus shrine, too high for a human to reach
-    const altar = new THREE.Mesh(new THREE.BoxGeometry(1.6, ALTAR.y, 1.6), marbleMat);
-    altar.position.set(ALTAR.x, ALTAR.y / 2, ALTAR.z);
-    altar.castShadow = true;
-    altar.receiveShadow = true;
-    this.root.add(altar);
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.35, 0.3, 28), brassMat);
-    bowl.position.set(ALTAR.x, ALTAR.y + 0.15, ALTAR.z);
-    this.root.add(bowl);
-    const petalMat = new THREE.MeshStandardMaterial({ color: 0xffb3c7, emissive: 0xff5c8a, emissiveIntensity: 0.35, roughness: 0.5 });
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const petal = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), petalMat);
-      petal.scale.set(0.45, 0.25, 1);
-      petal.position.set(ALTAR.x + Math.cos(a) * 0.62, ALTAR.y + 0.22, ALTAR.z + Math.sin(a) * 0.62);
-      petal.rotation.y = -a + Math.PI / 2;
-      petal.rotation.x = -0.5;
-      this.root.add(petal);
-    }
-    const altarSign = makeLabel();
-    altarSign.draw('SĪTĀ’S LOTUS', 'PLACE THE RING HERE', false);
-    altarSign.sprite.position.set(ALTAR.x, ALTAR.y + 1.4, ALTAR.z);
-    altarSign.sprite.scale.set(3.4, 0.85, 1);
-    this.root.add(altarSign.sprite);
+    cushion.position.set(-20.4, 0.07, -3.5);
+    room.add(cushion);
   }
 
   private buildPictureTrial(): void {
@@ -1391,8 +1358,8 @@ export class Chamber3D_Monolith implements ChamberController {
     const box = this.boxAt(x, z);
     if (box >= 0) return isMyPart(box, this.team) || this.boxAt(this.playerPos.x, this.playerPos.z) === box;
     // Solid things
-    if (inRect(ROOM_OBSTACLE, x, z) || inRect(ALTAR_OBSTACLE, x, z) || inRect(STAND_OBSTACLE, x, z)) return false;
-    if (this.sizeCourt.isSolid(x, z) || this.solidsCourt.isSolid(x, z)) return false;
+    if (inRect(ROOM_OBSTACLE, x, z) || inRect(STAND_OBSTACLE, x, z)) return false;
+    if (this.orbit.isSolid(x, z) || this.sizeCourt.isSolid(x, z) || this.solidsCourt.isSolid(x, z)) return false;
     for (const c of BOXES) if (inRect(rect(c.x - BOX_OUTER, c.x + BOX_OUTER, c.z - BOX_OUTER, c.z + BOX_OUTER), x, z)) return false;
     if (inRect(HUB, x, z)) return true;
     for (let i = 0; i < WINGS.length; i++) {
@@ -1465,18 +1432,17 @@ export class Chamber3D_Monolith implements ChamberController {
       this.thirdPersonPitch = 0.6;
       this.holdingFlatRing = false;
       this.flatRingMesh.position.set(FLATLAND.socketX, FLATLAND.ringY, FLATLAND.midZ);
-    } else if (lock === L_RING) {
+    } else if (lock === L_ORBIT) {
       this.holesDone = [true, true, true];
       this.holdingBlock = false;
       this.blockAnim = null;
       this.blockMesh.position.set(HOLE_WALL_X + 1.6, BLOCK_R + 0.01, -4.6);
-      this.ctx.grantPower('size');
     } else if (lock === L_PICTURE) {
-      this.ramaState = 2;
-      this.ramaMine = false;
+      this.orbit.markSolved();
     } else if (lock === L_SIZE) {
       this.pictureSolved = true;
       this.releaseForcedView();
+      this.ctx.grantPower('size');
     } else if (lock === L_CRYSTAL) {
       this.sizeCourt.markSolved();
     } else if (lock === L_BOXES) {
@@ -1528,10 +1494,11 @@ export class Chamber3D_Monolith implements ChamberController {
   }
 
   freeTeamPlay(): boolean {
-    return this.lockIndex === L_SIZE || this.lockIndex === L_BOXES || this.lockIndex === L_SOLIDS;
+    return this.lockIndex === L_ORBIT || this.lockIndex === L_SIZE || this.lockIndex === L_BOXES || this.lockIndex === L_SOLIDS;
   }
 
   teamPart(): string | null {
+    if (this.lockIndex === L_ORBIT) return this.orbit.teamPart(this.team);
     if (this.lockIndex === L_SIZE) return this.sizeCourt.teamPart(this.team);
     if (this.lockIndex === L_SOLIDS) return this.solidsCourt.teamPart(this.team);
     if (this.lockIndex === L_BOXES)
@@ -1626,14 +1593,8 @@ export class Chamber3D_Monolith implements ChamberController {
       this.blockMesh.position.copy(BLOCK_PEDESTAL);
       this.playerPos.set(10.6, 0, 0);
       this.camYaw = -Math.PI / 2;
-    } else if (lock === L_RING) {
-      this.sizeMode = 'normal';
-      this.sizeScale = 1;
-      if (this.ramaState === 1) {
-        this.ramaState = 0;
-        this.ramaMine = false;
-      }
-      this.ramaRing.position.copy(RING_SPOT);
+    } else if (lock === L_ORBIT) {
+      this.orbit.reset();
       this.playerPos.set(-10.6, 0, 0);
       this.camYaw = Math.PI / 2;
     } else if (lock === L_PICTURE) {
@@ -1647,6 +1608,8 @@ export class Chamber3D_Monolith implements ChamberController {
       this.updateCrystalChiralityGeometry();
     } else if (lock === L_SIZE) {
       this.sizeCourt.reset();
+      this.sizeMode = 'normal';
+      this.sizeScale = 1;
       this.playerPos.set(-11.2, 0, -16.5);
       this.camYaw = Math.PI / 2;
     } else if (lock === L_BOXES) {
@@ -1676,8 +1639,8 @@ export class Chamber3D_Monolith implements ChamberController {
         return 'Start on the gold star. Hold Q to send your flat shadow left into the ring. SPACE lifts it. Hold E until your shadow reaches the green socket, then SPACE again.';
       case L_BLOCK:
         return 'INTUITION: One block, three faces! From the top it is a circle, from the front a square, from the side a triangle. Carry it [SPACE] to the wall, turn it with [Q / E] until its shadow on the wall matches the hole, then press [SPACE] to push it through. Do all three holes.';
-      case L_RING:
-        return 'INTUITION: The ring is inside the little room with the tiny mouse door. Press [Z] to become tiny, walk in, pick it up [SPACE], walk out, press [Z] again, then [X] to become a giant and put it on the high lotus altar [SPACE].';
+      case L_ORBIT:
+        return this.orbit.hint(this.templeHost());
       case L_PICTURE:
         return 'INTUITION: The floating golden pieces make a picture, but only from ONE spot. Stand on each pair of golden footprints and turn slowly (← → or drag). When the pieces join into a flower, hold still!';
       case L_SIZE:
@@ -1695,7 +1658,7 @@ export class Chamber3D_Monolith implements ChamberController {
 
   usablePowers(): PowerId[] {
     const powers: PowerId[] = [];
-    if (this.lockIndex >= L_RING) powers.push('size');
+    if (this.lockIndex >= L_SIZE) powers.push('size');
     if (this.lockIndex >= L_BOXES) powers.push('blink');
     return powers;
   }
@@ -1731,7 +1694,7 @@ export class Chamber3D_Monolith implements ChamberController {
     if (eyes) this.camYaw -= arrowTurn * 1.75 * dt;
 
     // ---- Hanumān's gift: tiny (Z) and giant (X) ----
-    const canChangeSize = this.lockIndex >= L_RING && this.ctx.hasPower('size') && this.breakoutTimer <= 0;
+    const canChangeSize = this.lockIndex >= L_SIZE && this.ctx.hasPower('size') && this.breakoutTimer <= 0;
     if (canChangeSize) {
       if (input.justPressed.has('KeyZ')) this.setSize(this.sizeMode === 'tiny' ? 'normal' : 'tiny');
       if (input.justPressed.has('KeyX')) this.setSize(this.sizeMode === 'giant' ? 'normal' : 'giant');
@@ -1884,20 +1847,19 @@ export class Chamber3D_Monolith implements ChamberController {
       }
     } else if (lock === L_BLOCK) {
       ({ metricText, centerPrompt, handPose } = this.updateBlockTrial(dt, elapsed, input));
-    } else if (lock === L_RING) {
-      ({ metricText, centerPrompt, handPose } = this.updateRingTrial(dt, elapsed, input));
     } else if (lock === L_PICTURE) {
       ({ metricText, centerPrompt } = this.updatePictureTrial(dt, elapsed));
       strain = 0.1 + this.alignCloseness * 0.3;
-    } else if (lock === L_SIZE || lock === L_SOLIDS) {
-      const trial = lock === L_SIZE ? this.sizeCourt : this.solidsCourt;
+    } else if (lock === L_ORBIT || lock === L_SIZE || lock === L_SOLIDS) {
+      const trial = lock === L_ORBIT ? this.orbit : lock === L_SIZE ? this.sizeCourt : this.solidsCourt;
       const step = trial.update(dt, elapsed, input, this.templeHost());
       metricText = step.metricText;
       centerPrompt = step.centerPrompt;
       if (step.reaching) handPose = 'reach_down';
       strain = step.strain ?? strain;
       if (step.solved) {
-        if (lock === L_SIZE) this.solveLock(L_SIZE, 'LOCK V SOLVED · WEIGHT GROWS AS SIZE³, STRENGTH AS SIZE² · BACK TO THE HALL: THE CRYSTAL AWAITS');
+        if (lock === L_ORBIT) this.solveLock(L_ORBIT, 'LOCK III SOLVED · THREE LAMPS, FALLING FOR EVER, ALWAYS COMING HOME · THE NORTH GATE OPENS');
+        else if (lock === L_SIZE) this.solveLock(L_SIZE, 'LOCK V SOLVED · WEIGHT GROWS AS SIZE³, STRENGTH AS SIZE² · BACK TO THE HALL: THE CRYSTAL AWAITS');
         else this.solveLock(L_SOLIDS, 'LOCK VIII SOLVED · ONLY FIVE, EXACTLY AS EUCLID PROVED · BACK TO THE HALL: HANUMĀN IS WAITING');
       }
     } else if (lock === L_CRYSTAL) {
@@ -2074,7 +2036,7 @@ export class Chamber3D_Monolith implements ChamberController {
       dt,
       elapsed,
       moveSpeed,
-      this.holdingFlatRing || this.holdingCrystal || this.holdingBlock || this.ramaMine,
+      this.holdingFlatRing || this.holdingCrystal || this.holdingBlock,
       this.lockIndex === L_BREAKOUT ? 0.32 : 0.0
     );
 
@@ -2282,89 +2244,6 @@ export class Chamber3D_Monolith implements ChamberController {
     return { metricText, centerPrompt, handPose };
   }
 
-  private updateRingTrial(
-    dt: number,
-    elapsed: number,
-    input: InputState
-  ): { metricText: string; centerPrompt: string; handPose: HumanHandPose } {
-    let handPose: HumanHandPose = 'idle';
-    let centerPrompt = '';
-    const p = this.playerPos;
-    const s = this.sizeScale;
-    const inWing = p.x < -7.0;
-    const distRing = Math.hypot(this.ramaRing.position.x - p.x, this.ramaRing.position.z - p.z);
-    const distAltar = Math.hypot(ALTAR.x - p.x, ALTAR.z - p.z);
-    const inRoom = this.inTinyOnlyPlace(p.x, p.z);
-    const giant = this.sizeMode === 'giant' && s > 1.9;
-
-    if (this.ramaState === 0) {
-      this.ramaRing.position.set(RING_SPOT.x, RING_SPOT.y + Math.sin(elapsed * 2) * 0.03, RING_SPOT.z);
-      this.ramaRing.rotation.y = elapsed * 0.8;
-      this.ramaRing.scale.setScalar(1);
-      if (this.isTiny() && distRing < 0.75) {
-        handPose = 'reach_down';
-        if (input.justPressed.has('Space')) {
-          this.ramaState = 1;
-          this.ramaMine = true;
-          this.ctx.audio.playPulse(880, 0.22, 'sine');
-          this.ctx.notifyCenterToast('YOU HAVE RĀMA’S RING! TAKE IT OUT THROUGH THE MOUSE DOOR', 2.2);
-        }
-      }
-    } else if (this.ramaState === 1 && this.ramaMine) {
-      handPose = 'hold_ring';
-      // Hanumān's power works on what He carries, too: the ring grows and shrinks with you
-      const hold = this.inFrontOfBody(0.55, 1.25);
-      this.ramaRing.position.lerp(hold, Math.min(1, dt * 12));
-      this.ramaRing.scale.setScalar(Math.max(1, s * 2.2));
-      this.ramaRing.rotation.y = elapsed * 1.5;
-      if (input.justPressed.has('Space') && distAltar < 2.9) {
-        if (giant) {
-          this.ramaMine = false;
-          this.ramaRing.position.set(ALTAR.x, ALTAR.y + 0.42, ALTAR.z);
-          this.ramaRing.scale.setScalar(2.4);
-          this.solveLock(L_RING, 'LOCK III SOLVED · RĀMA’S RING IS SAFE WITH SĪTĀ · THE NORTH GATE OPENS');
-          return { metricText: '', centerPrompt: '', handPose };
-        }
-        this.ctx.audio.playErrorThud();
-        this.ctx.notifyCenterToast('TOO HIGH! PRESS [X] TO GROW INTO A GIANT', 1.8);
-      }
-    } else if (this.ramaState === 2) {
-      this.ramaRing.position.set(ALTAR.x, ALTAR.y + 0.42 + Math.sin(elapsed * 1.5) * 0.05, ALTAR.z);
-      this.ramaRing.scale.setScalar(2.4);
-      this.ramaRing.rotation.y = elapsed * 0.6;
-    }
-
-    const has = this.ctx.hasPower('size');
-    if (!inWing) {
-      centerPrompt = 'THE WEST GATE IS OPEN · WALK THROUGH IT ←';
-    } else if (this.ramaState === 0) {
-      if (!this.isTiny()) {
-        centerPrompt = p.x < -14
-          ? has
-            ? 'THE RING IS INSIDE THE LITTLE ROOM · ONLY A MOUSE FITS THE DOOR · PRESS [Z] TO GO TINY'
-            : 'THE RING IS INSIDE THE LITTLE ROOM WITH THE MOUSE DOOR'
-          : 'FIND THE LITTLE ROOM WITH THE MOUSE DOOR';
-      } else {
-        centerPrompt =
-          distRing < 0.75
-            ? 'PRESS [SPACE] TO PICK UP RĀMA’S RING'
-            : inRect(ROOM_INSIDE, p.x, p.z)
-              ? 'WALK TO THE RING ON THE RED CUSHION'
-              : 'WALK IN THROUGH THE GLOWING MOUSE DOOR';
-      }
-    } else if (this.ramaState === 1 && this.ramaMine) {
-      if (inRoom) centerPrompt = 'WALK BACK OUT THROUGH THE MOUSE DOOR';
-      else if (distAltar < 2.9) centerPrompt = giant ? 'PRESS [SPACE] TO PLACE THE RING ON THE LOTUS' : 'TOO HIGH TO REACH · PRESS [X] TO BECOME A GIANT';
-      else centerPrompt = 'CARRY THE RING TO SĪTĀ’S LOTUS ON THE TALL ALTAR';
-    } else if (this.ramaState === 1) {
-      centerPrompt = 'A FRIEND IS CARRYING THE RING · HELP THEM REACH THE ALTAR';
-    }
-    const sizeWord = this.sizeMode === 'tiny' ? 'TINY (AṆIMĀ)' : this.sizeMode === 'giant' ? 'GIANT (MAHIMĀ)' : 'NORMAL';
-    const ringWord = this.ramaState === 0 ? 'IN THE LITTLE ROOM' : this.ramaState === 1 ? 'CARRIED' : 'ON THE ALTAR';
-    const metricText = `YOUR SIZE: ${sizeWord} · [Z] TINY · [X] GIANT\nRĀMA’S RING: ${ringWord}`;
-    return { metricText, centerPrompt, handPose };
-  }
-
   private updatePictureTrial(dt: number, elapsed: number): { metricText: string; centerPrompt: string } {
     const p = this.playerPos;
     const inCourt = p.z < -7.0;
@@ -2566,6 +2445,9 @@ export class Chamber3D_Monolith implements ChamberController {
 
   private updateTemple(dt: number, elapsed: number): void {
     const host = this.templeHost();
+    const outside = !inRect(ROOM_INSIDE, this.playerPos.x, this.playerPos.z);
+    for (const o of this.roomFront) o.visible = outside;
+    this.orbit.animate(dt, elapsed, host);
     this.sizeCourt.animate(dt, elapsed, host);
     this.solidsCourt.animate(dt, elapsed, host);
     this.paintParts();
@@ -2630,11 +2512,8 @@ export class Chamber3D_Monolith implements ChamberController {
           const next = this.holesDone.findIndex((d) => !d);
           return next >= 0 ? v(HOLE_WALL_X - 0.9, HOLE_Z[next]) : null;
         }
-      case L_RING:
-        if (p.x > -8) return v(-9, 0);
-        if (this.ramaState === 0) return this.isTiny() ? v(RING_SPOT.x, RING_SPOT.z) : v(-16.2, -3.5);
-        if (this.ramaState === 1 && this.ramaMine) return this.inTinyOnlyPlace(p.x, p.z) ? v(-16.2, -3.5) : v(-17.6, ALTAR.z);
-        return null;
+      case L_ORBIT:
+        return this.orbit.objective(this.templeHost());
       case L_PICTURE:
         return p.z > -8 ? v(0, -9) : null;
       case L_SIZE:
@@ -2748,15 +2627,6 @@ export class Chamber3D_Monolith implements ChamberController {
       },
       { key: 'blockOrient', kind: 'any', get: () => this.blockOrient, set: (v) => (this.blockOrient = v as number) },
       { key: 'holesDone', kind: 'max', get: () => [...this.holesDone], set: (v) => (this.holesDone = [...(v as boolean[])]) },
-      { key: 'ramaState', kind: 'max', get: () => this.ramaState, set: (v) => (this.ramaState = v as number) },
-      {
-        key: 'ramaPos',
-        kind: 'any',
-        get: () => this.ramaRing.position.toArray(),
-        set: (v) => {
-          if (!this.ramaMine && this.ramaState === 1) this.ramaRing.position.fromArray(v as number[]);
-        },
-      },
       {
         key: 'crystalPos',
         kind: 'any',
@@ -2767,6 +2637,7 @@ export class Chamber3D_Monolith implements ChamberController {
       { key: 'xwAngle', kind: 'any', get: () => this.xwAngle, set: (v) => (this.xwAngle = v as number) },
       { key: 'lampState', kind: 'max', get: () => [...this.lampState], set: (v) => (this.lampState = [...(v as number[])]) },
       { key: 'tesseractPhase', kind: 'any', get: () => this.tesseractPhase, set: (v) => (this.tesseractPhase = v as number) },
+      ...this.orbit.sharedFields(),
       ...this.sizeCourt.sharedFields(),
       ...this.solidsCourt.sharedFields(),
     ];

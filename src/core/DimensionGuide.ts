@@ -118,14 +118,14 @@ export const DIMENSIONS: DimensionInfo[] = [
     name: 'SIX DIRECTIONS',
     adds: 'U: a sixth direction, and 15 ways to turn',
     what: 'Six directions, each at right angles to all the others. A body here can turn in 15 separate flat planes, n(n−1)/2 of them, instead of our 3.',
-    projection: 'One Ajita stayed home. Another climbed the ladder. Imagine a tree that holds both lives. From inside one branch you see only one life.',
+    projection: 'One Ajita stayed home. Another climbed the ladder. Three numbers say where one is, three more say where the other is. Together they are one point in six dimensions, and each life is one shadow of it.',
     examples: [
       'A 6-cube has 64 corners.',
       'At least 72 equal balls can touch one ball in 6D. Nobody has proved whether a few more could fit.',
     ],
-    science: 'In string theory six extra directions are curled up small, for example into a Calabi–Yau shape. In this world they are large and open, so you can walk along each one. The branching worlds in Ajita’s power are a story idea (like the “many-worlds” idea in physics, which is unproven), not what six dimensions mean.',
+    science: 'In string theory six extra directions are curled up small, for example into a Calabi–Yau shape. In this world they are large and open, so you can walk along each one. Six numbers are used every day in real physics: two particles need 3 + 3 to say where they are (configuration space), and one particle needs 3 for its place and 3 for its speed (phase space). The two Ajitas come from the story, not from the physics.',
     tryIt: 'List every pair of letters from A, B, C: AB, AC, BC. Those are the 3 planes you can spin in. Now list the pairs from six letters: there are 15.',
-    asHuman: 'You could make a choice, then visit the world where you chose the other way, and bring something back.',
+    asHuman: 'A left glove could be turned into a right one, and you could spin three ways at once without one spin touching another. But no ordinary knot would hold: every rope could slip free.',
   },
   {
     name: 'SEVEN DIRECTIONS · THE OCTONIONS',
@@ -134,10 +134,10 @@ export const DIMENSIONS: DimensionInfo[] = [
     projection: 'Picture all the paths from your first step drawn on a map. Fold it and two faraway versions of you can meet.',
     examples: [
       'Point your thumb and first finger: your middle finger can point at right angles to both. That is a 3D cross product.',
-      'The 7-sphere can be smoothed into 28 different shapes, the “exotic spheres”.',
+      'A sphere in seven dimensions can be smooth in 28 different ways, counting mirror images separately: the “exotic spheres”.',
     ],
     science: 'Proved: a cross product of two arrows exists only in 3 and 7 dimensions. It follows from Hurwitz’s theorem: the only number systems you can divide in have 1, 2, 4 or 8 parts (real numbers, complex numbers, quaternions, octonions). Folding to faraway worlds is a story power, not what 7D means.',
-    tryIt: 'Draw the Fano plane: 7 dots on 7 lines of three (one line is a circle). Each line is one rule of the 7D cross product.',
+    tryIt: 'Draw the Fano plane: 7 dots on 7 lines of three (one line is a circle). Take dots in turn with a friend: three on a line wins. You will never manage a draw.',
     asHuman: 'You could jump to the world where the river dried up, or the lake froze, without waiting a thousand years.',
   },
   {
@@ -151,7 +151,7 @@ export const DIMENSIONS: DimensionInfo[] = [
     ],
     science: 'Maryna Viazovska proved in 2016 that E8 is the densest way to pack balls in 8D, then with others the Leech lattice in 24D, and won the Fields Medal. Making and unmaking matter is Śiva’s gift in the story. Eight dimensions do not create matter.',
     tryIt: 'Push coins together on a table: six fit around one. That is the 2D kissing number. In 3D it is 12, and in 8D it is 240.',
-    asHuman: 'You could create matter out of energy, destroy it back into energy, and start a whole new universe with the amount you choose.',
+    asHuman: 'You could turn light into matter and its mirror twin, start a universe with the amount you choose, and drop a second stack of worlds into the gaps of the first.',
   },
   {
     name: 'NINE DIRECTIONS · THE SKIN OF THE BALL',
@@ -164,7 +164,7 @@ export const DIMENSIONS: DimensionInfo[] = [
     ],
     science: 'Mathematicians call this concentration of measure, and it is why searching in many dimensions is hard. Turning the laws of nature is a story power, but the number of dimensions really does change the laws: gravity would fall as 1/r⁸ in 9D, and no planet could keep a stable orbit (Ehrenfest, 1917).',
     tryIt: 'Multiply 3/4 by itself nine times: about 0.075. That is the part of a 9D ball that is NOT in its outer quarter.',
-    asHuman: 'You could turn gravity down and leap like Hanumān, or bend space so a far cliff comes near.',
+    asHuman: 'You could look for one lamp in 19,683 places, and find it in eighteen tries by changing one direction at a time.',
   },
   {
     name: 'THE TINY CURLED DIRECTIONS',

@@ -250,6 +250,10 @@ class CurseOfDimensionalityApp {
   /** The giant Watcher looming in the corner of the sky. */
   private skyWatcher: CelestialWatcher | null = null;
   private skyStatue: CelestialStatue | null = null;
+  /** Where you stood when the statue was put in the sky: it keeps its distance as you walk on. */
+  private statueFrom = new THREE.Vector3();
+  private statueShift = new THREE.Vector3();
+  private puzzleView = false;
   /** HOME, seen from space (4D up). */
   private earth: EarthFromSpace | null = null;
   // ---- Co-op (up to 3 players, peer to peer) ----
@@ -379,7 +383,7 @@ class CurseOfDimensionalityApp {
       else this.audio.playPulse(1320, 0.014, 'sine');
     };
     this.input = new InputManager(this.canvas);
-    this.director = new StageDirector(240);
+    this.director = new StageDirector(180);
     this.progress = new ProgressStore(getBrowserStorage(), STAGE_CATALOG.length);
     this.letters = new Letters(this.audio, () => {
       this.swallowInputFrame = true;
@@ -1783,6 +1787,8 @@ class CurseOfDimensionalityApp {
       });
       void this.skyStatue.place(this.camera, sx, sy, sdist, ssize).catch((err) => console.warn('Statue failed to load', err));
       this.scene.add(this.skyStatue.group);
+      if (chamber.getFocusPoint) this.statueFrom.copy(chamber.getFocusPoint());
+      this.statueShift.set(0, 0, 0);
     }
     if (this.skyWatcher) {
     const [nx, ny, dist, size] = SKY_PLACEMENT[stageIndex] ?? SKY_PLACEMENT[0];
@@ -1794,6 +1800,7 @@ class CurseOfDimensionalityApp {
     // V reveals the alternate view in human-scale worlds.
     // A being already sees its whole dimension from outside: no side panel for it
     const being = chamber instanceof BeingStage;
+    this.puzzleView = false;
     this.cartesian.setVisible(chamber.getSenseView || being ? false : chamber.drawHigherView ? this.higherViewPreferred : this.cartesianPreferred);
     this.post.setRealisticOutput(Boolean(chamber.realisticOutput));
     // The human-scale worlds are clear daylight, and the beings' worlds are fine glowing lines: no lens fringing
@@ -2436,6 +2443,11 @@ class CurseOfDimensionalityApp {
 
       if (playing) {
         const autoHintFired = this.director.tick(dt);
+        this.audio.setSolved(this.director.getCurrentLockIndex());
+        // Help comes in steps: how to do it again, then Nārada's hand up, then the full hint
+        const nudge = this.director.hintSystem.nudge;
+        if (nudge) this.hud.recallGoal();
+        if (nudge === 2) this.guide.attention(true);
         if (autoHintFired) {
           this.guide.attention(true);
           this.fireGhostHint();
@@ -2463,6 +2475,21 @@ class CurseOfDimensionalityApp {
       );
       this.sendWorldChanges(now);
       this.skyStatue?.update(this.elapsed);
+      if (this.skyStatue && this.activeChamber?.drawHigherView && this.activeChamber.getFocusPoint) {
+        // (no higher or nearer as you climb: only along the ground, and only what has changed since last frame)
+        const at = this.activeChamber.getFocusPoint().sub(this.statueFrom).setY(0);
+        this.skyStatue.group.position.add(at).sub(this.statueShift);
+        this.statueShift.copy(at);
+      }
+      if (this.skyStatue && this.activeChamber) this.skyStatue.group.visible = !this.activeChamber.clearSky?.();
+      const needed = !!this.activeChamber?.needsView?.();
+      if (needed !== this.puzzleView) {
+        this.puzzleView = needed;
+        if (this.activeChamber?.drawHigherView) {
+          this.cartesian.setVisible(needed || this.higherViewPreferred);
+          this.syncCartesianButton();
+        }
+      }
       this.earth?.update(dt);
       if (this.skyWatcher) {
         const focusChamber: ChamberController = this.activeChamber;

@@ -55,6 +55,18 @@ describe('StageDirector, Speedrun Par Splits & Ghost-Echo HintSystem', () => {
     expect(director.hintSystem.isEchoActive()).toBe(false);
   });
 
+  it('nudges twice before the full hint, once each', () => {
+    const director = new StageDirector(180);
+    director.startNewRun(0);
+    const seen: string[] = [];
+    for (let s = 1; s <= 200; s++) {
+      const full = director.tick(1);
+      if (director.hintSystem.nudge) seen.push(`${s}:${director.hintSystem.nudge}`);
+      if (full) seen.push(`${s}:full`);
+    }
+    expect(seen).toEqual(['60:1', '120:2', '180:full']);
+  });
+
   it('formats speedrun split timestamps cleanly', () => {
     expect(StageDirector.formatTime(0)).toBe('00:00.0');
     expect(StageDirector.formatTime(885.4)).toBe('14:45.4');

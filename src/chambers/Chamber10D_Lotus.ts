@@ -6,7 +6,10 @@ import { clamp01, glowMat, mat, smooth, starField, textSprite } from './human/Wo
 import { bubbleMaterial, coilArcs, cosmicWater, CosmicWater, miniGalaxy, radiance } from './human/ocean/Cosmic';
 import { calabiYauPoint } from '../core/mathND';
 import { createCalabiYauMaterial } from '../shaders/manifoldShaders';
-import { partColourHex, PART_NAMES, partColour } from '../core/TeamParts';
+import { isMyPart, partColour, partColourHex, partName, PART_NAMES, partOwner } from '../core/TeamParts';
+import { answers, DOORS, energy, PULL_ROUNDS } from '../core/TenDirections';
+import { PullStones } from './human/ten/PullStones';
+import { CircleSong } from './human/ten/CircleSong';
 import { DONUT_H, DONUT_L, DONUT_SPARKS, DONUT_WALLS, DonutWorld } from './human/lotus/DonutWorld';
 
 /**
@@ -16,21 +19,19 @@ import { DONUT_H, DONUT_L, DONUT_SPARKS, DONUT_WALLS, DonutWorld } from './human
  *       on it. Shrink (Z) and it becomes a huge tube; A / D now walk you AROUND it (a curled
  *       direction: keep going and you come back where you began). Go round underneath the knot,
  *       on to the far end, and grow back (Z).
- *  II   Too small to see: three curled dimensions of different sizes hide in the lotus bud. To see
- *       something small you need a short wave, and a short wave costs energy (that is why we build
- *       ever bigger colliders, and why no curled dimension has been seen yet). Each pedestal is a
- *       probe (hold Q / E for less / more energy): its curl shows up only once the probe's wave is
- *       shorter than it. The three probes share one energy budget, just enough for all three if each
- *       uses the least that works: smaller curls need more.
- *  III  Choose a universe: three bubbles, three different shapes of the hidden dimensions. Look
- *       inside each (SPACE) and choose the one that can hold stars, rivers and life.
+ *  II   The pull that gives it away: carry a bead towards a weight, stone by stone, each half as far
+ *       as the last. The pull grows 4 times a stone; once you are nearer than a hidden pair of
+ *       directions is wide it grows 16 times, then 64, then 256. Plant a petal at each change.
+ *  III  Big or small? Three doors, each opened by a big circle's song. Your circle is tiny, but a
+ *       string can run round it or be wound round it: swap the two and it sings the very same song
+ *       (T-duality, an idea of string theory).
  *  IV   The donut world: shrink (Z on the glowing tile) into a tiny square world whose opposite
  *       edges are glued, a torus: two curled dimensions at once. Three sparks sit in nooks that
  *       only open onto an edge, so you reach them by walking off the OTHER side. Grow back (Z).
  *  V    The cosmic veena: three giant strings, like the strings of Nārada's veena. String theory's
- *       idea (unproven): how a string wobbles decides which particle it is. Set each string's
- *       standing wave (Q / E: 1–4 humps) to the pattern the recipe draws above it and pluck it
- *       (SPACE). Quark, electron and light together make an atom.
+ *       idea (unproven): how a string wobbles decides which particle it is. Only whole waves fit
+ *       between its ends: hold Q / E to shake it slower or faster and it goes limp, then snaps to
+ *       the next pattern. Match the recipe drawn behind it and pluck it (SPACE).
  *  BREAKOUT  The lotus stem grows from the waters (Brahmā is born on its flower). Climb it and hold
  *       SPACE at the top.
  *
@@ -53,10 +54,10 @@ const TUBE_END = -24;
 const KNOT_Z0 = -12.4;
 const KNOT_Z1 = -9.0;
 const KNOT_HALF = 1.95; // the knot covers |θ| < this (the top and both sides)
+const PETALS_SHUT = [0.15, 0.9, 0.3];
+const PETALS_OPEN = [0.55, 0.45, 0.6];
 const PETAL_TARGET = 0.55; // (only shapes the bud's look)
-/** Probe energy each curl needs before it shows (smaller curl → more), and the shared budget. */
-const CURL_NEED = [0.5, 0.25, 0.75];
-const ENERGY_BUDGET = 1.62;
+const STONES_AT = new THREE.Vector3(0.4, LEAF_Y, C.z + 6.9);
 const STEPS = 26;
 const HELIX_R = 3.4;
 const TOP_Y = 12.7;
@@ -145,11 +146,13 @@ export class Chamber10D_Lotus extends HumanStage {
   private cyGeo!: THREE.BufferGeometry;
   private cy!: THREE.Mesh;
   private cyKey = '';
+  /** How open the bud's three curls are. */
   private petals = [0.15, 0.9, 0.3];
-  private pedestals: THREE.Vector3[] = [];
-  private petalMeshes: THREE.Mesh[] = [];
-  private beads: THREE.Mesh[] = [];
-  private gauges: THREE.Group[] = [];
+  private stones = new PullStones(STONES_AT);
+  private song = new CircleSong(C);
+  private readonly stonesView = { at: new THREE.Vector3(0.6, 1.2, C.z + 6.6), dist: 15.5, pitch: 0.3 };
+  private readonly songView = { at: new THREE.Vector3(0, 2.1, C.z + 6), dist: 15.5, pitch: 0.26 };
+  private tuneFor = 0;
   private outerPetals: THREE.Mesh[] = [];
   private bloom = 0;
 
@@ -177,11 +180,12 @@ export class Chamber10D_Lotus extends HumanStage {
   private veena = new THREE.Group();
   private strings: VeenaString[] = [];
   private modes = [...VEENA_START];
+  /** How fast each string is being shaken, in waves: it only rests at whole numbers. */
+  private shake = [...VEENA_START];
   private made = [false, false, false];
   private pluckAmp = [0, 0, 0];
   private atom = new THREE.Group();
   private atomT = -1;
-  private pedMeshes: THREE.Mesh[] = [];
 
   protected sky() {
     return { top: 0x120d38, horizon: 0x7a5fb8, bottom: 0x0a0820, fog: 0x2b2257, fogNear: 60, fogFar: 190, sun: 0xffe6c4, sunI: 1.7, amb: 0xc4b5fd, ambI: 0.95 };
@@ -346,6 +350,10 @@ export class Chamber10D_Lotus extends HumanStage {
   private pluck(i: number): void {
     if (this.lockIndex !== 4 || this.atomT >= 0) return;
     const mode = this.modes[i];
+    if (answers(this.shake[i]) < 0.5) {
+      this.ctx.audio.playErrorThud();
+      return;
+    }
     this.pluckAmp[i] = 1;
     this.ctx.audio.playPulse(264 * mode, 0.24, 'triangle');
     if (mode === RECIPE[i]) {
@@ -353,7 +361,7 @@ export class Chamber10D_Lotus extends HumanStage {
       this.made[i] = true;
     } else {
       this.made[i] = false;
-      this.ctx.notifyCenterToast(`${mode} HUMP${mode > 1 ? 'S' : ''} MAKES ${PARTICLES[mode]} · THE RECIPE WANTS ${PARTICLES[RECIPE[i]]}`, 2.4);
+      this.ctx.notifyCenterToast(`THAT IS ${PARTICLES[mode]}`, 1.8);
     }
   }
 
@@ -524,36 +532,8 @@ export class Chamber10D_Lotus extends HumanStage {
       this.big.add(p);
     }
 
-    // Three petal pedestals with gauges
-    for (let i = 0; i < 3; i++) {
-      const a = Math.PI / 2 + (i * Math.PI * 2) / 3;
-      const p = new THREE.Vector3(C.x + Math.cos(a) * 6.5, LEAF_Y, C.z + Math.sin(a) * 6.5);
-      this.pedestals.push(p);
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 1.1, 16), mat(0xc4b5fd));
-      ped.position.set(p.x, LEAF_Y + 0.55, p.z);
-      ped.castShadow = true;
-      this.big.add(ped);
-      this.pedMeshes.push(ped);
-      // (From the veena on, the tuned pedestals sink away to make room)
-      this.walls.push({ rect: [p.x - 0.75, p.x + 0.75, p.z - 0.75, p.z + 0.75], on: () => !this.tiny && this.lockIndex < 4 });
-      const petal = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 10), mat(partColourHex(i, this.team), { emissive: partColourHex(i, this.team), emissiveIntensity: 0.35 }));
-      petal.scale.set(0.7, 1.6, 0.25);
-      petal.position.set(p.x, LEAF_Y + 1.9, p.z);
-      this.petalMeshes.push(petal);
-      this.big.add(petal);
-      // A half-ring gauge facing the centre: the bead shows the probe's energy (no mark: finding it is the puzzle)
-      const g = new THREE.Group();
-      g.position.set(p.x, LEAF_Y + 3.4, p.z);
-      g.lookAt(C.x, LEAF_Y + 3.4, C.z);
-      g.rotateY(Math.PI);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.05, 8, 40, Math.PI), glowMat(0xe9d5ff, 0.7));
-      g.add(ring);
-      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), glowMat(0xffffff));
-      g.add(bead);
-      this.beads.push(bead);
-      this.gauges.push(g);
-      this.big.add(g);
-    }
+    this.big.add(this.stones.group, this.song.group);
+    this.song.group.visible = false;
   }
 
   private buildUniverses(): void {
@@ -582,19 +562,13 @@ export class Chamber10D_Lotus extends HumanStage {
         planet.name = 'planet';
         group.add(planet);
       }
-      const label = textSprite(`UNIVERSE ${i + 1}`, '#e9d5ff', 2.6, 'SPACE · look inside');
+      const label = textSprite(`DOOR ${i + 1}`, '#e9d5ff', 2.6, 'it opens to a song');
       label.position.set(0, 2.1, 0);
       group.add(label);
       group.visible = false;
       this.big.add(group);
       this.universes.push({ kind, title, pos, group, skin, label, tried: false });
       this.walls.push({ rect: [pos.x - 1.0, pos.x + 1.0, pos.z - 1.0, pos.z + 1.0], on: () => group.visible && !this.tiny });
-      this.spots.push({
-        pos: new THREE.Vector3(pos.x, LEAF_Y, pos.z),
-        radius: 2.7,
-        prompt: () => (this.lockIndex === 2 && !this.tiny && group.visible ? `Look inside universe ${i + 1}` : null),
-        use: () => this.lookInside(i),
-      });
     });
   }
 
@@ -684,16 +658,18 @@ export class Chamber10D_Lotus extends HumanStage {
       this.setCheckpoint(new THREE.Vector3(0, LEAF_Y, -15), 0);
       this.ctx.narrate([
         'String theory says every point of space hides six tiny curled-up dimensions, like the “around” of that rope, only far smaller. The shape they curl into is the hidden lotus ahead.',
-        'Three of them hide in its bud, each a different size. To see something small you need a short wave, and short waves cost energy. Hold E at a probe for more energy, Q for less: a curl appears once its probe is strong enough. But the three probes share one budget, and it is only just enough.',
+        'If they are too small to see, how would we ever know? By weighing. Pull spreads out into every direction it can feel. Take this bead from stone to stone, each one half as far from the golden weight, and watch how fast its pull grows. Where it suddenly grows faster, two hidden directions have opened: plant a petal there.',
       ]);
     } else if (lock === 2) {
       this.setCheckpoint(new THREE.Vector3(0, LEAF_Y, -29), 0);
       this.universes.forEach((u) => (u.group.visible = true));
+      this.song.group.visible = true;
       this.ctx.narrate([
-        'The lotus is open, and three universes float around it, each grown from a different shape of the hidden dimensions.',
-        'Walk up to each bubble and press SPACE to look inside. Then choose the one Brahmā will shape.',
+        'Three doors, three universes. Each opens only to the song of a big circle, and yours is far too small. Hopeless?',
+        'A string on a circle can run round it, or be wound round it. On a big circle running is easy and winding is hard. On a small one it is the other way about. (An idea from string theory.)',
       ]);
     } else if (lock === 3) {
+      this.song.group.visible = false;
       this.setCheckpoint(new THREE.Vector3(-3.4, LEAF_Y, C.z + 6.2), Math.PI);
       this.universes.forEach((u, i) => (u.group.visible = i === this.chosen));
       this.donutTile.visible = true;
@@ -727,41 +703,25 @@ export class Chamber10D_Lotus extends HumanStage {
     }
   }
 
-  private lookInside(i: number): void {
-    const u = this.universes[i];
-    const sights: Record<Universe['kind'], string> = {
-      light: 'Inside: dazzling light everywhere, and nothing else. No dust, no stones, no stars. The hidden dimensions here curled so that matter can never hold together.',
-      ice: 'Inside: everything is frozen still. Atoms clump into ice and never let go: no fire, no flowing water, nothing ever changes.',
-      life: 'Inside: swirling galaxies, a blue planet with rivers, and tiny moving things that might be worms… and flatworms… and people.',
-    };
-    this.ctx.ask(`UNIVERSE ${i + 1}. ${sights[u.kind]}`, [
-      { label: 'Choose this universe for Brahmā', run: () => this.choose(i) },
-      { label: 'Keep looking', run: () => {} },
-    ]);
+  /** II: the next round of stones, or the lotus opens. */
+  private nextStones(round: number): void {
+    if (round <= this.stones.round) return;
+    this.stones.goTo(round);
+    this.ctx.audio.playLockChime(1);
+    if (!this.stones.done) this.ctx.notifyCenterToast('AGAIN · THIS TIME, NO NUMBERS', 2);
   }
 
-  private choose(i: number): void {
-    const u = this.universes[i];
-    u.tried = true;
-    this.updateUniverseLabel(i);
-    if (u.kind === 'life') {
-      this.chosen = i;
-      this.ctx.tell([
-        'You chose the universe of stars and life. Its hidden dimensions are curled into just the right shape for atoms, stars, rivers and people.',
-        'Look! The lotus is rising.',
-      ]);
-      this.solve(2);
-    } else if (u.kind === 'light') {
-      this.ctx.tell([
-        'Brahmā looks into the universe of light, and smiles kindly. “Beautiful,” He says, “but there is nothing here to shape. No matter will ever form: no stars, no rivers, no you.”',
-        'The hidden shape decides everything that can ever be. Choose again.',
-      ]);
-    } else {
-      this.ctx.tell([
-        'Brahmā looks into the frozen universe. Nothing moves, nothing grows, nothing changes. A world needs change to have a story.',
-        'Different curls, different laws. Choose again.',
-      ]);
-    }
+  /** III: a door opens, and you see which universe is behind it. */
+  private openDoor(round: number): void {
+    if (round <= this.song.round) return;
+    this.song.goTo(round);
+    for (let i = 0; i < Math.min(round, this.universes.length); i++)
+      if (!this.universes[i].tried) {
+        this.universes[i].tried = true;
+        this.updateUniverseLabel(i);
+      }
+    this.ctx.audio.playLockChime(2);
+    if (this.song.done) this.chosen = 2;
   }
 
   private updateUniverseLabel(i: number): void {
@@ -770,7 +730,7 @@ export class Chamber10D_Lotus extends HumanStage {
     u.label = textSprite(u.title, u.kind === 'life' ? '#bbf7d0' : '#94a3b8', 3.4, u.kind === 'life' ? 'stars, rivers and life' : 'no life can grow here');
     u.label.position.set(0, 2.1, 0);
     u.group.add(u.label);
-    (u.skin.material as THREE.ShaderMaterial).uniforms.uGlow.value = u.kind === 'life' ? 1.4 : 0.45;
+    (u.skin.material as THREE.ShaderMaterial).uniforms.uGlow.value = u.kind === 'life' ? 1.8 : 1.2;
   }
 
   // ───────────── per frame ─────────────
@@ -812,8 +772,8 @@ export class Chamber10D_Lotus extends HumanStage {
     const TURN = '<strong>WASD</strong> Walk';
     let controls: string | undefined = [
       `${TURN} · <strong>Z</strong> Shrink (at the end of the rope)`,
-      `${TURN} · <strong>Q / E</strong> Tune a petal (hold, at its pedestal)`,
-      `${TURN} · <strong>SPACE</strong> Look inside / choose a universe`,
+      `${TURN} · <strong>SPACE</strong> Plant a petal where the pull changes`,
+      `${TURN} · <strong>Q / E</strong> Less / more, at a stand`,
       `${TURN} · <strong>Z</strong> Shrink into the tiny world`,
       undefined,
       `${TURN} · <strong>SPACE</strong> Hold at the top to climb out`,
@@ -855,38 +815,18 @@ export class Chamber10D_Lotus extends HumanStage {
       if (this.near(SHRINK_A, 2.4) || this.near(SHRINK_B, 2.4)) prompt = 'Z · SHRINK DOWN TO WALK ON THE ROPE';
     }
 
+    this.view = null;
     if (this.lockIndex === 1 && !this.tiny) {
-      let at = -1;
-      this.pedestals.forEach((p, i) => {
-        if (this.near(p, 2.5)) at = i;
-      });
-      if (at >= 0) {
-        const dir = (this.held(input, 'KeyE') ? 1 : 0) - (this.held(input, 'KeyQ') ? 1 : 0);
-        if (dir !== 0) {
-          this.petals[at] = clamp01(this.petals[at] + dir * 0.26 * dt);
-          if (Math.random() < dt * 8) this.ctx.audio.playPulse(300 + this.petals[at] * 500, 0.05, 'sine');
-        }
-      }
-      const used = this.energyUsed();
-      const over = used > ENERGY_BUDGET;
-      const seen = [0, 1, 2].filter((i) => this.curlSeen(i)).length;
-      if (at >= 0) {
-        const name = PART_NAMES[partColour(at, this.team)] ?? 'GOLD';
-        prompt = over
-          ? `OVER BUDGET: ${used.toFixed(2)} OF ${ENERGY_BUDGET} · THE PROBES GO DARK · USE LESS SOMEWHERE (Q)`
-          : this.curlSeen(at)
-            ? `THE ${name} CURL IS SEEN! COULD IT BE SEEN WITH LESS ENERGY? (Q)`
-            : `THE ${name} PROBE'S WAVE IS STILL TOO LONG TO SEE ITS CURL · MORE ENERGY (HOLD E)`;
-      }
-      metric = `TOO SMALL TO SEE · CURLS SEEN ${seen} / 3 · ENERGY ${used.toFixed(2)} OF ${ENERGY_BUDGET}${over ? ' · OVER BUDGET!' : ''}\n${this.petals.map((v, i) => `${PART_NAMES[partColour(i, this.team)] ?? 'GOLD'} PROBE ${v.toFixed(2)}${this.curlSeen(i) ? ' ✓' : ''}`).join(' · ')}`;
-      if (seen === 3) {
-        this.ctx.audio.playBreakoutRiser(10);
-        this.solve(1);
-      }
+      const r = this.tickStones(dt, t, input);
+      metric = r.metric;
+      prompt = r.prompt;
     }
 
     if (this.lockIndex === 2) {
-      metric = `UNIVERSES LOOKED INTO: ${this.universes.filter((u) => u.tried).length} / 3 · choose the one that can hold life`;
+      const r = this.tickSong(dt, t, input);
+      metric = r.metric;
+      prompt = r.prompt;
+      warp = r.warp;
     }
 
     if (this.lockIndex === 3) {
@@ -911,7 +851,7 @@ export class Chamber10D_Lotus extends HumanStage {
     if (this.donutTile.visible) this.donutTile.rotation.y = Math.sin(t * 0.6) * 0.05;
 
     if (this.lockIndex === 4 && !this.tiny) {
-      controls = '<strong>WASD</strong> Walk · <strong>Q / E</strong> Humps fewer / more · <strong>SPACE</strong> Pluck the string';
+      controls = '<strong>WASD</strong> Walk · <strong>Q / E</strong> Shake slower / faster (hold) · <strong>SPACE</strong> Pluck the string';
       const at = this.strings.findIndex((st) => this.near(st.stand, 1.3));
       // At a string, swing the camera round to the south so you see the strings side-on (the humps show)
       if (at >= 0 && !input.mouseDown) {
@@ -921,21 +861,20 @@ export class Chamber10D_Lotus extends HumanStage {
         this.camPitch += (0.44 - this.camPitch) * Math.min(1, dt * 2.5);
       }
       if (at >= 0 && this.atomT < 0) {
-        const step = (this.pressed(input, 'KeyE') ? 1 : 0) - (this.pressed(input, 'KeyQ') ? 1 : 0);
-        if (step !== 0) {
-          this.modes[at] = Math.max(1, Math.min(4, this.modes[at] + step));
+        const dir = (this.held(input, 'KeyE') ? 1 : 0) - (this.held(input, 'KeyQ') ? 1 : 0), was = answers(this.shake[at]);
+        if (dir) {
+          this.shake[at] = Math.max(0.8, Math.min(4.2, this.shake[at] + dir * dt * 0.95));
           this.made[at] = false;
-          this.pluckAmp[at] = Math.max(this.pluckAmp[at], 0.45);
-          this.ctx.audio.playPulse(264 * this.modes[at], 0.08, 'sine');
+          const now = answers(this.shake[at]), mode = Math.round(this.shake[at]);
+          this.modes[at] = Math.max(1, Math.min(4, mode));
+          // It answers with its note each time a whole number of waves fits
+          if (now > 0.8 && was <= 0.8) {
+            this.pluckAmp[at] = Math.max(this.pluckAmp[at], 0.6);
+            this.ctx.audio.playPulse(264 * mode, 0.13, 'triangle');
+          }
         }
-        const m = this.modes[at];
-        const want = RECIPE[at];
-        prompt =
-          m === want
-            ? this.made[at]
-              ? `✓ THIS STRING MAKES ${PARTICLES[m]}`
-              : `${m} HUMP${m > 1 ? 'S' : ''} · ${PARTICLES[m]} · MATCHES THE GREEN PICTURE! PRESS SPACE TO PLUCK`
-            : `${m} HUMP${m > 1 ? 'S' : ''} = ${PARTICLES[m]} · PRESS ${m < want ? 'E' : 'Q'} TO MATCH THE GREEN PICTURE (${want})`;
+        const m = this.modes[at], rests = answers(this.shake[at]) > 0.8;
+        prompt = !rests ? 'IT WILL NOT REST BETWEEN' : this.made[at] ? `✓ THIS STRING MAKES ${PARTICLES[m]}` : 'HOLD Q / E · SHAKE IT SLOWER / FASTER · SPACE PLUCKS IT';
       }
       const n = this.made.filter(Boolean).length;
       metric = `THE COSMIC VEENA · PARTICLES MADE ${n} / 3\n${this.strings
@@ -982,13 +921,83 @@ export class Chamber10D_Lotus extends HumanStage {
     return { metricText: metric, centerPrompt: prompt, controlsOverride: controls, warpPulse: warp, strainLevel: strain, activePowers: active };
   }
 
+  /** II: walk the bead towards the weight, and mark where its pull starts to grow faster. */
+  private tickStones(dt: number, t: number, input: InputState): { metric: string; prompt?: string } {
+    const st = this.stones;
+    if (st.done) {
+      this.ctx.audio.playBreakoutRiser(10);
+      this.solve(1);
+      return { metric: '' };
+    }
+    if (Math.abs(this.pos.z - STONES_AT.z) < 5) this.view = this.stonesView;
+    const at = st.stoneAt(this.pos), change = at < 0 ? -1 : st.changeAt(at);
+    if (at >= 0 && !((st.seen >> at) & 1)) {
+      st.seen |= 1 << at;
+      // Its sound rises with the pull: the steps between the notes widen where the pull does
+      this.ctx.audio.playPulse(110 * Math.pow(st.growthAt(at), 0.32), 0.16, 'triangle');
+    }
+    if (at > 0 && this.pressed(input, 'Space')) {
+      if (change < 0 || !((st.seen >> (at - 1)) & 1)) {
+        st.wither(at);
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(change < 0 ? 'NO FASTER HERE THAN THE STONE BEFORE' : 'FEEL THE STONE BEFORE IT FIRST', 1.6);
+      } else if (!isMyPart(change, this.team)) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(`A CHANGE! THIS PETAL IS ${partName(change, this.team)}`, 1.8);
+      } else if (!((st.planted >> change) & 1)) {
+        st.planted |= 1 << change;
+        this.ctx.audio.playTwoTones(330, 495 + change * 110, 0.8, 0.14);
+        this.ctx.notifyCenterToast('✦ TWO HIDDEN DIRECTIONS', 1.6);
+      }
+    }
+    if (st.planted === 7) this.nextStones(st.round + 1);
+    const n = [0, 1, 2].filter((k) => (st.planted >> k) & 1).length;
+    return {
+      metric: `HIDDEN DIRECTIONS FOUND ${n * 2} / 6 · ROUND ${Math.min(st.round + 1, PULL_ROUNDS.length)} / ${PULL_ROUNDS.length}`,
+      prompt: at > 0 && !(change >= 0 && (st.planted >> change) & 1) ? 'SPACE · PLANT A PETAL HERE' : undefined,
+    };
+  }
+
+  /** III: say how the string runs and winds on your little circle until it sings the door's song. */
+  private tickSong(dt: number, t: number, input: InputState): { metric: string; prompt?: string; warp: number } {
+    const s = this.song;
+    if (s.done) {
+      this.solve(2);
+      return { metric: '', warp: 0 };
+    }
+    if (this.pos.z > C.z + 4) this.view = this.songView;
+    let at = -1;
+    for (let i = 0; i < 3; i++) if (this.near(s.stands[i], 1.1)) at = i;
+    const by = (this.pressed(input, 'KeyE') ? 1 : 0) - (this.pressed(input, 'KeyQ') ? 1 : 0);
+    if (at >= 0 && by) {
+      if (!isMyPart(at, this.team)) {
+        this.ctx.audio.playErrorThud();
+        this.ctx.notifyCenterToast(`THIS STAND IS ${partName(at, this.team)}`, 1.4);
+      } else if (s.turn(at, by)) this.tuneFor = 0.25;
+      else this.ctx.audio.playErrorThud();
+    }
+    const opened = s.update(dt, t, (i) => partColourHex(partOwner(i, this.team), this.team));
+    // After every change you hear the door's song and yours together: they beat until they are one
+    if (this.tuneFor > 0 && (this.tuneFor -= dt) <= 0) this.ctx.audio.playTwoTones(196 + energy(s.door) * 70, 196 + energy(s.mine) * 70, 1.3, 0.09 + s.closeness * 0.08);
+    if (opened) this.openDoor(s.round + 1);
+    return {
+      metric: `DOORS OPEN ${s.round} / ${DOORS.length} · AN IDEA FROM STRING THEORY`,
+      prompt: s.same ? 'THE SAME SONG' : at >= 0 ? 'Q / E · LESS / MORE' : undefined,
+      warp: s.same ? 0.2 : 0,
+    };
+  }
+
   private animateVeena(dt: number, t: number): void {
     if (!this.veena.visible) return;
     this.strings.forEach((st, i) => {
       const mode = this.modes[i];
       this.pluckAmp[i] = Math.max(0, this.pluckAmp[i] - dt * 0.55);
+      // Let go and it snaps to the nearest whole number of waves
+      const off = mode - this.shake[i];
+      this.shake[i] += Math.sign(off) * Math.min(Math.abs(off), dt * 0.45);
+      const whole = answers(this.shake[i]);
       st.curve.mode = mode;
-      st.curve.amp = 0.12 + this.pluckAmp[i] * 0.5;
+      st.curve.amp = 0.03 + (0.11 + this.pluckAmp[i] * 0.5) * whole;
       // Higher patterns wobble faster: their notes are the string's harmonics
       st.curve.phase = t * (3 + mode * 2.2);
       st.mesh.geometry.dispose();
@@ -1249,13 +1258,19 @@ export class Chamber10D_Lotus extends HumanStage {
   }
 
   private animateLotus(dt: number, t: number): void {
+    this.stones.group.visible = this.lockIndex === 1 && !this.tiny;
+    if (this.stones.group.visible) this.stones.update(dt, t, this.pos);
+    for (let i = 0; i < 3; i++) {
+      const aim = this.lockIndex > 1 || (this.stones.planted >> i) & 1 ? PETALS_OPEN[i] : PETALS_SHUT[i];
+      this.petals[i] += (aim - this.petals[i]) * Math.min(1, dt * 2);
+    }
     // The Calabi–Yau shape follows the petals; it settles into symmetry when they are tuned
-    const key = this.petals.map((v) => v.toFixed(3)).join(',');
+    const key = this.petals.map((v) => v.toFixed(2)).join(',');
     if (key !== this.cyKey) {
       this.cyKey = key;
       this.updateCY();
     }
-    const harmony = [0, 1, 2].filter((i) => this.curlSeen(i)).length / 3;
+    const harmony = [0, 1, 2].filter((i) => (this.stones.planted >> i) & 1).length / 3;
     const tuned = this.lockIndex >= 2;
     this.cyMat.uniforms.uHarmony.value = tuned ? 1 : harmony;
     this.bloom = Math.min(1, Math.max(this.bloom, tuned ? this.bloom + dt * 0.5 : 0));
@@ -1278,26 +1293,6 @@ export class Chamber10D_Lotus extends HumanStage {
     this.cy.visible = !this.tiny;
     // Once open, the lotus settles smaller so the universes around it are easy to see
     if (this.lockIndex === 2) this.cy.scale.setScalar(Math.max(0.68, this.cy.scale.x - dt * 0.3));
-    // Petal pedestals: tilt with the value; turn gold when tuned
-    this.petals.forEach((v, i) => {
-      const p = this.petalMeshes[i];
-      const ok = this.curlSeen(i) || tuned;
-      const m = p.material as THREE.MeshStandardMaterial;
-      m.color.setHex(ok ? 0xfde68a : partColourHex(i, this.team));
-      m.emissive.setHex(ok ? 0xf59e0b : partColourHex(i, this.team));
-      p.rotation.z = (v - 0.5) * 2.2;
-      p.position.y = LEAF_Y + 1.9 + Math.sin(t * 2 + i) * 0.06;
-      // unseen, a curl is just a point; seen, it opens into a petal (smaller curls make smaller petals)
-      p.scale.set(0.7, 1.6, 0.25).multiplyScalar(ok ? 1.25 - CURL_NEED[i] * 0.6 : 0.12);
-      const a = Math.PI * (1 - v);
-      this.beads[i].position.set(Math.cos(a) * 1.0, Math.sin(a) * 1.0, 0);
-      (this.beads[i].material as THREE.MeshBasicMaterial).color.setHex(ok ? 0x4ade80 : 0xffffff);
-      this.gauges[i].visible = !tuned;
-      // From the veena on, the tuned pedestals sink into the leaf (out of the strings' way)
-      const gone = this.lockIndex >= 4;
-      p.visible = !gone;
-      this.pedMeshes[i].visible = !gone;
-    });
     // Universes gently bob; the chosen one glows
     this.universes.forEach((u, i) => {
       u.group.position.y = u.pos.y + Math.sin(t * 1.1 + i * 2) * 0.12;
@@ -1309,16 +1304,6 @@ export class Chamber10D_Lotus extends HumanStage {
         u.group.position.set(u.pos.x * (1 - k), u.pos.y + (TOP_Y + 4.5 - u.pos.y) * k, u.pos.z + (C.z - u.pos.z) * k);
       }
     });
-  }
-
-  /** Energy the three probes use together. */
-  private energyUsed(): number {
-    return this.petals[0] + this.petals[1] + this.petals[2];
-  }
-
-  /** A curl shows once its probe's wave is short enough, and only while the budget holds. */
-  private curlSeen(i: number): boolean {
-    return this.petals[i] >= CURL_NEED[i] && this.energyUsed() <= ENERGY_BUDGET;
   }
 
   private updateCY(): void {
@@ -1358,13 +1343,12 @@ export class Chamber10D_Lotus extends HumanStage {
       case 0:
         return this.pos.z < 0 ? SHRINK_B.clone() : SHRINK_A.clone();
       case 1: {
-        const i = [0, 1, 2].findIndex((k) => !this.curlSeen(k));
-        const p = this.pedestals[Math.max(0, i)];
-        return new THREE.Vector3(p.x + (C.x - p.x) * 0.28, LEAF_Y, p.z + (C.z - p.z) * 0.28);
+        const i = this.stones.next();
+        return i < 0 ? null : this.stones.placeOf(i, new THREE.Vector3());
       }
       case 2: {
-        const next = this.universes.find((u) => !u.tried) ?? this.universes[2];
-        return new THREE.Vector3(next.pos.x + (C.x - next.pos.x) * 0.25, LEAF_Y, next.pos.z + (C.z - next.pos.z) * 0.25);
+        const i = [0, 1, 2].findIndex((k) => isMyPart(k, this.team));
+        return this.song.stands[Math.max(0, i)].clone();
       }
       case 3: {
         if (!this.inDonut) return this.donutTaken.every(Boolean) ? null : DONUT_TILE.clone();
@@ -1388,10 +1372,10 @@ export class Chamber10D_Lotus extends HumanStage {
   protected hints(): string[] {
     return [
       'Go to the end of the rope and press Z. Then hold A (or D) to walk round the tube to the underside, the cyan stripe, and walk along with W past the knot. At the far end press Z to grow back.',
-      'Stand next to each petal pedestal. Hold E if its bead is left of the green mark, Q if it’s to the right. Get all three beads onto green.',
-      'Walk to each bubble and press SPACE to look inside. Only one of them can hold stars, rivers and life.',
+      'Walk from the first stone towards the weight. Each stone is half as far, and at first the pull grows 4 times (two steps of the bar). Find the first stone where it grows 16 times, then 64, then 256, and press SPACE on each. The second time the numbers are hidden: look for the first bar that rises by a bigger step than the one before.',
+      'What is travel for the big circle is winding for the small one. Read the door’s two bars in the side panel. Your circle must be one over the door’s size (3 wants ⅓), and your two numbers are the door’s two, swapped.',
       'Step onto the glowing square tile next to the lotus and press Z. Inside, every edge is glued to the opposite one: walk off the bottom to come back at the top, off the left to come back at the right. Each spark sits in a nook that only opens onto an edge, so walk off the OTHER side to arrive in it. Then press Z to grow back.',
-      'Stand in a coloured ring at the right-hand end of a string. Press Q or E until its wobble has as many humps as the green picture above it, then press SPACE to pluck it. Do all three strings.',
+      'Stand in a coloured ring and hold E to shake the string faster, Q slower. It goes limp between patterns, then snaps to the next whole number of humps. Let go when it matches the green shape behind it, and press SPACE to pluck it. Do all three.',
       'Wait for the stem to grow, then walk up the green steps that spiral round it. At the very top, hold SPACE.',
     ];
   }
@@ -1403,9 +1387,11 @@ export class Chamber10D_Lotus extends HumanStage {
       this.speedScale = 1;
       this.swapScale({ tiny: false, pos: this.checkpoint.clone() });
     }
-    if (this.lockIndex === 1) this.petals = [0.15, 0.9, 0.3];
+    if (this.lockIndex === 1 && !this.stones.done) this.stones.goTo(this.stones.round);
+    if (this.lockIndex === 2) this.song.set = [1, 0, 1];
     if (this.lockIndex === 4 && this.atomT < 0) {
       this.modes = [...VEENA_START];
+      this.shake = [...VEENA_START];
       this.made = [false, false, false];
     }
     if (this.lockIndex === 3 && this.inDonut) {
@@ -1416,21 +1402,40 @@ export class Chamber10D_Lotus extends HumanStage {
 
   protected stageShared(): SharedField[] {
     return [
-      // One field per petal and per string: friends tuning different ones at once never clash
+      { key: 'pullRound', kind: 'max', get: () => this.stones.round, set: (v) => this.nextStones(Number(v)) },
+      {
+        key: 'pull',
+        kind: 'max',
+        get: () => [this.stones.round, this.stones.seen, this.stones.planted],
+        set: (v) => {
+          const [round, seen, planted] = (v as number[]).map(Number);
+          if (round !== this.stones.round) return;
+          this.stones.seen |= seen;
+          this.stones.planted |= planted;
+        },
+      },
+      { key: 'songRound', kind: 'max', get: () => this.song.round, set: (v) => this.openDoor(Number(v)) },
       ...[0, 1, 2].map(
         (i): SharedField => ({
-          key: `petal${i}`,
+          key: `song${i}`,
           kind: 'any',
-          get: () => Math.round(this.petals[i] * 400) / 400,
-          set: (v) => (this.petals[i] = Number(v)),
+          get: () => this.song.set[i],
+          set: (v) => {
+            if (this.song.set[i] !== Number(v)) this.tuneFor = 0.25;
+            this.song.set[i] = Number(v);
+          },
         })
       ),
+      // One field per string: friends tuning different ones at once never clash
       ...[0, 1, 2].map(
         (i): SharedField => ({
           key: `veenaMode${i}`,
           kind: 'any',
           get: () => this.modes[i],
-          set: (v) => (this.modes[i] = Math.max(1, Math.min(4, Math.round(Number(v))))),
+          set: (v) => {
+            this.modes[i] = Math.max(1, Math.min(4, Math.round(Number(v))));
+            this.shake[i] = this.modes[i];
+          },
         })
       ),
       ...[0, 1, 2].map(
@@ -1447,30 +1452,19 @@ export class Chamber10D_Lotus extends HumanStage {
         get: () => [...this.donutTaken],
         set: (v) => (v as boolean[]).forEach((b, i) => (this.donutTaken[i] = this.donutTaken[i] || !!b)),
       },
-      {
-        key: 'tried',
-        kind: 'max',
-        get: () => this.universes.map((u) => u.tried),
-        set: (v) =>
-          (v as boolean[]).forEach((b, i) => {
-            const u = this.universes[i];
-            if (u && b && !u.tried) {
-              u.tried = true;
-              this.updateUniverseLabel(i);
-              if (u.kind === 'life') this.chosen = i;
-            }
-          }),
-      },
     ];
   }
 
   teamPart(): string | null {
     if (this.lockIndex === 1) {
-      const name = PART_NAMES[this.team.colours[this.team.rank]] ?? 'GOLD';
-      return `Tune the ${name} petal (hold Q / E at its pedestal).`;
+      const mine = [0, 1, 2].filter((k) => isMyPart(k, this.team)).map((k) => ['first', 'second', 'third'][k]);
+      return mine.length ? `You plant the petal at the ${mine.join(' and ')} change. Walk the stones together and say what you see.` : 'Walk the stones and say where the pull grows faster.';
     }
     if (this.lockIndex === 0) return 'Shrink at the rope (Z) and walk round under the knot.';
-    if (this.lockIndex === 2) return 'Look inside the bubbles together, and choose the one with life.';
+    if (this.lockIndex === 2) {
+      const mine = [0, 1, 2].filter((k) => isMyPart(k, this.team)).map((k) => ['the travel', 'the winding', 'the size of your circle'][k]);
+      return mine.length ? `You set ${mine.join(' and ')} (Q / E at its stand).` : 'Read the door’s two bars aloud, and listen for the two songs to become one.';
+    }
     if (this.lockIndex === 3) {
       const k = this.team.rank % 3;
       return `Shrink into the donut world (Z on the glowing tile) and fetch spark ${k + 1}: walk off one edge to come back on the other.`;
@@ -1478,12 +1472,18 @@ export class Chamber10D_Lotus extends HumanStage {
     if (this.lockIndex === 4) {
       const k = this.team.rank % 3;
       const name = PART_NAMES[partColour(k, this.team)] ?? 'GOLD';
-      return `Tune and pluck the ${name} string: Q / E until it matches the green picture (${RECIPE[k]} hump${RECIPE[k] > 1 ? 's' : ''}), then SPACE.`;
+      return `Shake the ${name} string (hold Q / E) until it snaps to the green shape behind it, then pluck it (SPACE).`;
     }
     return null;
   }
 
+  needsView(): boolean {
+    return this.lockIndex === 2;
+  }
+
   dispose(): void {
+    this.stones.dispose();
+    this.song.dispose();
     this.ctx.camera.up.set(0, 1, 0);
     super.dispose();
   }
@@ -1607,36 +1607,9 @@ export class Chamber10D_Lotus extends HumanStage {
       c.fillStyle = '#fca5a5';
       c.fillText('KNOT', cx - 13, cy - R - 10);
     } else if (this.lockIndex === 1) {
-      this.petals.forEach((v, i) => {
-        const cx = 45 + i * ((w - 90) / 2);
-        const cy = 100;
-        c.strokeStyle = '#64748b';
-        c.lineWidth = 4;
-        c.beginPath();
-        c.arc(cx, cy, 30, Math.PI, 0);
-        c.stroke();
-        const a = Math.PI + v * Math.PI;
-        c.fillStyle = partColour(i, this.team);
-        c.beginPath();
-        c.arc(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30, 5.5, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = this.curlSeen(i) ? '#4ade80' : '#cbd5e1';
-        c.fillText(this.curlSeen(i) ? 'SEEN' : `${v.toFixed(2)}`, cx - 14, cy + 16);
-      });
-      c.fillStyle = '#e9d5ff';
-      c.fillText('3 PETALS = THE CURLED SHAPE', 10, 20);
+      this.stones.draw(c, w, h, (k) => partColour(k, this.team));
     } else if (this.lockIndex === 2) {
-      this.universes.forEach((u, i) => {
-        const cx = 45 + i * ((w - 90) / 2);
-        const cy = 80 + Math.sin(t + i) * 3;
-        c.strokeStyle = u.kind === 'life' && u.tried ? '#86efac' : u.tried ? '#64748b' : '#c4b5fd';
-        c.lineWidth = 2.5;
-        c.beginPath();
-        c.arc(cx, cy, 26, 0, Math.PI * 2);
-        c.stroke();
-        c.fillStyle = '#e2e8f0';
-        c.fillText(u.tried ? (u.kind === 'life' ? 'LIFE ✓' : u.kind === 'light' ? 'LIGHT ✗' : 'ICE ✗') : `? ${i + 1} ?`, cx - 22, cy + 46);
-      });
+      this.song.draw(c, w, h);
     } else if (this.lockIndex === 3) {
       this.drawDonutView(c, w, h, t);
     } else if (this.lockIndex === 4) {
@@ -1684,8 +1657,8 @@ export class Chamber10D_Lotus extends HumanStage {
     }
     const captions = [
       'From far, the rope has one direction: along. Up close it has another, curled into a circle: around.',
-      'Every point of space may hide a shape like this. Its curl decides which laws a universe gets.',
-      'Three universes, three ways of curling the hidden dimensions. Only one can hold life.',
+      'Pull spreads into every direction it can feel. Nearer than a hidden direction is wide, it has more room to spread, so it grows faster. Real tests have found no change down to 52 thousandths of a millimetre.',
+      'Running round a big circle costs little and winding costs much; on a small circle it is the other way about. Swap them, and no string could tell you which circle it is on. (An idea from string theory.)',
       'Glue the square’s top edge to its bottom, and its left to its right: a donut. Two curled dimensions; string theory needs six.',
       'An idea from string theory (not yet proven): everything is made of tiny vibrating strings, and the way a string wobbles decides which particle it is.',
       'The lotus rises from Viṣṇu’s waters, and on it Brahmā begins to shape your universe.',
