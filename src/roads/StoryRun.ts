@@ -9,6 +9,7 @@ import type { Node } from '../core/story/Course';
 import { FALLS, RETURNS, TALES } from '../core/story/Tale';
 import { ClimbView, type Figure } from './ClimbView';
 import { CLEAR, el, INTRO, PLAY } from './RoadHUD';
+import { chapterHeading } from '../core/Campaign';
 
 interface Hooks {
   onEnter: () => void;
@@ -170,7 +171,9 @@ export class StoryRun {
       if (!resumed) this.say(`E · ${tale.power}. ${tale.how}`, 8);
       return;
     }
-    el('story-chapter').textContent = `Story mode · ${this.dim}D` + (guest || page === CLEAR ? '' : '  ·  ← → another world');
+    el('story-chapter').textContent = this.chained
+      ? `${chapterHeading(this.dim).chapter} · the climb`
+      : `Story mode · ${this.dim}D` + (guest || page === CLEAR ? '' : '  ·  ← → another world');
     el('story-name').textContent = tale.title;
     const best = this.saved().best[this.dim];
     let lines: string[];
@@ -458,7 +461,7 @@ export class StoryRun {
       }
     } else if (!this.slot) {
       const turn = +jp.has('ArrowRight') - +jp.has('ArrowLeft');
-      if (turn && this.page === INTRO) return this.hooks.onWorld((this.dim + turn + TALES.length) % TALES.length);
+      if (turn && this.page === INTRO && !this.chained) return this.hooks.onWorld((this.dim + turn + TALES.length) % TALES.length);
       if (jp.has('Enter') || jp.has('Space')) this.advance();
     }
     if (!this.climb || !this.view) return;

@@ -55,6 +55,8 @@ import { lockIntro } from './core/LockStory';
 import { Overworld } from './overworld/Overworld';
 import { Earth } from './earth/Earth';
 import { isEarthUnlocked, unlockEarth } from './earth/EarthUnlock';
+import { objectives, partsOf, type Part } from './core/Campaign';
+import { Objectives } from './ui/Objectives';
 import type { SiddhiId } from './earth/SiddhiEvent';
 import { ABILITIES, GATE_COUNT, GATE_STAGES, abilitiesFor, abilitiesGrantedBy, endsGate, gateOfStage } from './overworld/OverworldRules';
 import { BOONS } from './overworld/Villagers';
@@ -307,6 +309,7 @@ class CurseOfDimensionalityApp {
   private trialsVisited = false;
   private front = new FrontMenu();
   private hints = new LearnedHints();
+  private mission = new Objectives();
   private portraits = new Incarnations();
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private menu = document.getElementById('pause-menu')!;
@@ -937,19 +940,32 @@ class CurseOfDimensionalityApp {
     this.sendWorldChanges(performance.now());
   }
 
+  /** The mission card as a part of a world's chapter begins (`at`), or once it is complete (null). */
+  private chapterAt(stage: number, at: Part | null): void {
+    const order = partsOf(stage),
+      reached = at ? order.indexOf(at) : order.length;
+    this.mission.show(stage, objectives(stage, (p) =>
+      order.indexOf(p) < reached ||
+      (p === 'road' && [0, 1, 2].every((l) => this.roads.journal.done(stage, l))) ||
+      (p === 'climb' && this.story.cleared(stage)) ||
+      (p === 'expedition' && this.expedition.done(stage))));
+  }
+
   /** A world's journey after its bell road, the first time through: its story climb, then (1D up)
    * its expedition and guardian, then the next world. */
   private afterRoad(): void {
     const stage = this.director.getCurrentStageIndex();
     if (!this.story.cleared(stage)) {
+      this.chapterAt(stage, 'climb');
       this.roads.close();
+      this.story.chained = true; // before open: its card is drawn as a chapter part
       this.story.open(stage);
-      this.story.chained = true;
       this.sendWorldChanges(performance.now());
       return;
     }
     this.story.close();
     if (stage >= 1 && !this.expedition.done(stage)) {
+      this.chapterAt(stage, 'expedition');
       this.roads.close();
       this.expedition.open(stage, true);
       this.sendWorldChanges(performance.now());
@@ -1907,6 +1923,7 @@ class CurseOfDimensionalityApp {
   }
 
   private crossingAfterBreakout(stage: number): void {
+    this.chapterAt(stage, 'road');
     const leg = [0, 1, 2].find((i) => !this.roads.journal.done(stage, i)) ?? 0;
     this.roads.open(stage, leg, true);
     this.sendWorldChanges(performance.now());
@@ -1915,6 +1932,7 @@ class CurseOfDimensionalityApp {
   /** Finish the current stage: next stage (with its creature card), or the ending after 11D. */
   /** `form`: how to play the next stage (a co-op guest is told the host's). */
   private completeStage(form?: StageForm): void {
+    this.chapterAt(this.director.getCurrentStageIndex(), null);
     queueMicrotask(() => this.refreshEarthButtons()); // after this stage is recorded: Earth may open, or gain powers
     this.roads.close();
     this.duel.close();
