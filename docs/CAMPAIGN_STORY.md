@@ -1,0 +1,124 @@
+# Campaign story spine (draft for review)
+
+Builds on `docs/STORY.md`. Keeps everything that works there:
+- the spark that forgot;
+- Tārā growing old at home;
+- Kakudmi's time dilation;
+- Saṃśaya as Ajita's own forgetting;
+- the loop at 11D.
+
+It adds three things the campaign needs:
+- an origin story from a different culture in every world;
+- a hook at the end of every chapter;
+- one mystery that runs from the first minute to the last.
+
+## The heart of it: every story points to this point
+
+**Every people's creation story points at the same place: the point everything came from.** Ajita
+is that point, the spark that forgot. In each world the origin story ends the same way, with a
+line pointing down to the beginning:
+- the gap where life first stirred (Norse);
+- the egg Pangu woke inside (Chinese);
+- the mound rising from still water (Egyptian).
+
+By 11D the player sees that every telling was describing the spark from a different side.
+
+**Every power comes from a human who transcended.** The gods lend, but people teach. Each power
+Ajita gains is a skill that someone once mastered, someone a tradition remembers as having gone
+beyond:
+- Patañjali's vibhūtis;
+- Milarepa's inner fire;
+- Liezi riding the wind;
+- Ramaṇa's silence;
+- Giri Bala, who never ate;
+- the Jain labdhis;
+- the Sufi karamat;
+- the Christian charisms;
+- the Buddha's abhiññā.
+
+The game already names most of these in `src/overworld/OverworldRules.ts` and
+`src/overworld/Villagers.ts`. In the campaign, each world's power is taught by one of them, in a
+short scene: they appear as a figure in light, and their words come from their own tradition.
+
+**To save everything, Ajita must embody all of them.** Saṃśaya (forgetting) is unmaking the
+worlds, one remembered story at a time. Only someone who holds every teaching at once can
+remember them all back. In 11D, every teacher's skill comes together in one body: the hero they
+all pointed to was what each of them had become. The player sees every power they have learned
+light up together for the final act.
+
+## The mystery (the question the player carries)
+
+**Who rang the bell first?** In 0D a rhythm wakes the spark. Nobody can say where it came from.
+At the end of 11D the answer arrives: Ajita sends it himself, back down to the spark he was.
+Every chapter hands the player one clue and one wrong answer:
+- Nārada thinks it was Śiva's drum.
+- Tārā, studying the stars, wonders if it was a star's pulse.
+- Saṃśaya says nobody rang it at all.
+
+## Tārā's side (light touch; decided: keep the story mostly myth)
+
+Tārā stays in the background, as STORY.md already has her: growing up, studying the stars, keeping
+the bell rhythm. Her letters (`Keepsakes.ts`) each carry one small clue to the mystery. For
+example, at 15 she writes that she still claps the rhythm every night "in case he can hear".
+There is no signal plot and no observatory drama. The one science beat is the real time dilation
+at the slow star (9D).
+
+## Origins: one creation story per world
+
+Each world's guardian guards an **echo** (STORY.md, expeditions). Each echo now carries a creation
+story from a different people, chosen because it matches that dimension's idea. The companion
+tells it in the act-one scene. In the guardian's scene, Saṃśaya twists it into doubt, and Ajita
+answers with the original telling.
+
+| World | Idea | Origin story | Why it fits |
+|---|---|---|---|
+| 0D | a point | Bindu (Indic), and the Big Bang singularity | everything from a point too small to have size |
+| 1D | a line | Ginnungagap (Norse): the gap between fire and ice | the first "between", one direction only |
+| 2D | a plane | Rangi and Papa (Māori): sky and earth pushed apart | making the first space to live in |
+| 3D | height | Pangu (Chinese): holding the sky up as he grew | height as something won |
+| 4D | beyond | the Dreaming (Aboriginal Australian): a time under time | a direction you can't point to |
+| 5D | time | Nun and Atum (Egyptian): the first mound rising from still water, Ma'at | time and order begin together |
+| 6D | branches | Yggdrasil (Norse): the tree of nine worlds | every branch a world |
+| 7D | folds | Popol Vuh (K'iche' Maya): the makers try again and again | worlds folded from first attempts |
+| 8D | matter | Obatala (Yoruba): shaping people from clay | light becoming body |
+| 9D | laws | Chaos into Kosmos (Greek); Genesis 1, "let there be light" | law and order from the deep |
+| 10D | curled | Izanagi and Izanami (Japanese): islands from a stirred sea | a world curled out of one drop |
+| 11D | all | Ouroboros (Egyptian and Greek), the Kaṭha Upaniṣad's aṇor aṇīyān | the end is the beginning |
+
+Same ground rules as STORY.md:
+- deities are shown only as symbols;
+- nobody plays as, traps or defeats a god;
+- every quote carries its source.
+
+Every people's story is told on its own terms. None is ranked above another.
+
+## Hooks: how every chapter ends
+
+Each world ends on a **cliffhanger** and opens with a **cold open**. A cold open is a short scene
+that starts in the middle of the action, before the title. Examples:
+
+- **0D end:** the rhythm answers back, from *above*. Something is up there listening.
+- **1D end:** the worm's sonar returns an echo shaped like a human hand.
+- **2D end:** the page tears. The flatworm sees a red thread passing through it.
+- **3D end:** Tārā ties the bell on. "Before the mangoes." Then a petal falls, and it's already autumn.
+- **4D end:** from outside the temple he sees Earth, and it is spinning too fast.
+- **5D end:** he rings the bell on the night he left. Tārā stops crying. But someone else heard it too.
+- **6D end:** he meets the branch of himself that stayed. That one is happy. Should he go back?
+- **7D end:** the river folds, and the other bank is Saṃśaya's.
+- **8D end:** the brass bell is cracking. One more world and it breaks.
+- **9D end:** your choice at the slow star. A clock on the screen shows Tārā's age jump.
+- **10D end:** the lotus opens on an empty seat. Mahā-Viṣṇu is waiting for *you*.
+- **11D end:** the reveal, the loop, and home under the mango tree.
+
+## Relatable core
+
+Under the cosmology, the story is about a sibling who promised to be home in time and isn't.
+Every hook comes back to the promise: the bell, the mango tree, her age on the screen.
+
+## Where it goes in the code
+
+- Chapter hooks and previews: `src/core/Chapters.ts`.
+- Climb openings and endings: `src/core/story/Tale.ts`. Add cold opens, cliffhangers and clues.
+- Tārā's clues: one line in each letter in `src/core/Keepsakes.ts`.
+- Origin stories: `src/core/expedition/Saga.ts`, in the companion's act-one lines and the guardian scenes.
+- Sources: every new quote is cited in the text and listed in `docs/STORY.md`.

@@ -42,6 +42,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Sūtra: A traveller? From where? There is only forward and back.',
           'Nārada: Ajita, nothing passes anything on a line. Not you, not a doubt, not a friend.',
+          'Nārada: In the far north they tell how the world began in Ginnungagap, the yawning gap, with fire on one side and ice on the other. Where the two met, the frost thawed and the first life stirred (Prose Edda, Gylfaginning). They were telling of a spark, Ajita, though they did not know it was you.',
         ],
         rooms: [
           'Sūtra: The echo hums at both ends of the thread. Light both ends and it will come to the middle.',
@@ -79,6 +80,8 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Rekhā: I am the line itself. Every road you walk is mine.',
+      'Saṃśaya: A gap is nothing, worm. You came out of nothing, and you will go back to it.',
+      'Nārada: In the old telling the gap was never empty. It was where fire met ice and life began.',
       'Sūtra: Then walk straight through it, Ajita. It is the only way there is.',
     ],
     ending: [
@@ -94,6 +97,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Patrī: You came from nowhere. One moment there was no line of you, then there was.',
           'Nārada: In 2D you can walk around things at last. But no one here can ever see “up”.',
+          'Nārada: In Aotearoa the Māori tell of Ranginui the sky and Papatūānuku the earth, held so close that their children lived in the dark between them, until Tāne set his feet against the sky and pushed. Light came in, and room to stand. And the light that came in? It had been waiting, small as a spark.',
         ],
         rooms: [
           'Patrī: Two of Tārā’s lamps went out at the edges of the page. We light them together.',
@@ -131,7 +135,8 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Vṛtta: I have drawn myself around the last echo. No flat thing can cross a closed curve.',
-      'Patrī: Then break the curve!',
+      'Saṃśaya: Stay pressed flat, little weaver. “Up” is only a story.',
+      'Patrī: Tāne pushed up into a story too, and the light came in. Break the curve!',
     ],
     ending: [
       'Patrī: The circle broke, and for a moment I felt a direction I have no name for.',
@@ -146,6 +151,7 @@ export const SAGAS: Record<number, Saga> = {
         scene: [
           'Kapi: Up! Down! You can go up here. Did you know? I always know.',
           'Nārada: Home, Ajita. Three directions, and 1/r² gravity, the only law that keeps orbits stable.',
+          'Nārada: In China they tell of Pangu, asleep inside an egg. When he woke he stood between sky and earth and grew ten feet a day for eighteen thousand years, holding them apart (Xu Zheng, Sanwu Liji). Height was never given. It was held up. And before he woke, all of him lay folded in the egg, the way a whole world lay folded in you.',
         ],
         rooms: [
           'Kapi: One lamp in the treetops and one in the roots. Rise and fall with Q and E!',
@@ -183,7 +189,8 @@ export const SAGAS: Record<number, Saga> = {
     ],
     guardian: [
       'Granthi: I am the Knot. In your world I cannot be undone, only cut.',
-      'Kapi: Then cut it, Ajita!',
+      'Saṃśaya: Let the sky fall, Ajita. Holding it up is so tiring.',
+      'Kapi: Pangu held it for eighteen thousand years! Cut the knot!',
     ],
     ending: [
       'Kapi: The echo went round the garden once, like a moon, and came down into your hand.',

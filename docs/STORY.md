@@ -347,3 +347,13 @@ aṇīyān mahato mahīyān*).
 
 Up to 3 players share one world. Puzzles give each player a part (plates, dials, branches,
 mirrors). The team rises to the next dimension only when everyone has broken out.
+
+## Origin stories and their sources
+
+Each world's expedition tells one people's creation story. The full plan is in `docs/CAMPAIGN_STORY.md`.
+
+- **0D:** the bindu of Indic thought; Georges Lemaître's "primeval atom" (1931). Told in the 0D climb.
+- **1D:** Ginnungagap, from the Prose Edda (Snorri Sturluson, *Gylfaginning*, 13th century).
+- **2D:** Ranginui and Papatūānuku, pushed apart by Tāne (Māori tradition).
+- **3D:** Pangu, from Xu Zheng's *Sanwu Liji* (3rd century).
+
