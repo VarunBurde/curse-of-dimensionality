@@ -12,6 +12,8 @@ import { Ice, Pot } from './things/objects';
 import type { HumanAssets } from '../entities/HumanCharacter';
 import { RiggedPerson, motionFor } from './EarthHumans';
 import { VILLAGE } from '../entities/Traveller';
+import { floraMaterials, growTree, treeMeshes, type TreeKind } from '../render/Flora';
+import { mudHut, nagaraTemple } from '../render/Buildings';
 
 /** The village of Earth in the island's toon style: ground, river, buildings, one small figure per thing, and the procedural playback of each reaction. */
 
@@ -248,15 +250,11 @@ export class EarthArt {
     };
     const cloths = [0xf2c14e, 0x4aa3a0, 0xe0457a, 0x8a6fc2];
     STALLS.forEach(([x, z], i) => stall(x, z, cloths[i]));
-    // temple: plinth, sanctum, stacked shikhara spire and steps
+    // temple: a Nāgara temple, its śikhara and pillared hall
     const T = LANDMARKS[2].at;
-    this.box(13.4, 0.5, 9.4, 0xcfc6ad, T.x, 0.25, T.z);
-    this.box(6, 4, 5, 0xf0e2bd, T.x, 2.5, T.z - 1.5);
-    for (let i = 0; i < 4; i++) this.box(5 - i * 1.1, 1.1, 4.2 - i * 0.9, i % 2 ? 0xf0e2bd : 0xe39a3a, T.x, 5.6 + i * 1.05, T.z - 1.5);
-    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.2, 8), matte(0xffcf4a, { emissive: 0xc08a10, emissiveIntensity: 0.4 }));
-    finial.position.set(T.x, 10.5, T.z - 1.5);
-    g.add(finial);
-    for (let i = 0; i < 3; i++) this.box(5 - i * 0.6, 0.25, 1, 0xcfc6ad, T.x, 0.6 + i * 0.25, T.z + 5.4 - i * 0.55);
+    const temple = nagaraTemple();
+    temple.position.set(T.x, 0, T.z);
+    g.add(temple);
     // ghat: steps down to the river
     const G = LANDMARKS[3].at;
     for (let i = 0; i < 4; i++) this.box(9, 0.2 + (3 - i) * 0.16, 1.4, 0xc9bfa5, G.x, (0.2 + (3 - i) * 0.16) / 2, RIVER.zFrom - 5.6 + i * 1.4);
@@ -270,12 +268,9 @@ export class EarthArt {
     g.add(top);
     // round mud-and-thatch houses on the outskirts
     HOUSES.forEach(([x, z], i) => {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 2.4, 14), this.m(i % 2 ? 0xd9b98a : 0xe8cfa0));
-      body.position.set(x, 1.2, z);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.4, 14), this.m(0xb0803c));
-      roof.position.set(x, 3.6, z);
-      this.box(0.9, 1.5, 0.2, 0x6a4a22, x, 0.75, z + 2.55);
-      g.add(body, roof);
+      const hut = mudHut(i, i % 2 ? 0xc99a68 : 0xd6ae7c);
+      hut.position.set(x, 0, z);
+      g.add(hut);
     });
   }
 
@@ -599,72 +594,56 @@ export class EarthArt {
     return a;
   }
 
+  private flora = floraMaterials();
+  private treeN = 0;
+  /** A detailed tree into `o`: bark and leaves, the leaves (or all of it) marked to clear the view. */
+  private tree(o: THREE.Group, kind: TreeKind, height: number, leaf: number, bark: number, allCanopy = false): ReturnType<typeof growTree> {
+    const parts = growTree(kind, ++this.treeN, height, leaf, bark),
+      [b, l] = treeMeshes(parts, this.flora.bark, this.flora.leaves);
+    l.userData.canopy = true;
+    b.userData.canopy = allCanopy;
+    o.add(b, l);
+    return parts;
+  }
+
   private palm(o: THREE.Group): void {
-    for (let i = 0; i < 6; i++) {
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.1, 8), this.m(i % 2 ? 0x8a6a40 : 0x9a7a4c));
-      seg.position.set(Math.sin(i * 0.25) * 0.5, 0.55 + i * 1.05, 0);
-      seg.rotation.z = -0.12;
-      seg.userData.canopy = true; // a palm is all trunk: the whole tree clears the view
-      o.add(seg);
-    }
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const frond = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.55), this.m(i % 2 ? 0x3f9a3a : 0x4fae3e));
-      frond.userData.canopy = true;
-      frond.geometry.translate(1.3, 0, 0);
-      frond.position.set(0.9, 6.6, 0);
-      frond.rotation.set(0, a, -0.45);
-      o.add(frond);
-    }
-    for (let i = 0; i < 3; i++) {
-      const nut = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), this.m(0x6a4a22));
-      nut.position.set(0.9 + Math.cos(i * 2.1) * 0.3, 6.3, Math.sin(i * 2.1) * 0.3);
-      nut.userData.canopy = true;
-      o.add(nut);
-    }
+    this.tree(o, 'palm', 5.6, 0x4a7a30, 0x8a6a44, true); // a palm is all trunk: the whole tree clears the view
   }
 
   private pine(o: THREE.Group, scale = 1): void {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.3 * scale, 1.4 * scale, 8), this.m(0x5a3a22));
-    trunk.position.y = 0.7 * scale;
-    o.add(trunk);
-    for (let i = 0; i < 3; i++) {
-      const r = (1.9 - i * 0.5) * scale;
-      const tier = new THREE.Mesh(new THREE.ConeGeometry(r, 2 * scale, 9), this.m(0x2f6a48));
-      tier.position.y = (2 + i * 1.25) * scale;
-      tier.userData.canopy = true;
-      const snow = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, 0.9 * scale, 9), this.m(0xf4f8ff));
-      snow.position.y = (2.6 + i * 1.25) * scale;
-      snow.userData.canopy = true;
-      o.add(tier, snow);
+    const parts = this.tree(o, 'pine', 4.4 * scale, 0x2c5440, 0x4a3222);
+    // snow lies on every bough that faces the sky
+    const n = parts.leaves.getAttribute('normal'),
+      c = parts.leaves.getAttribute('color'),
+      snow = new THREE.Color(0xf2f6ff),
+      k = new THREE.Color();
+    for (let i = 0; i < c.count; i++) {
+      const up = n.getY(i);
+      if (up < 0.5) continue;
+      k.fromBufferAttribute(c as THREE.BufferAttribute, i).lerp(snow, Math.min(0.85, (up - 0.5) * 2.2));
+      c.setXYZ(i, k.r, k.g, k.b);
     }
   }
 
   private mango(): THREE.Group {
     const t = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 9, 12), this.m(0x7a5230));
-    trunk.userData.canopy = true; // the whole great tree clears the view, not only its leaves
-    trunk.position.y = 4.5;
-    t.add(trunk);
-    const leaf = [0x3f9a3a, 0x4fae3e, 0x2f8a40, 0x5cb845];
-    const spots: [number, number, number, number][] = [[0, 12, 0, 6.5], [-5, 10.5, 2, 5], [5, 10.5, -2, 5], [1, 10, 5, 4.6], [-2, 10, -5, 4.6]];
-    spots.forEach(([x, y, z, r], i) => {
-      const mat = matte(leaf[i % leaf.length]);
-      this.rainbowMats.push({ mat, base: leaf[i % leaf.length], arc: false });
-      const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat);
-      blob.userData.canopy = true;
-      blob.position.set(x, y, z);
-      t.add(blob);
+    const parts = this.tree(t, 'mango', 13, 0x2f6a2c, 0x5a3a24, true); // the whole great tree clears the view, not only its leaves
+    for (const m of t.children) this.rainbowMats.push({ mat: (m as THREE.Mesh).material as THREE.MeshStandardMaterial, base: 0xffffff, arc: false });
+    const fruit = matte(0xe8a030, { roughness: 0.45 });
+    const stalk = this.m(0x4a5a2a);
+    parts.tips.forEach((tip, i) => {
+      for (let k = 0; k < 2; k++) {
+        const a = i * 2.4 + k * 3.1;
+        const f = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), fruit);
+        f.scale.set(0.85, 1.25, 0.85);
+        f.userData.canopy = true;
+        f.position.set(tip.x + Math.cos(a) * 1.6, tip.y - 1.4 - k * 0.5, tip.z + Math.sin(a) * 1.6);
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 4), stalk);
+        st.position.set(f.position.x, f.position.y + 0.42, f.position.z);
+        st.userData.canopy = true;
+        t.add(f, st);
+      }
     });
-    const fruit = this.m(0xf0a030);
-    for (let i = 0; i < 12; i++) {
-      const a = i * 2.4;
-      const f = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), fruit);
-      f.scale.y = 1.3;
-      f.userData.canopy = true;
-      f.position.set(Math.cos(a) * 5.4, 8.6 + (i % 3) * 0.7, Math.sin(a) * 5.4);
-      t.add(f);
-    }
     return t;
   }
 
@@ -795,12 +774,7 @@ export class EarthArt {
           this.pine(o, 1.2);
           break;
         }
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, 3, 8), this.m(0x7a5230));
-        trunk.position.y = 1.5;
-        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1), this.m(0x4fae3e));
-        crown.userData.canopy = true;
-        crown.position.y = 4.2;
-        o.add(trunk, crown);
+        this.tree(o, 'broad', 6.2, [0x4a7a2e, 0x3f6e2a, 0x5a7e34][idx % 3], 0x4a3426);
       }
     }
     return o;

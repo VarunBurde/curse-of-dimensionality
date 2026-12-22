@@ -8,6 +8,7 @@ import { buildHero, shadowed, std } from './HeroArt';
 import { RiggedPerson } from '../earth/EarthHumans';
 import { loadHumanAssets } from '../entities/HumanCharacter';
 import { paintedSky } from '../render/ArenaWorld';
+import { crown, floraMaterials, growTree, seeThrough } from '../render/Flora';
 import { PLAYER_COLORS } from '../net/CoopSession';
 
 export type { AudioHooks };
@@ -833,8 +834,6 @@ export class Overworld {
       root.rotation.set(Math.PI / 2, 0, -a);
       tree.add(root);
     }
-    const leafA = std(0x2e9b4c);
-    const leafB = std(0x45b558);
     const canopy: [number, number, number, number][] = [
       [0, 4.4, 0, 2.2],
       [1.7, 3.9, 0.7, 1.5],
@@ -845,11 +844,12 @@ export class Overworld {
       [-0.9, 5.5, 0.6, 1.3],
       [0.1, 6.2, 0, 1.0],
     ];
-    canopy.forEach(([x, y, z, r], i) => {
-      const c = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), i % 2 ? leafA : leafB);
-      c.position.set(x, y, z);
-      tree.add(c);
-    });
+    // a dense crown of leaf cards over the serpent trunk
+    const { leaves: crownMat } = floraMaterials();
+    seeThrough(crownMat, this.focus, 'naga-crown');
+    const leavesMesh = new THREE.Mesh(crown(canopy, 260, 0.2, 0x3a7a3c, 7), crownMat);
+    leavesMesh.castShadow = leavesMesh.receiveShadow = true;
+    tree.add(leavesMesh);
     this.blossoms = new THREE.Group();
     const rng = mulberry32(7);
     const flowerMat = new THREE.MeshStandardMaterial({ color: 0xfff4f8, emissive: 0xffb6d9, emissiveIntensity: 1.6 });
@@ -1565,9 +1565,7 @@ export class Overworld {
 
   private buildDecor(): void {
     const rng = mulberry32(42);
-    const trunkMat = std(0x8a5a32);
-    const leafMats = [std(0x3f7a34), std(0x2f6a30), std(0x5a8a3a), std(0x6f8f3e)];
-    const pineMat = std(0x24543a);
+    const stands: { x: number; z: number; s: number; ry: number; kind: 'pine' | 'broad'; v: number; tint: number }[] = [];
     let trees = 0;
     for (let tries = 0; tries < 3600 && trees < 280; tries++) {
       const a = rng() * Math.PI * 2;
@@ -1575,42 +1573,13 @@ export class Overworld {
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       if (Math.hypot(x, z) > ISLAND_R - 1.2 || !this.clearOfLandmarks(x, z, 0.6)) continue;
-      const t = new THREE.Group();
       const s = 0.85 + rng() * 0.6;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13 * s, 0.22 * s, 1.1 * s, 7), trunkMat);
-      trunk.position.y = 0.55 * s;
-      t.add(trunk);
-      if (rng() < 0.4) {
-        for (let k = 0; k < 3; k++) {
-          const tier = new THREE.Mesh(new THREE.ConeGeometry((0.95 - k * 0.22) * s, 1.0 * s, 8), pineMat);
-          tier.position.y = (1.25 + k * 0.6) * s;
-          t.add(tier);
-        }
-      } else {
-        const mat = leafMats[trees % leafMats.length];
-        const blobs: [number, number, number, number][] = [
-          [0, 1.75, 0, 0.85],
-          [0.45, 1.5, 0.2, 0.55],
-          [-0.4, 1.55, -0.2, 0.6],
-          [0.1, 2.25, -0.1, 0.55],
-        ];
-        for (const [bx, by, bz, br] of blobs) {
-          const b = new THREE.Mesh(new THREE.IcosahedronGeometry(br * s, 1), mat);
-          b.position.set(bx * s, by * s, bz * s);
-          t.add(b);
-        }
-      }
-      t.position.set(x, 0, z);
-      t.rotation.y = rng() * Math.PI * 2;
-      const one = bake(t.children as THREE.Mesh[], t); // a whole tree is one draw
-      t.children.forEach((c) => (c as THREE.Mesh).geometry.dispose());
-      t.clear();
-      t.add(one);
-      this.root.add(t);
-      this.groves.push(t);
+      const pine = rng() < 0.4;
+      stands.push({ x, z, s, ry: rng() * Math.PI * 2, kind: pine ? 'pine' : 'broad', v: Math.floor(rng() * (pine ? 4 : 6)), tint: 0.82 + rng() * 0.3 });
       this.trunks.push({ x, z, r: 0.35 * s });
       trees++;
     }
+    this.plantForest(stands);
     // bushes, rocks and flowers: built one by one, then baked into a single draw
     const still = new THREE.Group();
     const bushMat = std(0x4a7a34);
@@ -2597,39 +2566,79 @@ export class Overworld {
   }
 
   private camTarget = new THREE.Vector3();
-  /** The trees, so one standing between the low camera and Ajita can turn see-through. */
-  private groves: THREE.Group[] = [];
-  private screened = new Set<THREE.Group>();
-  private seeThrough = new Map<THREE.Material, THREE.Material>();
-  private glassOf(m: THREE.Material): THREE.Material {
-    let g = this.seeThrough.get(m);
-    if (!g) {
-      g = m.clone();
-      g.transparent = true;
-      g.opacity = 0.22;
-      g.depthWrite = false;
-      this.seeThrough.set(m, g);
-      g.userData.solid = m;
-    }
-    return g;
+  /** Ajita's chest, for the forest's dithered see-through (see Flora.seeThrough). */
+  private focus = { value: new THREE.Vector3() };
+
+  /** The island's trees: a few detailed variants, each drawn once for all its copies, with a lighter
+   * crown (fewer, larger leaves, no leaf shadows) for those far from Ajita. */
+  private forest: { stands: { x: number; z: number; s: number; ry: number; tint: number }[]; near: THREE.InstancedMesh; far: THREE.InstancedMesh }[] = [];
+  private lodAt = new THREE.Vector2(1e9, 1e9);
+  private plantForest(stands: { x: number; z: number; s: number; ry: number; kind: 'pine' | 'broad'; v: number; tint: number }[]): void {
+    const { bark, leaves } = floraMaterials();
+    seeThrough(bark, this.focus, 'island-bark');
+    seeThrough(leaves, this.focus, 'island-leaves');
+    const greens = [0x4a7a30, 0x3f6e2c, 0x5a8236, 0x47743a, 0x63863a, 0x3a6a34];
+    const o = new THREE.Object3D(),
+      c = new THREE.Color();
+    for (const kind of ['broad', 'pine'] as const)
+      for (let v = 0; v < (kind === 'pine' ? 4 : 6); v++) {
+        const here = stands.filter((t) => t.kind === kind && t.v === v);
+        if (!here.length) continue;
+        const seed = 100 + v + (kind === 'pine' ? 50 : 0),
+          h = kind === 'pine' ? 3.0 : 3.6,
+          leaf = kind === 'pine' ? 0x2a5238 : greens[v];
+        const full = growTree(kind, seed, h, leaf, 0x4a3426, 0.5, 0.9),
+          light = growTree(kind, seed, h, leaf, 0x4a3426, 0.12, 1.9);
+        light.bark.dispose();
+        const trunks = new THREE.InstancedMesh(full.bark, bark, here.length),
+          near = new THREE.InstancedMesh(full.leaves, leaves, here.length),
+          far = new THREE.InstancedMesh(light.leaves, leaves, here.length);
+        here.forEach((t, i) => {
+          o.position.set(t.x, 0, t.z);
+          o.rotation.set(0, t.ry, 0);
+          o.scale.setScalar(t.s);
+          o.updateMatrix();
+          trunks.setMatrixAt(i, o.matrix);
+          trunks.setColorAt(i, c.setScalar(t.tint));
+        });
+        trunks.castShadow = trunks.receiveShadow = near.castShadow = near.receiveShadow = far.receiveShadow = true;
+        for (const m of [trunks, near, far]) {
+          m.frustumCulled = false; // the crowns' instances change with distance
+          this.root.add(m);
+        }
+        this.forest.push({ stands: here, near, far });
+      }
   }
-  /** Trees on the line from the camera to Ajita go see-through; the rest stay (or turn back) solid. */
-  private screenTrees(): void {
-    const hx = this.kit.body.pos.x,
-      hz = this.kit.body.pos.y,
-      reach = 9 * this.zoomNow;
-    for (const t of this.groves) {
-      const dz = t.position.z - hz,
-        block = dz > 0.4 && dz < reach && Math.abs(t.position.x - hx) < 1.8;
-      if (block === this.screened.has(t)) continue;
-      if (block) this.screened.add(t);
-      else this.screened.delete(t);
-      for (const c of t.children) {
-        const m = c as THREE.Mesh;
-        if (m.isMesh) m.material = block ? this.glassOf(m.material as THREE.Material) : ((m.material as THREE.Material).userData.solid ?? m.material);
+
+  /** Sort each tree into the full or the light crown by its distance from Ajita (when he has moved a few steps). */
+  private relod(): void {
+    const b = this.kit.body.pos;
+    if (this.lodAt.distanceTo(b) < 3) return;
+    this.lodAt.copy(b);
+    const o = new THREE.Object3D(),
+      c = new THREE.Color();
+    for (const f of this.forest) {
+      let n = 0,
+        k = 0;
+      for (const t of f.stands) {
+        const m = Math.hypot(t.x - b.x, t.z - b.y) < 28 ? f.near : f.far,
+          i = m === f.near ? n++ : k++;
+        o.position.set(t.x, 0, t.z);
+        o.rotation.set(0, t.ry, 0);
+        o.scale.setScalar(t.s);
+        o.updateMatrix();
+        m.setMatrixAt(i, o.matrix);
+        m.setColorAt(i, c.setScalar(t.tint));
+      }
+      f.near.count = n;
+      f.far.count = k;
+      for (const m of [f.near, f.far]) {
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
     }
   }
+
   private camLook = new THREE.Vector3();
   private camWant = new THREE.Vector3();
   private camOff = new THREE.Vector3();
@@ -2648,7 +2657,8 @@ export class Overworld {
     this.camera.position.lerp(this.camWant, Math.min(1, dt * 5));
     this.camera.lookAt(this.camTarget);
     this.dome.position.copy(this.camera.position);
-    this.screenTrees();
+    this.focus.value.set(this.kit.body.pos.x, 1.3, this.kit.body.pos.y);
+    this.relod();
     this.sun.position.set(this.kit.body.pos.x + 18, 30, this.kit.body.pos.y + 14);
     this.sun.target.position.set(this.kit.body.pos.x, 0, this.kit.body.pos.y);
   }
@@ -2728,14 +2738,6 @@ export class Overworld {
     this.hud.classList.add('hidden');
     this.toastEl.classList.add('hidden');
     this.gone = true;
-    for (const t of [...this.screened]) {
-      this.screened.delete(t); // back to the solid materials, so the root's sweep disposes those
-      for (const c of t.children) {
-        const m = c as THREE.Mesh;
-        if (m.isMesh) m.material = (m.material as THREE.Material).userData.solid ?? m.material;
-      }
-    }
-    for (const g of this.seeThrough.values()) g.dispose();
     if (this.heroRig) {
       this.heroRig.group.removeFromParent(); // the shared model's skin: never disposed here
       this.heroRig.dispose();
