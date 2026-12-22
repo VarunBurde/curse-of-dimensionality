@@ -290,6 +290,31 @@ export class ClimbView {
     }
   }
 
+  /** Saṃśaya's tide on the last stretch: the drowned way behind, a violet wall at its front. */
+  private surf(): void {
+    const c = this.climb,
+      route = c.course.route;
+    if (c.tide < 0 || !route.length) return;
+    const b = this.fx,
+      i = Math.max(0, Math.min(route.length - 2, Math.floor(c.tide))),
+      u = THREE.MathUtils.clamp(c.tide - i, 0, 1),
+      a = route[i],
+      n = route[i + 1],
+      x = a.x + (n.x - a.x) * u,
+      y = a.y + (n.y - a.y) * u,
+      z = a.z + (n.z - a.z) * u;
+    for (let k = Math.max(0, i - 8); k <= i; k++) {
+      const p = route[k];
+      b.add('glass', 0x2a0d3f, p.x, p.y - 5.4, p.z, 5.5, 11.4, 5.5);
+    }
+    b.add('glass', 0x6b2bb0, x, y - 4.6, z, 6.4, 11.2 + 0.4 * Math.sin(this.t * 6), 6.4, this.t * 0.4);
+    for (let k = 0; k < 14; k++) {
+      const s = (k * 0.618 + this.t * 0.7) % 1,
+        ang = k * 2.4 + this.t;
+      b.add('ember', k % 3 ? 0xb46cff : 0xffd27a, x + Math.cos(ang) * 2.6, y - 1 + s * 3.4, z + Math.sin(ang) * 2.6, 0.06 + 0.06 * (1 - s));
+    }
+  }
+
   private furniture(): void {
     const c = this.climb,
       b = this.fx,
@@ -426,6 +451,7 @@ export class ClimbView {
     figures.forEach((f, i) => f && this.figure(i, f, dt));
     this.ghost(dt, me);
     this.furniture();
+    this.surf();
     this.guide(show);
     this.fx.commit();
 

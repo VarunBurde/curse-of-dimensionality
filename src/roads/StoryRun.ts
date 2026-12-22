@@ -366,7 +366,16 @@ export class StoryRun {
         this.speak(TALES[this.dim].tirthas[c.tirtha] ?? '');
         if (!this.slot) this.write({ at: [this.dim, c.tirtha] });
         break;
-      case 'fall': case 'axe': case 'thorns':
+      case 'surge':
+        // The set piece: the way behind you starts to drown. Run for the summit.
+        a.playBreakoutRiser(this.dim);
+        rumble(0.6, 400);
+        v.shake = 2;
+        v.warp = 0.35;
+        this.say('Saṃśaya’s tide is rising. Run for the summit!', 4);
+        this.speak('Nārada: Do not look back, Ajita. Forgetting is coming up the stair behind you. Run!');
+        break;
+      case 'fall': case 'axe': case 'thorns': case 'tide':
         a.playErrorThud();
         a.playImpact(0.8);
         rumble(0.8, 220);
@@ -374,7 +383,7 @@ export class StoryRun {
         v.shake = 2.5;
         this.subs.length = 0;
         this.subT = 0;
-        this.speak(FALLS[c.falls % FALLS.length]);
+        this.speak(e === 'tide' ? 'Nārada: The tide took you. Forgetting is patient, Ajita. Be quicker than it.' : FALLS[c.falls % FALLS.length]);
         break;
       case 'return':
         this.subs.length = 0;

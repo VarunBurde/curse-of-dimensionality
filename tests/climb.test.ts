@@ -13,7 +13,7 @@ export function play(dim: number, limit = 400) {
   while (c.time < limit && !c.home && falls.length < 12) {
     c.update(1 / 60, bot.orders());
     for (const e of c.events)
-      if (e === 'fall' || e === 'axe' || e === 'thorns') falls.push(`${e}@${bot.n}:${c.course.route[Math.max(0, bot.n - 1)]?.act}>${c.course.route[bot.n]?.act}`);
+      if (e === 'fall' || e === 'axe' || e === 'thorns' || e === 'tide') falls.push(`${e}@${bot.n}:${c.course.route[Math.max(0, bot.n - 1)]?.act}>${c.course.route[bot.n]?.act}`);
       else if (e === 'return') bot.n = c.step;
     c.events.length = 0;
     if (bot.n !== last) (last = bot.n), (stuck = c.time);
@@ -117,6 +117,15 @@ describe('The courses', () => {
     expect(climbRank(100, 100, 0)).toBe(7);
     expect(climbRank(100, 100, 2)).toBeLessThan(7);
     expect(climbRank(9999, 100, 40)).toBe(1);
+  });
+  it('chase the last stretch with a tide that catches whoever stands still, never a good pace', () => {
+    const c = new Climb(0);
+    c.reach(c.course.tirthas.length - 2);
+    c.comeBack();
+    c.events.length = 0;
+    for (let i = 0; i < 60 * 12 && c.me.mode !== 'fallen'; i++) c.update(1 / 60, idle());
+    expect(c.events).toContain('surge');
+    expect(c.events).toContain('tide');
   });
   it('give Nārada a line at every tīrtha', () => {
     for (let dim = 0; dim < 12; dim++) expect(TALES[dim].tirthas.length, `${dim}D`).toBe(course(dim).tirthas.length);

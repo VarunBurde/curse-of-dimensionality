@@ -83,7 +83,13 @@ const MEND = 3.5;
 
 export type Happening =
   | 'jump' | 'land' | 'wall' | 'kick' | 'ledge' | 'vine' | 'fall' | 'axe' | 'thorns'
-  | 'drop' | 'tirtha' | 'plate' | 'gate' | 'power' | 'deny' | 'rewind' | 'return' | 'crumble' | 'end';
+  | 'drop' | 'tirtha' | 'plate' | 'gate' | 'power' | 'deny' | 'rewind' | 'return' | 'crumble' | 'end'
+  | 'surge' | 'tide';
+
+/** The last stretch is a chase: Saṃśaya's tide follows the way at this share of a perfect pace,
+ * after this many seconds' start. */
+const TIDE_PACE = 0.6,
+  TIDE_GRACE = 4;
 
 interface Moment {
   r: Runner;
@@ -121,6 +127,8 @@ export class Climb {
   /** The next step of the way, for the camera and for hints. */
   step = 0;
   falls = 0;
+  /** How far along the way Saṃśaya's tide has come (a route step), or -1 when it is not rising. */
+  tide = -1;
   turns = 0;
   rewinding = false;
   ended = false;
@@ -245,6 +253,7 @@ export class Climb {
     this.rewinding = false;
     this.amrta = Math.max(this.amrta, AMRTA);
     this.step = this.nearestStep();
+    this.tide = -1; // the chase starts over, with its head start
     this.events.push('return');
   }
   private nearestStep(): number {
@@ -275,6 +284,7 @@ export class Climb {
     this.rewinding = wantsBack;
     if (this.rewinding) {
       if (this.team > 1) this.clock += dt;
+      if (this.tide >= 0) this.tide -= 2 * this.tidePace() * dt; // turning back time turns the tide back too
       this.turnBack(dt);
       return;
     }
@@ -295,6 +305,28 @@ export class Climb {
       o = { ...o, jump: false, power: false, letGo: false };
     }
     this.world(dt);
+    this.chase(dt);
+  }
+  private tidePace(): number {
+    return (TIDE_PACE * this.course.route.length) / PARS[this.dim];
+  }
+  /** From the second-last tīrtha to the summit, the way behind you drowns. */
+  private chase(dt: number): void {
+    const t = this.course.tirthas,
+      k = t.length - 2;
+    if (k < 1 || this.tirtha !== k || this.ended) {
+      this.tide = -1;
+      return;
+    }
+    if (this.tide < 0) {
+      const s = t[k];
+      let from = 0;
+      this.course.route.forEach((n, i) => Math.hypot(n.x - s.x, n.z - s.z) + Math.abs(n.y - s.y) < 2.5 && (from = from || i));
+      this.tide = from - TIDE_GRACE * this.tidePace();
+      this.events.push('surge');
+    }
+    this.tide += this.tidePace() * dt;
+    if (this.step < this.tide - 0.5) this.fall('tide');
   }
   private is(...m: Mode[]): boolean {
     return m.includes(this.me.mode);
