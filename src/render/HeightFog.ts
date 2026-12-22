@@ -18,6 +18,10 @@ THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment.replac
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
   'gl_FragColor.rgb = mix(',
   `float fogBelow = clamp( ( - vFogRise - 3.0 ) / 28.0, 0.0, 1.0 );
-	fogFactor = max( fogFactor, fogBelow * smoothstep( 25.0, 110.0, vFogFlat ) * 0.8 );
+	float fogMist = 0.8;
+	#ifndef FOG_EXP2
+		if ( fogFar > 900.0 ) fogMist = 0.15; // the open world: from its peaks the whole land is seen
+	#endif
+	fogFactor = max( fogFactor, fogBelow * smoothstep( 25.0, 110.0, vFogFlat ) * fogMist );
 	gl_FragColor.rgb = mix(`
 );

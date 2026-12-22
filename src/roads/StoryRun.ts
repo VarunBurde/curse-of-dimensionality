@@ -43,7 +43,7 @@ const LESSONS: Partial<Record<Node['act'], string>> = {
   run: 'Leap in front of the painted wall and hold →: you run along it. Space springs off.',
   climb: 'Run at the face and leap. You climb it, catch the edge and pull yourself up.',
   kick: 'Two walls: run up one, press Space to kick to the other, and again. Keep → held.',
-  vine: 'Leap for the hanging root. Space lets go and carries you on; push back to turn round.',
+  vine: 'Leap for the hanging root. Hold → to swing higher; Space on the way up flies furthest.',
   axe: 'Paraśurāma’s axes. Watch the swing, then go.',
   thorns: 'Śālmali thorns. They shiver before they rise.',
   ferry: 'The stone rows from bank to bank. Leap as it comes to you.',
@@ -363,6 +363,8 @@ export class StoryRun {
       a = this.audio;
     switch (e) {
       case 'jump': a.playWhoosh(); v.puff(5); break;
+      case 'swish': a.playWhoosh(); break;
+      case 'sail': a.playWhoosh(); a.playTwoTones(523, 784, 0.35, 0.09); v.puff(12, 0xffd884, 1.2); rumble(0.25, 90); break;
       case 'kick': a.playWhoosh(); a.playImpact(0.12); v.puff(6); break;
       case 'land': a.playImpact(0.1); v.puff(9); break;
       case 'spark':

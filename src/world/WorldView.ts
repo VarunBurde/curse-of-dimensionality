@@ -1,0 +1,575 @@
+import * as THREE from 'three';
+import { ground } from '../core/world/Land';
+import { COILS, CREASES, DRUMS, FALLS, MURAL, STILL_FOR, shivers } from '../core/world/Ascents';
+import { FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
+import { MODES, type Explorer } from '../core/world/Explorer';
+import type { Solid } from '../core/world/Solid';
+import type { Realm } from '../core/world/Realm';
+import { ArenaPost } from '../render/ArenaPost';
+import { paintedSky } from '../render/ArenaWorld';
+import { beast } from '../render/Fauna';
+import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
+import { RiggedPerson } from '../earth/EarthHumans';
+import { PLAYER_COLORS } from '../net/CoopSession';
+import { Batch } from '../roads/Archipelago';
+import { WorldArt } from './WorldArt';
+
+export interface Figure {
+  x: number;
+  y: number;
+  z: number;
+  face: number;
+  mode: number;
+  speed: number;
+  small: boolean;
+  flip: boolean;
+  layer: number;
+  steed: number;
+}
+
+/** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
+const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
+  { at: 0, top: 0x2f7fc0, horizon: 0xbfe0ee, sun: 0xfff2d0, ridge: 0x7f9fb4, stars: 0, key: 0xfff0d8, power: 3.1, fill: 1.5 },
+  { at: 0.42, top: 0x2f70b4, horizon: 0xd6e0dc, sun: 0xffe8b8, ridge: 0x7a94a4, stars: 0, key: 0xffe6bc, power: 3, fill: 1.4 },
+  { at: 0.56, top: 0x3a4a86, horizon: 0xf0a468, sun: 0xffa850, ridge: 0x7a5668, stars: 0.15, key: 0xffb070, power: 2.5, fill: 1.1 },
+  { at: 0.66, top: 0x101c42, horizon: 0x3a5484, sun: 0x9ab4ff, ridge: 0x1c2a48, stars: 1, key: 0x9db8ff, power: 1.35, fill: 1 },
+  { at: 0.88, top: 0x142450, horizon: 0x4a6694, sun: 0xb4c4ff, ridge: 0x223252, stars: 1, key: 0xa6bcff, power: 1.35, fill: 1 },
+  { at: 0.95, top: 0x46609c, horizon: 0xf2b894, sun: 0xffc890, ridge: 0x80708c, stars: 0.2, key: 0xffcaa0, power: 2.2, fill: 1.1 },
+];
+export const DAY = 720;
+/** Colours of 4D's sheets and 7D's creases. */
+export const SHEETS = [0xff8a6a, 0x6fd8ff, 0xc89aff];
+const FOLDS = [0xff6a5a, 0x5ad0ff, 0x8aff9a, 0xffd25a, 0xd88aff];
+const GOLD = 0xffc65c;
+const LOOKS: Record<Solid['look'], number> = {
+  stone: 0xb9ab95, dark: 0x5d5868, gold: 0xe0b35a, scale: 0x3f8a6a, paint: 0xf3d389, ink: 0x14121e, glass: 0x26303e, wood: 0x7a5636, leaf: 0x6fae52, petal: 0xf0a8bc, water: 0x5fc8e0, light: 0xcfe8ff, house: 0,
+};
+
+export class WorldView {
+  readonly scene = new THREE.Scene();
+  readonly cam = new THREE.PerspectiveCamera(56, 1, 0.12, 1500);
+  yaw = Math.PI;
+  pitch = 0.24;
+  punch = 0;
+  warp = 0;
+  shake = 0;
+  private dist = 6.4;
+  private near = 1;
+  private t = 0;
+  private art = new WorldArt();
+  private rock = new Batch(this.scene);
+  private live = new Batch(this.scene);
+  private sky: ReturnType<typeof paintedSky>;
+  private key = new THREE.DirectionalLight();
+  private hemi = new THREE.HemisphereLight(0xffffff, 0x665544, 1);
+  private post?: ArenaPost;
+  private env?: THREE.WebGLRenderTarget;
+  private fog = new THREE.Fog(0xffffff, 110, 950);
+  private heroes: (HumanCharacter | undefined)[] = [];
+  private wings: THREE.Mesh[] = [];
+  private folk: (RiggedPerson | undefined)[] = [];
+  private steeds: THREE.Group[] = [];
+  private goats: { g: THREE.Group; x: number; z: number }[] = [];
+  private loading = new Set<string>();
+  private aim = new THREE.Vector3();
+  private want = new THREE.Vector3();
+  private ca = new THREE.Color();
+  private cb = new THREE.Color();
+  private hum: number[] = [];
+  private puffs: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; c: number; k: number }[] = [];
+  private alive = true;
+  private eased = 0;
+  /** Which way the camera looks, for folds. */
+  readonly look = new THREE.Vector3(0, 0, -1);
+
+  constructor(
+    private realm: Realm,
+    private me: Explorer
+  ) {
+    this.sky = paintedSky(HOURS[0], 900);
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(2048, 2048);
+    this.key.shadow.bias = -0.0006;
+    this.key.shadow.normalBias = 0.05;
+    const s = this.key.shadow.camera;
+    s.left = s.bottom = -38;
+    s.right = s.top = 38;
+    s.near = 1;
+    s.far = 190;
+    this.scene.fog = this.fog;
+    this.scene.add(this.sky, this.key, this.key.target, this.hemi, this.art.group);
+    // What never moves is laid down once.
+    for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!(a.dim === 6 && x.look === 'leaf' && x.r < 2)) this.piece(this.rock, x);
+    for (const x of realm.ascents[0].solids.slice(0, DRUMS + 1)) this.piece(this.rock, x);
+    for (const x of realm.ascents[4].solids) if (x.layer === undefined) this.piece(this.rock, x);
+    this.rock.commit();
+    for (const b of STEEDS) {
+      const g = beast(b.kind, b.name.includes('red') ? 0xa8603c : undefined);
+      g.scale.setScalar(b.kind === 'deer' ? 1.5 : 1.2);
+      this.steeds.push(g);
+      this.scene.add(g);
+    }
+    for (const p of QUESTS[1].spots) {
+      const g = beast('goat');
+      this.scene.add(g);
+      this.goats.push({ g, x: p.x, z: p.z });
+    }
+    this.yaw = Math.atan2(-Math.sin(me.face), -Math.cos(me.face));
+    this.aim.set(me.x, me.y + 1.5, me.z);
+    this.eased = me.y;
+  }
+
+  /** Arrived somewhere else in one step: do not sweep the camera across the land. */
+  snap(face?: number): void {
+    if (face !== undefined) this.yaw = Math.atan2(-Math.sin(face), -Math.cos(face));
+    this.aim.set(this.me.x, this.me.y + 1.5, this.me.z);
+    this.eased = this.me.y;
+  }
+
+  turn(dx: number, dy: number, zoom: number): void {
+    this.yaw -= dx * 0.0042;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0034, -0.95, 1.25);
+    this.dist = THREE.MathUtils.clamp(this.dist + zoom * 0.7, 3.4, 13);
+  }
+
+  burst(x: number, y: number, z: number, c: number, n: number, k = 3): void {
+    for (let i = 0; i < n && this.puffs.length < 260; i++) {
+      const a = Math.random() * 6.3,
+        u = Math.random();
+      this.puffs.push({ x, y, z, vx: Math.cos(a) * k * u, vy: k * (0.4 + Math.random()), vz: Math.sin(a) * k * u, life: 0.9, max: 0.9, c, k: 0.05 + 0.06 * Math.random() });
+    }
+  }
+
+  private piece(b: Batch, s: Solid): void {
+    const c = LOOKS[s.look],
+      h = s.y1 - s.y0,
+      y = (s.y0 + s.y1) / 2;
+    if (s.look === 'house') return;
+    if (!s.r) {
+      b.add('block', c, s.x, y, s.z, s.hx * 2, h, s.hz * 2);
+      if (s.look === 'glass' && h > 3) {
+        // the spire: gold veins round every step
+        for (const at of [s.y1 - 0.1, s.y1 - 2.4]) b.add('dash', 0x8a6a34, s.x, at, s.z, s.hx * 2 + 0.05, 0.06, s.hz * 2 + 0.05);
+      }
+      return;
+    }
+    b.add('drum', c, s.x, y, s.z, s.r, h, s.r);
+    if (s.look === 'stone' && s.a >= 7) {
+      // isles taper to a root of rock, with a green cap
+      b.add('drum', s.a === 7 ? 0x7fae58 : 0x9ed0c8, s.x, s.y1 + 0.02, s.z, s.r * 0.97, 0.1, s.r * 0.97);
+      if (s.a === 7) b.add('crown', 0x8d8172, s.x, s.y0 - 1.6, s.z, s.r * 0.95, 3.4, s.r * 0.95, 0, Math.PI);
+    } else if (s.look === 'leaf') b.add('drum', 0x9fd070, s.x, s.y1 + 0.01, s.z, s.r * 0.7, 0.06, s.r * 0.7);
+    else if (s.look === 'wood') for (let i = 0; i < 46; i++) {
+      // the wish tree's crown, over the last branch
+      const a = i * 2.4,
+        r = 4 + ((i * 1.7) % 9);
+      b.add('leaf', i % 3 ? 0x5f9a48 : 0xe8a0b8, s.x + Math.cos(a) * r, s.y1 + 2 + ((i * 0.73) % 6), s.z + Math.sin(a) * r, 2.1, 1.5, 2.1, a);
+    }
+  }
+
+  // ── every frame ────────────────────────────────────────────────────────
+  draw(renderer: THREE.WebGLRenderer, dt: number, slot: number, figures: (Figure | null)[], calm: boolean): void {
+    this.t += dt;
+    const me = this.me,
+      b = this.live;
+    this.daylight(renderer);
+    this.art.update(this.t, me.x, me.z);
+    this.art.focus.value.set(me.x, me.y + 1.1, me.z);
+    b.begin();
+    this.ascents(b);
+    this.marks(b);
+    this.herd(dt, figures);
+    this.crowd(dt);
+    this.heroes.forEach((h) => h && (h.group.visible = false));
+    this.wings.forEach((w) => (w.visible = false));
+    figures.forEach((f, i) => f && this.figure(i, f, dt));
+    this.dust(b, dt);
+    b.commit();
+    this.camera(dt, figures[slot]!);
+    const size = renderer.getSize(new THREE.Vector2()),
+      aspect = size.x / Math.max(1, size.y);
+    if (Math.abs(this.cam.aspect - aspect) > 0.001) {
+      this.cam.aspect = aspect;
+      this.cam.updateProjectionMatrix();
+    }
+    this.post ??= new ArenaPost(renderer, this.scene, this.cam);
+    this.post.punch = Math.max(this.post.punch, this.punch);
+    this.post.warp = Math.max(this.post.warp, this.warp);
+    this.punch = this.warp = 0;
+    this.post.render(dt, calm);
+  }
+
+  private daylight(renderer: THREE.WebGLRenderer): void {
+    const h = (this.realm.clock / DAY) % 1;
+    let i = HOURS.length - 1;
+    while (HOURS[i].at > h) i--;
+    const a = HOURS[i],
+      b = HOURS[(i + 1) % HOURS.length],
+      k = (h - a.at) / ((i + 1 < HOURS.length ? b.at : 1) - a.at),
+      u = this.sky.material.uniforms,
+      mix = (into: THREE.Color, p: number, q: number) => into.copy(this.ca.setHex(p)).lerp(this.cb.setHex(q), k);
+    mix(u.uTop.value as THREE.Color, a.top, b.top);
+    mix(u.uHorizon.value as THREE.Color, a.horizon, b.horizon);
+    mix(u.uSun.value as THREE.Color, a.sun, b.sun);
+    mix(u.uRidge.value as THREE.Color, a.ridge, b.ridge);
+    u.uStars.value = a.stars + (b.stars - a.stars) * k;
+    u.uTime.value = this.t;
+    mix(this.fog.color, a.horizon, b.horizon);
+    mix(this.key.color, a.key, b.key);
+    this.key.intensity = a.power + (b.power - a.power) * k;
+    this.hemi.color.copy(u.uTop.value as THREE.Color).lerp(this.ca.setHex(0xffffff), 0.45);
+    this.hemi.groundColor.copy(this.fog.color).multiplyScalar(0.4);
+    this.hemi.intensity = a.fill + (b.fill - a.fill) * k;
+    const dir = u.uDir.value as THREE.Vector3;
+    this.key.target.position.set(this.me.x, this.me.y, this.me.z);
+    this.key.position.set(this.me.x + dir.x * 80, this.me.y + Math.max(0.35, dir.y) * 80, this.me.z + dir.z * 80);
+    this.sky.position.copy(this.cam.position);
+    if (!this.env) {
+      const pmrem = new THREE.PMREMGenerator(renderer),
+        room = new THREE.Scene();
+      room.add(new THREE.Mesh(this.sky.geometry, this.sky.material));
+      this.env = pmrem.fromScene(room, 0.02, 1, 1200);
+      pmrem.dispose();
+      this.scene.environment = this.env.texture;
+    }
+    this.scene.environmentIntensity = 0.18 + 0.14 * this.key.intensity;
+  }
+
+  /** The parts of the ascents that move, come and go, or glow. */
+  private ascents(b: Batch): void {
+    const r = this.realm,
+      a = r.ascents,
+      t = this.t;
+    for (let d = 0; d < DRUMS; d++) {
+      const p = a[0].rests[d];
+      b.add('drum', 0x9a3f2a, p.x, p.y + 0.32, p.z, 0.95, 0.6, 0.95);
+      b.add('drum', 0xf0e2c4, p.x, p.y + 0.64, p.z, 0.85, 0.05, 0.85);
+    }
+    for (const s of a[0].solids.slice(DRUMS + 1)) {
+      if (s.off) b.add('ring', 0x7ab8ff, s.x, s.y1, s.z, s.r * 0.35);
+      else {
+        b.add('drum', 0xdcecff, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
+        b.add('ring', 0x9fd4ff, s.x, s.y1 + 0.03, s.z, s.r * (1.02 + 0.1 * Math.sin(t * 9)));
+      }
+    }
+    // Ananta: scales, a ridge down his back, and the shivers
+    const sh = shivers(r.clock, this.hum);
+    a[1].solids.forEach((s, i) => {
+      const last = i === COILS - 1,
+        lit = sh.some((x) => Math.abs(x - i) < 1.1);
+      b.add('drum', last ? 0xd8b04a : lit ? 0xffd36a : i % 3 ? 0x3f8a6a : 0x2f6f62, s.x, s.y1 - 1.05 + (lit ? 0.35 : 0), s.z, s.r, 2.1, s.r);
+      if (i % 2 && !last) b.add('drum', lit ? 0xffe9a0 : 0xc9b66a, s.x, s.y1 + 0.01 + (lit ? 0.35 : 0), s.z, 0.8, 0.06, 0.8);
+      if (last) {
+        for (let k = 0; k < 7; k++) {
+          const w = (k - 3) * 0.42,
+            f = Math.atan2(s.x - a[1].x, s.z - a[1].z) + Math.PI / 2;
+          b.add('leaf', 0x3f8a6a, s.x + Math.sin(f + w) * 4.2, s.y1 + 3.6 - Math.abs(k - 3) * 0.5, s.z + Math.cos(f + w) * 4.2, 0.8, 1.6, 0.8, f + w);
+          b.add('jewel', GOLD, s.x + Math.sin(f + w) * 3.5, s.y1 + 4 - Math.abs(k - 3) * 0.5, s.z + Math.cos(f + w) * 3.5, 0.14);
+        }
+      }
+    });
+    for (const s of a[2].solids) if (s.paint && this.me.mode === 'flat') b.add('dash', s.look === 'ink' ? 0x2a1a3a : 0xffe08a, s.x, (s.y0 + s.y1) / 2, s.z + 0.05, s.hx * 2 + 0.1, s.y1 - s.y0 + 0.08, 0.5);
+    for (const s of a[4].solids) {
+      if (s.layer === undefined) continue;
+      const c = SHEETS[s.layer],
+        y = (s.y0 + s.y1) / 2,
+        h = s.y1 - s.y0;
+      if (s.layer === this.me.layer) {
+        b.add('block', c, s.x, y, s.z, s.hx * 2, h, s.hz * 2);
+        b.add('dash', c, s.x, s.y1 + 0.01, s.z, s.hx * 2 + 0.06, 0.05, s.hz * 2 + 0.06);
+      } else b.add('glass', c, s.x, y, s.z, s.hx * 2, h, s.hz * 2);
+    }
+    a[5].solids.forEach((s, i) => {
+      if (s.off) return void b.add('ember', 0xffb0c8, s.x, s.y1, s.z, 0.18);
+      b.add('drum', i % 5 ? (r.stilled ? 0xa8d8ff : 0xf0a8bc) : 0xe0b35a, s.x, s.y1 - 0.27, s.z, s.r, 0.55, s.r);
+      if (i % 5) b.add('ring', r.stilled ? 0x8fe0ff : 0xffc0d4, s.x, s.y1 + 0.02, s.z, 3.1);
+    });
+    if (r.stilled) b.add('ring', 0x8fe0ff, a[5].x, 2 + (24 * r.stillRest) / (STILL_FOR + 4), a[5].z, 11.5);
+    a[6].solids.forEach((s, i) => {
+      if (i < 7) return;
+      if (s.off) b.add('glass', 0xc8ffb0, s.x, s.y1 - 0.2, s.z, 1.5, 0.3, 1.5, i);
+      else {
+        b.add('drum', 0x7fc060, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
+        b.add('leaf', 0x5f9a48, s.x, s.y1 - 0.55, s.z, 0.7, 0.4, 0.7, i);
+      }
+    });
+    a[6].rests.forEach((p, n) => b.add('jewel', r.budSide(n) ? 0xff9ac0 : 0xb8ff9a, p.x, p.y + 1 + 0.12 * Math.sin(t * 2 + n), p.z, 0.32, 0.5, 0.32, t));
+    a[7].solids.forEach((s, i) => {
+      CREASES[i][3].forEach((c, k) => {
+        b.add('ring', FOLDS[c], s.x, s.y1 + 0.12, s.z, 2.6 - k * 0.45);
+        b.add('dash', FOLDS[c], s.x + (k - 0.5) * 0.7, s.y1 + 3.2 + 0.2 * Math.sin(t * 2 + i), s.z, 0.16, 1.5, 0.16);
+      });
+    });
+    const aimed = this.me.foldTo(this.look);
+    if (aimed >= 0) {
+      const s = a[7].solids[aimed];
+      for (let k = 0; k < 3; k++) b.add('ring', 0xffffff, s.x, s.y1 + 0.4 + ((t * 2 + k) % 3), s.z, 3.2);
+    }
+    for (const set of r.stones) for (const s of set) b.add('block', 0xc9a873, s.x, (s.y0 + s.y1) / 2, s.z, s.hx * 2, s.y1 - s.y0, s.hz * 2);
+    if (this.me.grounded && r.ascentAt(this.me.x, this.me.z)?.dim === 8 && r.open(8)) {
+      const p = this.me.stoneSpot();
+      if (p) b.add('glass', 0xffe0a0, p.x, p.y + 0.62, p.z, 1.6, 1.25, 1.6);
+    }
+    // the upward falls: threads of water running the wrong way
+    for (let i = 0; i < 64; i++) {
+      const w = i * 2.399,
+        q = FALLS.r * (0.62 + 0.38 * ((i * 0.37) % 1)),
+        y = ((t * 9 + i * 7.7) % 48) + 1;
+      b.add('ember', i % 3 ? 0x7fdcf2 : 0xd8f8ff, FALLS.x + Math.cos(w) * q, y, FALLS.z + Math.sin(w) * q, 0.07, 1.7, 0.07);
+    }
+    for (const u of [...a[3].winds, ...a[10].winds])
+      for (let i = 0; i < 10; i++) {
+        const w = i * 2.4 + t * 1.6,
+          f = (t * 0.35 + i / 10) % 1;
+        b.add('ember', u.small ? 0xffd0e0 : 0xeaffff, u.x + Math.cos(w) * u.r * 0.8, u.y0 + (u.y1 - u.y0) * f, u.z + Math.sin(w) * u.r * 0.8, 0.06, 0.5, 0.06);
+      }
+    a[11].solids.forEach((s, i) => {
+      const rising = (s.dy ?? 0) > 0.002;
+      b.add('drum', i === a[11].solids.length - 1 ? 0xe0b35a : 0xb9cbe0, s.x, s.y1 - 20, s.z, s.r, 40, s.r);
+      b.add('ring', i % 8 === 0 ? GOLD : rising ? 0xffffff : 0x5f86c8, s.x, s.y1 + 0.04, s.z, s.r * 0.94);
+    });
+  }
+
+  /** Lights, resting places, seeds and whatever a quest is about. */
+  private marks(b: Batch): void {
+    const r = this.realm,
+      t = this.t,
+      here = r.ascentAt(this.me.x, this.me.z);
+    for (const a of r.ascents) {
+      const s = a.summit,
+        lit = r.lit(a.dim),
+        open = r.open(a.dim),
+        c = lit ? GOLD : open ? 0x8fe0ff : 0x596070;
+      b.add('drum', 0x8d8172, s.x, s.y + 0.25, s.z, 0.6, 0.5, 0.6);
+      b.add('jewel', c, s.x, s.y + 3.3 + 0.15 * Math.sin(t * 1.7), s.z, 0.4, 0.62, 0.4, t);
+      // wide enough to steer by from across the land, a thread when you stand under it
+      const beam = (lit ? 0.7 : 0.22) * THREE.MathUtils.clamp((Math.hypot(s.x - this.me.x, s.y - this.me.y, s.z - this.me.z) - 4) / 60, 0.05, 1);
+      if (open) b.add('dash', c, s.x, s.y + 64, s.z, beam, 120, beam);
+      if (lit) b.add('ring', c, s.x, s.y + 0.6 + ((t * 0.8) % 2), s.z, 1.5);
+      if (a !== here) continue;
+      a.rests.forEach((p, i) => {
+        const at = p.on ? { x: p.on.x, y: p.on.y1, z: p.on.z } : p,
+          mine = this.me.rest?.[0] === a.dim && this.me.rest[1] >= i;
+        b.add('ring', mine ? 0x5fe3ff : 0xffffff, at.x, at.y + 0.07, at.z, 1.1);
+        b.add('ember', mine ? 0x5fe3ff : 0xc0c8d0, at.x + 1.05, at.y + 0.5, at.z, 0.09, 0.2, 0.09);
+      });
+    }
+    SEEDS.forEach((p, i) => {
+      if (r.seed(i) || Math.hypot(p.x - this.me.x, p.z - this.me.z) > 160) return;
+      b.add('ember', 0xc8ff8a, p.x, p.y + 0.15 * Math.sin(t * 2 + i), p.z, 0.2, 0.3, 0.2, t * 1.4);
+      b.add('ring', 0x9aff6a, p.x, p.y - 0.7, p.z, 0.6 + 0.1 * Math.sin(t * 3 + i));
+    });
+    QUESTS.forEach((q, n) => {
+      const who = FOLK[q.who],
+        stage = r.questStage(n),
+        y = ground(who.x, who.z);
+      if (stage !== 3 && (stage !== 1 || r.questLeft(n) < 0)) b.add('jewel', stage === 2 ? 0x8aff9a : GOLD, who.x, y + 2.6 + 0.1 * Math.sin(t * 3), who.z, 0.16, 0.34, 0.16, t * 2);
+      q.spots.forEach((p, i) => {
+        const got = r.found(n, i),
+          on = stage === 1 && r.questLeft(n) > 0 && !got;
+        if (q.look === 'lamp') {
+          b.add('drum', 0xb06a34, p.x, p.y, p.z, 0.5, 0.22, 0.5);
+          if (got) b.add('ember', 0xffc060, p.x, p.y + 0.4, p.z, 0.16, 0.34 + 0.05 * Math.sin(t * 11 + i), 0.16);
+        } else if (q.look === 'bell') {
+          b.add('block', 0x6d4a2c, p.x, p.y + 1.9, p.z, 1.4, 0.14, 0.16);
+          for (const s of [-0.62, 0.62]) b.add('block', 0x6d4a2c, p.x + s, p.y + 0.95, p.z, 0.12, 1.9, 0.12);
+          b.add('crown', 0xd9a441, p.x, p.y + 1.4, p.z, 0.36, 0.6, 0.36, 0, got ? 0.25 * Math.sin(t * 7) : 0);
+        } else if (q.look === 'well' && got) {
+          b.add('drum', 0xc79a5a, p.x, p.y + 0.4, p.z, 1.3, 0.8, 1.3);
+          b.add('drum', 0x3fa0c0, p.x, p.y + 0.82, p.z, 1.05, 0.05, 1.05);
+        } else if (q.look === 'kite' && stage < 2) b.add('jewel', 0xff5a4a, p.x, p.y + 0.9, p.z, 0.8, 0.9, 0.05, 0.4, 0.2 * Math.sin(t * 2));
+        if (on && !q.hidden) b.add('dash', 0xffe08a, p.x, p.y + 16, p.z, 0.12, 26, 0.12);
+      });
+    });
+  }
+
+  private herd(dt: number, figures: (Figure | null)[]): void {
+    this.steeds.forEach((g, i) => {
+      const f = figures.find((q) => q && q.steed === i),
+        s = f ?? this.me.steeds[i],
+        speed = f?.speed ?? 0,
+        y = f ? f.y : ground(s.x, s.z);
+      g.position.set(s.x, y + Math.abs(Math.sin(this.t * speed * 0.75)) * Math.min(0.28, speed * 0.03), s.z);
+      g.rotation.y = s.face - Math.PI / 2;
+      g.rotation.z = speed > 1 ? 0.07 * Math.sin(this.t * speed * 1.5) : 0;
+      g.visible = Math.hypot(s.x - this.me.x, s.z - this.me.z) < 220;
+    });
+    const home = FOLK[QUESTS[1].who];
+    this.goats.forEach((q, i) => {
+      const p = QUESTS[1].spots[i],
+        back = this.realm.found(1, i),
+        tx = back ? home.x - 3 - i * 1.4 : p.x + Math.sin(this.t * 0.2 + i) * 1.2,
+        tz = back ? home.z + 2 + (i % 2) * 2 : p.z + Math.cos(this.t * 0.17 + i) * 1.2,
+        dx = tx - q.x,
+        dz = tz - q.z,
+        d = Math.hypot(dx, dz),
+        go = Math.min(d, dt * (back ? 7 : 0.5));
+      if (d > 0.3) {
+        q.x += (dx / d) * go;
+        q.z += (dz / d) * go;
+        q.g.rotation.y = Math.atan2(-dz, dx);
+      }
+      q.g.position.set(q.x, ground(q.x, q.z) + (back && d > 1 ? 0.2 * Math.abs(Math.sin(this.t * 9)) : 0), q.z);
+    });
+  }
+
+  /** Townspeople: made when you first come near, and turned toward you as you arrive. */
+  private crowd(dt: number): void {
+    FOLK.forEach((p, i) => {
+      const far = Math.hypot(p.x - this.me.x, p.z - this.me.z),
+        who = this.folk[i];
+      if (who) who.group.visible = far < 130;
+      if (far > 90) return;
+      if (!who) {
+        if (this.loading.has('folk' + i)) return;
+        this.loading.add('folk' + i);
+        void loadHumanAssets().then((assets) => {
+          if (!this.alive) return;
+          const r = new RiggedPerson(assets, { height: p.tall ?? 1.66, dye: p.dye }, i * 3);
+          r.group.position.set(p.x, ground(p.x, p.z), p.z);
+          this.folk[i] = r;
+          this.scene.add(r.group);
+        }).catch(() => {});
+        return;
+      }
+      const to = far < 9 ? Math.atan2(this.me.x - p.x, this.me.z - p.z) : i * 1.7,
+        d = to - who.group.rotation.y;
+      who.group.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 4);
+      who.play(far < 4 ? 'agree' : 'idle');
+      who.update(dt, 0);
+    });
+  }
+
+  private figure(i: number, f: Figure, dt: number): void {
+    const hero = this.heroes[i],
+      mode = MODES[f.mode];
+    if (!hero) {
+      if (this.loading.has('hero' + i)) return;
+      this.loading.add('hero' + i);
+      void loadHumanAssets().then((assets) => {
+        if (!this.alive) return;
+        const h = new HumanCharacter(assets, 1.72);
+        h.setAccent(PLAYER_COLORS[i]);
+        this.heroes[i] = h;
+        this.scene.add(h.group);
+        const cloth = new THREE.BufferGeometry();
+        cloth.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.35, 0.75, -1.7, 0, -0.45, 0, 0.28, -0.35, 0, 0.35, 0.75, 0, 0.28, -0.35, 1.7, 0, -0.45], 3));
+        cloth.computeVertexNormals();
+        const wing = new THREE.Mesh(cloth, new THREE.MeshStandardMaterial({ color: PLAYER_COLORS[i], side: THREE.DoubleSide, roughness: 0.7, emissive: PLAYER_COLORS[i], emissiveIntensity: 0.15 }));
+        wing.castShadow = true;
+        this.wings[i] = wing;
+        this.scene.add(wing);
+      }).catch(() => {});
+      return;
+    }
+    const g = hero.group,
+      riding = mode === 'ride',
+      steed = riding ? this.steeds[f.steed] : undefined,
+      ease = Math.min(1, dt * 14);
+    g.visible = true;
+    const back = steed ? { deer: 0.52, cow: 0.5, yak: 0.5, camel: 1.1 }[STEEDS[f.steed].kind] : 0;
+    g.position.set(f.x, (steed ? steed.position.y : f.y) + back - (mode === 'swim' ? 0.25 : 0), f.z);
+    g.rotation.order = 'YXZ';
+    const turn = Math.atan2(Math.sin(f.face - g.rotation.y), Math.cos(f.face - g.rotation.y));
+    g.rotation.y += turn * Math.min(1, dt * 16);
+    g.rotation.z += ((f.flip ? Math.PI : 0) - g.rotation.z) * Math.min(1, dt * 9);
+    g.rotation.x += ((mode === 'glide' ? 0.75 : mode === 'swim' ? 0.9 : mode === 'climb' ? -0.12 : 0) - g.rotation.x) * ease;
+    const k = f.small ? 0.42 : 1;
+    // A figure in the painting has no depth at all.
+    g.scale.set(THREE.MathUtils.damp(g.scale.x, mode === 'flat' ? 0.05 : k, 12, dt), THREE.MathUtils.damp(g.scale.y, k, 12, dt), THREE.MathUtils.damp(g.scale.z, k, 12, dt));
+    if (mode === 'flat') g.position.z = MURAL.z + 0.34;
+    const hanging = mode === 'glide',
+      climbing = mode === 'climb';
+    hero.seated = riding;
+    hero.update(dt, riding || hanging || climbing ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging, hanging, climbing);
+    const wing = this.wings[i];
+    wing.visible = hanging;
+    if (hanging) {
+      wing.position.set(f.x, f.y + 2.15, f.z);
+      wing.rotation.set(0.12, g.rotation.y, 0.06 * Math.sin(this.t * 2.2), 'YXZ');
+    }
+    if (f.layer) this.live.add('ring', SHEETS[f.layer], f.x, f.y + 0.06, f.z, 0.6);
+  }
+
+  private dust(b: Batch, dt: number): void {
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.puffs[i] = this.puffs[this.puffs.length - 1];
+        this.puffs.pop();
+        continue;
+      }
+      p.vy -= 5 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      b.add('ember', p.c, p.x, p.y, p.z, (p.k * p.life) / p.max);
+    }
+  }
+
+  private camera(dt: number, f: Figure): void {
+    const me = this.me,
+      flat = MODES[f.mode] === 'flat',
+      ride = me.mode === 'ride',
+      k = 1 - Math.exp(-11 * dt);
+    // Height follows softly on foot, at once in a fall.
+    this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
+    const up = me.flip ? -1.3 : me.small ? 0.7 : ride ? 2.4 : 1.55;
+    this.want.set(me.x, this.eased + up, me.z);
+    if (this.aim.distanceTo(this.want) > 12) this.aim.copy(this.want);
+    else this.aim.lerp(this.want, k);
+    if (flat) {
+      // Square on to the picture.
+      this.yaw += Math.atan2(Math.sin(-this.yaw), Math.cos(-this.yaw)) * (1 - Math.exp(-4 * dt));
+      this.pitch += (0.06 - this.pitch) * (1 - Math.exp(-4 * dt));
+    }
+    const back = this.dist * (me.small ? 0.55 : flat ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
+      sx = Math.sin(this.yaw) * Math.cos(this.pitch),
+      sy = Math.sin(this.pitch),
+      sz = Math.cos(this.yaw) * Math.cos(this.pitch),
+      solids = this.realm.near(me.x, me.z);
+    let fit = 1;
+    for (let i = 1; i <= 14; i++) {
+      const d = (back * i) / 14,
+        x = this.aim.x + sx * d,
+        y = this.aim.y + sy * d,
+        z = this.aim.z + sz * d;
+      if (y < ground(x, z) + 0.25 || (!flat && solids.some((s) => me.solid(s) && y > s.y0 - 0.15 && y < s.y1 + 0.15 && (s.r ? Math.hypot(x - s.x, z - s.z) < s.r + 0.2 : Math.abs(x - s.x) < s.hx + 0.2 && Math.abs(z - s.z) < s.hz + 0.2)))) {
+        fit = Math.max(0.12, (i - 1) / 14);
+        break;
+      }
+    }
+    this.near = fit < this.near ? THREE.MathUtils.damp(this.near, fit, 22, dt) : THREE.MathUtils.damp(this.near, fit, 3.5, dt);
+    const d = back * this.near;
+    this.cam.position.set(this.aim.x + sx * d, this.aim.y + sy * d, this.aim.z + sz * d);
+    if (this.shake > 0.01) {
+      this.cam.position.x += (Math.random() - 0.5) * this.shake * 0.25;
+      this.cam.position.y += (Math.random() - 0.5) * this.shake * 0.25;
+      this.shake *= Math.exp(-7 * dt);
+    }
+    this.cam.lookAt(this.aim);
+    this.cam.getWorldDirection(this.look);
+    const fov = 56 + (me.speed > 8.5 ? Math.min(9, (me.speed - 8.5) * 2) : 0);
+    if (Math.abs(fov - this.cam.fov) > 0.05) {
+      this.cam.fov += (fov - this.cam.fov) * (1 - Math.exp(-4 * dt));
+      this.cam.updateProjectionMatrix();
+    }
+  }
+
+  dispose(): void {
+    this.alive = false;
+    this.art.dispose();
+    this.rock.dispose();
+    this.live.dispose();
+    this.sky.geometry.dispose();
+    this.sky.material.dispose();
+    this.env?.dispose();
+    this.post?.dispose();
+    this.key.shadow.map?.dispose();
+    this.heroes.forEach((h) => h?.dispose());
+    this.folk.forEach((p) => p?.dispose());
+    for (const w of this.wings) (w.geometry.dispose(), (w.material as THREE.Material).dispose());
+    for (const g of [...this.steeds, ...this.goats.map((q) => q.g)]) g.traverse((o) => o instanceof THREE.Mesh && (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
+  }
+}

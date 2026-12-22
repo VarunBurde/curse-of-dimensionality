@@ -45,6 +45,9 @@ export class TravellerPose {
   private flight = 0;
   private hang = 0;
   private climb = 0;
+  private sit = 0;
+  /** Astride a beast: knees out and bent, hands to its neck. */
+  seated = false;
   private landing = 0;
   private wasAirborne = false;
   private yaw?: number;
@@ -133,7 +136,8 @@ export class TravellerPose {
     this.orbit.visible = this.raise > 0.04;
     this.hang = THREE.MathUtils.damp(this.hang, hanging ? 1 : 0, 20, dt);
     this.climb = THREE.MathUtils.damp(this.climb, climbing ? 1 : 0, 14, dt);
-    if (this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002) {
+    this.sit = THREE.MathUtils.damp(this.sit, this.seated ? 1 : 0, 14, dt);
+    if (this.sit > 0.002 || this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002) {
       this.applied = true;
       for (const link of this.links) link.rest.copy(link.bone.quaternion);
       this.group.getWorldQuaternion(this.bodyRotation);
@@ -144,6 +148,16 @@ export class TravellerPose {
       this.aim(this.elbow, 0.03, 0.5 + 0.15 * Math.sin(t * 3), 1, a);
       this.aim(this.thigh, -0.13, -0.57, 0.78, f * 0.85);
       this.aim(this.shin, 0.12, -0.61, -0.83, f);
+      if (this.sit > 0.002) {
+        this.aim(this.leftThigh, 0.62, -0.42, 0.66, this.sit);
+        this.aim(this.thigh, -0.62, -0.42, 0.66, this.sit);
+        this.aim(this.shin, 0.12, -1, -0.12, this.sit);
+        this.aim(this.rightShin, -0.12, -1, -0.12, this.sit);
+        this.aim(this.left, 0.3, -0.75, 0.55, this.sit);
+        this.aim(this.right, -0.3, -0.75, 0.55, this.sit);
+        this.aim(this.leftElbow, -0.1, -0.1, 1, this.sit);
+        this.aim(this.elbow, 0.1, -0.1, 1, this.sit);
+      }
       if (this.hang > 0.002) {
         this.aim(this.left, 0.2, 1, 0.3, this.hang);
         this.aim(this.right, -0.2, 1, 0.3, this.hang);

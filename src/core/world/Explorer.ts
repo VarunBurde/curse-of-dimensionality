@@ -1,0 +1,657 @@
+import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
+import { CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, shivers, serpentAt } from './Ascents';
+import { STEEDS } from './Towns';
+import { outside, type Solid } from './Solid';
+import type { Realm } from './Realm';
+
+/** What the player asks for this frame. x/z are a direction in the world; aim is where the camera looks. */
+export interface Wish {
+  x: number;
+  z: number;
+  sprint: boolean;
+  jump: boolean;
+  /** E, once. */
+  power: boolean;
+  /** F, once. */
+  ride: boolean;
+  letGo: boolean;
+  /** Q, once: back to the last resting place. */
+  back: boolean;
+  aim: { x: number; y: number; z: number };
+}
+export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, power: false, ride: false, letGo: false, back: false, aim: { x: 0, y: 0, z: -1 } });
+
+export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat'] as const;
+export type Mode = (typeof MODES)[number];
+export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'rest' | 'back' | 'leap';
+
+export const RUN = 7.2;
+const SPRINT = 9.6;
+const GRAVITY = 22;
+const JUMP = 8.7;
+const STEP = 0.55;
+export const TALL = 1.7;
+/** Sheer enough that feet alone will not hold: about 50°. */
+const SHEER = 0.64;
+
+/** One traveller's body in the open world. */
+export class Explorer {
+  x = 3;
+  y = 0;
+  z = 12;
+  vx = 0;
+  vy = 0;
+  vz = 0;
+  face = Math.PI;
+  mode: Mode = 'walk';
+  grounded = true;
+  /** What is underfoot (null: the earth), or in hand while climbing. */
+  on: Solid | null = null;
+  hold: Solid | null = null;
+  stamina = 8;
+  tired = false;
+  small = false;
+  /** Falling upward (9D). */
+  flip = false;
+  /** Which of the three sheets you stand on (4D). */
+  layer = 0;
+  steed = -1;
+  /** Where each beast stands. */
+  readonly steeds = STEEDS.map((s) => ({ x: s.x, z: s.z, face: 0.6 }));
+  /** Last resting place: dimension and number, or null. */
+  rest: [number, number] | null = null;
+  did: Did[] = [];
+  private coyote = 0;
+  private press = 0;
+  private leapT = 0;
+  private wall = { s: null as Solid | null, nx: 0, nz: 0 };
+  private n = { nx: 0, nz: 0 };
+  /** Height of the surface last stood on, for how far one can fall upward. */
+  private from = 0;
+  private throwT = 0;
+  private hum: number[] = [];
+
+  constructor(
+    readonly realm: Realm,
+    /** 0–2: whose stones are whose. */
+    public slot = 0
+  ) {
+    this.y = ground(this.x, this.z);
+  }
+
+  get most(): number {
+    return 8 + Math.floor(this.realm.seeds / 3) + this.realm.lights * 0.25;
+  }
+  get tall(): number {
+    return this.small ? 0.75 : TALL;
+  }
+  private get girth(): number {
+    return this.small ? 0.16 : 0.34;
+  }
+  get speed(): number {
+    return Math.hypot(this.vx, this.vz);
+  }
+
+  put(x: number, y: number, z: number): void {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.vx = this.vy = this.vz = 0;
+    this.mode = 'walk';
+    this.grounded = true;
+    this.on = this.hold = null;
+    this.flip = false;
+    this.from = y;
+  }
+
+  update(dt: number, w: Wish): void {
+    // The world has moved already this frame: go with what is underfoot.
+    if (this.on && !this.solid(this.on)) this.on = null;
+    if (this.on && this.grounded) {
+      this.x += this.on.dx ?? 0;
+      this.y += this.on.dy ?? 0;
+      this.z += this.on.dz ?? 0;
+    }
+    if (w.back) this.goBack();
+    if (w.ride) this.mountUp();
+    if (w.power) this.power(w);
+    this.leave();
+    const n = Math.max(1, Math.ceil(dt / 0.017));
+    for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
+    this.shiver();
+    this.restHere();
+    const breathing = this.grounded || this.mode === 'swim' || this.mode === 'ride';
+    if (breathing && !(w.sprint && this.speed > RUN)) this.stamina = Math.min(this.most, this.stamina + dt * (this.mode === 'swim' ? 0.8 : 3.6));
+    if (this.tired && this.stamina > this.most * 0.35) this.tired = false;
+  }
+
+  private spend(v: number): void {
+    this.stamina -= v;
+    if (this.stamina > 0) return;
+    this.stamina = 0;
+    if (!this.tired) this.did.push('tired');
+    this.tired = true;
+  }
+
+  /** Whether this is there for me: on my sheet, and as flat or as round as I am. */
+  solid(s: Solid): boolean {
+    return !s.off && (s.layer === undefined || s.layer === this.layer) && !!s.paint === (this.mode === 'flat');
+  }
+
+  // ── a step ─────────────────────────────────────────────────────────────
+  private step(dt: number, w: Wish, jump: boolean): void {
+    if (this.mode === 'flat') return this.flatStep(dt, w, jump);
+    if (this.mode === 'climb') return this.climbStep(dt, w, jump);
+    const near = this.realm.near(this.x, this.z),
+      dir = this.flip ? -1 : 1,
+      wish = Math.hypot(w.x, w.z),
+      riding = this.mode === 'ride',
+      swimming = this.mode === 'swim';
+    const sprint = w.sprint && !this.tired && wish > 0.1 && !this.small && !swimming;
+    let top = this.small ? 3.4 : swimming ? 3.8 : sprint ? SPRINT : RUN;
+    if (riding) {
+      const s = STEEDS[this.steed];
+      top = s.speed * (terrainAt(this.x, this.z) === s.home ? 1 : 0.85) * (w.sprint ? 1.12 : 1);
+    } else if (this.mode === 'glide') top = 9.5;
+    else if (this.grounded && !this.on && terrainAt(this.x, this.z) !== 'village') top *= 0.92;
+    if (sprint && this.grounded && !riding) this.spend(dt * 1.1);
+    const k = 1 - Math.exp(-dt * (riding ? 3.2 : this.grounded ? 13 : this.mode === 'glide' ? 2.2 : this.throwT > 0 ? 0.6 : 5));
+    this.vx += (w.x * top - this.vx) * k;
+    this.vz += (w.z * top - this.vz) * k;
+    this.throwT -= dt;
+    if (wish > 0.1) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
+
+    // up and down
+    this.coyote = this.grounded ? 0.12 : this.coyote - dt;
+    if (jump && (this.coyote > 0 || swimming)) {
+      this.vy = dir * (this.small ? 4.2 : riding ? 9.4 : JUMP);
+      if (this.on?.dy && dt) this.vy += Math.max(0, this.on.dy * 20);
+      this.grounded = false;
+      this.on = null;
+      this.coyote = 0;
+      if (!riding) this.mode = 'air';
+      this.did.push('jump');
+    } else if (jump && !this.grounded && !riding && !this.flip && !this.small) {
+      if (this.mode === 'glide') this.mode = 'air';
+      else if (!this.tired) {
+        this.mode = 'glide';
+        this.did.push('glide');
+      }
+    }
+    if (w.letGo && this.mode === 'glide') this.mode = 'air';
+    const was = this.y;
+    if (!this.grounded && !swimming) {
+      this.vy -= dir * GRAVITY * dt;
+      let lift = -Infinity;
+      const a = this.realm.ascentAt(this.x, this.z);
+      if (a && (this.mode === 'glide' || this.small)) for (const u of a.winds) if (!!u.small === this.small && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y > u.y0 - 1 && this.y < u.y1) lift = 6.5;
+      if (this.mode === 'glide') {
+        this.vy = Math.max(this.vy, -1.7);
+        this.spend(dt * 0.5);
+        if (this.tired) this.mode = 'air';
+      }
+      if (lift > 0) this.vy += (lift - this.vy) * (1 - Math.exp(-6 * dt));
+      this.vy = Math.max(-34, Math.min(34, this.vy));
+      this.y += this.vy * dt;
+      if (this.flip && this.y - this.from > 13.5) {
+        this.flip = false;
+        this.did.push('flip');
+      }
+    } else if (this.small && this.grounded) {
+      // The small are picked up off their feet by rising air.
+      const a = this.realm.ascentAt(this.x, this.z);
+      if (a?.winds.some((u) => u.small && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y < u.y1 - 0.5 && this.y > u.y0 - 1)) {
+        this.grounded = false;
+        this.on = null;
+        this.vy = 3;
+        this.mode = 'air';
+      }
+    }
+    // Up a slope with the feet: how sheer is it, and which way does it face?
+    const s0 = this.flip ? null : steep(this.x, this.z),
+      onEarth = this.grounded && !this.on;
+    if (s0 && onEarth && s0.ny < SHEER && !swimming) {
+      if (!riding && !this.tired && !this.small) {
+        this.mode = 'climb';
+        this.hold = null;
+        this.grounded = false;
+        this.did.push('grab');
+        return;
+      }
+      const l = Math.hypot(s0.nx, s0.nz) || 1;
+      this.vx = (s0.nx / l) * 7;
+      this.vz = (s0.nz / l) * 7;
+    }
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    const out = Math.hypot(this.x, this.z);
+    if (out > WORLD_R + 12) {
+      this.x *= (WORLD_R + 12) / out;
+      this.z *= (WORLD_R + 12) / out;
+    }
+    this.bump(near, was);
+
+    // what holds me up
+    const step = this.grounded ? STEP : 0.3;
+    let floor = this.flip ? Infinity : ground(this.x, this.z),
+      under: Solid | null = null;
+    for (const s of near) {
+      if (!this.solid(s) || outside(s, this.x, this.z, this.n) > this.girth * 0.6) continue;
+      if (this.flip) {
+        if (s.y0 >= Math.max(was, this.y - this.vy * dt) - step && s.y0 < floor) (floor = s.y0), (under = s);
+      } else if (s.y1 <= Math.max(was, this.y) + step && s.y1 > floor) (floor = s.y1), (under = s);
+    }
+    const gap = (this.y - floor) * dir,
+      deep = !this.flip && floor < SEA - 0.9;
+    if (deep && this.y < SEA - 0.7 && this.vy <= 0.01) {
+      if (this.mode === 'ride') this.dismount();
+      if (this.mode !== 'swim') this.did.push('splash');
+      this.mode = 'swim';
+      this.grounded = false;
+      this.vy = 0;
+      this.y = SEA - 0.95;
+      this.on = null;
+      return;
+    }
+    if (swimming && !deep) this.mode = 'walk';
+    if (gap <= (this.grounded ? 0.4 : 0) && this.vy * dir <= 0.01) {
+      if (!this.grounded) {
+        this.did.push(Math.abs(this.vy) > 17 ? 'thud' : 'land');
+        if (Math.abs(this.vy) > 24) this.spend(3);
+      }
+      this.y = floor;
+      this.vy = 0;
+      this.grounded = true;
+      this.on = under;
+      this.from = floor;
+      if (this.mode !== 'ride') this.mode = 'walk';
+    } else {
+      if (this.grounded) this.vy = 0;
+      this.grounded = false;
+      this.on = null;
+      if (this.mode === 'walk' || this.mode === 'swim') this.mode = 'air';
+    }
+
+    // Into a wall, on purpose: take hold of it.
+    const { s, nx, nz } = this.wall;
+    this.press = s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.5 * wish ? this.press + dt : 0;
+    if (s && !s.slick && !this.tired && !this.small && !this.flip && !riding && this.press > (this.grounded ? 0.16 : 0) && s.y1 > this.y + STEP) {
+      this.mode = 'climb';
+      this.hold = s;
+      this.grounded = false;
+      this.on = null;
+      this.vx = this.vy = this.vz = 0;
+      this.press = 0;
+      this.did.push('grab');
+    }
+  }
+
+  /** Push out of anything solid at body height; remember the wall. */
+  private bump(near: Solid[], was: number): void {
+    this.wall.s = null;
+    const dir = this.flip ? -1 : 1,
+      step = this.grounded ? STEP : 0.3;
+    for (const s of near) {
+      if (!this.solid(s)) continue;
+      const lo = this.flip ? this.y - this.tall : this.y + step,
+        hi = this.flip ? this.y - step : this.y + this.tall;
+      if (s.y1 <= lo || s.y0 >= hi) continue;
+      const d = outside(s, this.x, this.z, this.n);
+      if (d >= this.girth) continue;
+      // Straight up into its underside: the head stops, the feet stay under it.
+      const head = was + dir * this.tall,
+        face = this.flip ? s.y1 : s.y0;
+      if (this.vy * dir > 0 && (face - head) * dir >= -0.05 && d < this.girth * 0.6) {
+        this.y = face - dir * this.tall;
+        this.vy = 0;
+        continue;
+      }
+      const { nx, nz } = this.n;
+      this.x += nx * (this.girth - d);
+      this.z += nz * (this.girth - d);
+      const into = this.vx * nx + this.vz * nz;
+      if (into < 0) {
+        this.vx -= nx * into;
+        this.vz -= nz * into;
+      }
+      this.wall.s = s;
+      this.wall.nx = nx;
+      this.wall.nz = nz;
+    }
+  }
+
+  private climbStep(dt: number, w: Wish, jump: boolean): void {
+    const s = this.hold,
+      slope = s ? null : steep(this.x, this.z);
+    if (s) outside(s, this.x, this.z, this.n);
+    else {
+      const l = Math.hypot(slope!.nx, slope!.nz) || 1;
+      this.n.nx = slope!.nx / l;
+      this.n.nz = slope!.nz / l;
+    }
+    const { nx, nz } = this.n,
+      up = -(w.x * nx + w.z * nz),
+      side = w.x * -nz + w.z * nx;
+    this.turn(Math.atan2(-nx, -nz), dt, 14);
+    if (this.tired || w.letGo || (s && !this.solid(s))) return this.fallOff(nx, nz, 2.2);
+    if (jump && up < -0.3) {
+      this.fallOff(nx, nz, 6.5);
+      this.vy = 6.5;
+      this.did.push('jump');
+      return;
+    }
+    if (jump && this.leapT <= 0) {
+      this.spend(1.1);
+      this.leapT = 0.3;
+      this.did.push('leap');
+    }
+    this.leapT -= dt;
+    const fast = this.leapT > 0 ? 2.6 : 1,
+      climb = (this.leapT > 0 ? Math.max(up, 0.6) : up) * 2.9 * fast;
+    this.spend(dt * (Math.hypot(up, side) > 0.1 ? 1 : 0.22));
+    this.vx = this.vz = 0;
+    this.vy = climb;
+    if (!s) {
+      // On the mountain itself: hands on the slope, body moving over it.
+      const across = side * 2.9,
+        flat = climb * Math.max(0.3, slope!.ny);
+      this.x += (-nx * flat + -nz * across) * dt;
+      this.z += (-nz * flat + nx * across) * dt;
+      this.y = ground(this.x, this.z);
+      if (steep(this.x, this.z).ny > SHEER + 0.06) {
+        this.mode = 'walk';
+        this.grounded = true;
+        this.from = this.y;
+        this.did.push('top');
+      }
+      return;
+    }
+    const d = outside(s, this.x, this.z, this.n);
+    this.x += nx * (this.girth - d) - nz * side * 2.4 * dt + (s.dx ?? 0) * 0;
+    this.z += nz * (this.girth - d) + nx * side * 2.4 * dt;
+    this.y += climb * dt;
+    // Round a corner, the nearest face takes over by itself (see `outside`).
+    const low = ground(this.x, this.z);
+    if (this.y <= low) {
+      this.y = low;
+      if (up < 0) {
+        this.mode = 'walk';
+        this.grounded = true;
+        return;
+      }
+    }
+    if (this.y + 0.9 >= s.y1) {
+      this.y = s.y1;
+      this.x -= nx * (this.girth + 0.45);
+      this.z -= nz * (this.girth + 0.45);
+      this.mode = 'walk';
+      this.grounded = true;
+      this.on = s;
+      this.hold = null;
+      this.from = this.y;
+      this.vy = 0;
+      this.did.push('top');
+    }
+  }
+  private fallOff(nx: number, nz: number, push: number): void {
+    this.mode = 'air';
+    this.hold = null;
+    this.grounded = false;
+    this.vx = nx * push;
+    this.vz = nz * push;
+    this.vy = 0;
+    this.y += 0.05;
+    this.throwT = 0.25;
+  }
+
+  /** In the painting: left, right and up are all there is. */
+  private flatStep(dt: number, w: Wish, jump: boolean): void {
+    this.vx += (w.x * 6 - this.vx) * (1 - Math.exp(-13 * dt));
+    if (Math.abs(w.x) > 0.1) this.face = (Math.sign(w.x) * Math.PI) / 2;
+    if (jump && this.grounded) {
+      this.vy = JUMP;
+      this.grounded = false;
+      this.did.push('jump');
+    }
+    const was = this.y;
+    this.vy = Math.max(-24, this.vy - GRAVITY * dt);
+    this.y += this.vy * dt;
+    this.x = Math.max(MURAL.x - MURAL.w + 0.4, Math.min(MURAL.x + MURAL.w - 0.4, this.x + this.vx * dt));
+    this.z = MURAL.z + 0.12;
+    let floor = ground(this.x, MURAL.z + 1);
+    this.on = null;
+    for (const s of this.realm.ascents[2].solids) {
+      if (!s.paint) continue;
+      const over = Math.abs(this.x - s.x) - s.hx;
+      if (s.look === 'ink') {
+        if (over < 0.3 && this.y < s.y1 && this.y + TALL > s.y0) {
+          this.x = s.x + Math.sign(this.x - s.x) * (s.hx + 0.3);
+          this.vx = 0;
+        }
+      } else if (over < 0.15 && s.y1 <= was + 0.05 && s.y1 > floor) (floor = s.y1), (this.on = s);
+    }
+    const landed = this.y <= floor && this.vy <= 0;
+    if (landed) {
+      if (!this.grounded) this.did.push('land');
+      this.y = floor;
+      this.vy = 0;
+    } else this.on = null;
+    this.grounded = landed;
+    // Over the top edge there is no more picture.
+    if (this.y > MURAL.h - 0.7) this.put(this.x, MURAL.h, MURAL.z - 0.9);
+  }
+
+  // ── powers ─────────────────────────────────────────────────────────────
+  private power(w: Wish): void {
+    const a = this.realm.ascentAt(this.x, this.z);
+    if (!a) return;
+    if (!this.realm.open(a.dim) || this.mode === 'ride') return void this.did.push('no');
+    const r = this.realm;
+    switch (a.dim) {
+      case 0: {
+        const d = a.rests.findIndex((p) => Math.hypot(p.x - this.x, p.z - this.z) < 3 && Math.abs(p.y - this.y) < 2);
+        if (d >= 0) r.strike(d);
+        else this.did.push('no');
+        return;
+      }
+      case 2: {
+        if (this.mode === 'flat') {
+          this.mode = 'air';
+          this.z = MURAL.z + 0.75;
+          this.vx = this.vz = 0;
+          this.grounded = false;
+        } else if (Math.abs(this.x - MURAL.x) < MURAL.w - 0.4 && this.z > MURAL.z && this.z < MURAL.z + 2.9 && this.y < MURAL.h - 1) {
+          this.mode = 'flat';
+          this.face = Math.PI / 2; // a painting is seen from the side
+          this.hold = this.on = null;
+          this.vz = 0;
+          this.grounded = false;
+        } else return void this.did.push('no');
+        return void this.did.push('paint');
+      }
+      case 4:
+        this.layer = (this.layer + 1) % 3;
+        return void this.did.push('sheet');
+      case 5:
+        if (!r.still()) this.did.push('no');
+        return;
+      case 6: {
+        const n = a.rests.findIndex((p) => Math.hypot(p.x - this.x, p.z - this.z) < 3.2 && Math.abs(p.y - this.y) < 2);
+        if (n >= 0) r.turnBud(n);
+        else this.did.push('no');
+        return;
+      }
+      case 7: {
+        const to = this.foldTo(w.aim);
+        if (to < 0) return void this.did.push('no');
+        const s = a.solids[to];
+        this.put(s.x, s.y1, s.z);
+        this.on = s;
+        return void this.did.push('fold');
+      }
+      case 8:
+        return this.setStone();
+      case 9:
+        if (Math.hypot(this.x - FALLS.x, this.z - FALLS.z) > FALLS.r || this.mode === 'climb') return void this.did.push('no');
+        // Turn about the middle of the body, so nothing is pushed into a wall.
+        this.y += this.flip ? -this.tall : this.tall;
+        this.flip = !this.flip;
+        if (this.mode !== 'air') this.mode = 'air';
+        this.grounded = false;
+        this.on = null;
+        return void this.did.push('flip');
+      case 10: {
+        if (this.small && this.realm.near(this.x, this.z).some((s) => this.solid(s) && s.y0 < this.y + TALL && s.y1 > this.y + STEP && outside(s, this.x, this.z, this.n) < 0.34)) return void this.did.push('no');
+        this.small = !this.small;
+        if (this.mode === 'glide') this.mode = 'air';
+        return void this.did.push(this.small ? 'small' : 'grown');
+      }
+      default:
+        this.did.push('no');
+    }
+  }
+  /** The crease a fold would reach, by where you look: −1 for none. */
+  foldTo(aim: { x: number; y: number; z: number }): number {
+    const s = this.realm.ascents[7].solids,
+      here = this.on ? s.indexOf(this.on) : -1;
+    if (here < 0) return -1;
+    let best = -1,
+      most = 0.9;
+    for (let i = 0; i < s.length; i++) {
+      if (i === here || !CREASES[i][3].some((c) => CREASES[here][3].includes(c))) continue;
+      const dx = s[i].x - this.x,
+        dy = s[i].y1 - this.y,
+        dz = s[i].z - this.z,
+        d = Math.hypot(dx, dy, dz),
+        dot = (dx * aim.x + dy * aim.y + dz * aim.z) / d;
+      if (d <= FOLD_REACH + 3 && dot > most) (most = dot), (best = i);
+    }
+    return best;
+  }
+  /** Where a stone would land: at arm's length, on whatever is there. */
+  stoneSpot(): { x: number; y: number; z: number } | null {
+    let x = this.x + Math.sin(this.face) * 1.5,
+      z = this.z + Math.cos(this.face) * 1.5;
+    const near = this.realm.near(this.x, this.z);
+    for (const s of near) if (s.look === 'stone' && Math.hypot(s.x - x, s.z - z) < 1.1) (x = s.x), (z = s.z);
+    let y = ground(x, z);
+    for (const s of near) {
+      if (outside(s, x, z, this.n) > 0.1 || s.y1 > this.y + STONE_H * 2 + 0.1) continue;
+      y = Math.max(y, s.y1);
+    }
+    for (const s of near) {
+      if (s.y0 >= y + STONE_H || s.y1 <= y + 0.05) continue;
+      const d = outside(s, x, z, this.n);
+      if (d < STONE) {
+        if (s.look === 'stone') return null;
+        x += this.n.nx * (STONE - d);
+        z += this.n.nz * (STONE - d);
+      }
+    }
+    return { x, y, z };
+  }
+  private setStone(): void {
+    const p = this.grounded ? this.stoneSpot() : null;
+    if (!p) return void this.did.push('no');
+    this.realm.setStone(this.slot, p.x, p.y, p.z);
+    // Set down too close? Step back to make room for it.
+    const near = Math.max(Math.abs(p.x - this.x), Math.abs(p.z - this.z)) - STONE - this.girth;
+    if (near < 0 && p.y < this.y + TALL && p.y + STONE_H > this.y + 0.1) {
+      this.x += Math.sin(this.face) * near;
+      this.z += Math.cos(this.face) * near;
+    }
+    this.did.push('stone');
+  }
+
+  /** A place's gifts stay in that place. */
+  private leave(): void {
+    const dim = this.realm.ascentAt(this.x, this.z)?.dim ?? -1;
+    if (dim !== 10) this.small = false;
+    if (dim !== 4) this.layer = 0;
+    if (this.flip && Math.hypot(this.x - FALLS.x, this.z - FALLS.z) > FALLS.r + 1) {
+      this.flip = false;
+      this.grounded = false;
+      this.on = null;
+      this.did.push('flip');
+    }
+    if (dim !== 8 && this.realm.stones[this.slot].length) this.realm.stones[this.slot].length = 0;
+  }
+  /** The serpent's shiver throws whoever stands in its way. */
+  private shiver(): void {
+    const { solids } = this.realm.ascents[1],
+      i = this.on ? solids.indexOf(this.on) : -1;
+    if (i < 1 || i > COILS - 4 || !this.grounded) return;
+    if (!shivers(this.realm.clock, this.hum).some((s) => Math.abs(s - i) < 0.8)) return;
+    const p = serpentAt(i, this.realm.clock),
+      dx = p.x - ASCENT_SITES[1].x,
+      dz = p.z - ASCENT_SITES[1].z,
+      l = Math.hypot(dx, dz) || 1;
+    this.vx = (dx / l) * 7;
+    this.vz = (dz / l) * 7;
+    this.vy = 7;
+    this.grounded = false;
+    this.on = null;
+    this.mode = 'air';
+    this.throwT = 0.8;
+    this.did.push('thrown');
+  }
+
+  private restHere(): void {
+    const a = this.realm.ascentAt(this.x, this.z);
+    if (!a || !this.grounded || this.mode === 'ride') return;
+    for (let i = a.rests.length - 1; i >= 0; i--) {
+      const p = a.rests[i],
+        at = p.on ?? p;
+      if (Math.hypot(at.x - this.x, at.z - this.z) > 2.4 || Math.abs((p.on ? p.on.y1 : p.y) - this.y) > 1.2) continue;
+      if (this.rest?.[0] === a.dim && this.rest[1] >= i) return;
+      this.rest = [a.dim, i];
+      this.did.push('rest');
+      return;
+    }
+  }
+  private goBack(): void {
+    const a = this.realm.ascentAt(this.x, this.z);
+    if (this.mode === 'ride') this.dismount();
+    if (!a || this.rest?.[0] !== a.dim) return void this.did.push('no');
+    const p = a.rests[this.rest[1]];
+    this.small = false;
+    this.put(p.on?.x ?? p.x, (p.on ? p.on.y1 : p.y) + 0.05, p.on?.z ?? p.z);
+    this.did.push('back');
+  }
+
+  // ── beasts ─────────────────────────────────────────────────────────────
+  /** The beast within reach, or −1. */
+  steedNear(taken: (i: number) => boolean = () => false): number {
+    return this.steeds.findIndex((s, i) => !taken(i) && Math.hypot(s.x - this.x, s.z - this.z) < 3 && Math.abs(ground(s.x, s.z) - this.y) < 2);
+  }
+  taken: (i: number) => boolean = () => false;
+  private mountUp(): void {
+    if (this.mode === 'ride') return this.dismount();
+    const i = this.mode === 'walk' && !this.small ? this.steedNear(this.taken) : -1;
+    if (i < 0) return;
+    this.steed = i;
+    this.mode = 'ride';
+    this.x = this.steeds[i].x;
+    this.z = this.steeds[i].z;
+    this.face = this.steeds[i].face;
+    this.did.push('mount');
+  }
+  dismount(): void {
+    if (this.steed >= 0) {
+      const s = this.steeds[this.steed];
+      s.x = this.x;
+      s.z = this.z;
+      s.face = this.face;
+      this.x += Math.cos(this.face) * 1.1;
+      this.z -= Math.sin(this.face) * 1.1;
+    }
+    this.steed = -1;
+    this.mode = 'walk';
+    this.did.push('mount');
+  }
+
+  private turn(to: number, dt: number, rate: number): void {
+    const d = to - this.face;
+    this.face += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-rate * dt));
+  }
+}

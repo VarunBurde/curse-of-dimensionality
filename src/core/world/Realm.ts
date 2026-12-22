@@ -1,0 +1,242 @@
+import { ASCENT_SITES, ground } from './Land';
+import {
+  BALLS, BUDS, COILS, DRUMS, DRUM_HOLD, DRUM_STEP, PER_DRUM, PILLARS, RUNGS_PER, STILL_FOR, STONE, STONE_H, buildAscents, isOpen, pillarY, rung, serpentAt, sliceR, type Ascent,
+} from './Ascents';
+import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
+import type { Solid } from './Solid';
+
+/**
+ * What every friend shares of the world: a clock, and a row of marks that only ever grow. (A lamp lit, a drum
+ * struck at a time, a bud turned once more.) Growing marks merge in any order, so no message can undo another.
+ */
+const DRUM = 12,
+  STILL = DRUM + DRUMS,
+  BUD = STILL + 1,
+  QUEST = BUD + BUDS,
+  SPOT = QUEST + QUESTS.length * 2,
+  MOST = 5,
+  SEED = SPOT + QUESTS.length * MOST;
+export const MARKS = SEED + SEEDS.length;
+/** Seconds before the wheel can be stilled again. */
+const STILL_REST = 7;
+
+export type Told =
+  | { kind: 'lit'; dim: number }
+  | { kind: 'spot'; quest: number }
+  | { kind: 'quest'; quest: number; stage: number }
+  | { kind: 'late'; quest: number }
+  | { kind: 'seed' }
+  | { kind: 'drum' | 'still' | 'bud' };
+
+export class Realm {
+  clock = 1;
+  marks: number[] = Array(MARKS).fill(0);
+  readonly ascents: Ascent[] = buildAscents();
+  readonly towns: Solid[] = townSolids();
+  /** Stones set down on the glass spire, by player. */
+  readonly stones: Solid[][] = [[], [], []];
+  told: Told[] = [];
+  /** 5D's own time: it stops while the wheel is stilled. */
+  wheel = 0;
+  private near_: Solid[] = [];
+  private last: number[] = [...this.marks];
+
+  // ── marks ──────────────────────────────────────────────────────────────
+  lit(d: number): boolean {
+    return this.marks[d] > 0;
+  }
+  private readonly isLit = (d: number): boolean => this.marks[d] > 0;
+  open(d: number): boolean {
+    return isOpen(d, this.isLit);
+  }
+  get lights(): number {
+    let n = 0;
+    for (let d = 0; d < 12; d++) n += +this.lit(d);
+    return n;
+  }
+  light(d: number): void {
+    this.marks[d] = 1;
+  }
+  strike(d: number): void {
+    this.marks[DRUM + d] = this.now();
+  }
+  still(): boolean {
+    if (this.clock - this.marks[STILL] < STILL_REST) return false;
+    this.marks[STILL] = this.now();
+    return true;
+  }
+  get stilled(): boolean {
+    return this.marks[STILL] > 0 && this.clock - this.marks[STILL] < STILL_FOR;
+  }
+  /** Seconds until the wheel can be stilled again. */
+  get stillRest(): number {
+    return this.marks[STILL] ? Math.max(0, STILL_REST - this.clock + this.marks[STILL]) : 0;
+  }
+  turnBud(n: number): void {
+    this.marks[BUD + n]++;
+  }
+  budSide(n: number): number {
+    return this.marks[BUD + n] % 2;
+  }
+  seed(i: number): boolean {
+    return this.marks[SEED + i] > 0;
+  }
+  takeSeed(i: number): void {
+    this.marks[SEED + i] = 1;
+  }
+  get seeds(): number {
+    let n = 0;
+    for (let i = 0; i < SEEDS.length; i++) n += this.marks[SEED + i];
+    return n;
+  }
+  /** 0 not asked, 1 under way, 2 all found (go and say so), 3 done. */
+  questStage(q: number): number {
+    return this.marks[QUEST + q * 2];
+  }
+  /** Seconds left, or Infinity. */
+  questLeft(q: number): number {
+    const limit = QUESTS[q].limit;
+    return limit ? limit - (this.clock - this.marks[QUEST + q * 2 + 1]) : Infinity;
+  }
+  /** Begin it, or begin it again: things found in an earlier try carry that try's time, so they no longer count. */
+  beginQuest(q: number): void {
+    this.marks[QUEST + q * 2] = Math.max(1, this.marks[QUEST + q * 2]);
+    this.marks[QUEST + q * 2 + 1] = this.now();
+  }
+  endQuest(q: number): void {
+    this.marks[QUEST + q * 2] = 3;
+  }
+  found(q: number, i: number): boolean {
+    const v = this.marks[SPOT + q * MOST + i];
+    return v > 0 && (this.questStage(q) > 1 || v === this.marks[QUEST + q * 2 + 1]);
+  }
+  find(q: number, i: number): void {
+    this.marks[SPOT + q * MOST + i] = this.marks[QUEST + q * 2 + 1];
+    if (QUESTS[q].spots.every((_, k) => this.found(q, k))) this.marks[QUEST + q * 2] = 2;
+  }
+  /** Rounded as the network rounds, so a mark reads the same for everyone. */
+  private now(): number {
+    return Math.round(this.clock * 10) / 10;
+  }
+
+  /** What a save keeps: lights, finished quests and seeds. */
+  save(): number[] {
+    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED)];
+  }
+  load(v: unknown): void {
+    if (!Array.isArray(v)) return;
+    const yes = (i: number) => +(v[i] === 1);
+    for (let d = 0; d < 12; d++) this.marks[d] = yes(d);
+    QUESTS.forEach((quest, q) => {
+      if (!yes(12 + q)) return;
+      this.marks[QUEST + q * 2] = 3;
+      quest.spots.forEach((_, i) => (this.marks[SPOT + q * MOST + i] = 1));
+    });
+    for (let i = 0; i < SEEDS.length; i++) this.marks[SEED + i] = yes(12 + QUESTS.length + i);
+    this.last = [...this.marks];
+  }
+  /** Marks from a friend. */
+  merge(v: number[]): void {
+    for (let i = 0; i < MARKS; i++) if (Number.isFinite(v[i]) && v[i] > this.marks[i]) this.marks[i] = v[i];
+  }
+
+  // ── the moving parts ───────────────────────────────────────────────────
+  update(dt: number): void {
+    this.clock += dt;
+    const t = this.clock,
+      a = this.ascents;
+    for (let d = 0; d < DRUMS; d++) {
+      const since = this.marks[DRUM + d] ? t - this.marks[DRUM + d] : -1;
+      for (let i = 0; i < PER_DRUM; i++) {
+        const s = a[0].solids[DRUMS + 1 + d * PER_DRUM + i],
+          from = i * DRUM_STEP;
+        s.off = since < from || since > from + DRUM_HOLD;
+      }
+    }
+    for (let i = 0; i < COILS; i++) {
+      const p = serpentAt(i, t);
+      this.shift(a[1].solids[i], p.x, p.y, p.z);
+    }
+    if (!this.stilled) this.wheel += dt;
+    for (let i = 0; i < BALLS; i++) {
+      const s = a[5].solids[i],
+        r = sliceR(i, this.wheel);
+      s.r = s.hx = s.hz = r;
+      s.off = r < 0.45;
+    }
+    for (let n = 0; n < BUDS; n++) for (let side = 0; side < 2; side++) for (let i = 0; i < RUNGS_PER; i++) a[6].solids[rung(n, side, i)].off = this.budSide(n) !== side;
+    for (let i = 0; i < PILLARS; i++) {
+      const s = a[11].solids[i];
+      this.shift(s, s.x, pillarY(i, t), s.z);
+    }
+    for (const d of [1, 11]) {
+      const top = a[d].solids[a[d].solids.length - 1];
+      a[d].summit.x = top.x;
+      a[d].summit.y = top.y1;
+      a[d].summit.z = top.z;
+    }
+    QUESTS.forEach((_, q) => {
+      if (this.questStage(q) === 1 && this.questLeft(q) < 0 && this.questLeft(q) > -999) {
+        this.marks[QUEST + q * 2] = 1;
+        if (this.questLeft(q) + dt >= 0) this.told.push({ kind: 'late', quest: q });
+      }
+    });
+    this.tell();
+  }
+  /** Whatever grew since last time, by you or by a friend, is told once. */
+  private tell(): void {
+    const { marks: m, last } = this;
+    for (let i = 0; i < MARKS; i++) {
+      if (m[i] === last[i]) continue;
+      last[i] = m[i];
+      if (i < DRUM) this.told.push({ kind: 'lit', dim: i });
+      else if (i < STILL) this.told.push({ kind: 'drum' });
+      else if (i < BUD) this.told.push({ kind: 'still' });
+      else if (i < QUEST) this.told.push({ kind: 'bud' });
+      else if (i < SPOT) {
+        if ((i - QUEST) % 2 === 0) this.told.push({ kind: 'quest', quest: (i - QUEST) / 2, stage: m[i] });
+      } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
+      else this.told.push({ kind: 'seed' });
+    }
+  }
+  private shift(s: Solid, x: number, y: number, z: number): void {
+    s.dx = x - s.x;
+    s.dy = y - s.y1;
+    s.dz = z - s.z;
+    s.x = x;
+    s.z = z;
+    s.y0 += s.dy;
+    s.y1 = y;
+  }
+
+  /** The ascent whose ground this is, or null. */
+  ascentAt(x: number, z: number): Ascent | null {
+    for (let d = 0; d < 12; d++) if (Math.hypot(x - ASCENT_SITES[d].x, z - ASCENT_SITES[d].z) < ASCENT_SITES[d].r + 14) return this.ascents[d];
+    return null;
+  }
+  /** Everything solid that could be touched from here. The list is reused: read it, do not keep it. */
+  near(x: number, z: number): Solid[] {
+    const out = this.near_;
+    out.length = 0;
+    for (const s of this.towns) if (Math.abs(s.x - x) < 24 && Math.abs(s.z - z) < 24) out.push(s);
+    const a = this.ascentAt(x, z);
+    if (a) for (const s of a.solids) if (Math.abs(s.x - x) < s.hx + 4 && Math.abs(s.z - z) < s.hz + 4) out.push(s);
+    for (const mine of this.stones) for (const s of mine) out.push(s);
+    return out;
+  }
+  /** Set a stone down for player `who`; the oldest of three comes back. */
+  setStone(who: number, x: number, y: number, z: number): void {
+    const mine = this.stones[who];
+    if (mine.length >= 3) mine.shift();
+    mine.push({ a: 8, look: 'stone', x, z, y0: y, y1: y + STONE_H, hx: STONE, hz: STONE, r: 0 });
+  }
+  /** The quest this person has for you, or −1. */
+  questOf(folk: number): number {
+    return QUESTS.findIndex((q) => q.who === folk);
+  }
+}
+
+/** Who stands within reach, or −1. */
+export function folkNear(x: number, y: number, z: number): number {
+  return FOLK.findIndex((f) => Math.hypot(f.x - x, f.z - z) < 2.6 && Math.abs(ground(f.x, f.z) - y) < 2);
+}

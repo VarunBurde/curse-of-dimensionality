@@ -3,7 +3,7 @@
  * arena that works from the keyboard works from a pad with no code of its own.
  */
 
-export type PadPlace = 'menu' | 'world' | 'road' | 'expedition' | 'temple' | 'duel' | 'story';
+export type PadPlace = 'menu' | 'world' | 'road' | 'expedition' | 'temple' | 'duel' | 'story' | 'open';
 
 // Standard mapping: A B X Y, LB RB, LT RT, Back Start, L3 R3.
 const WORLD = ['Space', 'KeyC', 'KeyF', 'KeyT', 'KeyQ', 'KeyE', 'KeyZ', 'KeyX', 'KeyH', 'Escape', 'KeyV', 'KeyG'];
@@ -13,6 +13,7 @@ const BUTTONS: Record<PadPlace, string[]> = {
   road: ['Space', 'Backspace', '', 'KeyE', 'KeyQ', 'KeyE', 'KeyR', 'KeyV', 'KeyH', 'Escape', '', ''],
   expedition: ['Space', 'ShiftLeft', 'KeyF', 'KeyT', 'KeyQ', 'KeyE', 'KeyR', 'KeyG', 'KeyC', 'Escape', '', ''],
   story: ['Space', 'ShiftLeft', 'KeyE', 'KeyE', 'KeyQ', 'KeyE', 'KeyQ', 'Space', 'KeyH', 'Escape', '', ''],
+  open: ['Space', 'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'ShiftLeft', 'ShiftLeft', 'KeyE', 'Tab', 'Escape', '', ''],
   // Sword fights: the shoulders strike and guard, as in the samurai games.
   temple: ['Space', 'ShiftLeft', 'KeyF', 'KeyQ', 'KeyG', 'Space', 'KeyE', 'KeyR', 'KeyH', 'Escape', 'KeyT', ''],
   duel: ['Space', 'ShiftLeft', 'KeyF', 'KeyT', 'KeyQ', 'KeyE', 'KeyR', 'KeyG', 'KeyZ', 'Escape', 'KeyV', 'KeyX'],
@@ -126,7 +127,7 @@ export class PadInput {
       this.held.set(control, code);
       if (!menu || !this.menuPress(menu, code)) this.send('keydown', code, control);
     }
-    if (turning && (place === 'world' || place === 'story')) this.look(lx * Math.abs(lx) * 620 * dt, ly * Math.abs(ly) * 480 * dt);
+    if (turning && (place === 'world' || place === 'story' || place === 'open')) this.look(lx * Math.abs(lx) * 620 * dt, ly * Math.abs(ly) * 480 * dt);
   }
 
   /** The things a browser does itself for a real key: click the focused button, move the focus. */

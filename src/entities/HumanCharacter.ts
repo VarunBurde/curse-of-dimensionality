@@ -238,6 +238,10 @@ export class HumanCharacter {
     s.blade.visible = steel;
   }
 
+  set seated(on: boolean) {
+    if (this.pose) this.pose.seated = on;
+  }
+
   /** Continuously blend by gait and preserve phase through interrupted starts/stops. */
   update(dt: number, speed: number, cast = 0, airborne = false, hanging = false, climbing = false): void {
     const { idle, walk, run } = this.actions;

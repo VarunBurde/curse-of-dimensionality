@@ -137,9 +137,14 @@ export class InputManager {
       ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
       -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
     );
-    if (this.mouseDown && this.hasLastMouse) {
+    if (this.mouseDown && this.hasLastMouse && document.pointerLockElement !== this.canvas) {
       this.mouseDelta.x += e.clientX - this.lastMouse.x;
       this.mouseDelta.y += e.clientY - this.lastMouse.y;
+    }
+    // The open world holds the mouse: it turns the camera with no button down.
+    if (document.pointerLockElement === this.canvas) {
+      this.mouseDelta.x += e.movementX;
+      this.mouseDelta.y += e.movementY;
     }
     this.lastMouse.set(e.clientX, e.clientY);
   };

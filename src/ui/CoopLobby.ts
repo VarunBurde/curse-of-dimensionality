@@ -113,6 +113,7 @@ export class CoopLobby {
     this.linkInput.value = link;
     this.whatsapp.href = `https://wa.me/?text=${encodeURIComponent(`Come climb the dimensions with me! ${link}`)}`;
     this.beginBtn.classList.toggle('hidden', !isHost);
+    document.getElementById('btn-coop-world')?.classList.toggle('hidden', !isHost);
     this.setStatus(isHost ? 'Waiting for friends… you can also start now and they can join any time.' : 'Connecting to the room…');
   }
 

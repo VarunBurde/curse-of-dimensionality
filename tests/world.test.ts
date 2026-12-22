@@ -1,0 +1,368 @@
+import { describe, expect, it } from 'vitest';
+import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
+import { MARKS, Realm } from '../src/core/world/Realm';
+import { BUDS, CREASES, FALLS, LORE, MURAL, TRUE_SIDE, isOpen, rung } from '../src/core/world/Ascents';
+import { ASCENT_SITES, MOUNTAIN, WORLD_R, ground } from '../src/core/world/Land';
+import { FOLK, HOUSES, QUESTS, SEEDS, STEEDS } from '../src/core/world/Towns';
+import { outside, type Solid } from '../src/core/world/Solid';
+
+const DT = 1 / 60;
+/** Plays with the same wishes a person's keys make. */
+class Bot {
+  realm = new Realm();
+  e = new Explorer(this.realm);
+  did: Did[] = [];
+  constructor(readonly dim: number, open = true) {
+    if (open) for (let d = 0; d < 12; d++) if (d !== dim) this.realm.light(d);
+    const g = this.realm.ascents[dim].gate;
+    this.e.put(g.x, ground(g.x, g.z), g.z);
+    this.realm.update(DT);
+  }
+  get solids(): Solid[] {
+    return this.realm.ascents[this.dim].solids;
+  }
+  tick(w: Partial<Wish> = {}): void {
+    this.realm.update(DT);
+    this.e.update(DT, { ...still(), ...w });
+    this.did.push(...this.e.did.splice(0));
+  }
+  toward(x: number, z: number, ease = 0.6): { x: number; z: number } {
+    const dx = x - this.e.x, dz = z - this.e.z, d = Math.hypot(dx, dz), k = Math.min(1, d / ease);
+    return d < 0.05 ? { x: 0, z: 0 } : { x: (dx / d) * k, z: (dz / d) * k };
+  }
+  until(done: () => boolean, w: () => Partial<Wish>, secs = 8): boolean {
+    for (let t = 0; t < secs; t += DT) {
+      if (done()) return true;
+      this.tick(w());
+    }
+    return done();
+  }
+  walk(x: number, z: number, near = 0.4, secs = 12): boolean {
+    return this.until(() => Math.hypot(x - this.e.x, z - this.e.z) < near, () => this.toward(x, z), secs);
+  }
+  /** Run at a solid and leap from the edge of what is underfoot. */
+  hop(s: Solid, secs = 6): boolean {
+    const n = { nx: 0, nz: 0 };
+    return this.until(() => this.e.grounded && this.e.on === s, () => {
+      const w = this.toward(s.x, s.z), on = this.e.on, far = outside(s, this.e.x, this.e.z, n);
+      const edge = (on && outside(on, this.e.x + w.x * 0.5, this.e.z + w.z * 0.5, n) > 0) || ((!on || s.y1 > this.e.y + 0.5) && far < 1.3);
+      return { ...w, jump: this.e.grounded && edge && far > -0.2 };
+    }, secs);
+  }
+  get atTop(): boolean {
+    const s = this.realm.ascents[this.dim].summit;
+    return Math.hypot(s.x - this.e.x, s.z - this.e.z) < 3 && Math.abs(s.y - this.e.y) < 2;
+  }
+}
+
+describe('the twelve ascents can each be climbed in their own way', () => {
+  it('0D: on stones that last as long as the drum sounds', () => {
+    const b = new Bot(0);
+    expect(b.hop(b.solids[0])).toBe(true);
+    for (let d = 0; d < 3; d++) {
+      b.walk(b.solids[d].x, b.solids[d].z);
+      b.tick({ power: true });
+      for (let i = 0; i < 6; i++) {
+        const s = b.solids[4 + d * 6 + i];
+        b.until(() => !s.off, () => ({}), 1);
+        expect(b.hop(s, 3), `drum ${d} stone ${i}`).toBe(true);
+      }
+      expect(b.hop(b.solids[d + 1])).toBe(true);
+    }
+    expect(b.atTop).toBe(true);
+  });
+  it('0D: with no drum there is nothing to stand on', () => {
+    const b = new Bot(0);
+    b.hop(b.solids[0]);
+    expect(b.hop(b.solids[4], 2)).toBe(false);
+  });
+  it('1D: up the serpent, leaping its shivers', () => {
+    const b = new Bot(1);
+    expect(b.hop(b.solids[0])).toBe(true);
+    let at = 0;
+    const hum: number[] = [];
+    const ok = b.until(() => b.atTop && b.e.grounded, () => {
+      if (b.e.on) at = Math.max(0, b.solids.indexOf(b.e.on));
+      const next = b.solids[Math.min(b.solids.length - 1, at + 2)];
+      return { ...b.toward(next.x, next.z), jump: b.e.grounded && shiversNear(b.realm.clock, at, hum) };
+    }, 60);
+    expect(ok).toBe(true);
+    expect(b.did).not.toContain('thrown');
+  });
+  it('1D: standing in the way of a shiver throws you off', () => {
+    const b = new Bot(1);
+    b.e.put(b.solids[40].x, b.solids[40].y1, b.solids[40].z);
+    b.until(() => b.did.includes('thrown'), () => ({}), 20);
+    expect(b.did).toContain('thrown');
+  });
+  it('2D: through the picture and out of it again', () => {
+    const b = new Bot(2);
+    b.walk(MURAL.x - 21, MURAL.z + 1.2);
+    b.tick({ power: true });
+    expect(b.e.mode).toBe('flat');
+    const paints = b.solids.filter((s) => s.look === 'paint'), shelves = b.solids.filter((s) => s.look === 'stone' && s !== b.solids[0]);
+    for (let tier = 0; tier < 3; tier++) {
+      const p = paints.slice(tier * 7, tier * 7 + 7);
+      for (let i = 0; i < 5; i++) expect(b.hop(p[i]), `tier ${tier} ledge ${i}`).toBe(true);
+      // ink bars the way inside the picture
+      if (!tier) expect(b.hop(p[5], 2)).toBe(false);
+      for (const s of b.e.on === p[4] ? [] : p.slice(0, 5)) expect(b.hop(s)).toBe(true);
+      b.walk(shelves[tier].x - Math.sign(shelves[tier].x - p[4].x) * 3.2, MURAL.z, 0.3, 2);
+      b.tick({ power: true });
+      expect(b.until(() => b.e.on === shelves[tier], () => ({}), 2), `shelf ${tier}`).toBe(true);
+      b.walk(shelves[tier].x + Math.sign(p[5].x - shelves[tier].x) * 3, MURAL.z + 1, 0.3);
+      b.tick({ power: true });
+      expect(b.e.mode).toBe('flat');
+      expect(b.until(() => b.e.on === p[5], () => b.toward(p[5].x, MURAL.z), 3), `past the ink ${tier}`).toBe(true);
+      expect(b.hop(p[6])).toBe(true);
+    }
+    for (const s of paints.slice(21)) expect(b.hop(s)).toBe(true);
+    expect(b.until(() => b.e.mode !== 'flat', () => ({ jump: b.e.grounded }), 3)).toBe(true);
+    b.walk(MURAL.x, MURAL.z - 1.6);
+    expect(b.atTop).toBe(true);
+  });
+  it.each([0, 1.2, 2.5, 3.9, 5.1])('3D: up Hanumān’s mountain from any side (%s)', (a) => {
+    const b = new Bot(3), r = MOUNTAIN.r + 2;
+    b.e.put(MOUNTAIN.x + Math.cos(a) * r, 0, MOUNTAIN.z + Math.sin(a) * r);
+    b.e.y = ground(b.e.x, b.e.z);
+    const up = b.until(() => b.atTop, () => (b.e.mode === 'walk' && b.e.stamina < b.e.most * 0.95 ? {} : b.toward(MOUNTAIN.x, MOUNTAIN.z)), 150);
+    expect(up, `reached ${b.e.y.toFixed(1)} m`).toBe(true);
+    expect(b.did).toContain('grab');
+  });
+  it('3D: and off the top on the wind', () => {
+    const b = new Bot(3);
+    b.e.put(MOUNTAIN.x, ground(MOUNTAIN.x, MOUNTAIN.z), MOUNTAIN.z);
+    b.tick({ jump: true, z: 1 });
+    b.until(() => b.e.vy < 0, () => ({ z: 1 }));
+    b.tick({ jump: true, z: 1 });
+    expect(b.e.mode).toBe('glide');
+    const from = b.e.z;
+    b.until(() => b.e.mode !== 'glide', () => ({ z: 1 }), 30);
+    expect(b.e.z - from).toBeGreaterThan(40);
+  });
+  it('4D: each flight is on another sheet', () => {
+    const b = new Bot(4), steps = b.solids.filter((s) => s.layer !== undefined && s.hx > 0.3 && s.hz > 0.3);
+    for (const s of steps) {
+      const from = b.e.on;
+      b.until(() => b.e.layer === s.layer || !b.e.grounded, () => ({ ...(from ? b.toward(s.x, s.z) : {}), jump: !!from && b.e.grounded && outside(from, b.e.x + b.toward(s.x, s.z).x * 0.5, b.e.z + b.toward(s.x, s.z).z * 0.5, { nx: 0, nz: 0 }) > 0, power: !from }), 4);
+      while (b.e.layer !== s.layer) b.tick({ ...b.toward(s.x, s.z), power: true });
+      expect(b.hop(s), `flight ${steps.indexOf(s)}`).toBe(true);
+    }
+    expect(b.hop(b.solids[b.solids.length - 1])).toBe(true);
+    expect(b.atTop).toBe(true);
+  });
+  it('5D: floors that swell and go, stilled when they would leave you', () => {
+    const b = new Bot(5);
+    b.hop(b.solids[0]);
+    for (const [i, s] of b.solids.entries()) {
+      if (!i) continue;
+      const here = b.solids[i - 1];
+      let was = 0;
+      b.until(() => { const grows = s.r > was; was = s.r; return s.r > 1.9 && (grows || b.realm.stilled); }, () => {
+        const hush = here.r < 1.3 && s.r > 1.2 && b.realm.stillRest === 0;
+        return { ...b.toward(here.x, here.z), power: hush };
+      }, 12);
+      expect(b.hop(s, 3), `floor ${i}`).toBe(true);
+    }
+    expect(b.atTop).toBe(true);
+  });
+  it('6D: by choosing which branch is real', () => {
+    const b = new Bot(6);
+    for (let n = 0; n < BUDS; n++) {
+      expect(b.hop(b.solids[1 + n]), `bud ${n}`).toBe(true);
+      if (b.realm.budSide(n) !== TRUE_SIDE[n]) b.tick({ power: true });
+      b.tick();
+      for (let i = 0; i < 4; i++) expect(b.hop(b.solids[rung(n, TRUE_SIDE[n], i)]), `bud ${n} rung ${i}`).toBe(true);
+    }
+    expect(b.hop(b.solids[1 + BUDS])).toBe(true);
+    expect(b.atTop).toBe(true);
+  });
+  it('7D: by folds, in no fewer than four', () => {
+    const b = new Bot(7);
+    expect(b.hop(b.solids[0])).toBe(true);
+    b.walk(b.solids[0].x, b.solids[0].z);
+    const look = (to: number) => {
+      const s = b.solids[to], d = Math.hypot(s.x - b.e.x, s.y1 - b.e.y, s.z - b.e.z);
+      return { x: (s.x - b.e.x) / d, y: (s.y1 - b.e.y) / d, z: (s.z - b.e.z) / d };
+    };
+    // every crease in turn: what can be reached from where
+    const reach = CREASES.map((_, i) => {
+      b.e.put(b.solids[i].x, b.solids[i].y1, b.solids[i].z);
+      b.e.on = b.solids[i];
+      return CREASES.map((__, k) => k).filter((k) => k !== i && b.e.foldTo(look(k)) === k);
+    });
+    let edge = [0], steps = 0;
+    const seen = new Set([0]);
+    while (!seen.has(CREASES.length - 1) && edge.length) {
+      edge = edge.flatMap((i) => reach[i]).filter((k) => !seen.has(k) && seen.add(k));
+      steps++;
+    }
+    expect(seen.has(CREASES.length - 1)).toBe(true);
+    expect(steps).toBe(4);
+    b.e.put(b.solids[0].x, b.solids[0].y1, b.solids[0].z);
+    b.e.on = b.solids[0];
+    for (const k of [1, 3, 5, 7]) {
+      b.tick({ power: true, aim: look(k) });
+      expect(b.e.on, `fold to ${k}`).toBe(b.solids[k]);
+    }
+    expect(b.atTop).toBe(true);
+  });
+  it('8D: on three stones, and not without them', () => {
+    const b = new Bot(8);
+    for (let t = 0; t < 5; t++) {
+      const wall = b.solids[t].z + b.solids[t].hz;
+      expect(b.walk(b.solids[t].x, wall + 1.75, 0.15)).toBe(true);
+      b.until(() => Math.abs(Math.sin(b.e.face)) < 0.1 && Math.cos(b.e.face) < 0 && b.e.speed < 0.3, () => ({ z: -0.02, x: 0 }), 1);
+      if (t === 0) {
+        b.until(() => false, () => ({ z: -1, jump: b.e.grounded }), 3);
+        expect(b.e.y).toBeLessThan(3);
+        b.walk(b.solids[t].x, wall + 1.75, 0.15);
+      }
+      b.e.face = Math.PI;
+      // from beside the wall, three on one spot
+      for (let i = 0; i < 3; i++) b.tick({ power: true });
+      const mine = b.realm.stones[0];
+      expect(mine.length, `tier ${t}: ${b.did.slice(-4)}`).toBe(3);
+      expect(mine[2].y1 - mine[0].y0).toBeCloseTo(3.75, 1);
+      expect(b.until(() => b.e.grounded && b.e.on === mine[2], () => b.toward(mine[2].x, mine[2].z), 6), `stack ${t}`).toBe(true);
+      expect(b.until(() => b.e.grounded && b.e.on === b.solids[t], () => ({ z: -1, jump: b.e.grounded }), 4), `ledge ${t}`).toBe(true);
+    }
+    b.walk(b.realm.ascents[8].x, b.realm.ascents[8].z);
+    expect(b.atTop).toBe(true);
+  });
+  it('9D: by falling up and down again', () => {
+    const b = new Bot(9), over = (a: Solid, c: Solid): [number, number] => [(a.x + c.x) / 2, (a.z + c.z) / 2];
+    b.walk(b.solids[0].x, b.solids[0].z);
+    for (let k = 0; k < 4; k++) {
+      const roof = b.solids[k * 2], isle = b.solids[k * 2 + 1];
+      b.until(() => b.e.speed < 0.2, () => ({}), 1);
+      b.tick({ power: true });
+      expect(b.until(() => b.e.grounded && b.e.on === roof && b.e.flip, () => ({}), 3), `under ${k}`).toBe(true);
+      const [x, z] = over(roof, isle);
+      b.walk(x + (isle.x - roof.x) * 0.05, z + (isle.z - roof.z) * 0.05, 0.3);
+      b.tick({ power: true });
+      expect(b.until(() => b.e.grounded && b.e.on === isle, () => ({}), 3), `isle ${k}`).toBe(true);
+      if (k < 3) b.walk(...over(isle, b.solids[k * 2 + 2]), 0.3);
+    }
+    b.walk(b.solids[7].x, b.solids[7].z);
+    expect(b.atTop).toBe(true);
+    expect(FALLS.top).toBeGreaterThan(b.e.y);
+  });
+  it('10D: small for the breath and the door, great for the step', () => {
+    const b = new Bot(10), a = b.realm.ascents[10], floors = b.solids.filter((s) => s.look === 'petal' && s.hx === 8.6);
+    b.e.put(a.x, a.rests[0].y, a.z - 11);
+    for (let f = 0; f < 3; f++) {
+      const wind = a.winds[f], s = Math.sign(a.x - wind.x), step = b.solids.find((p) => p.look === 'petal' && p.hx === 2.2 && p.hz === 4.4 && p.y1 > floors[f].y1 && p.y1 < floors[f].y1 + 3)!;
+      if (b.e.small) b.tick({ power: true });
+      b.walk(wind.x, wind.z, 0.8);
+      expect(b.e.y, 'the great are not lifted').toBeLessThan(wind.y0 + 3);
+      b.tick({ power: true });
+      expect(b.until(() => b.e.y > floors[f].y1 + 0.5, () => b.toward(wind.x, wind.z), 6), `breath ${f}`).toBe(true);
+      expect(b.until(() => b.e.on === floors[f], () => b.toward(a.x - s * 6, a.z), 4), `floor ${f}`).toBe(true);
+      expect(b.walk(a.x + s * 1, a.z, 0.4, 6), `door ${f}`).toBe(true);
+      expect(b.hop(step, 2), 'the small cannot jump the step').toBe(false);
+      b.walk(a.x + s * 1, a.z);
+      b.tick({ power: true });
+      expect(b.e.small).toBe(false);
+      expect(b.hop(step), `step ${f}`).toBe(true);
+    }
+    expect(b.atTop).toBe(true);
+  });
+  it('10D: the great cannot pass the little door', () => {
+    const b = new Bot(10), a = b.realm.ascents[10], floor = b.solids.find((s) => s.look === 'petal' && s.hx === 8.6)!;
+    b.e.put(a.x - 6, floor.y1, a.z);
+    b.e.on = floor;
+    expect(b.walk(a.x + 1, a.z, 0.4, 3)).toBe(false);
+  });
+  it('11D: on pillars that breathe', () => {
+    const b = new Bot(11);
+    for (const [i, s] of b.solids.entries()) {
+      b.until(() => s.y1 - b.e.y < 1.1, () => (b.e.on ? b.toward(b.e.on.x, b.e.on.z) : {}), 10);
+      expect(b.hop(s, 5), `pillar ${i}`).toBe(true);
+    }
+    expect(b.atTop).toBe(true);
+  });
+  it('and no two are built of the same pieces', () => {
+    const kinds = new Realm().ascents.map((a) => [...new Set(a.solids.map((s) => `${s.look}:${s.r ? 'o' : '#'}:${s.layer !== undefined}:${!!s.paint}`))].sort().join());
+    expect(new Set(kinds).size).toBeGreaterThanOrEqual(11);
+    expect(LORE.length).toBe(12);
+  });
+});
+
+function shiversNear(t: number, at: number, hum: number[]): boolean {
+  hum.length = 0;
+  for (let s = (t % 7) * 5; s < 84; s += 35) hum.push(83 - s);
+  return hum.some((s) => s > at && s - at < 2.6);
+}
+
+describe('the land', () => {
+  it('is dry and level at every town and gate, and ends in the sea', () => {
+    for (const h of HOUSES) expect(ground(h.x, h.z)).toBeGreaterThan(0);
+    for (const f of FOLK) expect(ground(f.x, f.z), f.name).toBeGreaterThan(-0.8);
+    for (const s of STEEDS) expect(ground(s.x, s.z)).toBeGreaterThan(0);
+    expect(ground(WORLD_R, 0)).toBeLessThan(-2);
+    ASCENT_SITES.forEach((a, i) => ASCENT_SITES.forEach((c, k) => i < k && expect(Math.hypot(a.x - c.x, a.z - c.z), `${i}-${k}`).toBeGreaterThan(40)));
+  });
+  it('puts nobody and nothing inside a wall', () => {
+    const r = new Realm(), n = { nx: 0, nz: 0 };
+    for (const p of [...FOLK, ...STEEDS, ...QUESTS.flatMap((q) => q.spots), ...SEEDS]) for (const s of r.towns) {
+      const y = 'y' in p ? (p as { y: number }).y : ground(p.x, p.z);
+      if (y < s.y1 - 0.5) expect(outside(s, p.x, p.z, n), `${p.x},${p.z}`).toBeGreaterThan(0.3);
+    }
+  });
+});
+
+describe('what friends share', () => {
+  it('opens a few ascents at a time and the last one last', () => {
+    const lit = (n: number[]) => (d: number) => n.includes(d);
+    expect([...Array(12).keys()].filter((d) => isOpen(d, lit([])))).toEqual([0]);
+    expect([...Array(12).keys()].filter((d) => isOpen(d, lit([0])))).toEqual([0, 1, 2, 3]);
+    expect(isOpen(11, lit([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))).toBe(false);
+    expect(isOpen(11, lit([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]))).toBe(true);
+  });
+  it('merges to the same world whichever message comes first, and saves what lasts', () => {
+    const a = new Realm(), b = new Realm();
+    a.light(0); a.beginQuest(1); b.takeSeed(3); b.strike(1);
+    const am = [...a.marks], bm = [...b.marks];
+    a.merge(bm); b.merge(am);
+    expect(a.marks).toEqual(b.marks);
+    a.endQuest(0);
+    const c = new Realm();
+    c.load(a.save());
+    expect([c.lit(0), c.seed(3), c.questStage(0), c.questStage(1)]).toEqual([true, true, 3, 0]);
+    c.load('rubbish');
+    expect(c.marks.length).toBe(MARKS);
+  });
+  it('a timed quest begun again forgets what the last try found', () => {
+    const r = new Realm(), q = QUESTS.findIndex((x) => x.name === 'Four bells, one breath');
+    r.beginQuest(q); r.find(q, 0);
+    expect(r.found(q, 0)).toBe(true);
+    for (let i = 0; i < 80; i++) r.update(1);
+    expect(r.told.some((t) => t.kind === 'late')).toBe(true);
+    r.beginQuest(q);
+    expect(r.found(q, 0)).toBe(false);
+    QUESTS[q].spots.forEach((_, i) => r.find(q, i));
+    expect(r.questStage(q)).toBe(2);
+  });
+  it('the stag can make the potter’s run in time, and feet cannot', () => {
+    const q = QUESTS.find((x) => x.look === 'pot')!, from = FOLK[q.who], far = Math.hypot(q.spots[0].x - from.x, q.spots[0].z - from.z);
+    expect(far / 14.5).toBeLessThan(q.limit! * 0.7);
+    const b = new Bot(0);
+    b.e.put(STEEDS[0].x + 1, ground(STEEDS[0].x + 1, STEEDS[0].z), STEEDS[0].z);
+    b.tick({ ride: true });
+    expect(b.e.mode).toBe('ride');
+    b.until(() => false, () => ({ x: 1 }), 2);
+    expect(b.e.speed).toBeGreaterThan(9);
+    b.tick({ ride: true });
+    expect(b.e.mode).toBe('walk');
+  });
+  it('houses can be climbed, and breath runs out on a wall', () => {
+    const b = new Bot(0), h = HOUSES[1];
+    b.e.put(h.x, ground(h.x, h.z + h.hz + 1), h.z + h.hz + 1);
+    expect(b.until(() => b.e.grounded && b.e.y > h.h, () => ({ z: -1 }), 12)).toBe(true);
+    b.e.put(h.x, ground(h.x, h.z + h.hz + 1), h.z + h.hz + 1);
+    b.e.stamina = 2;
+    b.until(() => b.did.includes('tired'), () => ({ z: -1 }), 6);
+    expect(b.did).toContain('tired');
+  });
+});

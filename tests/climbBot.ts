@@ -112,7 +112,7 @@ export class ClimbBot {
       case 'vine':
         o.x = fx;
         o.z = fz;
-        if (r.mode === 'vine' && Math.hypot(node.x - r.tx, node.z - r.tz) < 0.5 && r.t > 0.45) (o.jump = true), this.n++;
+        if (r.mode === 'vine' && Math.hypot(node.x - r.tx, node.z - r.tz) < 0.5 && c.ripe) (o.jump = true), this.n++;
         break;
       case 'axe':
       case 'thorns':

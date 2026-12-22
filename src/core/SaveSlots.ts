@@ -15,6 +15,7 @@ export const CAMPAIGN_KEYS = [
   'curse-of-dimensionality.tara.v1',
   'ajita.roads.v1',
   'cod.story',
+  'cod.world',
   'cod.expeditions',
   'cod.sadhana.v1',
   'cod.stageSiddhis.v1',

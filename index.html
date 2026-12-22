@@ -29,6 +29,7 @@
           </h1>
           <nav class="front-nav" aria-label="Main menu">
             <button id="btn-continue" class="hidden">Continue</button>
+            <button id="btn-world">Open world <small>one land, twelve ascents</small></button>
             <button data-sub="journey">Journey <small>story · chapters</small></button>
             <button data-sub="battle">Battle <small>arenas · duels · trials</small></button>
             <button id="btn-begin" data-group="journey">New journey</button>
@@ -346,6 +347,36 @@
         </div>
       </section>
 
+      <section id="world" class="hidden" aria-label="Open world">
+        <div class="world-info">
+          <div id="world-goal"></div>
+          <div id="world-lights"></div>
+        </div>
+        <div id="world-place" role="status"></div>
+        <div id="world-message" role="status"></div>
+        <div id="world-breath" role="img" aria-label="Breath"><i></i></div>
+        <div id="world-sub" role="status"></div>
+        <canvas id="world-chart" width="200" height="200" aria-label="Map"></canvas>
+        <p class="world-hint">Click a golden light to travel there. <kbd>Tab</kbd> closes the map.</p>
+        <button id="world-carry" class="gold-action hidden">Carry on the journey</button>
+        <div id="world-pad" aria-label="Move">
+          <button data-press="KeyW" aria-label="Forward">↑</button>
+          <button data-press="KeyA" aria-label="Left">←</button>
+          <button data-press="KeyS" aria-label="Back">↓</button>
+          <button data-press="KeyD" aria-label="Right">→</button>
+        </div>
+        <div class="exp-keys">
+          <button data-press="Space"><kbd>Space</kbd> <span id="world-leap">Jump</span></button>
+          <button data-press="KeyE"><kbd>E</kbd> <span id="world-power"></span></button>
+          <button data-press="KeyF"><kbd>F</kbd> <span id="world-ride"></span></button>
+          <button data-press="KeyC" id="world-drop"><kbd>C</kbd> Let go</button>
+          <button data-press="ShiftLeft"><kbd>Shift</kbd> Sprint</button>
+          <button data-press="KeyQ" id="world-back"><kbd>Q</kbd> Last resting place</button>
+          <button data-press="Tab"><kbd>Tab</kbd> Map</button>
+          <button id="world-menu"><kbd>Esc</kbd> Menu</button>
+        </div>
+      </section>
+
       <section id="duel" class="hidden" aria-label="Duel">
         <div class="duel-side duel-left"><strong id="duel-name0"></strong><div id="duel-hp0" class="duel-hp"></div><div id="duel-chakra0" class="duel-chakra"></div><div class="duel-meta"><span id="duel-subs0" class="duel-subs" title="Substitutions"></span> <span id="duel-arm0"></span></div><div id="duel-wins0" class="duel-wins"></div></div>
         <div id="duel-round" class="duel-round"></div>
@@ -485,6 +516,7 @@
             <ul id="coop-players" class="coop-players"></ul>
             <div class="title-actions">
               <button id="btn-coop-begin" class="btn-primary">START THE JOURNEY</button>
+              <button id="btn-coop-world" class="btn-primary">OPEN WORLD TOGETHER</button>
               <button id="btn-coop-leave" class="btn-ghost">LEAVE ROOM</button>
             </div>
           </div>

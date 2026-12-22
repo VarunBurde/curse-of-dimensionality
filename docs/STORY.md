@@ -83,6 +83,9 @@ never claims that is what a dimension *is*. The science lines in `DimensionGuide
 
 ## Story mode: the twelve stairs
 
+In the campaign the climbs now stand in one open land (`src/core/world/`; its lore is `LORE` in `Ascents.ts`,
+its villagers and errands are in `Towns.ts`). The older rail climbs below are still in the menu.
+
 Twelve climbs (`src/core/story/`, played by `src/roads/StoryRun.ts`), one for each world. Nārada, who
 wanders every loka, tells the tale and forgives every fall. In each world someone from the old stories
 lends Ajita one power: Śiva’s drum its Nāda, Ananta his thread, Garuḍa a wingbeat, Saṃjñā the shadow

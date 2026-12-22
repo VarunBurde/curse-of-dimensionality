@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AHEAD, BEAT, type Piece } from '../core/story/Course';
-import { MODES, type Climb } from '../core/story/Climb';
+import { MODES, ROOT, SWING_R, type Climb } from '../core/story/Climb';
 import { ROADS, TONES } from '../core/roads/Atlas';
 import { ArenaPost } from '../render/ArenaPost';
 import { ArenaWorld } from '../render/ArenaWorld';
@@ -269,6 +269,44 @@ export class ClimbView {
     return false;
   }
 
+  /** Each root's own swing (radians along its way): held, it follows the hands; let go, it swings on and settles. */
+  private roots: { swing: number; spin: number; held: boolean }[] = [];
+  /** Which root each traveller holds: the nearest when they caught it, and that one until they let go. */
+  private grips = [-1, -1, -1];
+  /** How far out the root in traveller `i`'s hands is swung. */
+  private swungOut(i: number, f: Figure): number {
+    const v = this.climb.course.vines[this.grips[i]];
+    if (!v) return 0;
+    const [fx, fz] = AHEAD[v.dir];
+    return Math.asin(THREE.MathUtils.clamp(((f.x - v.x) * fx + (f.z - v.z) * fz) / SWING_R, -1, 1));
+  }
+  private swingRoots(figures: (Figure | null)[], dt: number): void {
+    const { vines } = this.climb.course;
+    vines.forEach((_, i) => ((this.roots[i] ??= { swing: 0, spin: 0, held: false }).held = false));
+    figures.forEach((f, who) => {
+      if (!f || MODES[f.mode] !== 'vine') return void (this.grips[who] = -1);
+      if (this.grips[who] < 0) {
+        let near = 25;
+        vines.forEach((v, i) => {
+          const d = (v.x - f.x) ** 2 + (v.z - f.z) ** 2;
+          if (d < near) (near = d), (this.grips[who] = i);
+        });
+      }
+      const root = this.roots[this.grips[who]];
+      if (!root) return;
+      const swing = this.swungOut(who, f);
+      if (dt > 0) root.spin = THREE.MathUtils.clamp((swing - root.swing) / dt, -2, 2);
+      root.swing = swing;
+      root.held = true;
+    });
+    const h = Math.min(dt, 0.05);
+    for (const root of this.roots) {
+      if (root.held) continue;
+      root.spin = (root.spin - 7.3 * Math.sin(root.swing) * h) * Math.exp(-0.9 * h);
+      root.swing += root.spin * h;
+    }
+  }
+
   private figure(i: number, f: Figure, dt: number): void {
     const hero = this.heroes[i],
       colour = parseInt(PLAYER_COLORS[i].slice(1), 16),
@@ -290,12 +328,19 @@ export class ClimbView {
     g.rotation.y += turn * Math.min(1, dt * 16);
     const ease = Math.min(1, dt * 14);
     g.rotation.z += ((mode === 'wall' ? -0.5 * f.side : 0) - g.rotation.z) * ease;
-    g.rotation.x += ((mode === 'climb' ? -0.55 : mode === 'silk' ? 0.9 : mode === 'fallen' ? 1.2 : 0) - g.rotation.x) * ease;
+    g.rotation.x += ((mode === 'climb' ? -0.55 : mode === 'silk' ? 0.9 : mode === 'fallen' ? 1.2 : mode === 'vine' ? this.lean(i, f) : 0) - g.rotation.x) * ease;
     g.scale.setScalar(THREE.MathUtils.damp(g.scale.x, k, 12, dt));
     const hanging = mode === 'ledge' || mode === 'vine' || mode === 'silk',
       climbing = mode === 'climb';
     // Climbing has its own hand-over-hand pose; a wall-run keeps the run cycle, leaning into the wall.
     hero.update(dt, mode === 'wall' ? 7 : hanging || climbing ? 0 : f.speed, 0, f.side === 2 || hanging || mode === 'pull', hanging, climbing);
+  }
+  /** The body hangs in line with its root. */
+  private lean(i: number, f: Figure): number {
+    const v = this.climb.course.vines[this.grips[i]];
+    if (!v) return 0;
+    const [fx, fz] = AHEAD[v.dir];
+    return -this.swungOut(i, f) * Math.sign(Math.sin(f.face) * fx + Math.cos(f.face) * fz);
   }
   private load(id: string, done: (h: HumanCharacter) => void): void {
     if (this.loading.has(id)) return;
@@ -448,15 +493,20 @@ export class ClimbView {
           }
       if (h.kind === 'thorns') b.add('dash', s > 0.1 ? 0xff4a3a : 0x7a3a30, h.x, h.y + 0.012, h.z, h.a * 2, 0.012, h.c * 2);
     });
-    for (const v of k.vines) {
-      if (!close(v)) continue;
-      const held = r.mode === 'vine' && Math.hypot(v.x - r.tx, v.z - r.tz) < 0.1,
-        x = held ? r.x : v.x + Math.sin(t + v.z) * 0.08,
-        z = held ? r.z : v.z;
-      const len = 5.5;
-      b.add('drum', 0x6b4c30, (v.x + x) / 2, v.y + len / 2, (v.z + z) / 2, 0.06, len, 0.06, 0, (x - v.x) / -len, (z - v.z) / len);
-      b.add('ember', GOLD, v.x, v.y - (held ? 0 : 0.05), v.z, 0.12, 0.2, 0.12, t);
-    }
+    k.vines.forEach((v, i) => {
+      if (!close(v)) return;
+      const root = this.roots[i],
+        [fx, fz] = AHEAD[v.dir],
+        a = root.swing + (root.held ? 0 : Math.sin(t * 0.9 + v.z) * 0.015),
+        at = (d: number): [number, number, number] => [v.x + fx * Math.sin(a) * d, v.y + ROOT - Math.cos(a) * d, v.z + fz * Math.sin(a) * d];
+      const len = ROOT + 0.35;
+      b.add('drum', 0x6b4c30, ...at(len / 2), 0.07, len, 0.07, 0, a * fx, -a * fz);
+      for (let q = 0; q < 3; q++) b.add('drum', 0x8a6a44, ...at(ROOT - 0.5 - q * 1.1), 0.1, 0.09, 0.1, 0, a * fx, -a * fz);
+      // The moment to let go: the tip flares and a ring opens round the hands (seen by its size, not only its colour)
+      const ripe = c.ripe && Math.hypot(v.x - r.tx, v.z - r.tz) < 0.1;
+      b.add('ember', ripe ? 0xffffff : GOLD, ...at(ROOT + 0.35), ripe ? 0.24 : 0.12, ripe ? 0.4 : 0.2, ripe ? 0.24 : 0.12, t);
+      if (ripe) b.add('ring', GOLD, ...at(ROOT), 0.62, 1, 0.62, Math.PI / 2, Math.PI / 2, 0);
+    });
     k.tirthas.forEach((s, i) => {
       if (!close(s)) return;
       const lit = i <= c.tirtha;
@@ -547,6 +597,7 @@ export class ClimbView {
     this.world.group.position.set(r.x, this.low, r.z);
     this.fx.begin();
     this.heroes.forEach((h) => h && (h.group.visible = false));
+    this.swingRoots(figures, dt);
     figures.forEach((f, i) => f && this.figure(i, f, dt));
     this.ghost(dt, me);
     this.furniture();

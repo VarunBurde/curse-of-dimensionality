@@ -51,6 +51,11 @@ export interface Runner {
   tx: number;
   ty: number;
   tz: number;
+  /** On a root: how far out along the swing (radians), how fast, the last of the snatch easing away, and a leap asked for. */
+  swing: number;
+  spin: number;
+  slip: number;
+  wish: boolean;
   // The powers
   layer: number;
   ring: number;
@@ -71,6 +76,12 @@ const RUN_TIME = 1.25;
 const CLIMB_TIME = 0.46;
 /** Hanging hands are this far above the feet. */
 export const REACH = 1.95;
+/** A root is this long above the hands, and the whole swing (root and body) this long; its pace, widest swing, and where a leap is ripe. */
+export const ROOT = 5.5;
+export const SWING_R = ROOT + REACH;
+const SWING_W = 2.7,
+  SWING_MAX = 0.62;
+export const RIPE = 0.24;
 export const AMRTA = 3;
 export const AMRTA_MAX = 5;
 export const REWIND = 8;
@@ -84,7 +95,7 @@ const CRUMBLE = 0.7;
 const MEND = 3.5;
 
 export type Happening =
-  | 'jump' | 'land' | 'wall' | 'kick' | 'ledge' | 'vine' | 'fall' | 'axe' | 'thorns'
+  | 'jump' | 'sail' | 'swish' | 'land' | 'wall' | 'kick' | 'ledge' | 'vine' | 'fall' | 'axe' | 'thorns'
   | 'drop' | 'tirtha' | 'plate' | 'gate' | 'power' | 'deny' | 'rewind' | 'return' | 'crumble' | 'end'
   | 'surge' | 'tide' | 'spark' | 'full';
 
@@ -108,7 +119,7 @@ interface Stone {
 
 const born = (x: number, y: number, z: number, face: number): Runner => ({
   x, y, z, vx: 0, vy: 0, vz: 0, face, leg: 0, mode: 'free', t: 0, grounded: true, coyote: 0, buffer: 0, nx: 0, nz: 0, on: -1, last: -1, fling: 0, busy: 0,
-  tx: 0, ty: 0, tz: 0, layer: 0, ring: 0, wing: true, still: 0, light: false, small: false, stones: 3, cool: 0,
+  tx: 0, ty: 0, tz: 0, swing: 0, spin: 0, slip: 0, wish: false, layer: 0, ring: 0, wing: true, still: 0, light: false, small: false, stones: 3, cool: 0,
 });
 
 export const angleOf = (x: number, z: number): number => Math.atan2(x, z);
@@ -441,7 +452,7 @@ export class Climb {
     else if (r.mode === 'climb') this.climb(h, o);
     else if (r.mode === 'ledge') this.ledge(o);
     else if (r.mode === 'pull') this.pull(h);
-    else if (r.mode === 'vine') this.vine(o);
+    else if (r.mode === 'vine') this.vine(h, o);
     else if (r.mode === 'silk') this.silk(h);
     this.rail();
     this.dangers();
@@ -667,7 +678,9 @@ export class Climb {
     const r = this.me;
     if (r.busy) return false;
     for (const v of this.course.vines) {
-      if (Math.hypot(v.x - r.x, v.z - r.z) > 0.95 || Math.abs(r.y + REACH - v.y) > 0.95) continue;
+      const hands = r.y + REACH - v.y;
+      // Anywhere on the root will do: caught high, you slide to its end.
+      if (Math.hypot(v.x - r.x, v.z - r.z) > 1.05 || hands < -1.1 || hands > 3.4) continue;
       const [fx, fz] = AHEAD[v.dir],
         way = r.vx * fx + r.vz * fz < -0.5 ? -1 : 1;
       r.nx = fx * way;
@@ -675,34 +688,67 @@ export class Climb {
       r.tx = v.x;
       r.ty = v.y;
       r.tz = v.z;
+      // The root takes you as you come: where you are along its arc, and every bit of your speed.
+      const along = (r.x - v.x) * r.nx + (r.z - v.z) * r.nz;
+      r.swing = Math.asin(along / SWING_R);
+      r.spin = Math.max(0.55, (r.vx * r.nx + r.vz * r.nz) / SWING_R);
+      r.slip = r.y - (v.y + ROOT - Math.cos(r.swing) * SWING_R);
       r.vx = r.vy = r.vz = 0;
       r.last = -1;
+      r.buffer = 0;
       this.to('vine');
       this.events.push('vine');
       return true;
     }
     return false;
   }
-  private vine(o: Orders): void {
+  /** On the way up, far enough out: letting go now flies furthest. */
+  get ripe(): boolean {
     const r = this.me;
-    if (r.t > 0.2 && o.x * r.nx + o.z * r.nz < -0.6) {
+    return r.mode === 'vine' && r.swing > RIPE && r.spin > 0.12;
+  }
+  /** A true pendulum. Holding the way you swing builds it; you leave with the speed you really have. */
+  private vine(h: number, o: Orders): void {
+    const r = this.me;
+    let push = o.x * r.nx + o.z * r.nz;
+    if (push < -0.6) {
       r.nx *= -1;
       r.nz *= -1;
-      r.t = 0;
+      r.swing *= -1;
+      r.spin *= -1;
+      push *= -1;
     }
-    const swing = Math.sin(r.t * 4.4 - 0.7) * 0.75;
-    r.x = r.tx + r.nx * Math.sin(swing) * REACH;
-    r.z = r.tz + r.nz * Math.sin(swing) * REACH;
-    r.y = r.ty - Math.cos(swing) * REACH;
+    const was = r.swing,
+      wide = Math.hypot(r.swing, r.spin / SWING_W);
+    r.spin -= SWING_W * SWING_W * Math.sin(r.swing) * h;
+    if (push > 0.3 && r.spin >= 0 && wide < SWING_MAX) r.spin += 1.5 * h;
+    else if (push <= 0.3) r.spin *= 1 - 0.35 * h;
+    r.swing += r.spin * h;
+    if (was * r.swing < 0 && Math.abs(r.spin) > 0.5) this.events.push('swish');
+    r.slip *= Math.max(0, 1 - 7 * h);
+    const out = Math.sin(r.swing) * SWING_R,
+      x = r.tx + r.nx * out,
+      y = r.ty + ROOT - Math.cos(r.swing) * SWING_R + r.slip,
+      z = r.tz + r.nz * out;
+    // Against stone the swing turns back.
+    if (this.inside(x, y, z) >= 0) {
+      r.swing = was;
+      r.spin *= -0.5;
+    } else (r.x = x), (r.y = y), (r.z = z);
     r.face = angleOf(r.nx, r.nz);
-    if (r.buffer && r.t > 0.1) {
+    // Asked for too soon, or on the way back, the leap waits until you are rising the way you want to go.
+    if (r.buffer) r.wish = true;
+    if (r.wish && r.spin > 0 && (r.swing > 0.14 || (r.swing > 0 && r.spin < 0.2))) {
+      const speed = r.spin * SWING_R,
+        on = 1.6 + 0.85 * speed * Math.cos(r.swing),
+        up = 5.4 + Math.max(0, speed * Math.sin(r.swing)),
+        sail = this.ripe;
       r.busy = 0.3;
-      // Let go from under the root, whatever the swing, so every leap carries the same way.
-      r.x = r.tx;
-      r.z = r.tz;
-      this.leap(r.nx * 7.6, r.nz * 7.6, 7.4, 'jump');
+      r.wish = false;
+      this.leap(r.nx * on, r.nz * on, up + (sail ? 1.3 : 0), sail ? 'sail' : 'jump');
     } else if (o.letGo) {
       r.busy = 0.5;
+      r.wish = false;
       this.to('free');
     }
   }
@@ -951,4 +997,4 @@ export function climbRank(seconds: number, par: number, falls: number): number {
 }
 
 /** Seconds a perfect traveller takes for each climb (kept true by the tests). */
-export const PARS = [74, 82, 98, 118, 89, 95, 106, 85, 92, 107, 104, 133];
+export const PARS = [74, 81, 98, 117, 89, 95, 106, 85, 89, 97, 100, 133];

@@ -13,7 +13,7 @@ function settle(then: () => void): void {
 }
 
 /** Title buttons that build a world (the rest only open a panel). */
-const BUILDS = new Set(['btn-continue', 'btn-story', 'btn-begin', 'btn-earth', 'btn-temple', 'btn-duel', 'btn-expedition']);
+const BUILDS = new Set(['btn-continue', 'btn-story', 'btn-world', 'btn-begin', 'btn-earth', 'btn-temple', 'btn-duel', 'btn-expedition']);
 
 /** Ambient sparks live in front of the landscape. Static artwork never gets stretched by motion. */
 export class FrontMenu {

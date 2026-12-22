@@ -428,3 +428,37 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 }
 .results > div b { font-size:clamp(44px,9vh,92px); }
 #exp-laws { font-size:clamp(13px,1.8vh,15px); }
+
+/* The open world */
+#world { position:fixed; inset:0; z-index:12; color:var(--ivory); font-family:var(--ui); pointer-events:none; user-select:none; }
+#world :is(button,#world-chart) { pointer-events:auto; }
+#world button:not(.gold-action) { color:var(--ivory); background:none; border:1px solid transparent; border-radius:4px; padding:4px 0; font:500 13px var(--ui); text-shadow:0 1px 5px #000,0 0 2px #000; cursor:pointer; touch-action:none; }
+#world button:not(.gold-action):hover { color:var(--gold); }
+#world .exp-keys { gap:4px 16px; max-width:62vw; }
+.world-info { position:absolute; left:2.4vw; top:3vh; text-shadow:0 1px 5px #000c; }
+#world-goal { font:500 17px/1.35 var(--display); max-width:34vw; }
+#world-lights { margin-top:3px; font-size:12px; color:var(--gold); }
+#world-chart { position:absolute; left:2.4vw; bottom:3.4vh; width:170px; height:170px; border-radius:50%; box-shadow:0 0 0 2px #f6bc5788,0 4px 18px #0009; }
+.world-hint { display:none; position:absolute; left:0; right:0; bottom:2.4vh; text-align:center; font-size:13px; }
+#world.mapping { background:#04101ccc; }
+#world.mapping #world-chart { left:50%; top:47%; bottom:auto; width:min(86vh,92vw); height:min(86vh,92vw); transform:translate(-50%,-50%); cursor:pointer; }
+#world.mapping .world-hint { display:block; }
+#world.mapping :is(#world-message,.exp-keys,.world-info,#world-sub,#world-pad,#world-place) { visibility:hidden; }
+#world-message { position:absolute; left:50%; top:14vh; transform:translateX(-50%); max-width:min(74vw,680px); text-align:center; font-size:15px; line-height:1.45; }
+#world-message:not(:empty) { padding:8px 18px; border-radius:6px; background:#04101cc4; z-index:2; }
+#world-sub { position:absolute; left:50%; bottom:15vh; transform:translateX(-50%); width:max-content; max-width:min(62vw,760px); text-align:center; font:400 clamp(15px,1.9vh,20px)/1.45 var(--ui); padding:8px 18px; border-radius:6px; background:#02060dcc; opacity:0; transition:opacity .35s; }
+#world-sub.on { opacity:1; } #world-sub b { color:var(--gold); margin-right:8px; font-weight:600; } #world-sub b:empty { display:none; }
+#world-place { position:absolute; left:50%; top:25vh; transform:translateX(-50%); text-align:center; opacity:0; text-shadow:0 0 24px #000,0 2px 6px #000; white-space:nowrap; }
+#world-place small { display:block; color:var(--gold); font:600 12px var(--ui); text-transform:uppercase; letter-spacing:.17em; }
+#world-place strong { font:500 clamp(26px,3.6vw,50px) var(--display); }
+#world-place.on { animation:world-place 4.2s ease forwards; }
+@keyframes world-place { 0%,100% { opacity:0; } 14%,72% { opacity:1; } }
+#world-breath { position:absolute; left:50%; top:66vh; height:8px; transform:translateX(-50%); border-radius:4px; overflow:hidden; background:#0b1a24c0; box-shadow:0 0 0 1px #0008; opacity:0; transition:opacity .4s; }
+#world-breath.on { opacity:1; } #world-breath i { display:block; height:100%; background:linear-gradient(90deg,#4fd67c,#c6ff9a); } #world-breath.tired i { background:#ff6a55; }
+#world-carry { position:absolute; left:50%; bottom:5vh; transform:translateX(-50%); }
+#world-pad { position:absolute; left:3vw; bottom:4vh; display:none; grid-template-columns:repeat(3,52px); gap:4px; }
+#world-pad button { background:#05101ec0 !important; padding:12px !important; }
+#world-pad [data-press="KeyW"] { grid-column:2; } #world-pad [data-press="KeyA"] { grid-column:1; grid-row:2; } #world-pad [data-press="KeyS"] { grid-column:2; grid-row:2; } #world-pad [data-press="KeyD"] { grid-column:3; grid-row:2; }
+@media (pointer:coarse) { #world-pad { display:grid; } #world:not(.mapping) #world-chart { bottom:auto; left:auto; right:2vw; top:3vh; width:110px; height:110px; } #world .exp-keys button { padding:10px 12px; background:#05101eb0; } }
+@media (max-width:640px) { #world-goal { font-size:14px; max-width:58vw; } #world:not(.mapping) #world-chart { width:100px; height:100px; bottom:auto; top:12vh; } #world .exp-keys { max-width:52vw; } #world-sub { bottom:30vh; max-width:86vw; } }
+@media (prefers-reduced-motion:reduce) { #world-place.on { animation:none; opacity:1; } }

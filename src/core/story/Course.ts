@@ -209,16 +209,35 @@ class Builder {
     this.node('go', 1.4);
     this.go(4);
   }
-  /** Banyan roots hang over the drop. */
-  vines(n = 2): void {
+  /** Banyan roots hang over the drop: never the same crossing twice running. */
+  vines(): void {
+    const root = (f: number, u = 0): void => {
+      this.c.vines.push(this.at(f, 0, 3.1 + u));
+      this.node('vine', f, 0, 1 + u);
+    };
     this.node('jump', -0.4);
-    for (let i = 0; i < n; i++) {
-      this.c.vines.push(this.at(2.7 + 5.2 * i, 0, 3.1));
-      this.node('vine', 2.7 + 5.2 * i, 0, 1);
+    switch ((this.dim + this.swings++) % 4) {
+      case 0: // one great swing over a wide drop: build it up, then fly
+        root(2.8);
+        this.go(2.8 + 6.6);
+        break;
+      case 1: // from root to root, the second higher
+        root(2.7);
+        root(8.6, 0.5);
+        this.go(8.6 + 5.2, 0.5);
+        break;
+      case 2: // up onto a high bank
+        root(2.8);
+        this.go(2.8 + 4.6, 1.9);
+        break;
+      case 3: // out and down, a long fall to a low bank
+        root(2.7, 0.3);
+        this.go(2.7 + 7.4, -2.4);
+        break;
     }
-    this.go(2.7 + 5.2 * (n - 1) + 4.4);
-    this.node('go', 1.4);
+    this.floorHere(4);
   }
+  private swings = 0;
   /** Paraśurāma's axes swing across a narrow bridge. */
   axes(n = 3, period = 2.4, w = 3): void {
     const len = 1.6 + 3.4 * n;
@@ -431,7 +450,7 @@ class Builder {
       const n = Math.max(2, Math.round(far / 1.7));
       for (let j = 1; j < n; j++) {
         const u = j / n,
-          s = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u + 0.9 + (hop ? Math.sin(u * Math.PI) * 1.1 : 0), z: a.z + (b.z - a.z) * u };
+          s = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u + 0.9 + (hop ? Math.sin(u * Math.PI) * (a.act === 'vine' ? 1.7 : 1.1) : 0), z: a.z + (b.z - a.z) * u };
         if (!pieces.some((p) => Math.abs(s.x - p.x) < p.a + 0.2 && Math.abs(s.y - p.y) < p.b + 0.2 && Math.abs(s.z - p.z) < p.c + 0.2)) sparks.push(s);
       }
     }
@@ -487,7 +506,7 @@ export function course(dim: number): Course {
       case 'w': b.weave(); break;
       case 'c': b.climb(); break;
       case 'k': b.chimney(); break;
-      case 'v': b.vines(2 + (dim > 5 ? 1 : 0)); break;
+      case 'v': b.vines(); break;
       case 'x': b.axes(2 + (dim > 3 ? 1 : 0), 2.8 - dim * 0.05); break;
       case 's': b.thorns(2 + (dim > 6 ? 1 : 0)); break;
       case 'b': b.beam(); break;
