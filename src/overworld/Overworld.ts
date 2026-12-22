@@ -9,7 +9,10 @@ import { RiggedPerson } from '../earth/EarthHumans';
 import { loadHumanAssets } from '../entities/HumanCharacter';
 import { paintedSky } from '../render/ArenaWorld';
 import { crown, floraMaterials, growTree, seeThrough } from '../render/Flora';
+import { shrine } from '../render/Buildings';
+import { beast } from '../render/Fauna';
 import { PLAYER_COLORS } from '../net/CoopSession';
+import { VILLAGE } from '../entities/Traveller';
 
 export type { AudioHooks };
 
@@ -251,21 +254,9 @@ function buildVillagerFigure(robe: number, skin: number): THREE.Group {
 
 /** A little four-legged animal (the deer, the calf). */
 function buildAnimal(color: number, size: number): THREE.Group {
-  const g = new THREE.Group();
-  const mat = std(color);
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.6, 4, 10), mat);
-  body.rotation.z = Math.PI / 2;
-  body.position.y = 0.7;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mat);
-  head.position.set(0.55, 1.0, 0);
-  g.add(body, head);
-  for (const [x, z] of [[0.3, 0.15], [0.3, -0.15], [-0.3, 0.15], [-0.3, -0.15]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 6), mat);
-    leg.position.set(x, 0.28, z);
-    g.add(leg);
-  }
-  g.scale.setScalar(size);
-  return shadowed(g);
+  const g = beast(size < 1 ? 'cow' : 'deer', color);
+  g.scale.setScalar(size < 1 ? 0.75 : 1.1);
+  return g;
 }
 
 export class Overworld {
@@ -300,6 +291,9 @@ export class Overworld {
   private hero = buildHero();
   /** Ajita as the climbs show him (the traveller, his sash); the built figure keeps only its shadow once he loads. */
   private heroRig: RiggedPerson | null = null;
+  /** The island's people: each toon figure gives way to a rigged villager in the traveller's cut. */
+  private folk: { holder: THREE.Object3D; hide: THREE.Object3D[] }[] = [];
+  private folkRigs: RiggedPerson[] = [];
   private dome = paintedSky({ top: 0x2f62b0, horizon: 0x8fd4f5, sun: 0xfff1d0, ridge: 0x4a6278, stars: 0 }, 190);
   private gone = false;
   private scaleNow = 1;
@@ -484,6 +478,12 @@ export class Overworld {
           const rig = (this.heroRig = new RiggedPerson(assets, { height: 2.2, dye: 0, sash: PLAYER_COLORS[0] }, 0));
           this.root.add(rig.group);
           for (const c of this.hero.body.children) c.visible = false;
+          this.folk.forEach((f, i) => {
+            const r = new RiggedPerson(assets, { height: 1.75, dye: VILLAGE + (i % 6) }, i);
+            for (const h of f.hide) h.visible = false;
+            f.holder.add(r.group);
+            this.folkRigs.push(r);
+          });
         })
         .catch(() => undefined); // the built figure stands in
     this.respawnAtStart();
@@ -1210,7 +1210,9 @@ export class Overworld {
     for (const v of VILLAGERS) {
       const g = new THREE.Group();
       const [x, z] = [v.pos[0] * L, v.pos[1] * L];
-      g.add(v.id === 'deer' ? buildAnimal(v.color, 1) : buildVillagerFigure(v.color, v.id === 'sadhu' ? 0x9fd0ff : 0xe0b48a));
+      const fig = v.id === 'deer' ? buildAnimal(v.color, 1) : buildVillagerFigure(v.color, v.id === 'sadhu' ? 0x9fd0ff : 0xe0b48a);
+      g.add(fig);
+      if (v.id !== 'deer') this.folk.push({ holder: g, hide: [fig] });
       const helped = Overworld.helped.has(v.id);
       const label = labelSprite(v.name, helped ? '✓ HELPED' : '!  NEEDS HELP', helped ? '#7fe07a' : '#ffd23a');
       label.position.y = 2.6;
@@ -1342,46 +1344,8 @@ export class Overworld {
     TEMPLES.forEach((t, i) => {
       const [x, z] = spots[i];
       const g = new THREE.Group();
-      const white = std(0xf3e9d2);
       const tint = TRADITION_COLOR[t.tradition];
-      const base = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 3.2), std(0xd8cdb4));
-      base.position.y = 0.15;
-      g.add(base);
-      if (t.tradition === 'jain') {
-        for (let k = 0; k < 3; k++) {
-          const tier = new THREE.Mesh(new THREE.CylinderGeometry(1.3 - k * 0.35, 1.4 - k * 0.35, 1, 8), white);
-          tier.position.y = 0.8 + k * 0.95;
-          g.add(tier);
-        }
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.2, 8), white);
-        spire.position.y = 3.9;
-        const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.35), std(tint));
-        flag.position.set(0.3, 4.4, 0);
-        g.add(spire, flag);
-      } else if (t.tradition === 'taoist') {
-        const hall = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.6, 2.2), std(0xb5442b));
-        hall.position.y = 1.1;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.1, 4), std(0x2e6b4f));
-        roof.position.y = 2.45;
-        roof.rotation.y = Math.PI / 4;
-        g.add(hall, roof);
-      } else if (t.tradition === 'sufi') {
-        const hall = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.7, 2.4), white);
-        hall.position.y = 1.15;
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.2, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), std(tint));
-        dome.position.y = 2;
-        g.add(hall, dome);
-      } else {
-        const hall = new THREE.Mesh(new THREE.BoxGeometry(2, 1.7, 2.8), white);
-        hall.position.y = 1.15;
-        const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1.5, 1.1, 4, 1), std(0x8a5a32));
-        roof.position.y = 2.55;
-        roof.rotation.y = Math.PI / 4;
-        roof.scale.set(1, 1, 1.35);
-        const bell = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.1, 0.5), white);
-        bell.position.set(0, 3.4, 1);
-        g.add(hall, roof, bell);
-      }
+      g.add(shrine(t.tradition, tint));
       shadowed(g);
       const label = labelSprite(t.name, t.keeper.toUpperCase().slice(0, 34), `#${tint.toString(16).padStart(6, '0')}`);
       label.position.y = 5.4;
@@ -1396,6 +1360,7 @@ export class Overworld {
       keeper.position.set(x + out.x * 2.6, 0, z + out.y * 2.6);
       keeper.rotation.y = Math.atan2(out.x, out.y);
       this.root.add(keeper);
+      this.folk.push({ holder: keeper, hide: [...keeper.children] });
     });
   }
 
@@ -2454,6 +2419,7 @@ export class Overworld {
       rig.play(b.sitting ? 'sneak' : v > 4.2 ? 'run' : v > 0.35 ? 'walk' : 'idle');
       rig.update(dt, v);
     }
+    for (const r of this.folkRigs) r.update(dt, 0);
 
     // power effects
     this.kit.animate(dt, elapsed);
@@ -2738,6 +2704,11 @@ export class Overworld {
     this.hud.classList.add('hidden');
     this.toastEl.classList.add('hidden');
     this.gone = true;
+    for (const r of this.folkRigs) {
+      r.group.removeFromParent();
+      r.dispose();
+    }
+    this.folkRigs.length = 0;
     if (this.heroRig) {
       this.heroRig.group.removeFromParent(); // the shared model's skin: never disposed here
       this.heroRig.dispose();

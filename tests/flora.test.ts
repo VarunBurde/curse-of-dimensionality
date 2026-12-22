@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { growTree } from '../src/render/Flora';
-import { mudHut, nagaraTemple } from '../src/render/Buildings';
+import { courtWall, desertHouse, desertPalace, marketStall, monastery, mudHut, nagaraTemple, peak, shrine, snowHouse } from '../src/render/Buildings';
+import { beast } from '../src/render/Fauna';
 
 const verts = (g: THREE.BufferGeometry) => g.getAttribute('position').count;
 
@@ -33,5 +34,29 @@ describe('Detailed trees and buildings', () => {
     const temple = new THREE.Box3().setFromObject(nagaraTemple());
     expect(temple.max.y).toBeGreaterThan(11);
     expect(temple.max.x - temple.min.x).toBeCloseTo(13.4, 0);
+  });
+
+  it('build every city, shrine and animal standing on the ground, at a sensible size', () => {
+    const box = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
+    const cases: [string, THREE.Object3D, number, number][] = [
+      ['desert house', desertHouse(1, true), 3.5, 7],
+      ['palace', desertPalace(), 11, 18],
+      ['snow house', snowHouse(2), 4.5, 8],
+      ['monastery', monastery(), 10, 14],
+      ['stall', marketStall(0xf2c14e, 0), 2, 3],
+      ['wall', courtWall(10), 2.4, 3],
+      ...(['jain', 'taoist', 'sufi', 'christian'] as const).map((t): [string, THREE.Object3D, number, number] => [t, shrine(t, 0xffffff), 3, 6.5]),
+      ...(['cow', 'goat', 'snowgoat', 'dog', 'camel', 'yak', 'deer', 'bird'] as const).map((k): [string, THREE.Object3D, number, number] => [k, beast(k), 0.3, 3]),
+    ];
+    for (const [name, o, lo, hi] of cases) {
+      const b = box(o);
+      expect(b.min.y, name).toBeGreaterThan(-0.15);
+      expect(b.min.y, name).toBeLessThan(0.15);
+      expect(b.max.y, name).toBeGreaterThan(lo);
+      expect(b.max.y, name).toBeLessThan(hi);
+    }
+    const m = peak(10, 24, 1);
+    m.geometry.computeBoundingBox();
+    expect(m.geometry.boundingBox!.max.y).toBeCloseTo(12, 0);
   });
 });

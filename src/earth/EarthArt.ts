@@ -13,7 +13,8 @@ import type { HumanAssets } from '../entities/HumanCharacter';
 import { RiggedPerson, motionFor } from './EarthHumans';
 import { VILLAGE } from '../entities/Traveller';
 import { floraMaterials, growTree, treeMeshes, type TreeKind } from '../render/Flora';
-import { mudHut, nagaraTemple } from '../render/Buildings';
+import { beast } from '../render/Fauna';
+import { cactus, courtWall, desertHouse, desertPalace, laneAwning, marketStall, monastery, mudHut, nagaraTemple, peak, prayerFlags, snowHouse, stoneBlock, stonePillar, woodPost } from '../render/Buildings';
 
 /** The village of Earth in the island's toon style: ground, river, buildings, one small figure per thing, and the procedural playback of each reaction. */
 
@@ -227,29 +228,35 @@ export class EarthArt {
 
   private buildVillage(): void {
     const g = this.group;
-    // walls (market lane and temple court)
+    // walls (market lane and temple court): plastered, pilastered, under tiled coping
     for (const w of WALLS) {
-      const len = Math.hypot(w.x1 - w.x0, w.z1 - w.z0);
-      const b = this.box(len, 2.4, 0.5, 0xe8d9b0, (w.x0 + w.x1) / 2, 1.2, (w.z0 + w.z1) / 2);
-      b.rotation.y = -Math.atan2(w.z1 - w.z0, w.x1 - w.x0);
-      this.box(len + 0.2, 0.25, 0.7, 0xc9573f, (w.x0 + w.x1) / 2, 2.5, (w.z0 + w.z1) / 2).rotation.y = b.rotation.y;
+      const wall = courtWall(Math.hypot(w.x1 - w.x0, w.z1 - w.z0));
+      wall.position.set((w.x0 + w.x1) / 2, 0, (w.z0 + w.z1) / 2);
+      wall.rotation.y = -Math.atan2(w.z1 - w.z0, w.x1 - w.x0);
+      g.add(wall);
     }
-    // pillars on every wall corner
+    // stone pillars on the temple court's corners, turned wooden posts carrying the market awning
     for (const s of SOLIDS) {
-      if (Math.abs(s.x) <= 10 && s.z < -26 && s.z > -38) this.box(0.9, 3.4, 0.9, 0xf0e2bd, s.x, 1.7, s.z);
-      else if (s.x >= 30 && s.x <= 40 && Math.abs(s.z) === 6) this.box(0.7, 3, 0.7, 0x8a5a2a, s.x, 1.5, s.z);
+      if (Math.abs(s.x) <= 10 && s.z < -26 && s.z > -38) {
+        const p = stonePillar(3.4);
+        p.position.set(s.x, 0, s.z);
+        g.add(p);
+      } else if (s.x >= 30 && s.x <= 40 && Math.abs(s.z) === 6) {
+        const p = woodPost(3.2);
+        p.position.set(s.x, 0, s.z);
+        g.add(p);
+      }
     }
-    // market: striped awning over the lane, stalls with cloth canopies
-    this.box(10.8, 0.2, 12.8, 0xd94f3a, 35, 3.2, 0);
-    const stall = (x: number, z: number, cloth: number): void => {
-      this.box(2.4, 0.9, 1.2, 0x8a5a2a, x, 0.45, z);
-      this.box(2.8, 0.15, 1.6, cloth, x, 2, z);
-      for (const sx of [-1.2, 1.2]) this.box(0.12, 2, 0.12, 0x6a4a22, x + sx, 1, z);
-      this.box(0.6, 0.3, 0.4, 0xf0a030, x - 0.6, 1.05, z);
-      this.box(0.6, 0.3, 0.4, 0xd94f3a, x + 0.5, 1.05, z);
-    };
+    // market: a striped awning over the lane, stalls under their own cloths, heaped with produce
+    const awning = laneAwning(10.8, 12.8, 3.3);
+    awning.position.set(35, 0, 0);
+    g.add(awning);
     const cloths = [0xf2c14e, 0x4aa3a0, 0xe0457a, 0x8a6fc2];
-    STALLS.forEach(([x, z], i) => stall(x, z, cloths[i]));
+    STALLS.forEach(([x, z], i) => {
+      const st = marketStall(cloths[i], i);
+      st.position.set(x, 0, z);
+      g.add(st);
+    });
     // temple: a Nāgara temple, its śikhara and pillared hall
     const T = LANDMARKS[2].at;
     const temple = nagaraTemple();
@@ -257,7 +264,11 @@ export class EarthArt {
     g.add(temple);
     // ghat: steps down to the river
     const G = LANDMARKS[3].at;
-    for (let i = 0; i < 4; i++) this.box(9, 0.2 + (3 - i) * 0.16, 1.4, 0xc9bfa5, G.x, (0.2 + (3 - i) * 0.16) / 2, RIVER.zFrom - 5.6 + i * 1.4);
+    for (let i = 0; i < 4; i++) {
+      const step = stoneBlock(9, 0.2 + (3 - i) * 0.16, 1.4);
+      step.position.set(G.x, 0, RIVER.zFrom - 5.6 + i * 1.4);
+      g.add(step);
+    }
     // hill with its boulders (they are things)
     const H = LANDMARKS[5].at;
     const hill = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 10, 0.9, 20), this.m(0x7fae4a));
@@ -278,35 +289,14 @@ export class EarthArt {
   private buildDesert(): void {
     const g = this.group;
     DESERT_HOUSES.forEach(([x, z], i) => {
-      const c = i % 2 ? 0xe2b878 : 0xd9a868;
-      this.box(5, 3.4, 5, c, x, 1.7, z);
-      this.box(5.4, 0.35, 5.4, 0xc89452, x, 3.55, z); // the parapet
-      this.box(1, 1.8, 0.2, 0x6a4a22, x, 0.9, z + 2.55);
-      for (const wx of [-1.5, 1.5]) this.box(0.6, 0.6, 0.15, 0x3a2a1a, x + wx, 2.3, z + 2.53);
-      if (i % 3 === 0) {
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.4, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.m(0xf4efe0));
-        dome.position.set(x, 3.7, z);
-        g.add(dome);
-      }
+      const h = desertHouse(i, i % 3 === 0);
+      h.position.set(x, 0, z);
+      g.add(h);
     });
-    // the palace: a broad base, a white dome, four towers
-    const P = PALACE;
-    this.box(9.4, 5, 9.4, 0xe8b870, P.x, 2.5, P.z);
-    this.box(9.8, 0.4, 9.8, 0xc89452, P.x, 5.2, P.z);
-    this.box(6, 2.4, 6, 0xf0c886, P.x, 6.4, P.z);
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), this.m(0xf4efe0));
-    dome.position.set(P.x, 7.6, P.z);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.4, 8), matte(0xffcf4a, { emissive: 0xc08a10, emissiveIntensity: 0.4 }));
-    tip.position.set(P.x, 11.2, P.z);
-    g.add(dome, tip);
-    for (const tx of [-1, 1]) for (const tz of [-1, 1]) {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 7.5, 10), this.m(0xe2b878));
-      tower.position.set(P.x + tx * 4.4, 3.75, P.z + tz * 4.4);
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), this.m(0xf4efe0));
-      cap.position.set(P.x + tx * 4.4, 7.5, P.z + tz * 4.4);
-      g.add(tower, cap);
-    }
-    this.box(2, 3, 0.3, 0x6a3a1a, P.x - 4.75, 1.5, P.z).rotation.y = Math.PI / 2; // the gate, facing the oasis
+    // the palace: arcades, an onion dome, four towers under chhatris; its gate faces the oasis
+    const palace = desertPalace();
+    palace.position.set(PALACE.x, 0, PALACE.z);
+    g.add(palace);
     // the oasis: still water ringed with darker sand
     const ring = new THREE.Mesh(new THREE.CircleGeometry(OASIS.r + 1.1, 28), this.m(0xc8a060));
     ring.rotation.x = -Math.PI / 2;
@@ -329,8 +319,10 @@ export class EarthArt {
         r.scale.y = 0.6;
         g.add(r);
       } else {
-        this.box(0.35, 1.2 + (i % 3) * 0.3, 0.35, 0x4f9a4a, x, 0.6, z);
-        this.box(0.25, 0.5, 0.25, 0x4f9a4a, x + 0.3, 0.9, z);
+        const c = cactus(1.2 + (i % 3) * 0.35, 1 + (i % 2));
+        c.position.set(x, 0, z);
+        c.rotation.y = i * 1.3;
+        g.add(c);
       }
     });
   }
@@ -339,42 +331,28 @@ export class EarthArt {
   private buildSnow(): void {
     const g = this.group;
     SNOW_HOUSES.forEach(([x, z], i) => {
-      this.box(4.4, 2.8, 4.4, i % 2 ? 0x9a9a96 : 0x8a8f96, x, 1.4, z);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.7, 2.8, 4), this.m(0xf4f8ff));
-      roof.position.set(x, 4.2, z);
-      roof.rotation.y = Math.PI / 4;
-      g.add(roof);
-      this.box(0.9, 1.6, 0.2, 0x5a3a22, x, 0.8, z + 2.25);
-      this.box(0.5, 1.4, 0.5, 0x6a6a66, x + 1.2, 4.6, z - 0.8); // chimney
+      const h = snowHouse(i);
+      h.position.set(x, 0, z);
+      g.add(h);
     });
     const M = MONASTERY;
-    this.box(10, 6, 9, 0xf4f0e6, M.x, 3, M.z);
-    this.box(10.3, 1, 9.3, 0x8a1f2a, M.x, 6.3, M.z);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(6.6, 3, 4), this.m(0xe0a830));
-    roof.position.set(M.x, 8.3, M.z);
-    roof.rotation.y = Math.PI / 4;
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.6, 8), matte(0xffcf4a, { emissive: 0xc08a10, emissiveIntensity: 0.4 }));
-    tip.position.set(M.x, 10.6, M.z);
-    g.add(roof, tip);
-    for (let i = 0; i < 3; i++) this.box(4.4 - i * 0.6, 0.3, 1, 0xd8d4cc, M.x, 0.15 + i * 0.3, M.z + 5 - i * 0.6);
-    this.box(1.6, 2.4, 0.2, 0x8a1f2a, M.x, 1.2, M.z + 4.55);
+    const gompa = monastery();
+    gompa.position.set(M.x, 0, M.z);
+    g.add(gompa);
     // prayer flags strung between two poles before the monastery
-    const flagCols = [0x3a6fd0, 0xf4f8ff, 0xd94f3a, 0x4fae3e, 0xf2c14e];
-    for (const px of [-12, 12]) this.box(0.15, 4.5, 0.15, 0x6a4a22, M.x + px, 2.25, M.z + 7);
-    for (let i = 0; i < 20; i++) {
-      const u = i / 19;
-      const sag = Math.sin(u * Math.PI) * 0.9;
-      const f = this.box(0.6, 0.7, 0.04, flagCols[i % 5], M.x - 11.5 + u * 23, 4 - sag, M.z + 7);
+    for (const px of [-12, 12]) {
+      const pole = woodPost(4.5);
+      pole.position.set(M.x + px, 0, M.z + 7);
+      g.add(pole);
     }
-    // the peaks: grey rock with snow on top
-    for (const [x, z, r] of MOUNTAINS) {
+    g.add(prayerFlags(new THREE.Vector3(M.x - 11.8, 4.3, M.z + 7), new THREE.Vector3(M.x + 11.8, 4.3, M.z + 7), 22));
+    // the peaks: ridged rock, snow on the upper slopes
+    MOUNTAINS.forEach(([x, z, r], i) => {
       const h = r * 2.4;
-      const rock = new THREE.Mesh(new THREE.ConeGeometry(r * 1.15, h, 7), this.m(0x7f8fa6));
-      rock.position.set(x, h / 2 - 0.5, z);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, h * 0.48, 7), this.m(0xf4f8ff));
-      cap.position.set(x, h - 0.5 - h * 0.24 + 0.05, z);
-      g.add(rock, cap);
-    }
+      const p = peak(r * 1.2, h, i * 1.7);
+      p.position.set(x, h / 2 - 0.5, z);
+      g.add(p);
+    });
     // pines all round the city, clear of the roads and houses
     this.scatter(SNOW.at.x, SNOW.at.z, 22, 42, 30, (x, z, i) => {
       const o = new THREE.Group();
@@ -523,76 +501,11 @@ export class EarthArt {
   }
 
   private animal(kind: ThingKind, land: Terrain): THREE.Group {
-    const a = new THREE.Group();
-    if (kind === 'cow' && land === 'desert') return this.camel(a);
-    if (kind === 'cow' && land === 'snow') return this.yak(a);
-    if (kind === 'goat' && land === 'snow') {
-      // a mountain goat in thick white wool
-      this.box(0.85, 0.5, 0.5, 0xf2f2ee, 0, 0.6, 0, a);
-      this.box(0.3, 0.28, 0.3, 0xe0dcd0, 0.5, 0.82, 0, a).rotation.z = -0.2;
-      for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.1, 0.4, 0.1, 0x4a3a30, lx * 0.3, 0.2, lz * 0.16, a);
-      for (const sz of [-1, 1]) this.box(0.06, 0.3, 0.06, 0x6a5a4a, 0.5, 1.05, sz * 0.1, a).rotation.z = 0.5;
-      return a;
-    }
-    const spec = { cow: [0xf4f0e6, 1.3, 0.7, 0.55], goat: [0xcfc6b0, 0.8, 0.45, 0.4], dog: [0xc99a5a, 0.6, 0.3, 0.28] }[kind as 'cow' | 'goat' | 'dog'];
-    if (kind === 'bird') {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.m(0x4a8fe0));
-      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 6), this.m(0xf0a030));
-      beak.rotation.x = Math.PI / 2;
-      beak.position.z = 0.26;
-      b.scale.z = 1.3;
-      const tail = this.box(0.16, 0.05, 0.3, 0x2f6fb8, 0, 0, -0.3, a);
-      tail.rotation.x = 0.3;
-      a.add(b, beak);
-      a.position.y = 0;
-      return a;
-    }
-    const [c, L, H, W] = spec;
-    this.box(L, H * 0.8, W, c, 0, H * 0.5 + 0.35, 0, a);
-    if (kind === 'cow') {
-      this.box(0.5, 0.35, 0.56, 0x6a4a30, -0.1, H * 0.5 + 0.55, 0, a);
-      for (const s of [-1, 1]) {
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, 6), this.m(0xf0e2bd));
-        horn.position.set(L / 2 + 0.2, H + 0.75, s * 0.2);
-        a.add(horn);
-      }
-    }
-    const head = this.box(H * 0.55, H * 0.5, W * 0.7, kind === 'cow' ? 0xe8e2d4 : c, L / 2 + 0.15, H * 0.5 + 0.55, 0, a);
-    head.rotation.z = -0.2;
-    for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.12, 0.4, 0.12, kind === 'dog' ? 0x8a5a2a : 0x4a3a30, lx * L * 0.35, 0.2, lz * W * 0.32, a);
-    if (kind === 'dog') this.box(0.3, 0.08, 0.08, 0x8a5a2a, -L / 2 - 0.1, 0.9 * H + 0.3, 0, a).rotation.z = 0.7;
-    return a;
+    if (kind === 'cow') return beast(land === 'desert' ? 'camel' : land === 'snow' ? 'yak' : 'cow');
+    if (kind === 'goat') return beast(land === 'snow' ? 'snowgoat' : 'goat');
+    return beast(kind === 'bird' ? 'bird' : 'dog');
   }
 
-  /** Marupur's cows are camels: long legs, a hump and a curved neck. */
-  private camel(a: THREE.Group): THREE.Group {
-    const tan = 0xd2a868;
-    this.box(1.5, 0.6, 0.6, tan, 0, 1.45, 0, a);
-    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), this.m(0xc89a5a));
-    hump.scale.set(1.1, 0.8, 0.9);
-    hump.position.set(-0.05, 1.8, 0);
-    a.add(hump);
-    this.box(0.3, 0.9, 0.3, tan, 0.85, 1.95, 0, a).rotation.z = -0.35;
-    this.box(0.55, 0.3, 0.3, tan, 1.15, 2.4, 0, a);
-    for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.13, 1.15, 0.13, 0xb8905a, lx * 0.55, 0.58, lz * 0.2, a);
-    this.box(0.9, 0.08, 0.66, 0xd94f3a, 0, 1.8, 0, a); // a saddle blanket
-    return a;
-  }
-
-  /** Himgiri's cows are yaks: dark, shaggy, with wide pale horns. */
-  private yak(a: THREE.Group): THREE.Group {
-    this.box(1.5, 0.85, 0.8, 0x3a2e28, 0, 0.95, 0, a);
-    this.box(1.3, 0.35, 0.95, 0x2e241f, 0, 0.55, 0, a); // the long skirt of hair
-    this.box(0.5, 0.55, 0.55, 0x2e241f, 0.85, 1.05, 0, a);
-    for (const sz of [-1, 1]) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.45, 6), this.m(0xf0e2bd));
-      horn.position.set(0.95, 1.4, sz * 0.32);
-      horn.rotation.x = sz * 0.9;
-      a.add(horn);
-    }
-    for (const lx of [-1, 1]) for (const lz of [-1, 1]) this.box(0.15, 0.4, 0.15, 0x1f1814, lx * 0.5, 0.2, lz * 0.28, a);
-    return a;
-  }
 
   private flora = floraMaterials();
   private treeN = 0;
