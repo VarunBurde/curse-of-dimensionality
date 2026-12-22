@@ -18,6 +18,8 @@ export interface Solid {
   layer?: number;
   /** Painted: only for those who are flat (2D). */
   paint?: boolean;
+  /** With friends here, it holds only as they allow (see `Explorer.held`). */
+  shared?: boolean;
   /** How far it moved this step. */
   dx?: number;
   dy?: number;

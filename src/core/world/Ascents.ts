@@ -44,6 +44,26 @@ export const LORE: Lore[] = [
   { name: 'The Breath', power: '', how: 'No power is lent here. The pillars breathe in a wave. Step up as yours rises and the next one sinks to meet you.', come: 'Nārada: I have nothing left to lend you. Breathe out. Now breathe in.', lit: 'Nārada: …Oh. There you are. All of you.' },
 ];
 
+/**
+ * With a friend on the ascent, part of its way up is in their hands. 0D, 5D, 6D and 8D need no more words:
+ * a drum, a stilled wheel, a turned bud and a stone already belong to everyone.
+ */
+export const WITH: Partial<Record<number, { goal: string; say: string; no?: string; power?: string }>> = {
+  1: { goal: 'E calms the shivers for your friends, not for you.', power: 'Hum for your friends', say: 'Nārada: Two of you make him twice as ticklish. Your humming calms him under every foot but your own.', no: 'You need a breath before you can hum again.' },
+  2: { goal: 'The stone shelves hold only while a friend is in the picture.', say: 'Nārada: The shelves are only as real as whoever is painted beside them. One stays in, one steps out.' },
+  3: { goal: 'A friend standing above you is your rope. Take turns to lead.', say: 'Nārada: One climbs, one waits above and holds. That is all a rope ever was.' },
+  4: { goal: 'No flight can carry two. Stand on different sheets.', say: 'Nārada: Paper is thin. A flight that feels two of you will let you both go. Be in different houses.' },
+  7: { goal: 'A fold needs a friend standing on a crease to hold the paper.', say: 'Nārada: You cannot fold a sky nobody is holding. One stands, one folds.', no: 'A friend must stand on a crease to hold the paper.' },
+  9: { goal: 'You fall up only while a friend stays down. Take turns.', say: 'Nārada: For each one who falls up, one must stay down. Laws like to be balanced.', no: 'Too many are falling up already. Wait for a friend to come down.' },
+  10: { goal: 'The breath lifts the small only beside a friend who is great.', say: 'Nārada: The lotus breathes for the small when somebody great is standing by.' },
+  11: { goal: 'The pillars go on only after you all rest together.', say: 'Nārada: Breathe together. The next pillars wait until all of you stand on the golden one.' },
+};
+/** 1D: how long a hum calms the serpent, and the wait before the next. */
+export const HUM_FOR = 4;
+export const HUM_REST = 7;
+/** 11D: every so many pillars there is one that stays still, wide enough for everyone. */
+export const BREATHER = 8;
+
 /** Which ascents answer you: 0D first, then a few at a time, 11D last of all. */
 export function isOpen(dim: number, lit: (d: number) => boolean): boolean {
   let n = 0;
@@ -93,9 +113,9 @@ export function serpentAt(i: number, t: number): { x: number; y: number; z: numb
   return { x: x + Math.cos(a) * r, y: 1.9 + 27 * u + 0.5 * Math.sin(u * 22 - t * 1.1) * Math.min(1, u * 8), z: z + Math.sin(a) * r };
 }
 /** Where the shivers are now, in links from the tail. They run from the head down. */
-export function shivers(t: number, out: number[]): number[] {
+export function shivers(t: number, out: number[], every = SHIVER_EVERY): number[] {
   out.length = 0;
-  for (let s = (t % SHIVER_EVERY) * SHIVER_SPEED; s < COILS; s += SHIVER_EVERY * SHIVER_SPEED) out.push(COILS - 1 - s);
+  for (let s = (t % every) * SHIVER_SPEED; s < COILS; s += every * SHIVER_SPEED) out.push(COILS - 1 - s);
   return out;
 }
 function serpent(): Ascent {
@@ -121,7 +141,7 @@ function paintedCliff(): Ascent {
     rests = [{ x: x - w + 3, y: 1.2, z: MURAL.z + 1.5 }];
   const paint = (px: number, y: number, half: number) => solids.push(box(2, 'paint', x + px, y, MURAL.z, half, 0.3, 0.35, { paint: true }));
   const ink = (px: number, y: number, tall: number) => solids.push(box(2, 'ink', x + px, y + tall, MURAL.z, 0.35, 0.3, tall, { paint: true, slick: true }));
-  const shelf = (px: number, y: number, half: number) => solids.push(box(2, 'stone', x + px, y, MURAL.z + 1.3, half, 1.3, 0.6, { slick: true }));
+  const shelf = (px: number, y: number, half: number) => solids.push(box(2, 'stone', x + px, y, MURAL.z + 1.3, half, 1.3, 0.6, { slick: true, shared: true }));
   // Each tier: painted steps up, then ink across the way, passed outside on a stone shelf.
   for (let tier = 0; tier < 3; tier++) {
     const s = tier % 2 ? -1 : 1,
@@ -168,7 +188,7 @@ function threeSheets(): Ascent {
       [cx, cz] = [[1, 1], [-1, 1], [-1, -1], [1, -1]][turn],
       [dx, dz] = [[-1, 0], [0, -1], [1, 0], [0, 1]][turn];
     solids.push(box(4, 'glass', x + cx * side, y, z + cz * side, 2, 2, 0.6, { slick: true, layer }));
-    solids.push(box(4, 'glass', x + cx * side + dx * side, y + 0.85, z + cz * side + dz * side, dx ? 2.2 : 1.9, dz ? 2.2 : 1.9, 0.6, { slick: true, layer }));
+    solids.push(box(4, 'glass', x + cx * side + dx * side, y + 0.85, z + cz * side + dz * side, dx ? 2.2 : 1.9, dz ? 2.2 : 1.9, 0.6, { slick: true, layer, shared: true }));
     if (k) solids.push(box(4, 'glass', x + cx * side + dx * 2.6, y + 3.6, z + cz * side + dz * 2.6, dx ? 0.25 : 2, dz ? 0.25 : 2, 3.6, { slick: true, layer: (k + 2) % 3 }));
     if (k % 5 === 4) rests.push({ x: x + cx * side, y, z: z + cz * side });
   }
@@ -338,8 +358,8 @@ function theBreath(): Ascent {
     const a = i * 0.46,
       r = 14 - i * 0.28,
       last = i === PILLARS - 1;
-    solids.push(drum(11, last ? 'gold' : 'light', x + Math.cos(a) * r, pillarY(i, 0), z + Math.sin(a) * r, last ? 2 : 1.7, 40, { slick: true }));
-    if (i % 8 === 0) rests.push({ x: x + Math.cos(a) * r, y: pillarY(i, 0), z: z + Math.sin(a) * r });
+    solids.push(drum(11, last ? 'gold' : 'light', x + Math.cos(a) * r, pillarY(i, 0), z + Math.sin(a) * r, last ? 2 : 1.7, 40, { slick: true, shared: i > BREATHER }));
+    if (i % BREATHER === 0) rests.push({ x: x + Math.cos(a) * r, y: pillarY(i, 0), z: z + Math.sin(a) * r });
   }
   const top = solids[PILLARS - 1];
   return { dim: 11, x, z, gate: { x: x + 18, z }, solids, summit: { x: top.x, y: top.y1, z: top.z }, rests, winds: [] };

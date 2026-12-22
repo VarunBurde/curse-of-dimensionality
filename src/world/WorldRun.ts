@@ -3,9 +3,9 @@ import type { AudioHooks, Footing, InputState, SharedField } from '../core/types
 import type { InputManager } from '../core/InputManager';
 import { rumble } from '../core/PadInput';
 import { getBrowserStorage } from '../core/ProgressStore';
-import { Explorer, MODES, still, type Did, type Wish } from '../core/world/Explorer';
+import { Explorer, MODES, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
-import { LORE, STONES } from '../core/world/Ascents';
+import { LORE, STONES, WITH } from '../core/world/Ascents';
 import { ASCENT_SITES, ground, terrainAt, townAt } from '../core/world/Land';
 import { FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { PLAYER_COLORS } from '../net/CoopSession';
@@ -39,6 +39,7 @@ export class WorldRun {
   private serial = 0;
   private figures: (Figure | null)[] = [null, null, null];
   private messages: number[][] = [[], [], []];
+  private others: (Friend | null)[] = [null, null, null];
   /** Marks that arrive before this world has opened. */
   private early: number[] = [];
   private store = getBrowserStorage();
@@ -203,6 +204,7 @@ export class WorldRun {
   private meet(dt: number): void {
     const r = this.realm!,
       me = this.me!;
+    me.friends.length = 0;
     for (let i = 0; i < 3; i++) {
       if (i === this.slot) continue;
       const m = this.messages[i],
@@ -227,6 +229,11 @@ export class WorldRun {
       f.steed = m[10];
       if (f.steed >= 0 && f.steed === me.steed && i < this.slot) me.dismount();
       this.figures[i] = f;
+      // Judged by where they said they are, not by where the picture has caught up to.
+      const o = (this.others[i] ??= { x: 0, y: 0, z: 0, mode: 'walk', layer: 0, small: false, flip: false });
+      [o.x, o.y, o.z, o.layer, o.small, o.flip] = [m[1], m[2], m[3], m[9], !!m[7], !!m[8]];
+      o.mode = MODES[m[5]] ?? 'walk';
+      me.friends.push(o);
       const mine = r.stones[i],
         want = [0, 1, 2].filter((s) => m[12 + s * 3] > -900);
       if (want.length !== mine.length || want.some((s, n) => Math.abs(mine[n].x - m[11 + s * 3]) + Math.abs(mine[n].y0 - m[12 + s * 3]) + Math.abs(mine[n].z - m[13 + s * 3]) > 0.02)) {
@@ -327,6 +334,7 @@ export class WorldRun {
     r.told.length = 0;
     this.steps(dt);
     this.arrive();
+    this.together();
     this.report();
     this.subtitles(dt);
     if ((this.note -= dt) <= 0) el('world-message').textContent = '';
@@ -422,6 +430,16 @@ export class WorldRun {
     return dim === 11 ? 'This light wakes last, after the other eleven.' : dim > 6 ? 'This light sleeps until six others burn.' : dim > 3 ? 'This light sleeps until three others burn.' : 'This light sleeps until the drum hill’s is lit.';
   }
 
+  /** A friend is on this ascent with you: what is now in their hands. */
+  private together(): void {
+    const me = this.me!,
+      dim = me.mates.length ? this.realm!.ascentAt(me.x, me.z)!.dim : -1,
+      w = WITH[dim];
+    if (!w || this.seen.has('with' + dim) || !this.realm!.open(dim)) return;
+    this.seen.add('with' + dim);
+    this.speak(w.say);
+  }
+
   /** Coming to a town or an ascent: its name, and how it is climbed. */
   private arrive(): void {
     const me = this.me!,
@@ -493,7 +511,10 @@ export class WorldRun {
       this.audio.playImpact(0.7);
       const p = this.realm!.ascents[0];
       if (Math.hypot(p.x - me.x, p.z - me.z) < 60) v.shake = 0.5;
-    } else this.audio.playPulse(t.kind === 'still' ? 180 : 660, 0.08, 'sine');
+    } else if (t.kind === 'breath') {
+      this.say('You breathed together. The next pillars wake.');
+      this.audio.playLockChime(2);
+    } else this.audio.playPulse({ still: 180, bud: 660, hum: 220 }[t.kind], 0.08, 'sine');
   }
 
   private happened(d: Did): void {
@@ -525,6 +546,8 @@ export class WorldRun {
     if (!a) return this.say('No resting place here.');
     if (!this.realm!.open(a.dim)) return this.say(this.sealed(a.dim));
     if (this.me!.mode === 'ride') return this.say('Get down first (F).');
+    const w = this.me!.mates.length ? WITH[a.dim]?.no : '';
+    if (w && !(a.dim === 7 && this.me!.foldTo(this.view!.look) < 0)) return this.say(w);
     this.say(
       { 0: 'Stand on a drum to strike it.', 2: 'Stand close against the painted wall.', 5: 'The wheel needs a moment before it can be stilled again.', 6: 'Stand by a bud to turn it.', 7: 'Stand on a crease and look at another of the same colour.', 8: 'There is no room for a stone there.', 9: 'Down only turns inside the falls.', 10: 'No room to grow in here.' }[a.dim] ?? 'No power is lent here.'
     );
@@ -584,12 +607,15 @@ export class WorldRun {
       }
       goal = best < 0 ? 'Every light burns. Wander where you like.' : `${LORE[best].name}, ${Math.round(d0 / 5) * 5} m ${this.compass(ASCENT_SITES[best].x - me.x, ASCENT_SITES[best].z - me.z)}`;
     }
-    this.text('world-goal', goal);
+    // What friends must do for each other here comes before anything else, lit or not.
+    const shared = a && me.mates.length && r.open(a.dim) ? WITH[a.dim] : undefined;
+    this.text('world-goal', shared?.goal ?? goal);
     const who = me.grounded ? folkNear(me.x, me.y, me.z) : -1,
       steed = me.mode === 'walk' ? me.steedNear(me.taken) : -1,
-      lore = a && r.open(a.dim) ? LORE[a.dim] : null;
-    this.text('world-power', who >= 0 ? `Talk to ${FOLK[who].name}` : (lore?.power ?? ''));
-    el('world-power').parentElement!.classList.toggle('hidden', who < 0 && !lore?.power);
+      lore = a && r.open(a.dim) ? LORE[a.dim] : null,
+      power = lore ? (me.mates.length && WITH[a!.dim]?.power) || lore.power : '';
+    this.text('world-power', who >= 0 ? `Talk to ${FOLK[who].name}` : power);
+    el('world-power').parentElement!.classList.toggle('hidden', who < 0 && !power);
     this.text('world-ride', me.mode === 'ride' ? 'Get down' : steed >= 0 ? `Ride ${STEEDS[steed].name}` : '');
     el('world-ride').parentElement!.classList.toggle('hidden', me.mode !== 'ride' && steed < 0);
     el('world-back').classList.toggle('hidden', !a || me.rest?.[0] !== a.dim);

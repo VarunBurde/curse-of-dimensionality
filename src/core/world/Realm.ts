@@ -1,6 +1,6 @@
 import { ASCENT_SITES, ground } from './Land';
 import {
-  BALLS, BUDS, COILS, DRUMS, DRUM_HOLD, DRUM_STEP, PER_DRUM, PILLARS, RUNGS_PER, STILL_FOR, STONE, STONE_H, buildAscents, isOpen, pillarY, rung, serpentAt, sliceR, type Ascent,
+  BALLS, BUDS, HUM_FOR, HUM_REST, COILS, DRUMS, DRUM_HOLD, DRUM_STEP, PER_DRUM, PILLARS, RUNGS_PER, STILL_FOR, STONE, STONE_H, buildAscents, isOpen, pillarY, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
@@ -16,7 +16,9 @@ const DRUM = 12,
   SPOT = QUEST + QUESTS.length * 2,
   MOST = 5,
   SEED = SPOT + QUESTS.length * MOST;
-export const MARKS = SEED + SEEDS.length;
+const HUM = SEED + SEEDS.length,
+  BREATH = HUM + 3;
+export const MARKS = BREATH + 1;
 /** Seconds before the wheel can be stilled again. */
 const STILL_REST = 7;
 
@@ -26,7 +28,7 @@ export type Told =
   | { kind: 'quest'; quest: number; stage: number }
   | { kind: 'late'; quest: number }
   | { kind: 'seed' }
-  | { kind: 'drum' | 'still' | 'bud' };
+  | { kind: 'drum' | 'still' | 'bud' | 'hum' | 'breath' };
 
 export class Realm {
   clock = 1;
@@ -71,6 +73,23 @@ export class Realm {
   /** Seconds until the wheel can be stilled again. */
   get stillRest(): number {
     return this.marks[STILL] ? Math.max(0, STILL_REST - this.clock + this.marks[STILL]) : 0;
+  }
+  /** 1D: calm the serpent for everyone but the one who hums. */
+  hum(who: number): boolean {
+    if (this.marks[HUM + who] && this.clock - this.marks[HUM + who] < HUM_REST) return false;
+    this.marks[HUM + who] = this.now();
+    return true;
+  }
+  calmFor(who: number): boolean {
+    for (let i = 0; i < 3; i++) if (i !== who && this.marks[HUM + i] && this.clock - this.marks[HUM + i] < HUM_FOR) return true;
+    return false;
+  }
+  /** 11D: how many of the still pillars friends have rested on together. */
+  get breaths(): number {
+    return this.marks[BREATH];
+  }
+  breathe(n: number): void {
+    this.marks[BREATH] = Math.max(this.marks[BREATH], n);
   }
   turnBud(n: number): void {
     this.marks[BUD + n]++;
@@ -121,7 +140,7 @@ export class Realm {
 
   /** What a save keeps: lights, finished quests and seeds. */
   save(): number[] {
-    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED)];
+    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED, HUM)];
   }
   load(v: unknown): void {
     if (!Array.isArray(v)) return;
@@ -196,6 +215,7 @@ export class Realm {
       else if (i < SPOT) {
         if ((i - QUEST) % 2 === 0) this.told.push({ kind: 'quest', quest: (i - QUEST) / 2, stage: m[i] });
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
+      else if (i >= HUM) this.told.push({ kind: i < BREATH ? 'hum' : 'breath' });
       else this.told.push({ kind: 'seed' });
     }
   }

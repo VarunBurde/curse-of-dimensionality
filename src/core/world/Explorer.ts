@@ -1,5 +1,5 @@
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
-import { CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, shivers, serpentAt } from './Ascents';
+import { BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, shivers, serpentAt } from './Ascents';
 import { STEEDS } from './Towns';
 import { outside, type Solid } from './Solid';
 import type { Realm } from './Realm';
@@ -34,6 +34,17 @@ export const TALL = 1.7;
 /** Sheer enough that feet alone will not hold: about 50°. */
 const SHEER = 0.64;
 
+/** What the ascents need to know of someone else in this world. */
+export interface Friend {
+  x: number;
+  y: number;
+  z: number;
+  mode: Mode;
+  layer: number;
+  small: boolean;
+  flip: boolean;
+}
+
 /** One traveller's body in the open world. */
 export class Explorer {
   x = 3;
@@ -61,6 +72,9 @@ export class Explorer {
   /** Last resting place: dimension and number, or null. */
   rest: [number, number] | null = null;
   did: Did[] = [];
+  /** Everyone else in this world, and those of them on the same ascent as you. */
+  friends: Friend[] = [];
+  readonly mates: Friend[] = [];
   private coyote = 0;
   private press = 0;
   private leapT = 0;
@@ -106,6 +120,7 @@ export class Explorer {
 
   update(dt: number, w: Wish): void {
     // The world has moved already this frame: go with what is underfoot.
+    this.gather();
     if (this.on && !this.solid(this.on)) this.on = null;
     if (this.on && this.grounded) {
       this.x += this.on.dx ?? 0;
@@ -135,7 +150,39 @@ export class Explorer {
 
   /** Whether this is there for me: on my sheet, and as flat or as round as I am. */
   solid(s: Solid): boolean {
-    return !s.off && (s.layer === undefined || s.layer === this.layer) && !!s.paint === (this.mode === 'flat');
+    return !s.off && (s.layer === undefined || s.layer === this.layer) && !!s.paint === (this.mode === 'flat') && this.held(s);
+  }
+
+  // ── friends on the same ascent ─────────────────────────────────────────
+  private gather(): void {
+    const m = this.mates;
+    m.length = 0;
+    const a = this.friends.length ? this.realm.ascentAt(this.x, this.z) : null;
+    if (!a) return;
+    for (const f of this.friends) if (f.mode !== 'ride' && f.mode !== 'glide' && this.realm.ascentAt(f.x, f.z) === a) m.push(f);
+    if (a.dim !== 11 || !m.length || !this.grounded) return;
+    const n = this.realm.breaths + 1,
+      p = a.solids[n * BREATHER];
+    const on = (f: { x: number; y: number; z: number }) => Math.hypot(f.x - p.x, f.z - p.z) < 2.6 && Math.abs(f.y - p.y1) < 1.5;
+    if (n * BREATHER < PILLARS && on(this) && m.every(on)) this.realm.breathe(n);
+  }
+  /** Whether friends let this part of the ascent hold you. Alone, it always does. */
+  held(s: Solid): boolean {
+    if (!s.shared || !this.mates.length) return true;
+    if (s.a === 2) return this.mates.some((f) => f.mode === 'flat' || f.y > MURAL.h - 1);
+    if (s.a === 4) return !this.mates.some((f) => f.layer === s.layer && f.y > 2 && Math.abs(f.y - s.y1) < 3 && f.y < 30);
+    return this.realm.ascents[11].solids.indexOf(s) <= (this.realm.breaths + 1) * BREATHER;
+  }
+  /** 3D: the friend who stands above and holds your rope. */
+  get rope(): Friend | undefined {
+    return this.mode === 'climb' && !this.hold ? this.mates.find((f) => f.mode === 'walk' && f.y > this.y + 1 && Math.hypot(f.x - this.x, f.y - this.y, f.z - this.z) < 22) : undefined;
+  }
+  /** 10D: whether this breath is rising for you. */
+  carried(u: { x: number; z: number; small?: boolean }): boolean {
+    return !u.small || !this.mates.length || this.mates.some((f) => !f.small && Math.hypot(f.x - u.x, f.z - u.z) < 7);
+  }
+  get shiverEvery(): number {
+    return this.mates.length && this.realm.ascentAt(this.x, this.z)?.dim === 1 ? SHIVER_EVERY / 2 : SHIVER_EVERY;
   }
 
   // ── a step ─────────────────────────────────────────────────────────────
@@ -184,7 +231,7 @@ export class Explorer {
       this.vy -= dir * GRAVITY * dt;
       let lift = -Infinity;
       const a = this.realm.ascentAt(this.x, this.z);
-      if (a && (this.mode === 'glide' || this.small)) for (const u of a.winds) if (!!u.small === this.small && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y > u.y0 - 1 && this.y < u.y1) lift = 6.5;
+      if (a && (this.mode === 'glide' || this.small)) for (const u of a.winds) if (!!u.small === this.small && this.carried(u) && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y > u.y0 - 1 && this.y < u.y1) lift = 6.5;
       if (this.mode === 'glide') {
         this.vy = Math.max(this.vy, -1.7);
         this.spend(dt * 0.5);
@@ -200,7 +247,7 @@ export class Explorer {
     } else if (this.small && this.grounded) {
       // The small are picked up off their feet by rising air.
       const a = this.realm.ascentAt(this.x, this.z);
-      if (a?.winds.some((u) => u.small && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y < u.y1 - 0.5 && this.y > u.y0 - 1)) {
+      if (a?.winds.some((u) => u.small && this.carried(u) && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y < u.y1 - 0.5 && this.y > u.y0 - 1)) {
         this.grounded = false;
         this.on = null;
         this.vy = 3;
@@ -348,7 +395,8 @@ export class Explorer {
     this.leapT -= dt;
     const fast = this.leapT > 0 ? 2.6 : 1,
       climb = (this.leapT > 0 ? Math.max(up, 0.6) : up) * 2.9 * fast;
-    this.spend(dt * (Math.hypot(up, side) > 0.1 ? 1 : 0.22));
+    const load = s || !this.mates.length ? 1 : this.rope ? 0 : 1.4;
+    this.spend(dt * load * (Math.hypot(up, side) > 0.1 ? 1 : 0.22));
     this.vx = this.vz = 0;
     this.vy = climb;
     if (!s) {
@@ -454,6 +502,9 @@ export class Explorer {
         else this.did.push('no');
         return;
       }
+      case 1:
+        if (!this.mates.length || !r.hum(this.slot)) this.did.push('no');
+        return;
       case 2: {
         if (this.mode === 'flat') {
           this.mode = 'air';
@@ -482,8 +533,9 @@ export class Explorer {
         return;
       }
       case 7: {
-        const to = this.foldTo(w.aim);
-        if (to < 0) return void this.did.push('no');
+        const to = this.foldTo(w.aim),
+          paper = !this.mates.length || this.mates.some((f) => f.mode === 'walk' && a.solids.some((s) => Math.hypot(f.x - s.x, f.z - s.z) < s.r && Math.abs(f.y - s.y1) < 0.6));
+        if (to < 0 || !paper) return void this.did.push('no');
         const s = a.solids[to];
         this.put(s.x, s.y1, s.z);
         this.on = s;
@@ -493,6 +545,7 @@ export class Explorer {
         return this.setStone();
       case 9:
         if (Math.hypot(this.x - FALLS.x, this.z - FALLS.z) > FALLS.r || this.mode === 'climb') return void this.did.push('no');
+        if (!this.flip && this.mates.length && this.mates.filter((f) => f.flip).length * 2 + 1 > this.mates.length) return void this.did.push('no');
         // Turn about the middle of the body, so nothing is pushed into a wall.
         this.y += this.flip ? -this.tall : this.tall;
         this.flip = !this.flip;
@@ -581,7 +634,8 @@ export class Explorer {
     const { solids } = this.realm.ascents[1],
       i = this.on ? solids.indexOf(this.on) : -1;
     if (i < 1 || i > COILS - 4 || !this.grounded) return;
-    if (!shivers(this.realm.clock, this.hum).some((s) => Math.abs(s - i) < 0.8)) return;
+    if (this.realm.calmFor(this.slot) && this.mates.length) return;
+    if (!shivers(this.realm.clock, this.hum, this.shiverEvery).some((s) => Math.abs(s - i) < 0.8)) return;
     const p = serpentAt(i, this.realm.clock),
       dx = p.x - ASCENT_SITES[1].x,
       dz = p.z - ASCENT_SITES[1].z,

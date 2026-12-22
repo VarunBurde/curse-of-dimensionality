@@ -99,7 +99,7 @@ export class WorldView {
     this.scene.fog = this.fog;
     this.scene.add(this.sky, this.key, this.key.target, this.hemi, this.art.group);
     // What never moves is laid down once.
-    for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!(a.dim === 6 && x.look === 'leaf' && x.r < 2)) this.piece(this.rock, x);
+    for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!x.shared && !(a.dim === 6 && x.look === 'leaf' && x.r < 2)) this.piece(this.rock, x);
     for (const x of realm.ascents[0].solids.slice(0, DRUMS + 1)) this.piece(this.rock, x);
     for (const x of realm.ascents[4].solids) if (x.layer === undefined) this.piece(this.rock, x);
     this.rock.commit();
@@ -253,11 +253,12 @@ export class WorldView {
       }
     }
     // Ananta: scales, a ridge down his back, and the shivers
-    const sh = shivers(r.clock, this.hum);
+    const sh = shivers(r.clock, this.hum, this.me.shiverEvery),
+      calm = this.me.mates.length > 0 && r.calmFor(this.me.slot);
     a[1].solids.forEach((s, i) => {
       const last = i === COILS - 1,
         lit = sh.some((x) => Math.abs(x - i) < 1.1);
-      b.add('drum', last ? 0xd8b04a : lit ? 0xffd36a : i % 3 ? 0x3f8a6a : 0x2f6f62, s.x, s.y1 - 1.05 + (lit ? 0.35 : 0), s.z, s.r, 2.1, s.r);
+      b.add('drum', last ? 0xd8b04a : lit ? (calm ? 0x8fe0ff : 0xffd36a) : i % 3 ? 0x3f8a6a : 0x2f6f62, s.x, s.y1 - 1.05 + (lit ? 0.35 : 0), s.z, s.r, 2.1, s.r);
       if (i % 2 && !last) b.add('drum', lit ? 0xffe9a0 : 0xc9b66a, s.x, s.y1 + 0.01 + (lit ? 0.35 : 0), s.z, 0.8, 0.06, 0.8);
       if (last) {
         for (let k = 0; k < 7; k++) {
@@ -269,12 +270,16 @@ export class WorldView {
       }
     });
     for (const s of a[2].solids) if (s.paint && this.me.mode === 'flat') b.add('dash', s.look === 'ink' ? 0x2a1a3a : 0xffe08a, s.x, (s.y0 + s.y1) / 2, s.z + 0.05, s.hx * 2 + 0.1, s.y1 - s.y0 + 0.08, 0.5);
+    for (const s of a[2].solids) if (s.shared) {
+      const h = s.y1 - s.y0;
+      b.add(this.me.held(s) ? 'block' : 'glass', LOOKS.stone, s.x, (s.y0 + s.y1) / 2, s.z, s.hx * 2, h, s.hz * 2);
+    }
     for (const s of a[4].solids) {
       if (s.layer === undefined) continue;
       const c = SHEETS[s.layer],
         y = (s.y0 + s.y1) / 2,
         h = s.y1 - s.y0;
-      if (s.layer === this.me.layer) {
+      if (s.layer === this.me.layer && this.me.held(s)) {
         b.add('block', c, s.x, y, s.z, s.hx * 2, h, s.hz * 2);
         b.add('dash', c, s.x, s.y1 + 0.01, s.z, s.hx * 2 + 0.06, 0.05, s.hz * 2 + 0.06);
       } else b.add('glass', c, s.x, y, s.z, s.hx * 2, h, s.hz * 2);
@@ -310,6 +315,13 @@ export class WorldView {
       const p = this.me.stoneSpot();
       if (p) b.add('glass', 0xffe0a0, p.x, p.y + 0.62, p.z, 1.6, 1.25, 1.6);
     }
+    // Hanumān's mountain: the rope from whoever holds you
+    const rope = this.me.rope;
+    if (rope)
+      for (let i = 0; i <= 14; i++) {
+        const k = i / 14;
+        b.add('ember', GOLD, this.me.x + (rope.x - this.me.x) * k, this.me.y + 1.2 + (rope.y - this.me.y) * k - Math.sin(k * Math.PI) * 0.7, this.me.z + (rope.z - this.me.z) * k, 0.07, 0.16, 0.07);
+      }
     // the upward falls: threads of water running the wrong way
     for (let i = 0; i < 64; i++) {
       const w = i * 2.399,
@@ -321,10 +333,11 @@ export class WorldView {
       for (let i = 0; i < 10; i++) {
         const w = i * 2.4 + t * 1.6,
           f = (t * 0.35 + i / 10) % 1;
-        b.add('ember', u.small ? 0xffd0e0 : 0xeaffff, u.x + Math.cos(w) * u.r * 0.8, u.y0 + (u.y1 - u.y0) * f, u.z + Math.sin(w) * u.r * 0.8, 0.06, 0.5, 0.06);
+        b.add('ember', !this.me.carried(u) ? 0x6a6070 : u.small ? 0xffd0e0 : 0xeaffff, u.x + Math.cos(w) * u.r * 0.8, u.y0 + (u.y1 - u.y0) * f, u.z + Math.sin(w) * u.r * 0.8, 0.06, 0.5, 0.06);
       }
     a[11].solids.forEach((s, i) => {
       const rising = (s.dy ?? 0) > 0.002;
+      if (!this.me.held(s)) return void b.add('ring', 0x5f86c8, s.x, s.y1 + 0.04, s.z, s.r * 0.94);
       b.add('drum', i === a[11].solids.length - 1 ? 0xe0b35a : 0xb9cbe0, s.x, s.y1 - 20, s.z, s.r, 40, s.r);
       b.add('ring', i % 8 === 0 ? GOLD : rising ? 0xffffff : 0x5f86c8, s.x, s.y1 + 0.04, s.z, s.r * 0.94);
     });

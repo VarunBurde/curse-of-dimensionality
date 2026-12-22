@@ -166,6 +166,11 @@ The world is modelled in depth; the play is flat.
   breathes. 0D is open first, then 1-3, then 4-6 at three lights, 7-10 at six, 11D last. The camera is free here.
   Everything friends share is one list that only grows (`Realm.marks`), so two people acting at once cannot
   undo each other. A light waits for every friend who is on that ascent.
+  With a friend on the same ascent, each one has a rule that needs both of you (`WITH` in `Ascents.ts`, checked in
+  `Explorer.ts`): a hum that calms the serpent only for the others (1D), shelves that hold while someone is in the
+  picture (2D), a rope from above (3D), flights that cannot carry two on one sheet (4D), someone to hold the paper
+  (7D), someone to stay down (9D), someone great beside the breath (10D), pillars that wait until all have rested
+  (11D). Drums, the wheel, buds and stones (0D, 5D, 6D, 8D) are shared by nature. Alone, none of this applies.
 - **The older climbs** (menu: The climbs) run on a rail (`Course.legs`, `Climb.rail`). → is on along the way, ← is back, Space leaps. Speed
   across the rail is always zero, and at a corner the rail, and the picture with it, turns. Everything on a climb
   must work on that line: walls to run on stand just behind it (`LANE_WALL`), ferries row along it, a court's

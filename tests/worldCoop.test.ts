@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Explorer, still } from '../src/core/world/Explorer';
+import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Realm } from '../src/core/world/Realm';
-import { STONE_H } from '../src/core/world/Ascents';
+import { MURAL, STONE_H } from '../src/core/world/Ascents';
+import { MOUNTAIN, ground } from '../src/core/world/Land';
 import { SharedWorld } from '../src/net/SharedWorld';
 import type { SharedField } from '../src/core/types';
 
@@ -59,5 +60,154 @@ describe('friends in one world', () => {
     e.taken = () => false;
     e.update(1 / 60, { ...still(), ride: true });
     expect(e.mode).toBe('ride');
+  });
+});
+
+/** Two bodies in one world, each seeing the other as the network would show them. */
+function pair(dim: number) {
+  const r = new Realm(), a = new Explorer(r, 0), b = new Explorer(r, 1), s = r.ascents[dim];
+  for (let d = 0; d < 12; d++) if (d !== dim) r.light(d);
+  a.friends = [b];
+  b.friends = [a];
+  const tick = (wa: Partial<Wish> = {}, wb: Partial<Wish> = {}, secs = 1 / 60) => {
+    for (let t = 0; t < secs - 1e-6; t += 1 / 60) {
+      r.update(1 / 60);
+      a.update(1 / 60, { ...still(), ...wa });
+      b.update(1 / 60, { ...still(), ...wb });
+    }
+  };
+  const on = (e: Explorer, i: number) => {
+    const p = s.solids[i];
+    e.put(p.x, p.y1, p.z);
+    e.on = p;
+  };
+  const leave = () => ((a.friends = []), (b.friends = []));
+  return { r, a, b, s, tick, on, leave };
+}
+describe('each friend has a part in the climb, and alone it can still be climbed', () => {
+  it('1D: a hum calms the serpent for the other, never for yourself', () => {
+    const { r, a, b, on, tick } = pair(1);
+    on(a, 40);
+    on(b, 40);
+    tick();
+    expect(a.shiverEvery).toBe(3.5);
+    tick({ power: true });
+    expect([r.calmFor(0), r.calmFor(1)]).toEqual([false, true]);
+    tick({}, {}, 3.6);
+    expect(a.did).toContain('thrown');
+    expect(b.did).not.toContain('thrown');
+  });
+  it('2D: a shelf holds while a friend is in the picture, or already on the roof', () => {
+    const { a, b, s, tick, leave } = pair(2), shelf = s.solids.find((x) => x.shared)!;
+    a.put(shelf.x, shelf.y1, shelf.z);
+    b.put(shelf.x - 8, 1.2, MURAL.z + 1);
+    tick();
+    expect(a.solid(shelf)).toBe(false);
+    b.mode = 'flat';
+    expect(a.solid(shelf)).toBe(true);
+    b.put(MURAL.x, MURAL.h, MURAL.z - 1);
+    expect(a.solid(shelf)).toBe(true);
+    b.put(shelf.x - 8, 1.2, MURAL.z + 1);
+    leave();
+    tick();
+    expect(a.solid(shelf)).toBe(true);
+  });
+  it('3D: a friend above holds your rope; the one who leads tires sooner', () => {
+    const { a, b, tick } = pair(3), x = MOUNTAIN.x, spent = (top: boolean) => {
+      a.put(x, 0, MOUNTAIN.z + MOUNTAIN.r);
+      a.y = ground(a.x, a.z);
+      a.stamina = 8;
+      for (let i = 0; i < 1200 && a.mode !== 'climb'; i++) tick({ z: -1 });
+      expect(a.mode).toBe('climb');
+      const place = () => (b.put(x, a.y + (top ? 9 : -3), a.z - 2), (b.mode = 'walk'));
+      const from = a.stamina;
+      for (let i = 0; i < 30 && a.mode === 'climb'; i++) (place(), a.update(1 / 60, { ...still(), z: -1 }));
+      return from - a.stamina;
+    };
+    expect(spent(true)).toBe(0);
+    expect(spent(false)).toBeGreaterThan(0.2);
+  });
+  it('4D: a flight lets go of two on one sheet, and carries two on different ones', () => {
+    const { a, b, s, on, tick } = pair(4), flight = s.solids.findIndex((x) => x.shared);
+    on(a, flight);
+    on(b, flight);
+    a.layer = b.layer = s.solids[flight].layer!;
+    tick();
+    expect(a.solid(s.solids[flight])).toBe(false);
+    b.y += 5; // well above, on the same sheet: too far off to weigh on this one
+    expect(a.solid(s.solids[flight])).toBe(true);
+    b.y -= 5;
+    b.layer = (a.layer + 1) % 3;
+    expect(a.solid(s.solids[flight])).toBe(true);
+  });
+  it('7D: a fold needs the other to stand and hold the paper', () => {
+    const { a, b, s, on, tick } = pair(7), to = s.solids[1];
+    const aim = () => { const d = Math.hypot(to.x - a.x, to.y1 - a.y, to.z - a.z); return { x: (to.x - a.x) / d, y: (to.y1 - a.y) / d, z: (to.z - a.z) / d }; };
+    on(a, 0);
+    b.put(s.gate.x, 1.2, s.gate.z);
+    tick({ power: true, aim: aim() });
+    expect(a.on).toBe(s.solids[0]);
+    on(b, 0);
+    tick({ power: true, aim: aim() });
+    expect(a.on).toBe(to);
+    // and the one left behind is held for in turn
+    const d = Math.hypot(to.x - b.x, to.y1 - b.y, to.z - b.z);
+    tick({}, { power: true, aim: { x: (to.x - b.x) / d, y: (to.y1 - b.y) / d, z: (to.z - b.z) / d } });
+    expect(b.on).toBe(to);
+  });
+  it('9D: one falls up while the other stays down, in turns', () => {
+    const { a, b, s, tick } = pair(9);
+    a.put(s.solids[0].x, 1.2, s.solids[0].z);
+    b.put(s.solids[0].x + 2, 1.2, s.solids[0].z);
+    tick({ power: true });
+    tick({}, { power: true });
+    expect([a.flip, b.flip]).toEqual([true, false]);
+    tick({ power: true });
+    tick({}, { power: true });
+    expect([a.flip, b.flip]).toEqual([false, true]);
+  });
+  it('10D: the breath lifts the small only beside someone great', () => {
+    const { a, b, s, tick, leave } = pair(10), u = s.winds[0];
+    a.put(u.x, u.y0, u.z);
+    a.small = true;
+    b.put(u.x + 14, u.y0, u.z);
+    tick({}, {}, 1);
+    expect(a.y).toBeLessThan(u.y0 + 1);
+    b.put(u.x + 4, u.y0, u.z);
+    tick({}, {}, 1);
+    expect(a.y).toBeGreaterThan(u.y0 + 2);
+    a.put(u.x, u.y0, u.z);
+    leave();
+    tick({}, {}, 1);
+    expect(a.y).toBeGreaterThan(u.y0 + 2);
+  });
+  it('11D: the pillars go on once everyone has rested on the still one', () => {
+    const { r, a, b, s, on, tick, leave } = pair(11);
+    on(a, 8);
+    on(b, 7);
+    tick();
+    expect([a.solid(s.solids[8]), a.solid(s.solids[9])]).toEqual([true, false]);
+    on(b, 8);
+    tick();
+    expect(r.breaths).toBe(1);
+    expect([a.solid(s.solids[9]), a.solid(s.solids[17])]).toEqual([true, false]);
+    leave();
+    tick();
+    expect(a.solid(s.solids[17])).toBe(true);
+  });
+  it('a friend elsewhere in the land changes nothing here', () => {
+    const { a, b, s, tick } = pair(4);
+    b.put(0, 1.2, 0);
+    a.put(s.gate.x, 1.2, s.gate.z);
+    tick();
+    expect(a.mates.length).toBe(0);
+  });
+  it('a save keeps no hum and no breath', () => {
+    const r = new Realm(), c = new Realm();
+    r.hum(1);
+    r.breathe(2);
+    r.light(3);
+    c.load(r.save());
+    expect([c.breaths, c.calmFor(0), c.lit(3)]).toEqual([0, false, true]);
   });
 });
