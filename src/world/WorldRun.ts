@@ -363,8 +363,10 @@ export class WorldRun {
   private face(dim: number): void {
     const s = ASCENT_SITES[dim],
       me = this.me!;
-    me.face = Math.atan2(s.x - me.x, s.z - me.z);
+    // (the painted cliff is a wall: look at it, not along it)
+    me.face = dim === 2 ? Math.atan2(7, s.z - me.z) : Math.atan2(s.x - me.x, s.z - me.z);
     this.view!.snap(me.face);
+    this.view!.pitch = -0.1; // up at what there is to climb
   }
 
   // ── friends ────────────────────────────────────────────────────────────

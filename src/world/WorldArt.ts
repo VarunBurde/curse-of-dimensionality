@@ -43,13 +43,14 @@ function roadNear(x: number, z: number): number {
 const GRASS = new THREE.Color(0x6b7f45),
   MEADOW = new THREE.Color(0x9a9a58),
   SAND = new THREE.Color(0xd9b272),
-  SNOW = new THREE.Color(0xe6eef5),
+  // (as pale as it can be without the noon sun making it glow over everyone who stands on it)
+  SNOW = new THREE.Color(0xb3bcc8),
   ROCK = new THREE.Color(0x7d746a),
   DIRT = new THREE.Color(0xa88458),
   BEACH = new THREE.Color(0xd8c596);
 /** What each of the newer towns does to the ground round it, and its paving. */
 const LANDS: Record<string, [THREE.Color, THREE.Color]> = Object.fromEntries(
-  ([['lagoon', 0x7a9a5a, 0xb8a68c], ['forest', 0x3f5f30, 0x6b5a3c], ['high', 0x8a8a78, 0xc8ac94], ['wind', 0xa08a50, 0xa89a86], ['ash', 0x85827c, 0x8f8b86]] as const).map(([k, a, b]) => [k, [new THREE.Color(a), new THREE.Color(b)]])
+  ([['lagoon', 0x7a9a5a, 0xb8a68c], ['forest', 0x567a3c, 0x7d6a48], ['high', 0x8a8a78, 0xc8ac94], ['wind', 0xa08a50, 0xa89a86], ['ash', 0x85827c, 0x8f8b86]] as const).map(([k, a, b]) => [k, [new THREE.Color(a), new THREE.Color(b)]])
 );
 
 const EARTH = COUNTRIES.map((c) => new THREE.Color(c.earth)),
