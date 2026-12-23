@@ -109,7 +109,7 @@ export class RiggedPerson {
 
     // a child's head is large for the body
     if (look.who && look.height < 1.36) body.getObjectByName('mixamorigHead')?.scale.multiplyScalar(1.2);
-    if (look.who) this.manner = new Manner(this.group, body, look.who.has, look.height / MICHELLE_HEIGHT, phase);
+    if (look.who) this.manner = new Manner(this.group, body, look.who.has, look.height / MICHELLE_HEIGHT, phase, look.who.wear === 'sari' || look.who.wear === 'robe');
     this.mixer = new THREE.AnimationMixer(body);
     const all = { ...assets.clips, ...assets.gestures };
     this.actions = {} as Record<RigMotion, THREE.AnimationAction>;

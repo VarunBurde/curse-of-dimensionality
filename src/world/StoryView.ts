@@ -8,6 +8,7 @@ import type { Explorer } from '../core/world/Explorer';
 import type { Realm } from '../core/world/Realm';
 import { FOLK, QUESTS } from '../core/world/Towns';
 import { loadHumanAssets } from '../entities/HumanCharacter';
+import { PACE } from '../entities/Manner';
 import { RiggedPerson } from '../earth/EarthHumans';
 import { Motorbike } from '../render/Motorbike';
 import type { Batch } from '../roads/Archipelago';
@@ -216,7 +217,8 @@ export class StoryView {
           const i = this.walkers.indexOf(w);
           void loadHumanAssets().then((assets) => {
             if (!this.alive) return;
-            w.who = new RiggedPerson(assets, { height: 1.25 + ((i * 5) % 6) * 0.09, dye: 1 + (i % 7), who: passerby(i) }, i * 2);
+            const who = passerby(i);
+            w.who = new RiggedPerson(assets, { height: who.old ? 1.5 + (i % 3) * 0.05 : 1.25 + ((i * 5) % 6) * 0.09, dye: 1 + (i % 7), who }, i * 2); // (the short ones are children)
             this.scene.add(w.who.group);
           }).catch(() => {});
         }
@@ -236,8 +238,8 @@ export class StoryView {
       }
       const go = d >= 0.3 && !by;
       if (go) {
-        w.x += (dx / d) * 1.35 * dt;
-        w.z += (dz / d) * 1.35 * dt;
+        w.x += (dx / d) * PACE * dt;
+        w.z += (dz / d) * PACE * dt;
       }
       const to = by ? Math.atan2(this.me.x - w.x, this.me.z - w.z) : go ? Math.atan2(dx, dz) : g.rotation.y,
         turn = to - g.rotation.y;
@@ -245,7 +247,7 @@ export class StoryView {
       g.position.set(w.x, ground(w.x, w.z), w.z);
       w.who!.play(go ? 'walk' : 'idle');
       w.who!.notice(far);
-      w.who!.update(dt, go ? 1.35 : 0); // (so the feet keep pace)
+      w.who!.update(dt, go ? PACE : 0); // (so the feet keep pace)
     }
   }
 

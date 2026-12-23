@@ -55,6 +55,8 @@ function thing(has: Has): THREE.BufferGeometry | null {
   return g;
 }
 
+/** Metres a second, at a stroll. */
+export const PACE = 1.35;
 const goal = new THREE.Vector3(),
   pole = new THREE.Vector3(),
   f = new THREE.Vector3(),
@@ -72,14 +74,24 @@ export class Manner {
   private bow = 0;
   private talk = 0;
   private t: number;
+  /** How far into a walk, 0 to 1, and seconds walked with a staff. */
+  private stride = 0;
+  private steps = 0;
+  /** The knees of somebody in a long skirt: they take smaller steps than the walk they borrow. */
+  private knees: { bone: THREE.Object3D; straight: THREE.Quaternion; was: THREE.Quaternion }[] = [];
 
   constructor(
     private group: THREE.Group,
     body: THREE.Object3D,
     private has: Has,
     private scale: number,
-    phase: number
+    phase: number,
+    long: boolean
   ) {
+    if (long) for (const side of ['Left', 'Right']) {
+      const bone = body.getObjectByName(`mixamorig${side}Leg`)!;
+      this.knees.push({ bone, straight: bone.quaternion.clone(), was: bone.quaternion.clone() });
+    }
     this.t = phase * 1.7;
     this.right = new Hand(body, 'Right');
     this.left = new Hand(body, 'Left');
@@ -116,6 +128,7 @@ export class Manner {
   restore(): void {
     this.right.restore();
     this.left.restore();
+    for (const k of this.knees) k.bone.quaternion.copy(k.was);
   }
   private dir(out: THREE.Vector3, x: number, y: number, z: number): THREE.Vector3 {
     return out.set(x, y, z).applyQuaternion(turn).normalize();
@@ -126,6 +139,21 @@ export class Manner {
     hand.curl(curl * weight);
     hand.reach(goal, this.dir(pole, ...elbow), weight, () => hand.flat(this.dir(f, ...fingers), this.dir(p, ...palm), weight));
   }
+  /** The staff stands still on the ground while its owner walks past it, then swings forward; `goal` is where the hand goes. */
+  private plant(dt: number): void {
+    this.steps = this.stride < 0.02 ? 0.36 : this.steps + dt;
+    const down = 0.72,
+      up = 0.5,
+      u = this.steps % (down + up),
+      swing = Math.max(0, u - down) / up,
+      reach = (PACE * down) / this.scale,
+      tip = 0.2 + this.stride * reach * (swing ? THREE.MathUtils.smoothstep(swing, 0, 1) - 0.5 : 0.5 - u / down),
+      lift = this.stride * 0.12 * Math.sin(swing * Math.PI),
+      lean = Math.asin(((0.2 - tip) * 0.85) / 1.16);
+    this.held!.position.set(-0.36, lift, tip).multiplyScalar(this.scale);
+    this.held!.rotation.x = lean;
+    this.group.localToWorld(goal.set(-0.36, lift + 1.16 * Math.cos(lean), tip + 1.16 * Math.sin(lean)).multiplyScalar(this.scale));
+  }
   /** After it. */
   update(dt: number, speaking: boolean, walking: boolean): void {
     const t = (this.t += dt),
@@ -133,6 +161,11 @@ export class Manner {
     this.greeting = Math.max(0, this.greeting - dt);
     this.bow = THREE.MathUtils.damp(this.bow, +(this.greeting > 0 && !busy && !speaking && !walking), 7, dt);
     this.talk = THREE.MathUtils.damp(this.talk, +speaking, 5, dt);
+    this.stride = THREE.MathUtils.damp(this.stride, +walking, 8, dt);
+    for (const k of this.knees) {
+      k.was.copy(k.bone.quaternion);
+      k.bone.quaternion.slerp(k.straight, 0.55 * this.stride);
+    }
     this.group.updateWorldMatrix(true, true);
     this.group.getWorldQuaternion(turn);
     this.right.begin();
@@ -141,9 +174,9 @@ export class Manner {
     // at rest: what the hands are for
     switch (this.has) {
       case 'staff':
-        this.group.localToWorld(goal.set(-0.36, 1.16, 0.2).multiplyScalar(this.scale));
+        this.plant(walking ? dt : 0);
         this.right.curl(0.95);
-        this.right.reach(goal, this.dir(pole, -0.7, -0.7, -0.4), 1, () => this.right.grip(this.dir(f, 0, 1, 0), this.dir(p, 0, 0, 1), 1, 1.3));
+        this.right.reach(goal, this.dir(pole, -0.7, -0.7, -0.4), 1, () => this.right.grip(this.dir(f, 0, Math.cos(this.held!.rotation.x), Math.sin(this.held!.rotation.x)), this.dir(p, 0, 0, 1), 1, 1.3));
         break;
       case 'pot':
         this.put(this.left, 1, 0.43, 0.98, 0.17, [0.8, -0.1, -0.7], [-0.35, -0.2, 0.9], [-0.9, 0.2, -0.3], 0.3);
