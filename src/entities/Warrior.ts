@@ -17,7 +17,7 @@ function forge(kind: number, tint: number): Map<string, THREE.BufferGeometry> {
   const id = kind + ':' + tint;
   const known = merged.get(id);
   if (known) return known;
-  const king = kind === 2,
+  const king = kind === 2 || kind === 5,
     archer = kind === 1;
   const suit: Record<string, Plate[]> = {};
   const on = (bone: string, ...p: Plate[]) => (suit[bone] ??= []).push(...p);
@@ -33,9 +33,20 @@ function forge(kind: number, tint: number): Map<string, THREE.BufferGeometry> {
     [new THREE.ConeGeometry(2.1, 5.5, 5), 0x2a2430, [0, 3, 13], [1.2, 0, 0]]
   );
   for (let i = 0; i < 5; i++) on('Head', [new THREE.TorusGeometry(12.7, 0.5, 5, 14, Math.PI), i === 2 ? BRASS : IRON, [0, 9.5, 1], [0, ((i - 2) * Math.PI) / 5 + Math.PI / 2, 0]]);
-  if (archer) on('Head', [new THREE.ConeGeometry(15, 26, 14, 2, true), tint, [0, 15, -1], [-0.12, 0, 0]]);
+  // The hammer hides behind a horned iron face; the shade wears a hood; the murmurer a tall bell for a hat.
+  if (kind === 5) {
+    for (const s of [-1, 1]) on('Head', [new THREE.ConeGeometry(3.4, 24, 7), 0xd8c8a8, [s * 15, 19, 1], [0, 0, -s * 0.75]]);
+    on('Spine2', [new THREE.SphereGeometry(15, 14, 10), IRON, [0, -4, 6], undefined, [1.15, 1.1, 0.95]]);
+    for (const s of ['Left', 'Right'] as const) on(s + 'Arm', [new THREE.SphereGeometry(12, 12, 8), IRON, [0, 4, 0]], [new THREE.ConeGeometry(3, 11, 6), BRASS, [0, 19, 0]]);
+  } else if (kind === 6) {
+    on('Head', [new THREE.ConeGeometry(16, 40, 9, 2, true), tint, [0, 13, -7], [-0.5, 0, 0]]);
+    for (let i = 0; i < 5; i++) on('Spine2', [new THREE.ConeGeometry(4.5, 62, 4).rotateX(Math.PI), i % 2 ? 0x15101f : tint, [(i - 2) * 7, -22, -15 - (i % 2) * 2], [0.28, 0, (i - 2) * 0.07]]);
+  } else if (kind === 7) {
+    on('Head', [new THREE.CylinderGeometry(3, 15, 22, 16, 4, true), BRASS, [0, 24, 0]], [new THREE.SphereGeometry(4, 10, 8), 0xffe2a0, [0, 37, 0]], [new THREE.TorusGeometry(15, 1.6, 6, 22), 0xffe2a0, [0, 13, 0], [Math.PI / 2, 0, 0]]);
+    on('Hips', [new THREE.CylinderGeometry(17, 31, 72, 18, 1, true), tint, [0, -32, 0], undefined, [1, 1, 0.85]]);
+  } else if (archer) on('Head', [new THREE.ConeGeometry(15, 26, 14, 2, true), tint, [0, 15, -1], [-0.12, 0, 0]]);
   else {
-    const r = king ? 19 : kind === 3 ? 9 : 13;
+    const r = kind === 2 ? 19 : kind === 3 ? 9 : 13;
     on('Head', [new THREE.TorusGeometry(r, king ? 1.7 : 1.3, 6, 22, Math.PI * 0.86), BRASS, [0, 17 + r * 0.72, 9], [0, 0, Math.PI * 1.07], [1, king ? 1.25 : 1, 0.6]]);
     if (king) for (const s of [-1, 0, 1]) on('Head', [new THREE.ConeGeometry(1.7, 17, 5), BRASS, [s * 6, 28, 6], [0, 0, -s * 0.22]]);
   }
@@ -94,6 +105,30 @@ function forgeSpear(): THREE.Group {
   for (const m of g.children) m.castShadow = true;
   return g;
 }
+/** A block of iron on a pole. */
+function forgeHammer(): THREE.Group {
+  const g = new THREE.Group(),
+    iron = new THREE.MeshStandardMaterial({ color: 0x5a5866, metalness: 0.8, roughness: 0.4 });
+  g.add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.9, 8).rotateX(Math.PI / 2).translate(0, 0, 0.6), new THREE.MeshStandardMaterial({ color: 0x4a2218, roughness: 0.7 })),
+    new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.78, 0.4).translate(0, 0, 1.5), iron),
+    ...[-1, 1].map((s) => new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.1, 8).translate(0, s * 0.42, 1.5), new THREE.MeshStandardMaterial({ color: BRASS, metalness: 0.8, roughness: 0.3 })))
+  );
+  for (const m of g.children) m.castShadow = true;
+  return g;
+}
+/** A staff with a bell hung in a ring. */
+function forgeBell(): THREE.Group {
+  const g = new THREE.Group(),
+    brass = new THREE.MeshStandardMaterial({ color: 0xffc860, metalness: 0.85, roughness: 0.25, emissive: 0x5a3408 });
+  g.add(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 2.1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.35), new THREE.MeshStandardMaterial({ color: 0x4a2218, roughness: 0.7 })),
+    new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.03, 6, 22).rotateY(Math.PI / 2).translate(0, 0, 1.65), brass),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.17, 0.27, 12).rotateX(Math.PI / 2).translate(0, 0, 1.65), brass)
+  );
+  for (const m of g.children) m.castShadow = true;
+  return g;
+}
 function forgeBow(): THREE.Group {
   const g = new THREE.Group();
   const curve = new THREE.CatmullRomCurve3([[-0.25, 0.95], [0.12, 0.6], [0.2, 0], [0.12, -0.6], [-0.25, -0.95]].map(([z, x]) => new THREE.Vector3(x, 0, z + 0.45)));
@@ -110,7 +145,8 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
     body = SkeletonUtils.clone(assets.fighter.scene);
   const cloth = new THREE.MeshStandardMaterial({ color: 0x211d28, roughness: 0.88 }),
     plate = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.55, side: THREE.DoubleSide }),
-    eye = new THREE.MeshBasicMaterial({ color: kind === 1 ? 0xff76ce : kind === 2 ? 0xffc860 : 0xff4a2a, toneMapped: false }),
+    glare = ({ 1: 0xff76ce, 2: 0xffc860, 5: 0xff9a3a, 6: 0xb06aff, 7: 0xffe9b0 } as Record<number, number>)[kind] ?? 0xff4a2a,
+    eye = new THREE.MeshBasicMaterial({ color: glare, toneMapped: false }),
     slit = new THREE.BoxGeometry(3.4, 0.9, 1);
   const bones: Record<string, THREE.Object3D> = {};
   body.traverse((o) => {
@@ -135,9 +171,9 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
   group.add(body);
   body.scale.multiplyScalar(1.12);
 
-  const weapon = kind === 1 ? forgeBow() : kind === 3 ? forgeSpear() : forgeSword(kind === 2 ? 1.7 : 1.25, kind === 2 ? 0.16 : 0.08);
-  const sword = new SwordBody(group, body, weapon, kind === 1 ? { loose: true } : { off: kind === 3 ? 0.55 : -0.13 });
-  const arc = kind === 1 ? null : new SlashArc(group, kind === 2 ? 0xffb14a : 0xff7a5a);
+  const weapon = kind === 1 ? forgeBow() : kind === 3 ? forgeSpear() : kind === 5 ? forgeHammer() : kind === 7 ? forgeBell() : forgeSword(kind === 2 ? 1.7 : kind === 6 ? 0.85 : 1.25, kind === 2 ? 0.16 : 0.08);
+  const sword = new SwordBody(group, body, weapon, kind === 1 ? { loose: true } : { off: kind === 3 || kind === 7 ? 0.55 : kind === 5 ? 0.3 : -0.13 });
+  const arc = kind === 1 ? null : new SlashArc(group, kind === 2 || kind === 5 ? 0xffb14a : kind === 6 ? 0xb06aff : 0xff7a5a);
   const mixer = new THREE.AnimationMixer(body);
   const act = (n: string) => {
     const a = mixer.clipAction(assets.fighter.clips.find((c) => c.name === n)!);
@@ -149,7 +185,7 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
     run = act('run');
   idle.time = Math.random() * 2;
   const keys = kind === 3 ? THRUST : CHOP,
-    ready: Stance = kind === 1 ? BOW : kind === 3 ? THRUST[0] : kind === 2 ? GUARD : REST;
+    ready: Stance = kind === 1 ? BOW : kind === 3 ? THRUST[0] : kind === 2 || kind === 7 ? GUARD : REST;
   let last = 0,
     px = NaN,
     pz = 0,
@@ -194,7 +230,7 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       const glow = Math.min(1, hit * 6);
       plate.emissive.setRGB(glow, glow * 0.8, glow * 0.6);
       cloth.emissive.copy(plate.emissive).multiplyScalar(0.6);
-      eye.color.setHex(down ? 0x000000 : kind === 1 ? 0xff76ce : kind === 2 ? 0xffc860 : 0xff4a2a);
+      eye.color.setHex(down ? 0x000000 : glare);
     },
     dispose() {
       mixer.stopAllAction();

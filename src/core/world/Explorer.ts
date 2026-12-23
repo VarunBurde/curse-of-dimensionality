@@ -87,6 +87,8 @@ export class Explorer {
   dash = { x: 0, z: 0, t: 0 };
   /** Seconds left of lasting gifts: on another sheet, great, falling upward; and of a drum's rhythm in the legs. */
   ghost = 0;
+  /** Someone is after me: only then, and on an ascent, does running cost breath. */
+  chased = false;
   great = 0;
   turned = 0;
   brisk = 0;
@@ -239,7 +241,7 @@ export class Explorer {
       top = s.speed * (this.steed >= BIKE || terrainAt(this.x, this.z) === s.home ? 1 : 0.85) * (w.sprint ? 1.12 : 1);
     } else if (this.mode === 'glide') top = 9.5;
     else if (this.grounded && !this.on && terrainAt(this.x, this.z) !== 'village') top *= 0.92;
-    if (sprint && this.grounded && !riding && !this.brisk) this.spend(dt * 1.1);
+    if (sprint && this.grounded && !riding && !this.brisk && (this.chased || this.realm.ascentAt(this.x, this.z))) this.spend(dt * 1.1);
     top = Math.min(top, this.pace);
     const k = 1 - Math.exp(-dt * (riding ? 3.2 : this.grounded ? 13 : this.mode === 'glide' ? 2.2 : this.throwT > 0 ? 0.6 : 5));
     if (bike) this.drive(dt, w, wish);
@@ -562,8 +564,9 @@ export class Explorer {
       step = this.grounded ? STEP : 0.3;
     for (const s of near) {
       if (!this.solid(s)) continue;
-      const lo = this.flip ? this.y - this.tall : this.y + step,
-        hi = this.flip ? this.y - step : this.y + this.tall;
+      // (what the feet have come down through in this very step is a floor, not a wall)
+      const lo = this.flip ? this.y - this.tall : Math.max(was, this.y) + step,
+        hi = this.flip ? Math.min(was, this.y) - step : this.y + this.tall;
       if (s.y1 <= lo || s.y0 >= hi) continue;
       const d = outside(s, this.x, this.z, this.n);
       if (d >= this.girth) continue;

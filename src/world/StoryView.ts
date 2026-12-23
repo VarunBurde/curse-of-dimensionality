@@ -1,3 +1,4 @@
+import { passerby } from '../core/world/People';
 import * as THREE from 'three';
 import { SEA, TOWNS, ground, townAt } from '../core/world/Land';
 import { GATE, HOUSES, MILLS } from '../core/world/Cities';
@@ -205,7 +206,7 @@ export class StoryView {
           const i = this.walkers.indexOf(w);
           void loadHumanAssets().then((assets) => {
             if (!this.alive) return;
-            w.who = new RiggedPerson(assets, { height: 1.25 + ((i * 5) % 6) * 0.09, dye: 1 + (i % 7) }, i * 2);
+            w.who = new RiggedPerson(assets, { height: 1.25 + ((i * 5) % 6) * 0.09, dye: 1 + (i % 7), who: passerby(i) }, i * 2);
             this.scene.add(w.who.group);
           }).catch(() => {});
         }

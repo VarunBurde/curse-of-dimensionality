@@ -308,6 +308,8 @@ class CurseOfDimensionalityApp {
   private guide: GuideDialog;
   /** Nārada's running narration while you play (kept for the Story Book). */
   private narration: NarrationBar;
+  /** How loud people speak in the open world. */
+  private spoken = 1;
   /** B: what this dimension means, your powers, the Watcher, the story so far. */
   private book: StoryBook;
   private letters: Letters;
@@ -423,6 +425,7 @@ class CurseOfDimensionalityApp {
       this.showMusicButton(prefs.music);
       this.post.calm = prefs.calm;
       this.audio.setVolume(prefs.volume, prefs.musicVolume);
+      this.spoken = prefs.voices ? prefs.volume : 0;
       this.input.lookScale = prefs.lookSpeed;
       this.input.invertY = prefs.invertY;
       this.input.remap = keyTable(prefs.keys);
@@ -540,6 +543,7 @@ class CurseOfDimensionalityApp {
       onMenu: () => this.setMenu(true),
       onChain: () => this.afterPart('climb'),
       onSummit: () => this.savePartDone('climb'),
+      voice: () => (this.audio.isMuted() ? 0 : this.spoken),
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
         p.stage === this.director.getCurrentStageIndex()) ?? false,

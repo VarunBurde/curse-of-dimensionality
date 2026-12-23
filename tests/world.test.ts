@@ -248,6 +248,20 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     expect(b.atTop).toBe(true);
     expect(FALLS.top).toBeGreaterThan(b.e.y);
   });
+  it('9D: and lands however the frames fall', () => {
+    for (let i = 0; i < 40; i++) {
+      const b = new Bot(9), s = b.solids[0], dt = 0.0145 + i * 0.0002;
+      b.e.put(s.x + 1, ground(s.x + 1, s.z), s.z);
+      b.tick();
+      b.tick({ power: true });
+      for (let t = 0; t < 2; t += dt) b.e.update(dt, still());
+      expect(b.e.on, `under, at ${dt}`).toBe(s);
+      // and the right way up, from a great height
+      b.e.put(s.x + 1, s.y1 + 14, s.z);
+      for (let t = 0; t < 3; t += dt) b.e.update(dt, still());
+      expect(b.e.on, `on top, at ${dt}`).toBe(s);
+    }
+  });
   it('10D: small for the breath and the door, great for the step', () => {
     const b = new Bot(10), a = b.realm.ascents[10], floors = b.solids.filter((s) => s.look === 'petal' && s.hx === 8.6);
     b.e.put(a.x, a.rests[0].y, a.z - 11);

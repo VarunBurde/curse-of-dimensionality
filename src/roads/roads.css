@@ -447,6 +447,8 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world.mapping :is(#world-message,.exp-keys,.world-info,#world-sub,#world-pad,#world-place) { visibility:hidden; }
 #world-hearts { margin-top:5px; font-size:19px; letter-spacing:3px; color:#ff6a5e; opacity:0; transition:opacity .5s; } #world-hearts.on { opacity:1; }
 #world-hurt { position:absolute; inset:0; pointer-events:none; opacity:0; box-shadow:inset 0 0 18vmin 4vmin #a01412; transition:opacity .5s; } #world-hurt.on { opacity:.85; transition:none; } #world-hurt.low { opacity:.45; }
+#world-boss { position:absolute; left:50%; top:3.4vh; transform:translateX(-50%); width:min(34vw,560px); text-align:center; font:500 19px var(--display); text-shadow:0 1px 5px #000; } #world-boss.hidden { display:none; }
+#world-boss div { height:9px; margin-top:5px; border-radius:2px; background:#14101acc; box-shadow:0 0 0 1px #ffffff33; } #world-boss i { display:block; height:100%; border-radius:2px; background:#ff5a4a; transition:width .2s; }
 #world-message { position:absolute; left:50%; top:14vh; transform:translateX(-50%); max-width:min(74vw,680px); text-align:center; font-size:15px; line-height:1.45; }
 #world-message:not(:empty) { padding:8px 18px; border-radius:6px; background:#04101cc4; z-index:2; }
 #world-sub { position:absolute; left:50%; bottom:15vh; transform:translateX(-50%); width:max-content; max-width:min(62vw,760px); text-align:center; font:400 clamp(15px,1.9vh,20px)/1.45 var(--ui); padding:8px 18px; border-radius:6px; background:#02060dcc; opacity:0; transition:opacity .35s; }
@@ -475,7 +477,7 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world #world-choices button.at { outline:2px solid var(--ivory); outline-offset:2px; background:#14283c; } #world-choices button:disabled { opacity:.45; }
 #world-belt { position:absolute; right:2.4vw; top:3vh; display:grid; gap:4px; width:190px; }
 #world #world-belt button { display:flex; gap:8px; align-items:center; min-height:30px; padding:4px 9px; border-left:3px solid var(--hue,#555); background:#05101e9c; text-align:left; font-size:12px; line-height:1.2; }
-#world #world-belt button.held { background:#3a2c10e0; outline:1px solid var(--gold); } #world-belt button:disabled { opacity:.45; }
+#world #world-belt button[hidden] { display:none; } #world #world-belt button.held { background:#3a2c10e0; outline:1px solid var(--gold); } #world-belt button:disabled { opacity:.45; }
 #world.mapping :is(#world-belt,#world-choose) { visibility:hidden; }
 @media (pointer:coarse),(max-width:640px) { #world-belt { width:118px; top:calc(3vh + 122px); right:2vw; } #world-choices { grid-template-columns:1fr; } }
 #world-bag.hidden { display:none; } #world-bag h2 { margin:0 0 8px; font:500 24px var(--display); color:var(--gold); }

@@ -1,11 +1,11 @@
 import { BEATS, CHAPTERS } from './Journey';
 import type { Explorer } from './Explorer';
 import type { Realm } from './Realm';
-import type { Foe } from './Camps';
+import { CAMPS, type Foe } from './Camps';
 import { ARMS, BOW, FAMILIES, fly, loose, type Family, type Shot, BELT } from './Arms';
 import { BIKE } from './Towns';
 
-export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned';
+export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned';
 export const ROLL = 0.46;
 const SAFE = 0.36;
 /** Seconds lying down before you wake by yourself: at once when alone, later when a friend could come. */
@@ -68,6 +68,7 @@ export class Fight {
   /** Before the body moves. `x`/`z`: where the player is steering. */
   update(dt: number, w: { x: number; z: number; strike: boolean; dodge: boolean; aim?: { x: number; y: number; z: number } }): void {
     const m = this.me;
+    m.chased = this.hunted;
     this.roused = Math.max(0, this.roused - dt);
     this.twice = Math.max(0, this.twice - dt);
     this.stay = Math.max(0, this.stay - dt);
@@ -302,13 +303,20 @@ export class Fight {
       if (f.down || f.state !== 'strike' || this.seen.get(f.id) === f.blow || !c.lands(f, m.x, m.y, m.z)) continue;
       this.seen.set(f.id, f.blow);
       if (this.safe) continue;
+      // an arrow met by a swing goes back where it came from
+      if (this.swing && c.shape(f) === 'arrow' && ((f.x - m.x) * Math.sin(m.face) + (f.z - m.z) * Math.cos(m.face)) / (Math.hypot(f.x - m.x, f.z - m.z) || 1) > 0.3) {
+        this.realm.wound(f.id, m.slot, 4);
+        this.struck = f;
+        this.did.push('returned');
+        continue;
+      }
       if (this.shield > 0) {
         this.shield--;
         this.safe = 0.4;
         this.did.push('turned');
         continue;
       }
-      this.hp = Math.max(0, this.hp - (f.kind === 2 || f.kind === 4 ? 2 : 1));
+      this.hp = Math.max(0, this.hp - (c.heavy(f) ? 2 : 1));
       if (this.stay) this.hp = Math.max(1, this.hp);
       this.calm = 0;
       this.safe = 0.7;
@@ -333,7 +341,15 @@ export class Fight {
     this.lift = Math.max(0, Math.min(1, this.lift + (near ? dt / LIFT : -dt)));
     if (this.lift >= 1) return this.rise(2, 'up');
     if (this.down < (m.friends.some((f) => !f.down) ? HELPED : ALONE)) return;
-    m.put(3, this.realm.floor(3, 12), 12);
+    // The nearest foot of an ascent, out of sight of whatever did it; else the village.
+    let x = 3,
+      z = 12,
+      least = Math.hypot(x - m.x, z - m.z);
+    for (const { gate } of this.realm.ascents) {
+      const d = Math.hypot(gate.x - m.x, gate.z - m.z);
+      if (d < least && d > 32 && CAMPS.every((c) => Math.hypot(c.x - gate.x, c.z - gate.z) > 32)) [x, z, least] = [gate.x, gate.z, d];
+    }
+    m.put(x, this.realm.floor(x, z), z);
     this.rise(this.most, 'wake');
   }
   private rise(hp: number, how: Fought): void {

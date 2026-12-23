@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Look } from '../core/world/People';
 
 /** Ajita's costume and face, built once in the Ch03 rig's bind pose. Dimensions
  * here are centimetres. +Z faces the player, and the left hand extends along +X.
@@ -117,6 +118,21 @@ class Tailor {
         }
         this.triangles.push(used.get(j)!);
       }
+    }
+  }
+
+  /** Everything sewn so far in one colour, from now on in another. */
+  redye(from: number, to: number): void {
+    const [r, g, b] = this.tint.setHex(from).toArray(),
+      into = this.tint.setHex(to).toArray();
+    for (let i = 0; i < this.colours.length; i += 3) if (Math.abs(this.colours[i] - r) + Math.abs(this.colours[i + 1] - g) + Math.abs(this.colours[i + 2] - b) < 1e-4) for (let k = 0; k < 3; k++) this.colours[i + k] = into[k];
+  }
+
+  /** Nothing whiter than cotton: the sun does the rest. */
+  soften(most: number): void {
+    for (let i = 0; i < this.colours.length; i += 3) {
+      const k = most / Math.max(most, this.colours[i], this.colours[i + 1], this.colours[i + 2]);
+      for (let j = 0; j < 3; j++) this.colours[i + j] *= k;
     }
   }
 
@@ -539,6 +555,182 @@ function limbs(b: Tailor, side: number): void {
     b.oval([-53, 128, -4.1], [1.7, 1.9, 1.75], gold, lower);
     b.oval([-53, 128, -5.46], [0.93, 1, 0.68], jade, lower);
   }
+}
+
+const shade = (c: number, k: number): number => new THREE.Color(c).multiplyScalar(k).getHex();
+/** Somebody's own face and hair, on the same bones. */
+function visage(b: Tailor, p: Look): void {
+  const head = 'Head',
+    w = p.wide,
+    // the chin comes down from the mouth as the jaw grows longer
+    y = (v: number) => (v < 143 ? 143 - (143 - v) * p.long : v),
+    lip = shade(p.skin, 0.62),
+    crease = shade(p.skin, 0.78),
+    fur = p.hair;
+  b.form([[128, 5, 4], [136, 4.2 * w, 4.6], [141, 5 * w, 5]], p.skin, (_, v) => blend('Neck', head, (v - 131) / 7));
+  b.form(
+    [[y(134.8), 0.2, 0.3, 0, 5], [y(135.5), 3.3 * w, 4.4, 0, 3.5], [y(137.6), 6.5 * w, 6.3, 0, 2.1], [y(140.4), 8.6 * w, 8.1, 0, 0.9], [143.5, 9.5 * w, 9.2], [146, 9.9 * w, 9.6, 0, -0.7], [151, 9.7 * w, 10, 0, -1.2], [155, 7.1 * w, 8, 0, -1.5], [158, 0.1, 0.1]],
+    p.skin,
+    head
+  );
+  const e = p.eyes;
+  for (const side of [-1, 1]) {
+    b.oval([9.45 * w * side, 142.6, 0], [1.58, 2.5, 1.05], p.skin, head, -side * 0.23);
+    const x = 4.1 * w * side;
+    b.oval([x, 144.5, 8.02], [2.3 * e, 1.24 * e, 1.15], ink, head, 0.1 * side, true);
+    b.oval([x, 144.3, 8.18], [2.12 * e, 1.1 * e, 1.18], 0xfff2dc, head, 0.1 * side, true);
+    b.oval([x * 0.92, 144.36, 8.95], [1.08 * e, 1.1 * e, 0.47], 0x3e2014, head, 0, true);
+    b.oval([x * 0.92, 144.45, 9.31], [0.72 * e, 0.86 * e, 0.22], ink, head, 0, true);
+    b.oval([x * 0.92 - 0.32, 144.95, 9.57], [0.27, 0.27, 0.13], 0xffffff, head, 0, true);
+    b.cord([[1.7 * side, 146.4 + e, 8.95], [4 * w * side, 147.4 + e, 8.38], [6.9 * w * side, 146.7 + e, 6.6]], p.old ? 0.62 : 0.46, p.old ? fur : 0x1c161c, head);
+    b.oval([side * 6 * w, 141.4, 6.6], [1.9, 1.3, 1.1], shade(p.skin, 1.06), head, 0.08 * side);
+    if (p.old) {
+      b.cord([[2.4 * side, 142.6, 8.7], [4.4 * w * side, 142.2, 8.1], [6.4 * w * side, 142.8, 6.7]], 0.17, crease, head);
+      b.cord([[2.1 * side, 141.6, 9.1], [3.5 * side, y(139.8), 8.6], [3.6 * side, y(138.2), 7.9]], 0.17, crease, head);
+    }
+    if (p.glasses) {
+      const ring: Point[] = Array.from({ length: 13 }, (_, i) => [x + Math.cos((i / 12) * tau) * 2.9, 144.4 + Math.sin((i / 12) * tau) * 2.6, 9.9]);
+      b.cord(ring, 0.24, 0x3a2a1a, head);
+      b.cord([[x + 2.9 * side, 144.8, 9.7], [9.3 * w * side, 144.8, 5], [9.8 * w * side, 144, 0]], 0.2, 0x3a2a1a, head);
+    }
+  }
+  if (p.glasses) b.cord([[-1.4 * w, 144.9, 10], [0, 145.3, 10.3], [1.4 * w, 144.9, 10]], 0.2, 0x3a2a1a, head);
+  if (p.old) for (const v of [149.2, 150.6]) b.cord([[-4, v, 8.35], [0, v + 0.35, 8.75], [4, v, 8.35]], 0.15, crease, head);
+  b.oval([0, 143.4, 8.9], [0.75 * p.nose, 2.3, 0.9], p.skin, head);
+  b.oval([0, 141.9, 9.3], [1.15 * p.nose, 1.05 * p.nose, 1.25 * p.nose], shade(p.skin, 1.04), head);
+  b.cord([[-2.3 * w, y(139.6), 8.6], [0, y(139.2), 8.95], [2.3 * w, y(139.6), 8.6]], 0.34, lip, head);
+  if (p.beard === 'moustache' || p.beard === 'long') for (const s of [-1, 1]) b.cord([[0, 140.5, 9.6], [2.4 * s, 140.3, 9.3], [4.6 * s, p.beard === 'long' ? 138.6 : 141.2, 8]], 0.72, fur, head);
+  if (p.beard === 'short' || p.beard === 'long') {
+    const deep = p.beard === 'long' ? 9 : 1.2;
+    b.form([[y(135) - deep, 0.4, 0.4, 0, 6.5], [y(135) - deep * 0.55, 3.2 * w, 2.4, 0, 6], [y(135.4), 5.4 * w, 4.6, 0, 4.2], [y(138), 7.7 * w, 6.9, 0, 2.2], [y(138.9), 8.4 * w, 7.5, 0, 1.3]], fur, head);
+    for (const s of [-1, 1]) b.oval([8.7 * w * s, 141.8, 2.6], [0.95, 3.4, 2.4], fur, head);
+  }
+  // ── what is on top ──
+  const cap = (hue: number, big = 1) => {
+    b.oval([0, 148, -4.5], [10.6 * w * big, 11.9 * big, 10.7 * big], hue, head);
+    b.oval([0, 153, -1.7], [10.8 * w * big, 7.4 * big, 11.6 * big], hue, head);
+  };
+  const back = (hue: number) => b.oval([0, 145.5, -5], [10.1 * w, 8.5, 8.6], hue, head);
+  switch (p.style) {
+    case 'bald':
+      b.oval([0, 150.4, -2], [9.75 * w, 8.6, 10], p.skin, head);
+      if (p.old) for (const s of [-1, 1]) b.oval([8.8 * w * s, 144.4, -3], [1.6, 3, 4.4], fur, head);
+      break;
+    case 'short':
+      cap(fur, 0.985);
+      for (const s of [-1, 1]) b.cord([[1.5 * s, 153, 8.6], [6 * s, 152.6, 7.2], [9.4 * w * s, 149, 3.4], [9.5 * w * s, 145.4, 1.6]], 1.5, fur, head);
+      b.cord([[-6, 152.4, 7.4], [-1, 155.4, 8.4], [5, 154, 7.6]], 1.9, fur, head);
+      break;
+    case 'curls':
+      for (let i = 0; i < 46; i++) {
+        const a = i * 2.4,
+          v = 1 - (i / 46) * 1.25,
+          r = Math.sqrt(Math.max(0, 1 - v * v)),
+          z = Math.sin(a) * r;
+        if (z > 0.55 && v < 0.5) continue; // not over the face
+        b.oval([Math.cos(a) * r * 10.6 * w, 149 + v * 10, z * 10.6 - 1.8], [3.5, 3.3, 3.5], i % 3 ? fur : shade(fur, 1.5), head);
+      }
+      back(fur);
+      break;
+    case 'braid':
+    case 'bun':
+    case 'knot':
+      cap(fur);
+      // parted in the middle
+      for (const s of [-1, 1]) for (let i = 0; i < 3; i++) b.cord([[s * 0.5, 154.4 + i, 7.6 - i * 2.4], [s * (6 + i), 152.4 + i * 0.6, 6 - i * 2.2], [s * 9.9 * w, 147, 1.6 - i * 2]], 1.35, i % 2 ? shade(fur, 1.4) : fur, head);
+      if (p.style === 'braid') {
+        const down: Skin = (_, v) => (v > 132 ? blend('Neck', head, (v - 128) / 8) : 'Spine2');
+        // over the shoulder, where it can be seen
+        for (let i = 0; i < 12; i++) b.oval([8.6 + (i % 2 ? 0.5 : -0.5), 145 - i * 2.9, -7 + Math.min(17.6, i * 3.4)], [2.9 - i * 0.1, 2.4, 2.6 - i * 0.08], i % 2 ? shade(fur, 1.5) : fur, down);
+        b.oval([8.6, 109.6, 10.9], [2.1, 1.5, 1.9], p.cloth, 'Spine2');
+        b.oval([8.6, 106.4, 10.9], [1.3, 2.8, 1.3], fur, 'Spine2');
+      } else if (p.style === 'bun') {
+        b.oval([0, 148, -15.6], [6, 5.8, 4.6], fur, head);
+        b.cord([[-5, 146, -13.6], [0, 143.6, -16.6], [5, 146, -13.6]], 0.8, p.cloth, head);
+        for (let i = 0; i < 6; i++) b.oval([Math.cos(i) * 5.4, 148 + Math.sin(i) * 5.2, -15], [1.15, 1.15, 0.9], 0xfff4e0, head);
+      } else b.oval([0, 162, -5], [6, 5, 5.6], fur, head);
+      break;
+    case 'turban':
+      back(fur);
+      for (let i = 0; i < 6; i++) {
+        const lift = 149.4 + i * 1.75,
+          r = 11.9 - Math.abs(i - 1.5) * 0.75;
+        b.cord(Array.from({ length: 13 }, (_, k): Point => [Math.cos((k / 12) * tau) * r * w, lift + Math.sin((k / 12) * tau + i * 0.9) * 1.7, Math.sin((k / 12) * tau) * r - 1.4]), 2.05, i % 2 ? shade(p.cloth, 0.82) : p.cloth, head);
+      }
+      b.oval([0, 156, -1.6], [8.6 * w, 5.6, 8.8], p.cloth, head);
+      b.cord([[-6, 151, -11], [-8, 143, -13], [-7, 134, -12.4]], 1.7, p.cloth, (_, v) => blend('Spine2', head, (v - 131) / 9));
+      break;
+    case 'shawl':
+      cap(p.cloth, 1.09);
+      for (const s of [-1, 1]) {
+        b.cord([[s * 3, 158.6, 7.2], [s * 9.6 * w, 154, 6.2], [s * 11.2 * w, 146, 3.4], [s * 9.4 * w, 137, 2.4], [s * 7.6, 131, 4]], 2.2, p.cloth, (_, v) => blend('Spine2', head, (v - 129) / 9));
+        b.cord([[s * 0.4, 155.8, 8.4], [s * 6.4 * w, 153, 7.3], [s * 9.2 * w, 148, 4.4]], 1, fur, head);
+      }
+      b.form([[118, 15.5, 12.4, 0, -1], [124, 16.8, 12, 0, -1], [129.5, 14, 11, 0, -1], [134, 9.6, 9.2, 0, -1.4], [138, 9.4, 8.6, 0, -3.4]], p.cloth, (_, v) => blend('Spine2', 'Neck', (v - 128) / 8), 0, 0.03);
+      b.form([[118, 15.7, 12.6, 0, -1], [119.6, 16, 12.7, 0, -1]], gold, 'Spine2', 0, 0.03);
+      break;
+    case 'cap':
+      back(fur);
+      b.form([[149, 10.6 * w, 11.2, 0, -1.4], [152, 10.9 * w, 11.5, 0, -1.4], [157, 9.7 * w, 10.4, 0, -1.8], [160, 5.6 * w, 6.4, 0, -2], [161, 0.2, 0.2, 0, -2]], p.cloth, head);
+      b.form([[148.6, 10.9 * w, 11.5, 0, -1.4], [151.6, 11.2 * w, 11.8, 0, -1.4]], shade(p.cloth, 0.6), head);
+      for (let i = 0; i < 10; i++) b.oval([Math.cos((i / 10) * tau) * 11.1 * w, 150.2, Math.sin((i / 10) * tau) * 11.7 - 1.4], [0.7, 0.7, 0.7], gold, head);
+      break;
+    case 'straw':
+      back(fur);
+      b.form([[150.6, 22, 22, 0, -1], [152, 21.4, 21.4, 0, -1], [155, 12.4, 12.6, 0, -1], [160, 7.6, 7.8, 0, -1], [164, 0.3, 0.3, 0, -1]], p.cloth, head, 0, 0.012);
+      b.form([[150.4, 21.6, 21.6, 0, -1], [153.6, 11.6, 11.8, 0, -1]], shade(p.cloth, 0.6), head);
+      b.form([[154.4, 12.7, 12.9, 0, -1], [156.4, 11.6, 11.8, 0, -1]], 0xa03a2a, head);
+  }
+}
+
+/** A villager's coat: a long tunic, or a robe to the ankle, cut to their girth, with a sash and a stole. */
+function coat(b: Tailor, p: Look): void {
+  const [main, lining, hem] = p.coat,
+    g = p.girth,
+    torso: Skin = (_, y) => (y < 113 ? blend('Hips', 'Spine1', (y - 104) / 9) : blend('Spine1', 'Spine2', (y - 113) / 9)),
+    fall: Skin = (x, y) => (y > 62 ? blend('Hips', x < 0 ? 'RightUpLeg' : 'LeftUpLeg', (99 - y) / 32) : blend(x < 0 ? 'RightUpLeg' : 'LeftUpLeg', x < 0 ? 'RightLeg' : 'LeftLeg', (62 - y) / 26)),
+    belly = 1 + (g - 1) * 1.7,
+    foot = p.robe ? 13 : 62;
+  b.form([[91, 14.4 * g, 11.6 * belly], [99, 14.2 * g, 11.4 * belly], [107, 13.4 * g, 10.8 * belly], [113, 13.4 * g, 10.2 * belly], [120, 15.2 * Math.sqrt(g), 10.8], [126, 16.2, 10.3], [129, 14, 8.9], [131.8, 6, 5.8]], main, torso);
+  const skirt: Ring[] = p.robe ? [[foot, 21, 17], [34, 20, 15.6], [60, 19 * g, 14.4 * g], [82, 17.4 * g, 13 * g], [101, 14.4 * g, 11.6 * belly]] : [[foot, 20.4, 15.4], [80, 18.6 * g, 13.6 * g], [101, 14.4 * g, 11.6 * belly]];
+  b.form(skirt, main, fall, 0, 0.035);
+  const [, w0, d0] = skirt[0];
+  b.form([[foot, w0 * 1.02, d0 * 1.02], [foot + 3.4, w0 * 1.012, d0 * 1.012]], hem, fall, 0, 0.035);
+  // the opening down the front, a round collar, the sash
+  b.cord([[0, 130.6, 7.2], [1, 124, 10.9], [2, 116, 10.8 * Math.max(1, belly * 0.98)], [2.6, 106, 11.2 * belly]], 0.8, lining, torso);
+  b.form([[129.6, 9, 7.4], [131.6, 7, 6.6], [134.4, 5.7, 5.6]], lining, blend('Spine2', 'Neck', 0.4));
+  b.form([[100.5, 15 * g, 12.1 * belly], [104, 14.6 * g, 11.8 * belly], [106.6, 14 * g, 11.3 * belly]], lining, 'Hips', 0, 0.02);
+  b.cord([[-6 * g, 103, 11.4 * belly], [-7 * g, 95, 13.4 * belly], [-7.6 * g, 87, 14 * belly]], 1.5, lining, 'Hips');
+  if (p.style !== 'shawl') {
+    // a stole over one shoulder
+    const over = (z: number): Point[] => [[-10.5 * g, 104, 7 * z * belly], [-4, 113, 10.6 * z * belly], [4, 122, 11.4 * z], [9.4, 129, 8 * z], [10.4, 131.6, 0]];
+    for (const z of [1, -1]) for (const [dx, hue] of [[0, hem], [2.6, lining], [-2.6, hem]] as const) b.cord(over(z).map(([x, y, d]): Point => [x + dx, y - dx * 0.4, d]), 1.7, hue, torso);
+  }
+}
+
+const people = new Map<string, THREE.BufferGeometry>();
+/** Dress a cloned body as one particular person. Each is sewn once and kept. */
+export function dressPerson(body: THREE.Object3D, p: Look): void {
+  const mesh = body.getObjectByName('Ch03') as THREE.SkinnedMesh | undefined;
+  if (!mesh?.isSkinnedMesh) return;
+  const key = JSON.stringify(p);
+  let g = people.get(key);
+  if (!g) {
+    const b = new Tailor(mesh.skeleton);
+    b.hands(mesh.geometry);
+    b.redye(skin, p.skin);
+    limbs(b, -1);
+    limbs(b, 1);
+    // plain sleeves and boots, none of the traveller's brass
+    for (const [from, to] of [[midnight, shade(p.coat[0], 0.8)], [teal, p.coat[0]], [gold, p.coat[2]], [bronze, p.coat[1]], [jade, p.coat[1]], [leather, p.robe ? shade(p.coat[0], 0.62) : 0x4a3226]] as const) b.redye(from, to);
+    coat(b, p);
+    visage(b, p);
+    b.soften(0.52);
+    people.set(key, (g = b.finish()));
+  }
+  mesh.geometry = g;
+  mesh.material = woven;
+  mesh.updateMorphTargets();
 }
 
 let wardrobe: THREE.BufferGeometry | undefined;

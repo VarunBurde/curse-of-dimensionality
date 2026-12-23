@@ -1,6 +1,6 @@
 import { buildWarrior } from '../entities/Warrior';
 import type { FoeRig } from '../entities/FoeModels';
-import { CAMPS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
+import { CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
@@ -20,6 +20,9 @@ import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 import { RiggedPerson } from '../earth/EarthHumans';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { Batch } from '../roads/Archipelago';
+import { Wild } from './Wild';
+import { PEOPLE } from '../core/world/People';
+import { WONDERS, crownOf } from '../core/world/Countries';
 import { WorldArt } from './WorldArt';
 import { StoryView } from './StoryView';
 import type { JourneyRun } from '../core/world/Journey';
@@ -67,10 +70,12 @@ const FOLDS = [0xff6a5a, 0x5ad0ff, 0x8aff9a, 0xffd25a, 0xd88aff];
 const GOLD = 0xffc65c;
 const UP = new THREE.Vector3(0, 1, 0);
 /** A riddle's three lamps: red, blue, gold. */
+/** (Their voices are not part of their looks.) */
+const FACES = PEOPLE.map(({ voice: _, ...look }) => look);
 export const LAMPS = [0xff6a5a, 0x5ab0ff, 0xffd25a];
 const BOSSES = [0x8a7a4a, 0x2a5a42, 0x7a2a5a, 0x7a4a22, 0x2a3a7a, 0x4a2a6a, 0x3a5a22, 0x1f4a6a, 0x4a7a8a, 0x5a3a6a, 0x8a3a5a, 0x1a1420];
 const LOOKS: Record<Solid['look'], number> = {
-  stone: 0xb9ab95, dark: 0x5d5868, gold: 0xe0b35a, scale: 0x3f8a6a, paint: 0xf3d389, ink: 0x14121e, glass: 0x26303e, wood: 0x7a5636, leaf: 0x6fae52, petal: 0xf0a8bc, water: 0x5fc8e0, light: 0xcfe8ff, house: 0, plank: 0xa87c50,
+  stone: 0xb9ab95, dark: 0x5d5868, gold: 0xe0b35a, scale: 0x3f8a6a, paint: 0xf3d389, ink: 0x14121e, glass: 0x3d5878, wood: 0x7a5636, leaf: 0x6fae52, petal: 0xf0a8bc, water: 0x5fc8e0, light: 0xcfe8ff, house: 0, plank: 0xa87c50,
 };
 
 export class WorldView {
@@ -85,6 +90,8 @@ export class WorldView {
   private near = 1;
   private t = 0;
   private art: WorldArt;
+  private wild: Wild;
+  private crowns = WONDERS.map(crownOf);
   private story: StoryView;
   private rock = new Batch(this.scene);
   private live = new Batch(this.scene);
@@ -140,6 +147,7 @@ export class WorldView {
   ) {
     this.art = new WorldArt(me);
     this.story = new StoryView(this.scene, realm, me);
+    this.wild = new Wild(this.scene);
     this.sky = paintedSky(HOURS[0], 900);
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
@@ -204,7 +212,13 @@ export class WorldView {
       b.add('block', c, s.x, y, s.z, s.hx * 2, h, s.hz * 2);
       if (s.look === 'glass' && h > 3) {
         // the spire: gold veins round every step
-        for (const at of [s.y1 - 0.1, s.y1 - 2.4]) b.add('dash', 0x8a6a34, s.x, at, s.z, s.hx * 2 + 0.05, 0.06, s.hz * 2 + 0.05);
+        for (const at of [s.y1 - 0.1, s.y1 - 2.4]) b.add('dash', GOLD, s.x, at, s.z, s.hx * 2 + 0.05, 0.08, s.hz * 2 + 0.05);
+        // ribs of brighter glass, a star at every corner
+        for (const e of [-1, 1]) for (let k = -2; k <= 2; k++) {
+          b.add('block', 0x6f9cc4, s.x + (k * s.hx) / 2.5, y, s.z + e * s.hz, 0.22, h, 0.3);
+          b.add('block', 0x6f9cc4, s.x + e * s.hx, y, s.z + (k * s.hz) / 2.5, 0.3, h, 0.22);
+        }
+        for (const e of [-1, 1]) for (const g of [-1, 1]) b.add('jewel', 0xbfe6ff, s.x + e * (s.hx - 0.5), s.y1 + 0.55, s.z + g * (s.hz - 0.5), 0.3, 0.6, 0.3);
       }
       return;
     }
@@ -212,6 +226,13 @@ export class WorldView {
     if (s.look === 'stone' && s.a >= 7) {
       // isles taper to a root of rock, with a green cap
       b.add('drum', s.a === 7 ? 0x7fae58 : 0x9ed0c8, s.x, s.y1 + 0.02, s.z, s.r * 0.97, 0.1, s.r * 0.97);
+      // what grows on the rim, out of the way of feet
+      for (let k = 0; k < 7; k++) {
+        const w = k * 0.9 + s.x,
+          q = s.r * 0.93;
+        b.add('leaf', s.a === 7 ? (k % 2 ? 0x6fa04a : 0xe89ab0) : k % 2 ? 0x5fb8b0 : 0xd8f4ff, s.x + Math.sin(w) * q, s.y1 + 0.14, s.z + Math.cos(w) * q, 0.42, 0.3 + (k % 3) * 0.1, 0.42, w);
+        if (s.a === 9) b.add('thorn', 0x7fc8d8, s.x + Math.sin(w) * s.r, (s.y0 + s.y1) / 2, s.z + Math.cos(w) * s.r, 0.34, 1.5, 0.34, w, 0, Math.PI / 2 - 0.3);
+      }
       if (s.a === 7) b.add('crown', 0x8d8172, s.x, s.y0 - 1.6, s.z, s.r * 0.95, 3.4, s.r * 0.95, 0, Math.PI);
     } else if (s.look === 'leaf') b.add('drum', 0x9fd070, s.x, s.y1 + 0.01, s.z, s.r * 0.7, 0.06, s.r * 0.7);
     else if (s.look === 'wood') for (let i = 0; i < 46; i++) {
@@ -233,6 +254,8 @@ export class WorldView {
     b.begin();
     this.ascents(b);
     this.marks(b);
+    this.wild.draw(b, dt, this.t, me, this.sky.material.uniforms.uStars.value as number);
+    this.lamps(b);
     this.herd(dt, figures);
     this.crowd(dt);
     this.camps(b, dt);
@@ -261,6 +284,19 @@ export class WorldView {
     this.post.warp = Math.max(this.post.warp, this.warp);
     this.punch = this.warp = 0;
     this.post.render(dt, calm);
+  }
+
+  /** The lamp of every wonder: a grey bud until someone climbs up to it, then a light seen from afar. */
+  private lamps(b: Batch): void {
+    this.crowns.forEach((c, i) => {
+      const far = Math.hypot(c.x - this.me.x, c.z - this.me.z);
+      if (far > 420) return;
+      const lit = this.realm.shines(i),
+        y = c.y + 0.9 + 0.1 * Math.sin(this.t * 1.6 + i);
+      b.add(lit ? 'ember' : 'jewel', lit ? 0xffe2a0 : 0xa8b4c0, c.x, y, c.z, 0.3, 0.48, 0.3, this.t * 0.7);
+      if (far < 90) for (let k = 0; k < 2; k++) b.add('ring', lit ? GOLD : 0xdfe8f0, c.x, y, c.z, 0.55 + k * 0.16, 1, 0.55 + k * 0.16, this.t * (k ? -0.8 : 0.6), k ? 1.1 : 0.4);
+      if (lit) b.add('dash', 0xffe2a0, c.x, y + 11, c.z, 0.07, 22, 0.07, this.t);
+    });
   }
 
   private daylight(renderer: THREE.WebGLRenderer, me: { x: number; y: number; z: number }): void {
@@ -323,9 +359,34 @@ export class WorldView {
     a[1].solids.forEach((s, i) => {
       const last = i === COILS - 1,
         lit = sh.some((x) => Math.abs(x - i) < 1.1);
-      b.add('drum', last ? 0xd8b04a : lit ? (calm ? 0x8fe0ff : 0xffd36a) : i % 3 ? 0x3f8a6a : 0x2f6f62, s.x, s.y1 - 1.05 + (lit ? 0.35 : 0), s.z, s.r, 2.1, s.r);
-      if (i % 2 && !last) b.add('drum', lit ? 0xffe9a0 : 0xc9b66a, s.x, s.y1 + 0.01 + (lit ? 0.35 : 0), s.z, 0.8, 0.06, 0.8);
+      const up = lit ? 0.35 : 0,
+        turn = Math.atan2(s.x - a[1].x, s.z - a[1].z);
+      if (last) b.add('drum', 0xd8b04a, s.x, s.y1 - 1.05, s.z, s.r, 2.1, s.r);
+      else {
+        // round flanks over a pale belly, a flat scale to stand on, and a fin outside every other link
+        b.add('ball', lit ? (calm ? 0x8fe0ff : 0xffd36a) : i % 4 < 2 ? 0x3f8a6a : 0x2a6a5e, s.x, s.y1 - 1.05 + up, s.z, s.r * 1.04, 1.12, s.r * 1.04);
+        b.add('ball', 0xe6d8a4, s.x, s.y1 - 1.5 + up, s.z, s.r * 0.86, 0.95, s.r * 0.86);
+        b.add('crown', lit ? 0xffe9a0 : i % 2 ? 0xc9b66a : 0x5fae84, s.x, s.y1 - 0.02 + up, s.z, 1.25, 0.12, 1.25, turn + Math.PI / 8);
+        if (i % 2) b.add('thorn', 0xd8b04a, s.x + Math.sin(turn) * s.r, s.y1 - 0.45 + up, s.z + Math.cos(turn) * s.r, 0.2, 0.9, 0.5, turn, 0, 1.15);
+      }
       if (last) {
+        // his face, looking on along the coil
+        const on = turn - Math.PI / 2,
+          fx = Math.sin(on),
+          fz = Math.cos(on),
+          hx = s.x + fx * 3.6,
+          hz = s.z + fz * 3.6,
+          y = s.y1 - 0.75;
+        b.add('ball', 0x3f8a6a, hx, y, hz, 1.75, 1, 2.3, on);
+        b.add('ball', 0xe6d8a4, hx + fx * 0.25, y - 0.5, hz + fz * 0.25, 1.4, 0.7, 2.1, on);
+        b.add('dash', 0xe0405a, hx + fx * 2.9, y - 0.3, hz + fz * 2.9, 0.14, 0.05, 1.2 + 0.4 * Math.sin(t * 7), on);
+        for (const e of [-1, 1]) {
+          const ex = hx + fx * 1 + fz * 1.15 * e,
+            ez = hz + fz * 1 - fx * 1.15 * e;
+          b.add('ball', 0xffe08a, ex, y + 0.45, ez, 0.36, 0.36, 0.36);
+          b.add('ember', 0x1a1210, ex + fx * 0.22 + fz * 0.2 * e, y + 0.48, ez + fz * 0.22 - fx * 0.2 * e, 0.1, 0.28, 0.1, on);
+          b.add('thorn', GOLD, hx - fx * 0.6 + fz * 0.9 * e, y + 1.25, hz - fz * 0.6 - fx * 0.9 * e, 0.22, 1.3, 0.22, on, 0, -0.5);
+        }
         for (let k = 0; k < 7; k++) {
           const w = (k - 3) * 0.42,
             f = Math.atan2(s.x - a[1].x, s.z - a[1].z) + Math.PI / 2;
@@ -516,7 +577,7 @@ export class WorldView {
         this.loading.add('folk' + i);
         void loadHumanAssets().then((assets) => {
           if (!this.alive) return;
-          const r = new RiggedPerson(assets, { height: p.tall ?? 1.66, dye: p.dye }, i * 3);
+          const r = new RiggedPerson(assets, { height: p.tall ?? 1.66, dye: p.dye, who: FACES[i] }, i * 3);
           r.group.position.set(p.x, ground(p.x, p.z), p.z);
           this.folk[i] = r;
           this.scene.add(r.group);
@@ -653,24 +714,47 @@ export class WorldView {
     h.update(dt, 0, 0, true);
   }
 
+  private tip = new THREE.Vector3();
   private pointer(b: Batch, body: Figure): void {
     const to = this.bound,
       f = body.spirit ? { ...body, ...body.spirit } : body;
     if (!to || MODES[f.mode] === 'flat') return;
     const dx = to.x - f.x,
+      dy = to.y - f.y,
       dz = to.z - f.z,
-      far = Math.hypot(dx, dz),
-      over = f.y + (f.flip ? 0.5 : f.small ? 1 : f.aura & AURA.great ? 3.4 : MODES[f.mode] === 'ride' ? 2.35 : 2) + 0.04 * Math.sin(this.t * 3.4),
-      c = GOLD;
-    // Arrived: it turns down, to say "here".
-    const down = far < 4 && Math.abs(to.y - f.y) < 3,
-      ry = Math.atan2(dx, dz),
-      rise = down ? -Math.PI / 2 : THREE.MathUtils.clamp(Math.atan2(to.y - f.y, far), -0.9, 1.1),
-      flat = Math.cos(rise),
-      up = Math.sin(rise),
-      put = (d: number): [number, number, number] => [f.x + Math.sin(ry) * flat * d, over + 0.12 + up * d, f.z + Math.cos(ry) * flat * d];
-    b.add('dash', c, ...put(-0.18), 0.09, 0.09, 0.4, ry, 0, -rise);
-    b.add('thorn', 0xffe9a8, ...put(0.2), 0.19, 0.42, 0.19, ry, 0, Math.PI / 2 - rise);
+      far = Math.hypot(dx, dz) || 1,
+      here = far < 4 && Math.abs(dy) < 3,
+      over = f.y + (f.flip ? 0.5 : f.small ? 1 : f.aura & AURA.great ? 3.4 : MODES[f.mode] === 'ride' ? 2.35 : 2) + 0.25 + (here ? 0.14 * Math.abs(Math.sin(this.t * 5)) : 0.03 * Math.sin(this.t * 3.4)),
+      cos = Math.cos(this.yaw),
+      sin = Math.sin(this.yaw),
+      // Drawn leaning toward the eye: seen from behind, a level arrow is only a dot. Ahead is up, aside is aside.
+      side = here ? 0 : (dx * cos - dz * sin) / far,
+      ahead = here ? -1 : (-dx * sin - dz * cos) / far,
+      lean = 0.8,
+      flat = Math.sqrt(1 - lean * lean),
+      steep = here ? 0 : THREE.MathUtils.clamp(dy / Math.hypot(far, dy), 0, 0.9);
+    // along the arrow (u, v) in its own leaning plane, u to the side and v ahead
+    const u = side * (1 - steep),
+      v = ahead * (1 - steep) + steep,
+      l = Math.hypot(u, v) || 1,
+      at = (p: number, q: number): void => {
+        const a = (u * p - v * q) / l,
+          c = (v * p + u * q) / l;
+        this.tip.set(f.x + a * cos - c * flat * sin, over + c * lean, f.z - a * sin - c * flat * cos);
+      },
+      bar = (p0: number, q0: number, p1: number, q1: number, c: number): void => {
+        at(p0, q0);
+        const { x, y, z } = this.tip;
+        at(p1, q1);
+        const ex = this.tip.x - x,
+          ey = this.tip.y - y,
+          ez = this.tip.z - z;
+        b.add('dash', c, x + ex / 2, y + ey / 2, z + ez / 2, 0.085, 0.085, Math.hypot(ex, ey, ez) + 0.06, Math.atan2(ex, ez), 0, -Math.atan2(ey, Math.hypot(ex, ez)));
+      },
+      c = here ? 0xffffff : GOLD;
+    bar(-0.3, 0, 0.3, 0, c);
+    bar(0.3, 0, 0.06, 0.23, c);
+    bar(0.3, 0, 0.06, -0.23, c);
   }
   private aura(f: Figure): void {
     const b = this.live,
@@ -852,8 +936,8 @@ export class WorldView {
         void loadHumanAssets().then((assets) => {
           if (!this.alive) return;
           const boss = f.kind === 4,
-            r = boss ? buildWarrior(assets, [2, 3, 0][f.camp % 3], BOSSES[CHAMPIONS[f.camp - CAMPS.length]?.dim] ?? 0xb8b4ac) : buildWarrior(assets, f.kind, { 0: 0x6e1f22, 3: 0x1f4a52, 2: 0x2a1a2e, 4: 0 }[f.kind]);
-          if (f.kind === 2) r.group.scale.setScalar(1.18);
+            r = boss ? buildWarrior(assets, [2, 3, 0][f.camp % 3], BOSSES[CHAMPIONS[f.camp - CAMPS.length]?.dim] ?? 0xb8b4ac) : buildWarrior(assets, f.kind, { 0: 0x6e1f22, 1: 0x9a3a7a, 2: 0x2a1a2e, 3: 0x1f4a52, 4: 0, 5: 0xa85a20, 6: 0x5a3ac0, 7: 0xb08a40 }[f.kind]);
+          r.group.scale.setScalar({ 0: 1, 1: 1, 2: 1.18, 3: 1, 4: 1, 5: 1.36, 6: 0.93, 7: 1.04 }[f.kind]);
           if (boss) r.group.scale.setScalar(1.55);
           r.group.position.set(f.x, ground(f.x, f.z), f.z);
           this.foes[f.id] = r;
@@ -875,19 +959,67 @@ export class WorldView {
       rig.update({ charge, hit: f.hurt, t, speed: 0, seed: f.id, broken: open ? 1 : 0, down: f.down });
       if (f.down) continue;
       // What is coming, on the ground where it will land; and the glint that says: now.
-      if (charge && c.slams(f)) for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xff5a3a, f.x, y + 0.07, f.z, 4.8 * Math.max(0.1, charge - i * 0.12));
-      if (f.state === 'strike' && c.slams(f) && f.t < 0.05) this.burst(f.x, y + 0.2, f.z, 0xffb070, 40, 8);
-      if (charge && !c.slams(f)) {
+      const shape = c.shape(f),
+        dir = { x: Math.sin(f.face), z: Math.cos(f.face) },
+        run = RUNS[shape] * f.t;
+      if (charge && (shape === 'leap' || shape === 'arrow')) {
+        // a line on the ground: this way, and no wider
+        const long = shape === 'leap' ? 7.2 : 18;
+        for (let i = 0; i < long / 1.2; i++) {
+          const at = 0.8 + i * 1.2,
+            px = f.x + dir.x * at,
+            pz = f.z + dir.z * at;
+          if (at < 1 + long * Math.min(1, charge * 1.3)) b.add('dash', charge > 0.75 ? 0xffffff : shape === 'leap' ? 0xb06aff : 0xff76ce, px, ground(px, pz) + 0.09, pz, shape === 'leap' ? 0.34 : 0.13, 0.03, 0.75, f.face);
+        }
+        if (charge > 0.75) b.add('ember', 0xffffff, f.x, y + 2.3, f.z, 0.34, 0.5, 0.34, t * 9);
+      }
+      if (charge && shape === 'wave') for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xff9a3a, f.x, y + 0.08, f.z, 1 + ((i + charge * 3) % 3));
+      if (f.state === 'strike') {
+        if (shape === 'arrow') {
+          const ax = f.x + dir.x * run,
+            az = f.z + dir.z * run,
+            ay = ground(ax, az) + 1.25;
+          b.add('dash', 0xffe0f4, ax, ay, az, 0.05, 0.05, 1.1, f.face);
+          b.add('ember', 0xff76ce, ax + dir.x * 0.6, ay, az + dir.z * 0.6, 0.11, 0.11, 0.24, f.face);
+          b.add('dash', 0xff76ce, ax - dir.x * 1.6, ay, az - dir.z * 1.6, 0.025, 0.025, 2.2, f.face);
+        } else if (shape === 'wave') {
+          for (let i = 0; i < 26; i++) {
+            const a = i * 0.2417 + f.id,
+              wx = f.x + Math.cos(a) * run,
+              wz = f.z + Math.sin(a) * run;
+            b.add('ember', i % 2 ? 0xffb45a : 0xff7a3a, wx, ground(wx, wz) + 0.3, wz, 0.16, 0.34 + 0.2 * Math.sin(i * 5 + t * 20), 0.16, a);
+          }
+          b.add('ring', 0xffd8a0, f.x, y + 0.1, f.z, Math.max(0.2, run));
+          if (f.t < 0.05) (this.burst(f.x, y + 0.2, f.z, 0xffb070, 30, 6), (this.shake = Math.max(this.shake, far < 14 ? 0.7 : 0)));
+        } else if (shape === 'leap') for (let i = 1; i < 5; i++) b.add('ember', 0x8a4aff, f.x - dir.x * i * 0.7, y + 1, f.z - dir.z * i * 0.7, 0.34 - i * 0.05, 0.9 - i * 0.14, 0.34 - i * 0.05, f.face);
+      }
+      // the murmurer's bell, and a thread to everyone it guards
+      if (f.kind === 7) {
+        b.add('ring', 0xffd98a, f.x, y + 0.08, f.z, 0.8 + ((t * 1.4) % 1) * 1.6);
+        for (const o of c.foes) {
+          if (o.camp !== f.camp || o.down || c.warder(o) !== f) continue;
+          const oy = ground(o.x, o.z) + 1.4,
+            wx = o.x - f.x,
+            wy = oy - y - 1.8,
+            wz = o.z - f.z,
+            l = Math.hypot(wx, wy, wz) || 1;
+          b.add('dash', 0xffd98a, f.x + wx / 2, y + 1.8 + wy / 2, f.z + wz / 2, 0.03, 0.03, l, Math.atan2(wx, wz), 0, -Math.asin(wy / l));
+          b.add('ring', 0xffd98a, o.x, oy - 0.2, o.z, 0.75, 0.75, 0.75, 0, 0.25 * Math.sin(t * 3 + o.id));
+        }
+      }
+      if (charge && shape === 'slam') for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xff5a3a, f.x, y + 0.07, f.z, 4.8 * Math.max(0.1, charge - i * 0.12));
+      if (f.state === 'strike' && shape === 'slam' && f.t < 0.05) this.burst(f.x, y + 0.2, f.z, 0xffb070, 40, 8);
+      if (charge && shape === 'cut') {
         b.add('ring', charge > 0.8 ? 0xffffff : 0xff5a3a, f.x + Math.sin(f.face) * 1.5, y + 0.07, f.z + Math.cos(f.face) * 1.5, 0.3 + 1.1 * charge);
         if (charge > 0.8) b.add('ember', 0xffffff, f.x, y + 2.3, f.z, 0.34, 0.5, 0.34, t * 9);
       }
       if (open) for (let i = 0; i < 4; i++) b.add('ember', GOLD, f.x + Math.cos(t * 4 + i * 1.57) * 0.55, y + 2.35, f.z + Math.sin(t * 4 + i * 1.57) * 0.55, 0.1);
       const hp = c.hp(f),
         most = STAMINA_OF[f.kind];
-      if (f.at < 0 && hp === most) continue;
-      const w = f.kind === 4 ? 2.6 : f.kind === 2 ? 1.5 : 1,
+      if (f.kind === 4 || (f.at < 0 && hp === most)) continue; // (a champion's is at the top of the screen)
+      const w = f.kind === 2 || f.kind === 5 ? 1.5 : 1,
         k = hp / most,
-        tall = y + (f.kind === 4 ? 3.9 : f.kind === 2 ? 2.95 : 2.6),
+        tall = y + (f.kind === 5 ? 3.3 : f.kind === 2 || f.kind === 7 ? 2.95 : 2.6),
         rx = Math.cos(this.yaw),
         rz = -Math.sin(this.yaw);
       b.add('dash', 0x14101a, f.x, tall, f.z, w + 0.06, 0.12, 0.02, this.yaw);

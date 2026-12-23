@@ -18,6 +18,7 @@ export interface Prefs {
   largeText: boolean;
   calm: boolean;
   readAloud: boolean;
+  voices: boolean;
   music: boolean;
   quality: Quality;
   colour: ColourMode;
@@ -29,7 +30,7 @@ export interface Prefs {
 }
 
 const DEFAULTS: Prefs = {
-  largeText: false, calm: false, readAloud: false, music: true,
+  largeText: false, calm: false, readAloud: false, voices: true, music: true,
   quality: 'auto', colour: 'none', volume: 1, musicVolume: 1, lookSpeed: 1, invertY: false, keys: {},
 };
 
@@ -47,6 +48,7 @@ export function loadPrefs(): Prefs {
       largeText: bool(v.largeText, DEFAULTS.largeText),
       calm: bool(v.calm, DEFAULTS.calm),
       readAloud: bool(v.readAloud, DEFAULTS.readAloud),
+      voices: bool(v.voices, DEFAULTS.voices),
       music: bool(v.music, DEFAULTS.music),
       quality: pick(v.quality, QUALITIES, DEFAULTS.quality),
       colour: pick(v.colour, COLOURS, DEFAULTS.colour),
@@ -62,7 +64,7 @@ export function loadPrefs(): Prefs {
 }
 
 type Row =
-  | { kind: 'toggle'; key: 'largeText' | 'calm' | 'readAloud' | 'music' | 'invertY'; title: string; what: string }
+  | { kind: 'toggle'; key: 'largeText' | 'calm' | 'readAloud' | 'voices' | 'music' | 'invertY'; title: string; what: string }
   | { kind: 'choice'; key: 'quality' | 'colour'; title: string; options: Record<string, string> }
   | { kind: 'slider'; key: 'volume' | 'musicVolume' | 'lookSpeed'; title: string; min: number; max: number; step: number; show: (v: number) => string };
 
@@ -86,6 +88,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     title: 'SOUND',
     rows: [
       { kind: 'slider', key: 'volume', title: 'VOLUME', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
+      { kind: 'toggle', key: 'voices', title: 'VOICES', what: 'In the open world everyone speaks, each with a voice of their own from your device.' },
       { kind: 'toggle', key: 'music', title: 'MUSIC', what: 'The tanpura and veena music. Turn it off to keep only the sounds.' },
       { kind: 'slider', key: 'musicVolume', title: 'MUSIC VOLUME', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
     ],

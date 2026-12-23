@@ -174,7 +174,7 @@ The world is modelled in depth; the play is flat.
   Between the ascents stand six camps of Saṃśaya's doubts (`Camps.ts`; your side of it is `Fight.ts`). Strike in
   threes, dodge with C; a dodge at the last moment leaves the attacker open. Captains guard their front: outplay
   them, or have a friend go round. A camp sent home is one more heart. Someone who falls beside friends is lifted
-  up by them; alone they wake in the village. The host moves the doubts; the harm done to them is in the marks;
+  up by them; alone they wake at the foot of the nearest ascent out of sight of the fight, or in the village. The host moves the doubts; the harm done to them is in the marks;
   whether you were hit is decided on your own screen, so a slow line never costs you a dodge.
   Each dimension gives two powers and three arms. The first power comes with its light; the other four things are won
   at quest stones (`Deeds.ts`, run by `DeedRun.ts`): songs, relics, targets, rings, riddles, a golden deer, and eight
@@ -203,6 +203,8 @@ time, drawn with 1–4, the D-pad or a tap; the rest wait in the satchel.
 of light, sees hidden quest pieces from afar, and leaves doubts it passes through off guard for a friend to strike. A blow
 to the body calls it back.
 
+Right click always uses the selected power (E sees to people and quests first); Z and X step through the powers held.
+
 ## The forgotten city (the open world's own story)
 
 `src/core/world/Journey.ts` holds it: seven chapters, twenty-five parts, in eight towns (`Land.ts`, `Cities.ts`). Tārā
@@ -221,6 +223,18 @@ It leans on the mystery above and does not answer it: that Saṃśaya is Ajita's
 Every kind of part is used once in a chapter at most: talk, find, follow, two wheels at once, birds in order, turn the
 rings, chase, fight, gather, choose. With friends: one at each wheel, birds woken in turns, and only whoever stands on
 the sighting stone sees the picture and must say it aloud.
+
+## The land, its people and its enemies
+
+- **Eight countries** lie between the towns (`core/world/Countries.ts`), each with its own ground, grass, flowers and
+  trees, and **twelve wonders** stand in them. Climb one and stand by its lamp: it lights, Nārada says one thing about
+  it, and the map can take you back there.
+- **Everyone is somebody** (`core/world/People.ts`): each of the nineteen named people has a face, hair, clothes, build
+  and voice of their own, and passers-by differ too. Voices are the device's own (`audio/Voices.ts`), so nothing is
+  downloaded; Settings → Voices turns them off. A new line is written as `Name: words`, and the name picks the voice.
+- **Each kind of enemy asks for something else** (`Camps.ts`): bows shoot along a line (step aside, or hit the arrow
+  back), captains guard their front, hammers send out a ring to jump, shades leap (step aside and strike their backs),
+  and murmurers ring a bell that guards the others (go for them first). Champions finish on one of three great blows.
 
 ## How the campaign is staged
 

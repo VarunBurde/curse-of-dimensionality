@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPS, CAMP_R, FOES, STAMINA_OF, TENTS, type Target } from '../src/core/world/Camps';
+import { CAMPS, CAMP_R, FOES, STAMINA_OF, TENTS, type Foe, type Target } from '../src/core/world/Camps';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Fight, type Fought } from '../src/core/world/Fight';
 import { ASCENT_SITES, TOWNS, ground, steep } from '../src/core/world/Land';
@@ -98,9 +98,78 @@ describe('camps in the land', () => {
     }
     expect(p.log).toContain('down');
     expect(crowd).toBe(1);
-    // alone, you wake in the village with every heart
+    // alone, you wake with every heart somewhere near, but out of their sight
+    const fell = { x: p.me.x, z: p.me.z };
     for (let t = 0; t < 3; t += DT) p.move();
-    expect([p.fight.hp, p.fight.down, Math.hypot(p.me.x, p.me.z) < 20]).toEqual([4, 0, true]);
+    const far = Math.hypot(p.me.x - fell.x, p.me.z - fell.z);
+    expect([p.fight.hp, p.fight.down, far > 30, far <= Math.hypot(fell.x - 3, fell.z - 12)]).toEqual([4, 0, true, true]);
+  });
+  it('a champion beaten in the middle of a blow does not keep every other doubt waiting for its turn', () => {
+    const r = new Realm(), c = CHAMPIONS[0], p = new Player(r).at(c.x, c.z + 3), step = () => (r.update(DT), p.move(), r.camps.update(DT, [p.target], true)),
+      foe = r.camps.foes.find((f) => f.camp === CAMPS.length)!;
+    r.beginDeed(c.deed);
+    for (let i = 0; i < 1200 && foe.state !== 'wind'; i++) (step(), (p.fight.hp = 4));
+    expect(foe.state).toBe('wind');
+    r.wound(foe.id, 0, 99);
+    r.winDeed(); // in the same moment
+    step();
+    p.at(CAMPS[0].x + 6, CAMPS[0].z);
+    let hurt = false;
+    for (let i = 0; i < 1500 && !hurt; i++) (step(), (hurt = p.fight.hp < 4));
+    expect(hurt).toBe(true);
+  });
+  describe('each kind asks for something else', () => {
+    /** Someone standing 6 m before the first of a kind, facing it, until its blow is over. */
+    const duel = (kind: number, near: number, act: (p: Player, f: Foe) => void) => {
+      const r = new Realm(), f = r.camps.foes.find((q) => q.kind === kind && q.camp < CAMPS.length)!;
+      for (const o of r.camps.foes) if (o.camp === f.camp && o !== f) r.wound(o.id, 1, 99);
+      const p = new Player(r).at(f.x + near, f.z);
+      for (let i = 0; i < 900 && f.state !== 'after' && !f.down; i++) {
+        r.update(DT);
+        act(p, f);
+        r.camps.update(DT, [p.target], true);
+      }
+      expect(f.state === 'after' || f.down > 0).toBe(true);
+      return { p, f, r };
+    };
+    const stand = (p: Player) => p.move();
+    it.each([[1, 9, 1], [5, 3, 2], [6, 5, 1]])('kind %i hurts whoever stands still, by %3$i', (kind, near, much) => {
+      expect(4 - duel(kind, near, stand).p.fight.hp).toBe(much);
+    });
+    it('an arrow is stepped aside from, or sent back by a swing', () => {
+      const aside = duel(1, 9, (p, f) => p.move(f.state === 'strike' ? { z: 1 } : {}));
+      expect(aside.p.fight.hp).toBe(4);
+      const back = duel(1, 9, (p, f) => ((p.me.face = Math.atan2(f.x - p.me.x, f.z - p.me.z)), p.move({}, f.state === 'strike')));
+      expect(back.p.fight.hp).toBe(4);
+      expect(back.p.log).toContain('returned');
+      expect(back.r.camps.hp(back.f)).toBe(0);
+    });
+    it('a hammer’s ring is jumped', () => {
+      const { p } = duel(5, 3, (q, f) => q.move({ jump: f.state === 'wind' && f.t > 1.2 }));
+      expect(p.fight.hp).toBe(4);
+    });
+    it('a bell guards the others from every side until its ringer is struck', () => {
+      const r = new Realm(), c = r.camps, bell = c.foes.find((f) => f.kind === 7)!, mate = c.foes.find((f) => f.camp === bell.camp && f.kind === 0)!;
+      expect(c.guarded(mate, mate.x - Math.sin(mate.face) * 2, mate.z - Math.cos(mate.face) * 2)).toBe(true);
+      expect(c.guarded(bell, bell.x + 1, bell.z)).toBe(false);
+      r.wound(bell.id, 0, 99);
+      c.update(DT, [], true);
+      expect(c.guarded(mate, mate.x + 1, mate.z)).toBe(false);
+    });
+    it('every camp has its own company, and nobody is stronger than whoever an old save remembers there', () => {
+      expect(new Set(CAMPS.map((c) => [...c.who].sort().join())).size).toBe(CAMPS.length);
+      const old = [[0, 0, 3], [0, 3, 2], [0, 0, 3, 2], [0, 3, 3, 2], [0, 0, 3, 3, 2], [0, 0, 3, 2, 2], [0, 3, 0, 2], [0, 0, 3, 3, 2], [0, 3, 2, 2], [0, 0, 3, 2, 2]] as const;
+      CAMPS.forEach((c, i) => (expect(c.who.length).toBe(old[i].length), c.who.forEach((k, j) => expect(STAMINA_OF[k]).toBeLessThanOrEqual(STAMINA_OF[old[i][j]]))));
+    });
+  });
+  it('running costs breath only while someone is after you', () => {
+    const r = new Realm(), p = new Player(r).at(60, 5);
+    p.me.chased = false;
+    for (let i = 0; i < 240; i++) p.me.update(DT, { ...still(), x: 1, sprint: true });
+    expect(p.me.stamina).toBe(p.me.most);
+    p.at(60, 5).me.chased = true;
+    for (let i = 0; i < 240; i++) p.me.update(DT, { ...still(), x: 1, sprint: true });
+    expect(p.me.stamina).toBeLessThan(p.me.most - 3);
   });
   it('keeps everyone out of the tents', () => {
     const r = new Realm(), t = TENTS[0].solid, p = new Player(r).at(t.x + 5, t.z);

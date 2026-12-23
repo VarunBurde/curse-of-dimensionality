@@ -1,3 +1,4 @@
+import { WONDERS, wonderSolids } from './Countries';
 import { ASCENT_SITES, TOWNS, ground } from './Land';
 import { BEATS, REVEAL, WOKEN } from './Journey';
 import {
@@ -43,7 +44,9 @@ const BEAT = DONE + DEEDS.length,
   GOING = RING + 3,
   ANSWERED = GOING + 4,
   VISIT = ANSWERED + 1;
-export const MARKS = VISIT + TOWNS.length;
+// …and the lamps of the wonders.
+const LAMP = VISIT + TOWNS.length;
+export const MARKS = LAMP + WONDERS.length;
 /** What the first saves held of each list. Anything since is kept after them, so old saves still read. */
 const OLD = { quests: 6, seeds: 21, camps: 6 };
 /** Seconds before the wheel can be stilled again. */
@@ -55,6 +58,7 @@ export type Told =
   | { kind: 'quest'; quest: number; stage: number }
   | { kind: 'late'; quest: number }
   | { kind: 'seed' }
+  | { kind: 'wonder'; n: number }
   | { kind: 'piece'; n: number }
   | { kind: 'beat'; beat: number }
   | { kind: 'bit'; n: number }
@@ -66,7 +70,7 @@ export class Realm {
   clock = 1;
   marks: number[] = Array(MARKS).fill(0);
   readonly ascents: Ascent[] = buildAscents();
-  readonly towns: Solid[] = townSolids();
+  readonly towns: Solid[] = [...townSolids(), ...wonderSolids()];
   /** Stones set down on the glass spire, by player. */
   readonly stones: Solid[][] = [[], [], []];
   told: Told[] = [];
@@ -123,6 +127,18 @@ export class Realm {
   }
   breathe(n: number): void {
     this.marks[BREATH] = Math.max(this.marks[BREATH], n);
+  }
+  /** Whether a wonder's lamp burns. */
+  shines(i: number): boolean {
+    return this.marks[LAMP + i] > 0;
+  }
+  shine(i: number): void {
+    this.marks[LAMP + i] = 1;
+  }
+  get wonders(): number {
+    let n = 0;
+    for (let i = 0; i < WONDERS.length; i++) n += +this.shines(i);
+    return n;
   }
   harm(foe: number): number {
     const i = FOE + foe * PER_FOE;
@@ -297,7 +313,7 @@ export class Realm {
       camps = CAMPS.map((_, c) => +this.camps.cleared(c));
     return [
       ...this.marks.slice(0, 12), ...quests.slice(0, OLD.quests), ...seeds.slice(0, OLD.seeds), ...camps.slice(0, OLD.camps), ...this.marks.slice(DONE, BEAT),
-      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT), this.answer, this.beat,
+      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, this.beat, ...this.marks.slice(LAMP),
     ];
   }
   load(v: unknown): void {
@@ -325,6 +341,7 @@ export class Realm {
       whole = (n: unknown, most: number) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= most ? (n as number) : 0);
     this.marks[ANSWERED] = whole(v[story], 2);
     this.marks[BEAT] = whole(v[story + 1], BEATS.length);
+    WONDERS.forEach((_, i) => (this.marks[LAMP + i] = yes(story + 2 + i)));
     this.marks[BEGUN] = this.now();
     this.camps.settle();
     this.last = [...this.marks];
@@ -392,6 +409,7 @@ export class Realm {
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
       else if (i >= BEAT) {
         if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i] });
+        else if (i >= LAMP) this.told.push({ kind: 'wonder', n: i - LAMP });
         else if (i >= BIT && i < RING && this.hasBit(i - BIT)) this.told.push({ kind: 'bit', n: i - BIT });
       } else if (i >= DONE) this.told.push({ kind: 'deed', deed: i - DONE, stage: 'won' });
       else if (i >= PIECE) this.told.push({ kind: 'piece', n: i - PIECE });

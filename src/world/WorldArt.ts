@@ -4,6 +4,8 @@ import { ASCENT_SITES, MOUNTAIN, SEA, TOWNS, WORLD_R, coast, ground, steep, terr
 import { MURAL } from '../core/world/Ascents';
 import { FOLK, HOUSES, type House } from '../core/world/Towns';
 import { WORKS } from '../core/world/Cities';
+import { COUNTRIES, HOME, WONDERS, countryAt } from '../core/world/Countries';
+import { drawWonder, growBamboo } from './CountryArt';
 import { DRAWN, Kit, cityWall, dress, raise } from './CityArt';
 import { desertHouse, desertPalace, marketStall, monastery, mudHut, nagaraTemple, snowHouse, stonePillar } from '../render/Buildings';
 import { floraMaterials, growTree, seeThrough, type TreeKind } from '../render/Flora';
@@ -50,10 +52,16 @@ const LANDS: Record<string, [THREE.Color, THREE.Color]> = Object.fromEntries(
   ([['lagoon', 0x7a9a5a, 0xb8a68c], ['forest', 0x3f5f30, 0x6b5a3c], ['high', 0x8a8a78, 0xc8ac94], ['wind', 0xa08a50, 0xa89a86], ['ash', 0x85827c, 0x8f8b86]] as const).map(([k, a, b]) => [k, [new THREE.Color(a), new THREE.Color(b)]])
 );
 
+const EARTH = COUNTRIES.map((c) => new THREE.Color(c.earth)),
+  BLADES = [...COUNTRIES, HOME].map((c) => c.grass.map((h) => new THREE.Color(h))),
+  PETALS = [...COUNTRIES, HOME].map((c) => c.petals.map((h) => new THREE.Color(h)));
+
 function tint(x: number, z: number, y: number, ny: number, c: THREE.Color): void {
   const desert = within({ ...TOWNS[1], r: 62 }, x, z, 40),
     snow = Math.max(within({ ...TOWNS[2], r: 70 }, x, z, 40), Math.min(1, Math.max(0, (y - 24) / 14)));
   c.copy(GRASS).lerp(MEADOW, 0.5 + 0.2 * Math.sin(x * 0.043 + 1.7 * Math.sin(z * 0.021)) + 0.2 * Math.sin(z * 0.037 - 1.3 * Math.sin(x * 0.029 + 2)) + 0.1 * Math.sin(x * 0.13 + z * 0.11));
+  const { land: country, much } = countryAt(x, z);
+  if (country) c.lerp(EARTH[COUNTRIES.indexOf(country)], much * (0.72 + 0.2 * Math.sin(x * 0.09 + z * 0.07)));
   c.lerp(SAND, desert).lerp(SNOW, snow);
   for (const t of TOWNS) {
     const land = LANDS[t.terrain];
@@ -80,9 +88,10 @@ function earthSkin(m: THREE.MeshStandardMaterial): void {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        { vec2 q=vAt.xz+vAt.y*vec2(.7,.4); float near=1.-smoothstep(20.,90.,length(cameraPosition-vAt));
+        { vec3 w=abs(normalize(cross(dFdx(vAt),dFdy(vAt)))); // on a cliff the pattern runs across the face, not down it
+          float wall=smoothstep(.45,.75,1.-w.y); vec2 q=mix(vAt.xz,vec2(w.x>w.z?vAt.z:vAt.x,vAt.y*2.2),step(.5,wall)); float near=1.-smoothstep(20.,90.,length(cameraPosition-vAt));
           float g=n2(q*.11)*.5+n2(q*.6)*.3+n2(q*3.7)*.2*near+.1*(1.-near);
-          diffuseColor.rgb*=.72+.56*g; diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.,.86),n2(q*.03)); }`
+          diffuseColor.rgb*=.72+.56*g; float bed=n2(vec2(vAt.y*.55+n2(vAt.xz*.12)*3.,1.)); diffuseColor.rgb*=1.-wall*.5*smoothstep(.45,.75,bed); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.34,.29),wall*.25); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.,.86),n2(q*.03)); }`
       );
   };
 }
@@ -195,6 +204,7 @@ export class WorldArt {
   readonly focus = { value: new THREE.Vector3() };
   private owned: { dispose(): void }[] = [];
   private grass: THREE.InstancedMesh;
+  private blooms: THREE.InstancedMesh;
   private grassAt = new THREE.Vector2(1e9, 0);
   private water: { value: number } = { value: 0 };
   private dummy = new THREE.Object3D();
@@ -226,6 +236,8 @@ export class WorldArt {
     this.woods();
     this.mural();
     this.grass = this.tufts();
+    this.blooms = this.flowers();
+    this.wonders();
   }
 
   private land(g: THREE.BufferGeometry): THREE.Mesh {
@@ -313,26 +325,32 @@ export class WorldArt {
     this.owned.push(bark, leaves);
     const rand = randomStream(4242),
       kinds: [TreeKind, number, number, number][] = [['broad', 3, 6.5, 0x4f7f34], ['broad', 9, 8, 0x6d8a35], ['pine', 5, 7, 0x33573d], ['palm', 4, 5.5, 0x5d8a3a]],
-      parts = kinds.map(([k, seed, h, leaf]) => growTree(k, seed, h, leaf, 0x4a3426, 0.22, 1.7)),
+      parts: { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry }[] = kinds.map(([k, seed, h, leaf]) => growTree(k, seed, h, leaf, 0x4a3426, 0.22, 1.7)),
+      // each country's own tree comes after the four common ones
+      own = COUNTRIES.map(({ tree }, i) => tree && parts.push(tree[0] === 'bamboo' ? growBamboo(tree[1], tree[2]) : growTree(tree[0], 20 + i, tree[1], tree[2], 0x4a3426, 0.26, 1.7)) - 1),
+      extra = COUNTRIES.flatMap((c, i) => Array<number>(Math.round(Math.max(0, c.wood - 1) * 260)).fill(i)),
       cells = new Map<string, { kind: number; at: THREE.Matrix4[] }>(),
       o = this.dummy;
-    for (let i = 0; i < 4600; i++) {
-      const a = rand() * Math.PI * 2,
-        r = Math.sqrt(rand()) * (WORLD_R - 40),
-        x = Math.cos(a) * r,
-        z = Math.sin(a) * r,
+    for (let i = 0; i < 4600 + extra.length; i++) {
+      const from = i < 4600 ? null : COUNTRIES[extra[i - 4600]],
+        a = rand() * Math.PI * 2,
+        r = Math.sqrt(rand()) * (from ? from.r + 25 : WORLD_R - 40),
+        x = (from?.x ?? 0) + Math.cos(a) * r,
+        z = (from?.z ?? 0) + Math.sin(a) * r,
         pick = rand(),
         turn = rand() * 6.3,
         big = 0.75 + rand() * 0.6;
       // woods in clumps, with clearings between
-      if (Math.sin(x * 0.041 + 2) * Math.cos(z * 0.037) + 0.35 * Math.sin(x * 0.11 + z * 0.09) < 0.18) continue;
+      if (Math.sin(x * 0.041 + 2) * Math.cos(z * 0.037) + 0.35 * Math.sin(x * 0.11 + z * 0.09) < (from ? -0.35 : 0.18)) continue;
+      const { land: country, much } = countryAt(x, z);
+      if (country && much > 0.4 && country.wood < 1 && rand() > country.wood) continue;
       const y = ground(x, z);
       if (y < 0 || steep(x, z).ny < 0.85 || roadNear(x, z) < 5) continue;
-      if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5)) continue;
+      if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5) || WONDERS.some((w) => Math.hypot(x - w.x, z - w.z) < 19)) continue;
       const land = terrainAt(x, z);
       if (land === 'desert' && pick > 0.35) continue;
       if (land === 'ash' || (land === 'high' && pick > 0.3)) continue;
-      const kind = land === 'desert' ? 3 : land === 'snow' || land === 'high' || land === 'wind' ? 2 : pick < 0.45 ? 0 : 1,
+      const kind = land === 'village' && country?.tree && much > 0.3 + 0.4 * pick ? own[COUNTRIES.indexOf(country)]! : land === 'desert' ? 3 : land === 'snow' || land === 'high' || land === 'wind' ? 2 : pick < 0.45 ? 0 : 1,
         key = `${Math.floor(x / 120)}:${Math.floor(z / 120)}:${kind}`,
         cell = cells.get(key) ?? { kind, at: [] };
       o.position.set(x, y - 0.1, z);
@@ -345,7 +363,7 @@ export class WorldArt {
     // the city in the trees: nine crowns, each over its own trunk
     cells.set('great', {
       kind: 0,
-      at: WORKS.filter((w) => w.look === 'wood').flatMap((w, i) => [0, 1].map((n) => {
+      at: [...WORKS.filter((w) => w.look === 'wood'), ...WONDERS.slice(-1).map((w) => ({ x: w.x, y1: ground(w.x, w.z) + 11, z: w.z }))].flatMap((w, i) => [0, 1].map((n) => {
         o.position.set(w.x, w.y1 - 13.5 + n * 2, w.z);
         o.rotation.set(0, i * 1.7 + n * 2.4, 0);
         o.scale.set(3.1, 2.6, 3.1);
@@ -445,6 +463,42 @@ export class WorldArt {
     return m;
   }
 
+  /** Five petals and a heart, on nothing: the grass is the stem. */
+  private flowers(): THREE.InstancedMesh {
+    const v: number[] = [],
+      rgb: number[] = [],
+      tri = (p: number[], c: number) => (v.push(...p), rgb.push(...Array<number>(9).fill(c)));
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.2566,
+        at = (b: number, r: number, y: number) => [Math.cos(a + b) * r, y, Math.sin(a + b) * r];
+      // a rounded petal of three, dark at the heart
+      tri([...at(-0.6, 0.085, 0.03), ...at(-0.32, 0.125, 0.05), ...at(0.6, 0.085, 0.03)], 1);
+      tri([...at(-0.32, 0.125, 0.05), ...at(0.32, 0.125, 0.05), ...at(0.6, 0.085, 0.03)], 1);
+      tri([0, 0, 0, ...at(-0.6, 0.085, 0.03), ...at(0.6, 0.085, 0.03)], 0.55);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => +(i % 3 === 1)), 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+    const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.7, vertexColors: true }),
+      m = new THREE.InstancedMesh(g, mat, 4800);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(4800 * 3), 3);
+    m.frustumCulled = false;
+    this.group.add(m);
+    this.owned.push(g, mat, m);
+    return m;
+  }
+  private wonders(): void {
+    const kit = new Kit();
+    for (const w of WONDERS) {
+      drawWonder(kit, w);
+      const g = kit.build(this.wall, this.glow);
+      this.group.add(g);
+      g.traverse((o) => o instanceof THREE.Mesh && this.owned.push(o.geometry));
+    }
+    kit.dispose();
+  }
+
   /** Grass stands only round the traveller: the same tuft at the same spot every time you pass. */
   update(t: number, x: number, z: number): void {
     this.water.value = t;
@@ -456,7 +510,8 @@ export class WorldArt {
       o = this.dummy,
       cx = Math.round(x / cell),
       cz = Math.round(z / cell);
-    let count = 0;
+    let count = 0,
+      buds = 0;
     for (let i = -n; i <= n; i++)
       for (let k = -n; k <= n; k++) {
         if (i * i + k * k > n * n || count >= 5200) continue;
@@ -471,11 +526,31 @@ export class WorldArt {
         o.position.set(px, y - 0.02, pz);
         o.rotation.set(0, h * 6.3, 0);
         // shrink to nothing at the edge, so none pops in
-        o.scale.setScalar((0.7 + h2 * 0.9) * Math.min(1, (1 - Math.hypot(i, k) / n) * 4));
+        const edge = Math.min(1, (1 - Math.hypot(i, k) / n) * 4),
+          size = (0.7 + h2 * 0.9) * edge,
+          { land, much } = countryAt(px, pz),
+          // (at a border the two grow among each other)
+          own = land && much > h2 ? land : HOME,
+          at = own === HOME ? COUNTRIES.length : COUNTRIES.indexOf(land!),
+          [low, high] = BLADES[at];
+        o.scale.set(size, size * own.tall, size);
         o.updateMatrix();
         this.grass.setMatrixAt(count, o.matrix);
-        this.grass.setColorAt(count++, this.shade.copy(GRASS).lerp(MEADOW, h).multiplyScalar(0.75 + 0.5 * h2));
+        this.grass.setColorAt(count++, this.shade.copy(low).lerp(high, h).multiplyScalar(0.75 + 0.5 * h2));
+        // flowers come in drifts
+        const h3 = (h2 * 91.7) % 1;
+        for (let f = 0; f < (own.bloom > 0.3 ? 3 : 1); f++) if (buds < 4800 && h3 < own.bloom * (0.55 + 0.9 * Math.sin(px * 0.13 + 2 * Math.sin(pz * 0.05)) * Math.sin(pz * 0.11 + 1))) {
+          o.position.set(px + 0.2 + 0.4 * Math.sin(f * 2.1), y + 0.3 * size * Math.min(1.4, own.tall) + 0.04, pz + 0.15 + 0.4 * Math.sin(f * 4.3));
+          o.rotation.set(0.5 * (h - 0.5), h * 6.3, 0.5 * (h2 - 0.5));
+          o.scale.setScalar(edge * (1 + 0.6 * h));
+          o.updateMatrix();
+          this.blooms.setMatrixAt(buds, o.matrix);
+          this.blooms.setColorAt(buds++, PETALS[at][(Math.floor(h * 99) + f) % PETALS[at].length]);
+        }
       }
+    this.blooms.count = buds;
+    this.blooms.instanceMatrix.needsUpdate = true;
+    this.blooms.instanceColor!.needsUpdate = true;
     this.grass.count = count;
     this.grass.instanceMatrix.needsUpdate = true;
     this.grass.instanceColor!.needsUpdate = true;

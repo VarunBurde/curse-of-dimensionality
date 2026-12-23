@@ -157,7 +157,7 @@ export const WOKEN = BEATS.findIndex((b) => b.act === 'choose') + 1;
 export const ANSWER = ['Smṛti the gatekeeper: You told us. Nobody has ever told us anything. Sit. The soup is a hundred years old, but the bread is worse.', 'Smṛti the gatekeeper: You have the look of someone holding a door shut from the inside. It will keep. We are good at waiting.'];
 
 /** Bands that stand only while the story needs them. */
-export const BANDS: { beat: number; name: string; x: number; z: number; who: Rank[] }[] = BEATS.flatMap((b, beat) => (b.act === 'fight' ? [{ beat, name: b.goal, x: b.spots[0].x, z: b.spots[0].z, who: (b.chapter === 4 ? [0, 3, 0, 2, 3] : [4]) as Rank[] }] : []));
+export const BANDS: { beat: number; name: string; x: number; z: number; who: Rank[] }[] = BEATS.flatMap((b, beat) => (b.act === 'fight' ? [{ beat, name: b.goal, x: b.spots[0].x, z: b.spots[0].z, who: (b.chapter === 4 ? [6, 3, 1, 2, 7] : [4]) as Rank[] }] : []));
 /** The rings: how they stand at first, and as they stood that night, in eighths of a turn. */
 export const RINGS = { from: [1, 4, 6], to: [6, 1, 3] };
 /** How long a sluice wheel turns by itself, alone and with friends; and how long the sighting stone's picture stays when alone. */

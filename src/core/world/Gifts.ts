@@ -50,6 +50,13 @@ export class Gifts {
   private trailT = 0;
   private n = { nx: 0, nz: 0 };
 
+  /** Pick the next power held, or the one before. */
+  turn(step: 1 | -1): void {
+    for (let i = 1; i <= 24; i++) {
+      const g = (Math.max(0, this.picked) + step * i + 24 * 24) % 24;
+      if (this.has(g)) return void (this.picked = g);
+    }
+  }
   /** 4: the astral body, while it is out. */
   spirit: { x: number; y: number; z: number; face: number; left: number } | null = null;
   /** Why it came back, for the picture: called, or its body struck. */

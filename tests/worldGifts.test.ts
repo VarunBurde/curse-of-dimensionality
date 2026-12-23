@@ -262,6 +262,14 @@ describe('lasting powers', () => {
     p.run(0.05, {}, false, false);
     expect([p.gifts.spirit, p.gifts.woke]).toEqual([null, 'struck']);
   });
+  it('are stepped through both ways, past those not yet held', () => {
+    const p = new One(),
+      at = (step: 1 | -1) => (p.gifts.turn(step), p.gifts.picked);
+    expect(at(1)).toBe(-1); // none held yet
+    for (const d of [2, 5, 11]) p.r.light(d);
+    p.gifts.picked = 2;
+    expect([at(1), at(1), at(1), at(-1), at(-1)]).toEqual([5, 11, 2, 11, 5]);
+  });
   it('stay out of the ascents, where the climb lends its own', () => {
     const p = new One().give(7),
       s = ASCENT_SITES[8];

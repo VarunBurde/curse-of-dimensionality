@@ -55,6 +55,7 @@ const colours = [0x93b2a9, 0x9bb8ae, 0x96b2a6, 0x8da8a4];
 const shapes = () => ({
   block: new THREE.BoxGeometry(),
   drum: new THREE.CylinderGeometry(1, 1, 1, 48),
+  ball: new THREE.SphereGeometry(1, 28, 18),
   crown: new THREE.CylinderGeometry(0.42, 1, 1, 8),
   leaf: new THREE.DodecahedronGeometry(1),
   spray: new THREE.PlaneGeometry(1, 1.5, 1, 1).rotateZ(0.78),

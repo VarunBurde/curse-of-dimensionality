@@ -173,7 +173,7 @@ export function forgeSword(length = 1.35, width = 0.075): THREE.Group {
   s.quadraticCurveTo(length * 0.6, width * 0.4, 0.1, width / 2);
   const blade = new THREE.Mesh(
     new THREE.ExtrudeGeometry(s, { depth: 0.006, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.009, bevelSegments: 1, curveSegments: 14 }).rotateY(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0xe8eef6, metalness: 1, roughness: 0.18, emissive: 0x6a8cb0, emissiveIntensity: 0.12 })
+    new THREE.MeshStandardMaterial({ color: 0xb4bcc8, metalness: 0.9, roughness: 0.42, emissive: 0x6a8cb0, emissiveIntensity: 0.12 })
   );
   const brass = new THREE.MeshStandardMaterial({ color: 0xc98f3c, metalness: 1, roughness: 0.32 });
   const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.025, 16).rotateX(Math.PI / 2).translate(0, 0, 0.09), brass);

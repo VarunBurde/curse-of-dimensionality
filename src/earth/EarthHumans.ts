@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HumanAssets, HumanGesture, HumanMotion } from '../entities/HumanCharacter';
 import type { Anim } from './SiddhiEvent';
-import { dressTraveller, dyedWardrobe } from '../entities/Traveller';
+import type { Look } from '../core/world/People';
+import { dressPerson, dressTraveller, dyedWardrobe } from '../entities/Traveller';
 import { WindSash } from '../entities/WindSash';
 
 /**
@@ -45,6 +46,8 @@ export interface RigLook {
   height: number;
   /** The traveller's costume in this dye (see Traveller DYES): 0 is Ajita's own. */
   dye: number;
+  /** Somebody in particular, instead of the traveller's costume. */
+  who?: Look;
   /** Ajita's wind sash, in this colour. */
   sash?: string;
   /** A hat, turban or cap built in metres about the top of the head; worn on the head bone. */
@@ -69,7 +72,8 @@ export class RiggedPerson {
     body.scale.setScalar(look.height / MICHELLE_HEIGHT);
     this.group.add(body);
     let head: THREE.Object3D | null = null;
-    const costume = dressTraveller(body);
+    if (look.who) dressPerson(body, look.who);
+    const costume = look.who ? undefined : dressTraveller(body);
     if (costume) costume.geometry = dyedWardrobe(look.dye) ?? costume.geometry;
     body.traverse((o) => {
       if (o.name === 'mixamorigHead') head = o;
