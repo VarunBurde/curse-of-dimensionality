@@ -172,6 +172,21 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     }
     expect(b.atTop).toBe(true);
   });
+  it('5D: whoever comes late finds the floors as the host sees them', () => {
+    const host = new Realm(), late = new Realm();
+    for (let i = 0; i < 900; i++) {
+      if (i === 500) host.still();
+      host.update(DT);
+    }
+    late.clock = host.clock;
+    late.merge(host.marks);
+    late.hearWheels([NaN, 3]); // (nonsense is not heeded)
+    expect(late.wheel).toBe(0);
+    late.hearWheels(host.wheels());
+    late.update(DT);
+    host.update(DT);
+    host.ascents[5].solids.forEach((s, i) => expect(Math.abs(late.ascents[5].solids[i].r - s.r), `floor ${i}`).toBeLessThan(0.35));
+  });
   it('5D: with nobody holding the wheel the blue floors do not stir', () => {
     const r = new Realm(), at = () => BLUE.map((i) => r.ascents[5].solids[i].r);
     r.update(DT);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { InputState } from '../core/types';
+import { gestureAt } from './Gestures';
 
 /** Sign selects the direction of the wrist's orbit. A quick tap still gets a complete gesture. */
 export function castingDirection(input: InputState): number {
@@ -57,6 +58,11 @@ export class TravellerPose {
   /** Head over heels: knees to the chest and the back round. */
   rolling = false;
   swimming = false;
+  /** Which hill's power is being used, and for how long it has been (see Gestures). */
+  deed = -1;
+  since = 0;
+  private act = 0;
+  private readonly now: number[] = Array(14).fill(0);
   private roll = 0;
   private swim = 0;
   private stroke = 0;
@@ -147,10 +153,12 @@ export class TravellerPose {
     this.pace = speed;
     this.roll = THREE.MathUtils.damp(this.roll, this.rolling ? 1 : 0, 22, dt);
     this.swim = THREE.MathUtils.damp(this.swim, this.swimming ? 1 : 0, 9, dt);
+    this.act = THREE.MathUtils.damp(this.act, gestureAt(this.deed, this.since, this.now) ? 1 : 0, this.deed >= 0 ? 26 : 9, dt);
+    const dip = this.landing + (airborne ? 0 : this.act * this.now[12] * (1 - 0.7 * travel));
     const breath = (1 - travel) * Math.sin(t * 2.42);
     this.model.rotation.z = this.lean;
     this.model.rotation.x = 0.007 * breath + 0.5 * this.landing + 0.09 * THREE.MathUtils.smoothstep(speed, 4.5, 9) + 0.12 * this.push;
-    this.model.position.y = -this.landing + 0.005 * breath;
+    this.model.position.y = -dip + 0.005 * breath;
     const blink = Math.abs(t - this.nextBlink);
     if (t > this.nextBlink + 0.14) this.nextBlink = t + 3.63 + 0.93 * Math.sin(t * 7.4);
     this.costume.morphTargetInfluences![0] = 1 - THREE.MathUtils.smoothstep(blink, 0.012, 0.094);
@@ -164,7 +172,7 @@ export class TravellerPose {
     this.hang = THREE.MathUtils.damp(this.hang, hanging ? 1 : 0, 20, dt);
     this.climb = THREE.MathUtils.damp(this.climb, climbing ? 1 : 0, 14, dt);
     this.sit = THREE.MathUtils.damp(this.sit, this.seated ? 1 : 0, 14, dt);
-    if (this.sit > 0.002 || this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002 || this.landing > 0.004 || this.roll > 0.002 || this.swim > 0.002) {
+    if (this.sit > 0.002 || this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002 || dip > 0.004 || this.act > 0.002 || this.roll > 0.002 || this.swim > 0.002) {
       this.applied = true;
       for (const link of this.links) link.rest.copy(link.bone.quaternion);
       this.group.getWorldQuaternion(this.bodyRotation);
@@ -182,14 +190,25 @@ export class TravellerPose {
       this.aim(this.rightShin, -0.05, -1, -0.15 - 0.3 * up, f * 0.9);
       this.aim(this.leftThigh, 0.12, -0.95, 0.24 - 0.5 * up, f * 0.9);
       this.aim(this.shin, 0.08, -0.85 + 0.2 * up, -0.4 - 0.45 * up, f);
-      if (this.landing > 0.004) {
+      if (dip > 0.004) {
         // the knees give, and the feet stay on the ground
-        const bend = Math.acos(1 - Math.min(0.5, this.landing / 0.84)),
+        const bend = Math.acos(1 - Math.min(0.6, dip / 0.84)),
           c = Math.cos(bend),
           s = Math.sin(bend),
-          k = Math.min(1, this.landing * 14) * (1 - 0.7 * travel);
+          k = Math.min(1, dip * 14) * (1 - 0.7 * travel);
         for (const [l, x] of [[this.thigh, -0.14], [this.leftThigh, 0.14]] as const) this.aim(l, x, -c, s, k);
         for (const [l, x] of [[this.rightShin, -0.02], [this.shin, 0.02]] as const) this.aim(l, x, -c, -s, k);
+      }
+      if (this.act > 0.002) {
+        const [ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, , bend] = this.now,
+          w = this.act;
+        this.aim(this.back[0], 0, Math.cos(bend * 0.6), Math.sin(bend * 0.6), w * 0.8);
+        this.aim(this.back[1], 0, Math.cos(bend), Math.sin(bend), w * 0.8);
+        this.aim(this.back[2], 0, Math.cos(bend * 0.5), Math.sin(bend * 0.5), w * 0.8);
+        this.aim(this.left, ax, ay, az, w);
+        this.aim(this.leftElbow, bx, by, bz, w);
+        this.aim(this.right, cx, cy, cz, w);
+        this.aim(this.elbow, dx, dy, dz, w);
       }
       if (this.swim > 0.002) {
         // hand over hand, the legs beating behind

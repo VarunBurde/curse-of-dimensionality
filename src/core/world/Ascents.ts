@@ -78,16 +78,18 @@ const at = (dim: number) => ASCENT_SITES[dim];
 export const DRUMS = 3;
 export const PER_DRUM = 6;
 /** Each drum's rhythm: seconds between one stone sounding and the next, how long each lasts, and how soon it sounds again. */
-const RHYTHM = [
+export const RHYTHM = [
   [0.42, 4.6, Infinity],
   [1.3, 1.9, 2.6],
   [0.95, 1.8, Infinity],
 ];
 const DRUM_FADES = 18;
+/** From the arms going up to the palms on the skin. */
+export const BLOW = 0.16;
 /** Seconds stone `i` of drum `d` will go on sounding, `since` seconds after the blow; 0 while it is silent. */
 export function sounding(d: number, i: number, since: number): number {
   const [step, hold, again] = RHYTHM[d],
-    u = since - i * step;
+    u = since - BLOW - i * step;
   return u < 0 || since > DRUM_FADES ? 0 : Math.max(0, hold - (u % again));
 }
 function drumHill(): Ascent {

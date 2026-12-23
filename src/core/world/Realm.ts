@@ -2,7 +2,7 @@ import { WONDERS, wonderSolids } from './Countries';
 import { ASCENT_SITES, TOWNS, ground } from './Land';
 import { BEATS, REVEAL, WOKEN } from './Journey';
 import {
-  BALLS, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
+  BALLS, BLOW, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
@@ -65,7 +65,8 @@ export type Told =
   | { kind: 'bit'; n: number }
   | { kind: 'deed'; deed: number; stage: 'begun' | 'won' | 'lost' }
   | { kind: 'cast'; who: number; power: number }
-  | { kind: 'drum' | 'still' | 'bud' | 'hum' | 'breath' };
+  | { kind: 'drum'; n: number }
+  | { kind: 'still' | 'bud' | 'hum' | 'breath' };
 
 export class Realm {
   clock = 1;
@@ -106,6 +107,10 @@ export class Realm {
   sounds(d: number, i: number): number {
     return this.marks[DRUM + d] ? sounding(d, i, this.clock - this.marks[DRUM + d]) : 0;
   }
+  /** Seconds since the palms came down on a drum; below 0, not yet or never. */
+  struck(d: number): number {
+    return this.marks[DRUM + d] ? this.clock - this.marks[DRUM + d] - BLOW : -1;
+  }
   still(): boolean {
     if (this.clock - this.marks[STILL] < STILL_REST) return false;
     this.marks[STILL] = this.now();
@@ -113,6 +118,15 @@ export class Realm {
   }
   get stilled(): boolean {
     return this.marks[STILL] > 0 && this.clock - this.marks[STILL] < STILL_FOR;
+  }
+  /** How far 5D's two wheels have turned, from the host to whoever came later. */
+  wheels(): number[] {
+    return [Math.round(this.wheel * 10) / 10, Math.round(this.blue * 10) / 10];
+  }
+  hearWheels(v: number[]): void {
+    if (v.length !== 2 || !v.every(Number.isFinite)) return;
+    if (Math.abs(v[0] - this.wheel) > 0.25) this.wheel = v[0];
+    if (Math.abs(v[1] - this.blue) > 0.25) this.blue = v[1];
   }
   /** Seconds until the wheel can be stilled again. */
   get stillRest(): number {
@@ -417,7 +431,7 @@ export class Realm {
       if (m[i] === last[i]) continue;
       last[i] = m[i];
       if (i < DRUM) this.told.push({ kind: 'lit', dim: i });
-      else if (i < STILL) this.told.push({ kind: 'drum' });
+      else if (i < STILL) this.told.push({ kind: 'drum', n: i - DRUM });
       else if (i < BUD) this.told.push({ kind: 'still' });
       else if (i < QUEST) this.told.push({ kind: 'bud' });
       else if (i < SPOT) {

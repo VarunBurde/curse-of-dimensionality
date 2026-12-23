@@ -9,6 +9,7 @@ import { BladeTrail } from '../src/entities/Swordplay';
 import { ARMS } from '../src/core/world/Arms';
 import { buildWarrior } from '../src/entities/Warrior';
 import type { HumanAssets } from '../src/entities/HumanCharacter';
+import { GESTURES, GESTURE_FOR } from '../src/entities/Gestures';
 import { WindSash } from '../src/entities/WindSash';
 import { GlassShadow } from '../src/chambers/temple/GlassShadow';
 
@@ -90,6 +91,29 @@ describe('Ajita and the lower forms', () => {
     expect(Math.abs(model.position.y)).toBeLessThan(0.01);
     shadow.dispose();
     pose.dispose();
+  });
+
+  it('uses every power with the whole body, and is itself again afterwards', () => {
+    for (const [kind, keys] of Object.entries(GESTURES)) {
+      for (const k of keys) expect(k, `gesture ${kind}`).toHaveLength(15);
+      expect(keys.at(-1)![0]).toBeLessThanOrEqual(GESTURE_FOR);
+      const { group, model, costume } = rig(), pose = new TravellerPose(group, model, costume);
+      const arm = model.getObjectByName('mixamorigRightArm')!, fore = model.getObjectByName('mixamorigRightForeArm')!, rest = arm.quaternion.clone(), bent = fore.quaternion.clone();
+      let most = 0;
+      for (let i = 0; i < 150; i++) {
+        pose.restore();
+        [pose.deed, pose.since] = i < 45 ? [+kind, i / 60] : [-1, 0];
+        pose.update(1 / 60, 0, 0, false);
+        most = Math.max(most, arm.quaternion.angleTo(rest) + fore.quaternion.angleTo(bent));
+        // a strike has the palms down when the drum sounds
+        if (kind === '0' && i === 12) expect(model.position.y).toBeLessThan(-0.25);
+      }
+      expect(most, `gesture ${kind}`).toBeGreaterThan(0.4);
+      pose.restore();
+      expect(arm.quaternion.angleTo(rest)).toBeLessThan(0.001);
+      expect(Math.abs(model.position.y)).toBeLessThan(0.01);
+      pose.dispose();
+    }
   });
 
   it('keeps cloth attached through abrupt direction changes and frame-rate changes', () => {

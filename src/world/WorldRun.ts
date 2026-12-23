@@ -6,7 +6,7 @@ import { rumble } from '../core/PadInput';
 import { getBrowserStorage } from '../core/ProgressStore';
 import { Explorer, MODES, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
-import { LORE, STONES, WITH, plates } from '../core/world/Ascents';
+import { BLOW, PER_DRUM, RHYTHM, LORE, STONES, WITH, plates } from '../core/world/Ascents';
 import { WONDERS, countryAt, crownOf } from '../core/world/Countries';
 import { ASCENT_SITES, TOWNS, WORLD_R, ground, terrainAt, townAt } from '../core/world/Land';
 import { CAMPS, STAMINA_OF, type Rank, type Target } from '../core/world/Camps';
@@ -304,9 +304,23 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0);
+    return (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0);
   }
   private horn = 0;
+  /** What a struck drum has still to sound: −1 the skin itself, then its stones. */
+  private notes: { at: number; i: number; x: number; y: number; z: number }[] = [];
+  private sound(): void {
+    while (this.notes.length && this.notes[0].at <= this.realm!.clock) {
+      const { i, x, y, z } = this.notes.shift()!;
+      if (i >= 0) this.audio.playInstrument(2, 264 * 2 ** ([0, 2, 4, 7, 9, 12][i] / 12), 0.16);
+      else {
+        this.audio.playImpact(0.9);
+        this.audio.playInstrument(1, 66, 1.2);
+        this.view!.shake = 0.5;
+        this.view!.burst(x, y + 0.1, z, 0xf0d8a8, 26, 3.4);
+      }
+    }
+  }
   private honk(x: number, z: number): void {
     this.audio.playHorn(Math.max(0, 1 - Math.hypot(x - this.me!.x, z - this.me!.z) / 90));
     this.view!.honk(x, z);
@@ -417,6 +431,14 @@ export class WorldRun {
         },
       })
     );
+    const wheels: SharedField = {
+      key: 'worldWheels',
+      kind: 'host',
+      get: () => this.realm?.wheels() ?? [],
+      set: (v) => {
+        if (this.slot && this.realm && Array.isArray(v)) this.realm.hearWheels(v as number[]);
+      },
+    };
     const foes: SharedField = {
       key: 'worldFoes',
       kind: 'host',
@@ -425,7 +447,7 @@ export class WorldRun {
         if (this.slot && this.realm && Array.isArray(v)) this.realm.camps.hear(v as number[]);
       },
     };
-    return [world, marks, foes, ...players];
+    return [world, marks, wheels, foes, ...players];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -498,6 +520,7 @@ export class WorldRun {
     }
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
     this.horn -= dt;
+    this.sound();
     if (free && jp.has('KeyH') && me.mode === 'ride' && me.steed >= BIKE && this.horn <= 0) {
       this.horn = 0.4;
       this.honk(me.x, me.z);
@@ -1328,9 +1351,12 @@ export class WorldRun {
       this.audio.playBreakoutRiser(2 + (n % 8));
       this.save();
     } else if (t.kind === 'drum') {
-      this.audio.playImpact(0.7);
-      const p = this.realm!.ascents[0];
-      if (Math.hypot(p.x - me.x, p.z - me.z) < 60) v.shake = 0.5;
+      // the palms land a moment after the key; then each stone answers, a step higher than the last
+      const p = this.realm!.ascents[0].rests[t.n],
+        near = Math.hypot(p.x - me.x, p.z - me.z) < 60,
+        [step] = RHYTHM[t.n];
+      this.notes.length = 0;
+      if (near) for (let i = -1; i < PER_DRUM; i++) this.notes.push({ at: this.realm!.clock + BLOW + Math.max(0, i) * step, i, x: p.x, y: p.y, z: p.z });
     } else if (t.kind === 'breath') {
       this.say('You breathed together. The next pillars wake.');
       this.audio.playLockChime(2);

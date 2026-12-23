@@ -378,6 +378,10 @@ export class HumanCharacter {
   set rolling(on: boolean) {
     if (this.pose) this.pose.rolling = on;
   }
+  /** The use of a hill's power, by its dimension (−1: none), `since` seconds in. */
+  gesture(deed: number, since: number): void {
+    if (this.pose) [this.pose.deed, this.pose.since] = [deed, since];
+  }
   set swimming(on: boolean) {
     if (this.pose) this.pose.swimming = on;
   }

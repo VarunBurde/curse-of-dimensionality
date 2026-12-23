@@ -4,7 +4,7 @@ import { REACH, CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/C
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
-import { COILS, CREASES, BLUE, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
+import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, deerAt } from '../core/world/Deeds';
@@ -54,7 +54,7 @@ export interface Figure {
   /** The astral body, while it is out of the other. */
   spirit?: { x: number; y: number; z: number; face: number } | null;
 }
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -115,7 +115,13 @@ export class WorldView {
   private want = new THREE.Vector3();
   private ca = new THREE.Color();
   private cb = new THREE.Color();
+  private mine: Figure | null = null;
   private hum: number[] = [];
+  /** 6D: which side each bud was last seen on, and when it changed. */
+  private sides: number[] = [];
+  private sprung: number[] = [];
+  /** The power each player is using, and for how long. */
+  private acts = [0, 1, 2].map(() => ({ deed: -1, since: 0, left: 0 }));
   private puffs: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; c: number; k: number }[] = [];
   private alive = true;
   private bikes: (Motorbike | undefined)[] = [];
@@ -275,6 +281,7 @@ export class WorldView {
     this.loosed(b, dt, figures, slot);
     this.heroes.forEach((h) => h && (h.group.visible = false));
     this.wings.forEach((w) => (w.visible = false));
+    this.mine = figures[slot]!;
     figures.forEach((f, i) => f && this.figure(i, f, dt));
     this.spirits.forEach((h) => h && (h.group.visible = false));
     figures.forEach((f, i) => f?.spirit && this.astral(b, i, f, f.spirit, dt));
@@ -359,17 +366,42 @@ export class WorldView {
       a = r.ascents,
       t = this.t;
     for (let d = 0; d < DRUMS; d++) {
-      const p = a[0].rests[d];
-      b.add('drum', 0x9a3f2a, p.x, p.y + 0.32, p.z, 0.95, 0.6, 0.95);
-      b.add('drum', 0xf0e2c4, p.x, p.y + 0.64, p.z, 0.85, 0.05, 0.85);
+      // the whole platform is the drum: red wood, brass pegs, and a skin that leaps when it is struck
+      const p = a[0].rests[d],
+        since = r.struck(d),
+        ringing = since >= 0 ? Math.exp(-4 * since) : 0,
+        deep = d ? 1.2 : 1.5;
+      b.add('drum', 0x9a3f2a, p.x, p.y - deep / 2, p.z, 2.47 + 0.05 * ringing, deep * 0.72, 2.47 + 0.05 * ringing);
+      b.add('drum', 0xf0e2c4, p.x, p.y + 0.01 + 0.12 * ringing * Math.abs(Math.sin(since * 34)), p.z, 2.4, 0.06, 2.4);
+      for (let k = 0; k < 14; k++) {
+        const w = (k / 14) * Math.PI * 2;
+        b.add('drum', 0xe0b35a, p.x + Math.cos(w) * 2.46, p.y - 0.12, p.z + Math.sin(w) * 2.46, 0.09, 0.16, 0.09);
+      }
+      if (since < 0) continue;
+      for (let k = 0; k < 4; k++) {
+        const u = since * 1.5 - k * 0.16;
+        if (u > 0 && u < 1) b.add('ring', k % 2 ? 0xffe2a0 : 0x9fd4ff, p.x, p.y + 0.1 + u * 0.5, p.z, 0.4 + 7 * u * (2 - u));
+      }
+      // the sound itself, running from stone to stone
+      const at = since / RHYTHM[d][0],
+        from = Math.floor(at);
+      if (from < PER_DRUM - 1) {
+        const s = a[0].solids[DRUMS + 1 + d * PER_DRUM + from],
+          to = a[0].solids[DRUMS + 2 + d * PER_DRUM + from],
+          u = at - from;
+        b.add('ember', 0xffffff, s.x + (to.x - s.x) * u, s.y1 + (to.y1 - s.y1) * u + 0.5 + 0.9 * Math.sin(Math.PI * u), s.z + (to.z - s.z) * u, 0.22, 0.34, 0.22, t * 6);
+      }
     }
     for (let i = 0; i < DRUMS * PER_DRUM; i++) {
       const s = a[0].solids[DRUMS + 1 + i],
         left = r.sounds(Math.floor(i / PER_DRUM), i % PER_DRUM);
       if (s.off) b.add('ring', 0x7ab8ff, s.x, s.y1, s.z, s.r * 0.35);
       else {
-        // it warms as its sound dies away
-        b.add('drum', left < 0.6 ? 0xffb37a : 0xdcecff, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
+        // it leaps out of the air, and warms as its sound dies away
+        const age = RHYTHM[Math.floor(i / PER_DRUM)][1] - left,
+          k = age < 0.3 ? 0.4 + 2 * age + 0.25 * Math.sin((Math.PI * age) / 0.3) : Math.min(1, 0.7 + left);
+        b.add('drum', left < 0.6 ? 0xffb37a : 0xdcecff, s.x, s.y1 - 0.2, s.z, s.r * k, 0.4, s.r * k);
+        if (age < 0.5) b.add('ring', 0xffffff, s.x, s.y1 + 0.05, s.z, s.r * (1 + 2.4 * age));
         b.add('ring', 0x9fd4ff, s.x, s.y1 + 0.03, s.z, s.r * (1.02 + 0.1 * Math.sin(t * 9)));
       }
     }
@@ -379,15 +411,18 @@ export class WorldView {
     a[1].solids.forEach((s, i) => {
       const last = i === COILS - 1,
         lit = sh.some((x) => Math.abs(x - i) < 1.1);
-      const up = lit ? 0.35 : 0,
+      // the shiver runs down him as one smooth wave, and his flanks go in and out as he breathes
+      let up = 0;
+      for (const x of sh) up += 0.5 * Math.exp(-((x - i) ** 2) / 2.2);
+      const wide = s.r * (1.04 + up * 0.16 + 0.025 * Math.sin(t * 1.3 - i * 0.22)),
         turn = Math.atan2(s.x - a[1].x, s.z - a[1].z);
       if (last) b.add('drum', 0xd8b04a, s.x, s.y1 - 1.05, s.z, s.r, 2.1, s.r);
       else {
         // round flanks over a pale belly, a flat scale to stand on, and a fin outside every other link
-        b.add('ball', lit ? (calm ? 0x8fe0ff : 0xffd36a) : i % 4 < 2 ? 0x3f8a6a : 0x2a6a5e, s.x, s.y1 - 1.05 + up, s.z, s.r * 1.04, 1.12, s.r * 1.04);
+        b.add('ball', lit ? (calm ? 0x8fe0ff : 0xffd36a) : i % 4 < 2 ? 0x3f8a6a : 0x2a6a5e, s.x, s.y1 - 1.05 + up, s.z, wide, 1.12, wide);
         b.add('ball', 0xe6d8a4, s.x, s.y1 - 1.5 + up, s.z, s.r * 0.86, 0.95, s.r * 0.86);
         b.add('crown', lit ? 0xffe9a0 : i % 2 ? 0xc9b66a : 0x5fae84, s.x, s.y1 - 0.02 + up, s.z, 1.25, 0.12, 1.25, turn + Math.PI / 8);
-        if (i % 2) b.add('thorn', 0xd8b04a, s.x + Math.sin(turn) * s.r, s.y1 - 0.45 + up, s.z + Math.cos(turn) * s.r, 0.2, 0.9, 0.5, turn, 0, 1.15);
+        if (i % 2) b.add('thorn', 0xd8b04a, s.x + Math.sin(turn) * s.r, s.y1 - 0.45 + up, s.z + Math.cos(turn) * s.r, 0.2, 0.9 + up, 0.5, turn, 0, 1.15 - up * 0.9);
       }
       if (last) {
         // his face, looking on along the coil
@@ -396,15 +431,16 @@ export class WorldView {
           fz = Math.cos(on),
           hx = s.x + fx * 3.6,
           hz = s.z + fz * 3.6,
-          y = s.y1 - 0.75;
+          y = s.y1 - 0.75 + 0.12 * Math.sin(t * 1.3),
+          blink = t % 4.7 < 0.16 ? 0.12 : 1;
         b.add('ball', 0x3f8a6a, hx, y, hz, 1.75, 1, 2.3, on);
         b.add('ball', 0xe6d8a4, hx + fx * 0.25, y - 0.5, hz + fz * 0.25, 1.4, 0.7, 2.1, on);
         b.add('dash', 0xe0405a, hx + fx * 2.9, y - 0.3, hz + fz * 2.9, 0.14, 0.05, 1.2 + 0.4 * Math.sin(t * 7), on);
         for (const e of [-1, 1]) {
           const ex = hx + fx * 1 + fz * 1.15 * e,
             ez = hz + fz * 1 - fx * 1.15 * e;
-          b.add('ball', 0xffe08a, ex, y + 0.45, ez, 0.36, 0.36, 0.36);
-          b.add('ember', 0x1a1210, ex + fx * 0.22 + fz * 0.2 * e, y + 0.48, ez + fz * 0.22 - fx * 0.2 * e, 0.1, 0.28, 0.1, on);
+          b.add('ball', 0xffe08a, ex, y + 0.45, ez, 0.36, 0.36 * blink, 0.36);
+          b.add('ember', 0x1a1210, ex + fx * 0.22 + fz * 0.2 * e, y + 0.48, ez + fz * 0.22 - fx * 0.2 * e, 0.1, 0.28 * blink, 0.1, on);
           b.add('thorn', GOLD, hx - fx * 0.6 + fz * 0.9 * e, y + 1.25, hz - fz * 0.6 - fx * 0.9 * e, 0.22, 1.3, 0.22, on, 0, -0.5);
         }
         for (let k = 0; k < 7; k++) {
@@ -440,15 +476,25 @@ export class WorldView {
       if (s.off) return void b.add('ember', 0xffb0c8, s.x, s.y1, s.z, 0.18);
       b.add('drum', i % 5 ? (BLUE.includes(i) ? 0x6f9cf0 : r.stilled ? 0xf8d8e2 : 0xf0a8bc) : 0xe0b35a, s.x, s.y1 - 0.27, s.z, s.r, 0.55, s.r);
       if (i % 5) b.add('ring', BLUE.includes(i) ? 0x8fc0ff : 0xffc0d4, s.x, s.y1 + 0.02, s.z, 3.1);
+      // three marks on the rim go round while its wheel turns, and stand while it is held
+      if (i % 5) for (let k = 0; k < 3; k++) {
+        const w = (BLUE.includes(i) ? r.blue * 2 : r.wheel) * 1.6 + (k * Math.PI * 2) / 3 + i;
+        b.add('ember', BLUE.includes(i) ? 0xbfdcff : 0xffe2ec, s.x + Math.cos(w) * 3.1, s.y1 + 0.1, s.z + Math.sin(w) * 3.1, 0.14, 0.22, 0.14);
+      }
     });
     if (r.stilled) b.add('ring', 0x8fe0ff, a[5].x, 2 + (24 * r.stillRest) / (STILL_FOR + 4), a[5].z, 11.5);
     a[6].solids.forEach((s, i) => {
       if (i < 7) return;
-      const side = Math.floor((i - 7) / 4) % 2;
+      const side = Math.floor((i - 7) / 4) % 2,
+        n = Math.floor((i - 7) / 8);
+      if (this.sides[n] !== r.budSide(n)) (this.sides[n] = r.budSide(n)), (this.sprung[n] = t);
+      // the chosen branch opens leaf by leaf, from the bud outward
+      const age = Math.min(1, Math.max(0, (t - this.sprung[n] - (i % 4) * 0.06) * 4 + 0.35)),
+        k = age + 0.3 * Math.sin(Math.PI * age) * (1 - age);
       if (s.off) b.add('glass', side ? 0xffb8d4 : 0xc8ffb0, s.x, s.y1 - 0.2, s.z, 1.5, 0.3, 1.5, i);
       else {
-        b.add('drum', side ? 0xe88ab0 : 0x7fc060, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
-        b.add('leaf', 0x5f9a48, s.x, s.y1 - 0.55, s.z, 0.7, 0.4, 0.7, i);
+        b.add('drum', side ? 0xe88ab0 : 0x7fc060, s.x, s.y1 - 0.2, s.z, s.r * k, 0.4, s.r * k);
+        b.add('leaf', 0x5f9a48, s.x, s.y1 - 0.55, s.z, 0.7 * k, 0.4, 0.7 * k, i + (1 - age) * 3);
       }
     });
     a[6].rests.forEach((p, n) => b.add('jewel', r.budSide(n) ? 0xff9ac0 : 0xb8ff9a, p.x, p.y + 1 + 0.12 * Math.sin(t * 2 + n), p.z, 0.32, 0.5, 0.32, t));
@@ -515,6 +561,14 @@ export class WorldView {
       if (!this.me.held(s)) return void b.add('ring', 0x5f86c8, s.x, s.y1 + 0.04, s.z, s.r * 0.94);
       b.add('drum', i === a[11].solids.length - 1 ? 0xe0b35a : 0xb9cbe0, s.x, s.y1 - 20, s.z, s.r, 40, s.r);
       b.add('ring', i % 8 === 0 ? GOLD : rising ? 0xffffff : 0x5f86c8, s.x, s.y1 + 0.04, s.z, s.r * 0.94);
+      if (i % 8 === 0 || i === a[11].solids.length - 1) return;
+      // breathing in, light is drawn to the middle; breathing out, it goes to the edge and spills over
+      const u = (t * 0.7 + i * 0.13) % 1;
+      b.add('ring', rising ? 0xffffff : 0x5f86c8, s.x, s.y1 + 0.05, s.z, s.r * 0.94 * (rising ? 1 - u : u));
+      for (let k = 0; k < 4; k++) {
+        const w = (k * Math.PI) / 2 + i;
+        b.add('ember', rising ? 0xffffff : 0x7fa4e0, s.x + Math.cos(w) * s.r, s.y1 - (rising ? 2.4 * (1 - u) : 2.4 * u), s.z + Math.sin(w) * s.r, 0.05, 0.4, 0.05);
+      }
     });
   }
 
@@ -712,10 +766,18 @@ export class WorldView {
     hero.rolling = f.roll > 0;
     hero.swimming = mode === 'swim';
     if (out) g.position.y -= 0.74;
+    const act = this.acts[i],
+      deed = Math.floor(f.aura / AURA.deed) - 1,
+      again = f === this.mine && this.me.acting > act.left;
+    if (deed !== act.deed || again) (act.deed = deed), (act.since = 0);
+    else act.since += dt;
+    act.left = this.me.acting;
+    hero.gesture(deed, act.since);
+    if (deed >= 0) this.shown(f, deed, act.since);
     // The sword is out while anyone is after you, and only then.
     this.out[i] = f.swing || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
-      steel = !f.down && !out && (mode !== 'ride' || behind) && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
+      steel = !f.down && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
     hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim));
     if (f.tune >= 0) {
       const beat = this.realm.clock / BEAT;
@@ -752,6 +814,36 @@ export class WorldView {
     }
     this.aura(f);
     if (f.layer) this.live.add('ring', SHEETS[f.layer], f.x, f.y + 0.06, f.z, 0.6);
+  }
+
+  /** The light a hill's power makes round whoever uses it, `s` seconds in. */
+  private shown(f: Figure, deed: number, s: number): void {
+    const b = this.live,
+      u = Math.min(1, s / 0.75),
+      open = u * (2 - u),
+      { x, z } = f,
+      y = f.y + 0.9;
+    // (what turns a quarter over stands upright, facing the way you do)
+    const UPRIGHT = Math.PI / 2;
+    if (deed === 1) for (let k = 0; k < 3; k++) b.add('ring', GOLD, x, f.y + 1.5 - k * 0.45 * u, z, 0.3 + (2.6 + k) * open);
+    else if (deed === 2) b.add('ring', 0xff9a6a, x, y, z, 0.3 + 1.6 * open, 1, 0.3 + 1.6 * open, 0, 0, UPRIGHT);
+    else if (deed === 4) {
+      // the edge of the page, going over from one hand to the other
+      const a = Math.PI * open;
+      for (let k = 1; k < 7; k++) b.add('dash', SHEETS[f.layer], x - Math.cos(f.face) * Math.cos(a) * k * 0.4, f.y + 0.2 + Math.sin(a) * k * 0.4, z + Math.sin(f.face) * Math.cos(a) * k * 0.4, 0.07, 0.07, 1.8, f.face);
+    } else if (deed === 5) for (let k = 0; k < 3; k++) b.add('ring', 0x8fe0ff, x, y, z, 0.4 + 6 * open, 1, 0.4 + 6 * open, f.face + k * 1.05, 0, k ? UPRIGHT : 0);
+    else if (deed === 6) {
+      const c = this.realm.budSide(budOver(f.y)) ? 0xff9ac0 : 0xb8ff9a;
+      for (let k = 0; k < 14; k++) {
+        const a = k * 0.9 + u * 5,
+          far = 0.4 + 1.7 * open * (0.5 + k / 28);
+        b.add('ember', c, x + Math.cos(a) * far, f.y + 0.3 + k * 0.13 + u, z + Math.sin(a) * far, 0.1 * (1.2 - u), 0.2 * (1.2 - u), 0.1 * (1.2 - u), a);
+      }
+    } else if (deed === 7) for (const e of [-1, 1]) for (let k = 0; k < 5; k++) b.add('dash', FOLDS[k % 4], x + Math.cos(f.face) * e * (1 - open) * (1.5 + k), y + 0.4, z - Math.sin(f.face) * e * (1 - open) * (1.5 + k), 0.06, 1.8 * (1 - 0.5 * u), 0.06);
+    else if (deed === 9) for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4 + u * 2;
+      b.add('dash', 0x9ad8ff, x + Math.cos(a) * 1.1, y + (f.flip ? 1 : -1) * (-1.4 + 2.8 * open), z + Math.sin(a) * 1.1, 0.05, 0.9 * (1.1 - u), 0.05);
+    } else if (deed >= 10) for (let k = 0; k < 3; k++) b.add('ring', 0xffb0d8, x, f.y + 0.1 + k * 0.6, z, 0.3 + (2 + k * 0.4) * (deed === 10 ? 1 - open : open));
   }
 
   /** Someone out of their body: a figure of light, and the cord that leads home. */

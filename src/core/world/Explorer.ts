@@ -35,6 +35,7 @@ export const RUN = 7.2;
 const SPRINT = 9.6;
 const GRAVITY = 22;
 const JUMP = 8.7;
+const ACT_FOR = 0.75;
 const STEP = 0.55;
 export const TALL = 1.7;
 /** Sheer enough that feet alone will not hold: about 50°. */
@@ -80,6 +81,9 @@ export class Explorer {
   /** Last resting place: dimension and number, or null. */
   rest: [number, number] | null = null;
   did: Did[] = [];
+  /** The hill's power last used (its dimension; 11 for growing again), and seconds left of using it: for the picture. */
+  act = -1;
+  acting = 0;
   /** Everyone else in this world, and those of them on the same ascent as you. */
   friends: Friend[] = [];
   readonly mates: Friend[] = [];
@@ -173,7 +177,13 @@ export class Explorer {
     if (this.pillion) return this.carriedBehind(dt, w);
     if (w.back) this.goBack();
     if (w.ride) this.mountUp();
-    if (w.power) this.power(w);
+    this.acting = Math.max(0, this.acting - dt);
+    if (w.power) {
+      const n = this.did.length,
+        a = this.realm.ascentAt(this.x, this.z);
+      this.power(w);
+      if (a && !this.did.includes('no', n)) (this.act = a.dim === 10 && !this.small ? 11 : a.dim), (this.acting = ACT_FOR);
+    }
     this.leave();
     const n = Math.max(1, Math.ceil(dt / 0.017));
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
