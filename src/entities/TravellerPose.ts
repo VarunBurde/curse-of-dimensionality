@@ -48,6 +48,8 @@ export class TravellerPose {
   private sit = 0;
   /** Astride a beast: knees out and bent, hands to its neck. */
   seated = false;
+  /** Feet drawn up and back, as on a motorbike. */
+  tucked = false;
   private landing = 0;
   private wasAirborne = false;
   private yaw?: number;
@@ -151,8 +153,9 @@ export class TravellerPose {
       if (this.sit > 0.002) {
         this.aim(this.leftThigh, 0.62, -0.42, 0.66, this.sit);
         this.aim(this.thigh, -0.62, -0.42, 0.66, this.sit);
-        this.aim(this.shin, 0.12, -1, -0.12, this.sit);
-        this.aim(this.rightShin, -0.12, -1, -0.12, this.sit);
+        const back = this.tucked ? -1.15 : -0.12;
+        this.aim(this.shin, 0.12, -1, back, this.sit);
+        this.aim(this.rightShin, -0.12, -1, back, this.sit);
         this.aim(this.left, 0.3, -0.75, 0.55, this.sit);
         this.aim(this.right, -0.3, -0.75, 0.55, this.sit);
         this.aim(this.leftElbow, -0.1, -0.1, 1, this.sit);

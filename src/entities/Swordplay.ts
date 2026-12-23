@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Hand } from './Grip';
 
 /** Full-body combat poses laid over the walk cycle, in body space: +Z ahead, −X the sword hand. */
 
@@ -17,12 +18,12 @@ export const CHOP: readonly Stance[] = [
   DOWN,
 ];
 /** A flat cut from the sword side across the body. */
-const ACROSS: readonly Stance[] = [
+export const ACROSS: readonly Stance[] = [
   [-0.94, 0.1, -0.2, -0.72, 0.35, 0.1, 0.55, -0.6, 0.4, -0.2, -0.2, 0.9, -0.75, 0.45, -0.5, -0.75, -0.04, 1, 0.7],
   [-0.4, -0.05, 0.92, 0.1, -0.02, 1, 0.6, -0.5, 0.4, -0.1, -0.2, 0.9, 0.05, 0.05, 1, 0, 0.14, 1, 0.7],
   [0.3, -0.12, 0.93, 0.8, -0.05, 0.5, 0.8, -0.5, -0.1, 0.4, -0.5, 0.6, 0.96, -0.12, 0.1, 0.7, 0.16, 1, 0.7],
 ];
-const BACK: readonly Stance[] = [ACROSS[2], ACROSS[1], ACROSS[0]];
+export const BACK: readonly Stance[] = [ACROSS[2], ACROSS[1], ACROSS[0]];
 export const THRUST: readonly Stance[] = [
   [-0.7, -0.4, -0.55, -0.1, 0.1, 0.95, 0.3, -0.2, 0.9, -0.5, 0, 0.85, 0.05, 0.05, 1, -0.6, -0.06, 1, 1],
   [-0.4, -0.2, 0.7, 0, 0, 1, 0.3, -0.2, 0.9, 0, 0, 1, 0.02, 0, 1, 0.1, 0.15, 1, 1],
@@ -32,7 +33,20 @@ export const CUTS = [ACROSS, BACK, CHOP];
 
 const LINKS = [['RightArm', 'RightForeArm'], ['RightForeArm', 'RightHand'], ['LeftArm', 'LeftForeArm'], ['LeftForeArm', 'LeftHand']];
 const UP = new THREE.Vector3(0, 1, 0),
+  FORWARD = new THREE.Vector3(0, 0, 1),
   ZERO = new THREE.Vector3();
+
+export interface Hold {
+  /** Where along the handle the other hand goes when both are used (blade side positive). */
+  off?: number;
+  /** The bow's own way: held in the left hand, its string drawn by the right. */
+  bow?: boolean;
+  /** Keep the old wrist-held way, for things modelled across the hand. */
+  loose?: boolean;
+}
+const F = new THREE.Vector3(),
+  AT = new THREE.Vector3(),
+  POLE = new THREE.Vector3();
 
 export class SwordBody {
   private bones: THREE.Object3D[];
@@ -49,12 +63,18 @@ export class SwordBody {
   private q = new THREE.Quaternion();
   private parent = new THREE.Quaternion();
   private body = new THREE.Quaternion();
+  private up = new THREE.Vector3();
+  private right?: Hand;
+  private left?: Hand;
+  /** How far a bow is drawn, 0–1. */
+  draw = 0;
 
   constructor(
     private group: THREE.Object3D,
     model: THREE.Object3D,
-    /** Held in the right hand, modelled along +Z from the grip. */
-    private weapon: THREE.Object3D
+    /** Modelled along +Z from the grip. */
+    readonly weapon: THREE.Object3D,
+    private hold: Hold = {}
   ) {
     const bone = (n: string) => model.getObjectByName('mixamorig' + n)!;
     this.bones = LINKS.map((l) => bone(l[0]));
@@ -62,11 +82,17 @@ export class SwordBody {
     this.spine = bone('Spine1');
     this.touched = [this.spine, ...this.bones];
     this.rest = this.touched.map(() => new THREE.Quaternion());
+    if (!hold.loose) {
+      this.right = new Hand(model, 'Right');
+      this.left = new Hand(model, 'Left');
+    }
     group.add(weapon);
   }
 
   /** Give the bones back before the mixer samples: it skips values it believes unchanged. */
   restore(): void {
+    this.right?.restore();
+    this.left?.restore();
     if (this.applied) this.touched.forEach((b, i) => b.quaternion.copy(this.rest[i]));
     this.applied = false;
   }
@@ -96,6 +122,8 @@ export class SwordBody {
     const n = this.now;
     this.e.set(n[16], n[15], 0, 'YXZ');
     this.turn(this.spine);
+    this.right?.begin();
+    this.left?.begin();
     this.bones.forEach((bone, i) => {
       bone.parent!.getWorldQuaternion(this.parent).invert();
       this.b.set(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]).normalize().applyQuaternion(this.body).applyQuaternion(this.parent);
@@ -103,10 +131,37 @@ export class SwordBody {
       this.q.setFromUnitVectors(this.a, this.b).multiply(bone.quaternion);
       bone.quaternion.slerp(this.q, n[i < 2 ? 17 : 18]);
     });
-    this.group.worldToLocal(this.ends[1].getWorldPosition(this.a));
-    this.weapon.position.copy(this.a);
+    const w = this.weapon;
     this.b.set(n[12], n[13], n[14]).normalize();
-    this.weapon.quaternion.setFromRotationMatrix(this.m.lookAt(this.b, ZERO, UP));
+    if (!this.right || !this.left) {
+      this.group.worldToLocal(this.ends[1].getWorldPosition(this.a));
+      w.position.copy(this.a);
+      w.quaternion.setFromRotationMatrix(this.m.lookAt(this.b, ZERO, UP));
+      return;
+    }
+    const { bow, off } = this.hold,
+      lead = bow ? this.left : this.right,
+      other = bow ? this.right : this.left;
+    if (bow) {
+      // limbs along +Z, the back of the bow (+Y) toward whoever is aimed at
+      F.set(0, 0, 1).addScaledVector(this.b, -this.b.z).normalize();
+      w.quaternion.setFromRotationMatrix(this.m.makeBasis(this.a.crossVectors(F, this.b), F, this.b));
+    } else w.quaternion.setFromRotationMatrix(this.m.lookAt(this.b, ZERO, Math.abs(this.b.y) > 0.97 ? FORWARD : UP));
+    this.b.applyQuaternion(this.body);
+    this.up.copy(UP).applyQuaternion(this.body);
+    lead.grip(this.b, this.up);
+    lead.curl(1);
+    w.position.copy(this.group.worldToLocal(lead.middle(this.a)));
+    const both = bow ? this.draw : off === undefined ? 0 : THREE.MathUtils.smoothstep(n[18], 0.75, 1);
+    if (both < 0.02) return;
+    w.updateWorldMatrix(true, false);
+    if (bow) AT.set(0, -0.17 - 0.42 * this.draw, 0);
+    else AT.set(0, 0, off!);
+    w.localToWorld(AT);
+    POLE.set(bow ? -0.75 : 0.65, bow ? 0.15 : -0.9, -0.35).applyQuaternion(this.body);
+    const along = this.b;
+    other.reach(AT, POLE, both, () => other.grip(along, this.up, both));
+    other.curl(bow ? 0.8 * both : both);
   }
 }
 

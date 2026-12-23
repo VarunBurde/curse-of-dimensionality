@@ -1,6 +1,6 @@
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
 import { BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, shivers, serpentAt } from './Ascents';
-import { STEEDS } from './Towns';
+import { BIKE, RIDES } from './Towns';
 import { outside, type Solid } from './Solid';
 import type { Realm } from './Realm';
 
@@ -20,12 +20,15 @@ export interface Wish {
   aim: { x: number; y: number; z: number };
   /** The jump button was let go: a short jump. */
   cut?: boolean;
+  /** Held: up and down, for whoever is flying. */
+  lift?: boolean;
+  sink?: boolean;
 }
 export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, power: false, ride: false, letGo: false, back: false, aim: { x: 0, y: 0, z: -1 } });
 
 export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat'] as const;
 export type Mode = (typeof MODES)[number];
-export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'rest' | 'back' | 'leap';
+export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'rest' | 'back' | 'leap';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
@@ -71,7 +74,7 @@ export class Explorer {
   layer = 0;
   steed = -1;
   /** Where each beast stands. */
-  readonly steeds = STEEDS.map((s) => ({ x: s.x, z: s.z, face: 0.6 }));
+  readonly steeds = RIDES.map((s) => ({ x: s.x, z: s.z, face: 0.6 }));
   /** Last resting place: dimension and number, or null. */
   rest: [number, number] | null = null;
   did: Did[] = [];
@@ -81,6 +84,19 @@ export class Explorer {
   /** Set by a fight: a top speed, and a burst that overrides the feet. */
   pace = Infinity;
   dash = { x: 0, z: 0, t: 0 };
+  /** Seconds left of lasting gifts: on another sheet, great, falling upward; and of a drum's rhythm in the legs. */
+  ghost = 0;
+  great = 0;
+  turned = 0;
+  brisk = 0;
+  veil = 0;
+  feather = 0;
+  /** The motorbike: off its wheels, its nose above level, and which way it points on a wall. */
+  fly = false;
+  pitch = 0;
+  spin = 0;
+  /** Up here by motorbike: an unlit ascent will not be entered this way. */
+  private sky = false;
   private coyote = 0;
   /** A jump pressed a moment too soon, kept until the feet land. */
   private early = 0;
@@ -104,7 +120,7 @@ export class Explorer {
   }
 
   get most(): number {
-    return 8 + Math.floor(this.realm.seeds / 3) + this.realm.lights * 0.25;
+    return 8 + Math.floor(this.realm.seeds / 3) + this.realm.lights * 0.25 + (this.realm.lit(3) ? 4 : 0);
   }
   get tall(): number {
     return this.small ? 0.75 : TALL;
@@ -129,6 +145,12 @@ export class Explorer {
   }
 
   update(dt: number, w: Wish): void {
+    this.ghost = Math.max(0, this.ghost - dt);
+    this.great = Math.max(0, this.great - dt);
+    this.turned = Math.max(0, this.turned - dt);
+    this.brisk = Math.max(0, this.brisk - dt);
+    this.veil = Math.max(0, this.veil - dt);
+    this.feather = Math.max(0, this.feather - dt);
     // The world has moved already this frame: go with what is underfoot.
     this.gather();
     if (this.on && !this.solid(this.on)) this.on = null;
@@ -144,7 +166,9 @@ export class Explorer {
     const n = Math.max(1, Math.ceil(dt / 0.017));
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
     this.shiver();
+    this.bar();
     this.restHere();
+    if (this.mode !== 'ride') this.pitch = this.spin = 0;
     const breathing = this.grounded || this.mode === 'swim' || this.mode === 'ride';
     if (breathing && !(w.sprint && this.speed > RUN)) this.stamina = Math.min(this.most, this.stamina + dt * (this.mode === 'swim' ? 0.8 : 3.6));
     if (this.tired && this.stamina > this.most * 0.35) this.tired = false;
@@ -160,7 +184,7 @@ export class Explorer {
 
   /** Whether this is there for me: on my sheet, and as flat or as round as I am. */
   solid(s: Solid): boolean {
-    return !s.off && (s.layer === undefined || s.layer === this.layer) && !!s.paint === (this.mode === 'flat') && this.held(s);
+    return !s.off && (s.layer === undefined || s.layer === this.layer) && !!s.paint === (this.mode === 'flat') && !(this.ghost > 0 && s.a === -1) && this.held(s);
   }
 
   // ── friends on the same ascent ─────────────────────────────────────────
@@ -197,31 +221,37 @@ export class Explorer {
 
   // ── a step ─────────────────────────────────────────────────────────────
   private step(dt: number, w: Wish, jump: boolean): void {
-    if (this.mode === 'flat') return this.flatStep(dt, w, jump);
+    if (this.mode === 'flat') return this.hold ? this.wallStep(dt, w) : this.flatStep(dt, w, jump);
     if (this.mode === 'climb') return this.climbStep(dt, w, jump);
     const near = this.realm.near(this.x, this.z),
       dir = this.flip ? -1 : 1,
       wish = Math.hypot(w.x, w.z),
       riding = this.mode === 'ride',
+      bike = riding && this.steed >= BIKE,
       swimming = this.mode === 'swim';
+    if (bike && this.hold) return this.wallRide(dt, w, jump);
+    if (bike && this.fly) return this.flyStep(dt, w, near);
     const sprint = w.sprint && !this.tired && wish > 0.1 && !this.small && !swimming;
     let top = this.small ? 3.4 : swimming ? 3.8 : sprint ? SPRINT : RUN;
     if (riding) {
-      const s = STEEDS[this.steed];
-      top = s.speed * (terrainAt(this.x, this.z) === s.home ? 1 : 0.85) * (w.sprint ? 1.12 : 1);
+      const s = RIDES[this.steed];
+      top = s.speed * (this.steed >= BIKE || terrainAt(this.x, this.z) === s.home ? 1 : 0.85) * (w.sprint ? 1.12 : 1);
     } else if (this.mode === 'glide') top = 9.5;
     else if (this.grounded && !this.on && terrainAt(this.x, this.z) !== 'village') top *= 0.92;
-    if (sprint && this.grounded && !riding) this.spend(dt * 1.1);
+    if (sprint && this.grounded && !riding && !this.brisk) this.spend(dt * 1.1);
     top = Math.min(top, this.pace);
     const k = 1 - Math.exp(-dt * (riding ? 3.2 : this.grounded ? 13 : this.mode === 'glide' ? 2.2 : this.throwT > 0 ? 0.6 : 5));
-    this.vx += (w.x * top - this.vx) * k;
-    this.vz += (w.z * top - this.vz) * k;
+    if (bike) this.drive(dt, w, wish);
+    else {
+      this.vx += (w.x * top - this.vx) * k;
+      this.vz += (w.z * top - this.vz) * k;
+    }
     this.throwT -= dt;
     if (this.dash.t > 0) {
       this.dash.t -= dt;
       this.vx = this.dash.x;
       this.vz = this.dash.z;
-    } else if (wish > 0.1 && this.pace > 3) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
+    } else if (wish > 0.1 && this.pace > 3 && !bike) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
 
     // up and down
     this.early -= dt;
@@ -231,6 +261,11 @@ export class Explorer {
       jump = false;
     } else if (this.early > 0 && this.grounded) jump = true;
     this.coyote = this.grounded ? 0.12 : this.coyote - dt;
+    if (bike && jump && !this.grounded && this.coyote <= 0 && !this.barred()) {
+      this.fly = this.sky = true;
+      this.vy = Math.max(this.vy, 5);
+      return void this.did.push('fly');
+    }
     if (jump && (this.coyote > 0 || swimming)) {
       this.vy = dir * (this.small ? 4.2 : riding ? 9.4 : JUMP);
       if (this.on?.dy && dt) this.vy += Math.max(0, this.on.dy * 20);
@@ -252,7 +287,7 @@ export class Explorer {
     if (!this.grounded && !swimming) {
       if (this.vy * dir <= 0 || this.mode === 'glide') this.rising = false;
       // Let go early and the jump is a hop.
-      this.vy -= dir * GRAVITY * dt * (this.rising && w.cut && this.vy * dir > 2.5 ? 2.6 : 1);
+      this.vy -= dir * GRAVITY * dt * (this.rising && w.cut && this.vy * dir > 2.5 ? 2.6 : 1) * (this.feather && !this.flip && !riding ? 0.32 : 1);
       let lift = -Infinity;
       const a = this.realm.ascentAt(this.x, this.z);
       if (a && (this.mode === 'glide' || this.small)) for (const u of a.winds) if (!!u.small === this.small && this.carried(u) && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y > u.y0 - 1 && this.y < u.y1) lift = 6.5;
@@ -281,7 +316,7 @@ export class Explorer {
     // Up a slope with the feet: how sheer is it, and which way does it face?
     const s0 = this.flip ? null : steep(this.x, this.z),
       onEarth = this.grounded && !this.on;
-    if (s0 && onEarth && s0.ny < SHEER && !swimming) {
+    if (s0 && onEarth && s0.ny < SHEER && !swimming && !(bike && !this.barred())) {
       if (!riding && !this.tired && !this.small) {
         this.mode = 'climb';
         this.hold = null;
@@ -293,18 +328,17 @@ export class Explorer {
       this.vx = (s0.nx / l) * 7;
       this.vz = (s0.nz / l) * 7;
     }
-    this.x += this.vx * dt;
-    this.z += this.vz * dt;
-    const out = Math.hypot(this.x, this.z);
-    if (out > WORLD_R + 12) {
-      this.x *= (WORLD_R + 12) / out;
-      this.z *= (WORLD_R + 12) / out;
-    }
+    // (a motorbike on a mountainside spends its speed on height)
+    const along = bike && onEarth && s0 ? Math.max(0.4, s0.ny) : 1;
+    this.x += this.vx * along * dt;
+    this.z += this.vz * along * dt;
+    this.shore();
     this.bump(near, was);
 
     // what holds me up
     const step = this.grounded ? STEP : 0.3;
-    let floor = this.flip ? Infinity : ground(this.x, this.z),
+    // (the motorbike skims the water, so it can come for you anywhere)
+    let floor = this.flip ? Infinity : bike ? Math.max(SEA, ground(this.x, this.z)) : ground(this.x, this.z),
       under: Solid | null = null;
     for (const s of near) {
       if (!this.solid(s) || outside(s, this.x, this.z, this.n) > this.girth * 0.6) continue;
@@ -335,6 +369,7 @@ export class Explorer {
       this.grounded = true;
       this.on = under;
       this.from = floor;
+      this.sky = false;
       if (this.mode !== 'ride') this.mode = 'walk';
     } else {
       if (this.grounded) this.vy = 0;
@@ -343,8 +378,15 @@ export class Explorer {
       if (this.mode === 'walk' || this.mode === 'swim') this.mode = 'air';
     }
 
+    if (bike) this.nose(Math.atan((ground(this.x + Math.sin(this.face), this.z + Math.cos(this.face)) - ground(this.x - Math.sin(this.face), this.z - Math.cos(this.face))) / 2) * +(this.grounded && !this.on), dt);
     // Into a wall, on purpose: take hold of it.
     const { s, nx, nz } = this.wall;
+    if (bike && s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && s.y1 > this.y + 1 && this.free(s)) {
+      this.hold = s;
+      this.grounded = false;
+      this.on = null;
+      return void this.did.push('wheel');
+    }
     this.press = s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.5 * wish ? this.press + dt : 0;
     if (s && !s.slick && !this.tired && !this.small && !this.flip && !riding && this.press > (this.grounded ? 0.16 : 0) && s.y1 > this.y + STEP) {
       this.mode = 'climb';
@@ -355,6 +397,148 @@ export class Explorer {
       this.press = 0;
       this.did.push('grab');
     }
+  }
+
+  /** The motorbike goes where it points: it gathers speed, leans round, slides a little, and brakes before it turns back. */
+  private drive(dt: number, w: Wish, wish: number): void {
+    const sx = Math.sin(this.face),
+      sz = Math.cos(this.face);
+    let v = this.vx * sx + this.vz * sz,
+      slide = this.vx * sz - this.vz * sx;
+    if (this.grounded) {
+      // On an ascent's own stones it goes no faster than feet: those are for climbing.
+      const top = this.on && !this.free(this.on) ? RUN : w.sprint ? 30 : 21;
+      if (wish > 0.1) {
+        const to = Math.atan2(w.x, w.z) - this.face,
+          d = Math.atan2(Math.sin(to), Math.cos(to));
+        if (Math.abs(d) > 2.3 && v > 5) v = Math.max(0, v - 30 * dt);
+        else {
+          const most = dt * (4.6 - 2.5 * Math.min(1, Math.abs(v) / 24));
+          this.face += Math.max(-most, Math.min(most, d));
+          v += (top * Math.max(0.3, Math.cos(d)) - v) * (1 - Math.exp(-(v > top ? 2.5 : 1.15) * dt));
+        }
+      } else v *= Math.exp(-0.9 * dt);
+      slide *= Math.exp(-(terrainAt(this.x, this.z) === 'snow' ? 2.6 : 7) * dt);
+    }
+    this.vx = v * sx + slide * sz;
+    this.vz = v * sz - slide * sx;
+  }
+
+  private shore(): void {
+    const out = Math.hypot(this.x, this.z);
+    if (out <= WORLD_R + 12) return;
+    this.x *= (WORLD_R + 12) / out;
+    this.z *= (WORLD_R + 12) / out;
+  }
+  private nose(to: number, dt: number): void {
+    this.pitch += (to - this.pitch) * (1 - Math.exp(-9 * dt));
+    if (!this.hold) this.spin = 0;
+  }
+  /** On an ascent whose light does not burn yet: that one is for your own hands and feet. */
+  barred(): boolean {
+    const a = this.realm.ascentAt(this.x, this.z);
+    return !!a && !this.realm.lit(a.dim);
+  }
+  private free(s: Solid): boolean {
+    return s.a < 0 || this.realm.lit(s.a);
+  }
+  /** Whoever comes by air on a motorbike is turned back at the edge of an unlit ascent. */
+  private bar(): void {
+    if (!this.sky || this.grounded || !this.barred()) return;
+    const a = this.realm.ascentAt(this.x, this.z)!,
+      c = ASCENT_SITES[a.dim],
+      dx = this.x - c.x,
+      dz = this.z - c.z,
+      d = Math.hypot(dx, dz) || 1,
+      r = c.r + 14.05;
+    this.x = c.x + (dx / d) * r;
+    this.z = c.z + (dz / d) * r;
+    const into = (this.vx * dx + this.vz * dz) / d;
+    if (into >= 0) return;
+    this.vx -= (dx / d) * into * 1.3;
+    this.vz -= (dz / d) * into * 1.3;
+    if (into < -4) this.did.push('barred');
+  }
+  /** Flying: forward is wherever you look, up and down too. */
+  private flyStep(dt: number, w: Wish, near: Solid[]): void {
+    const l = Math.hypot(w.aim.x, w.aim.z) || 1,
+      ahead = (w.x * w.aim.x + w.z * w.aim.z) / l,
+      top = w.sprint ? 40 : 25,
+      k = 1 - Math.exp(-2.6 * dt),
+      level = 1 - Math.abs(ahead) * (1 - l),
+      rise = w.aim.y * ahead * top + (w.lift ? 13 : 0) - (w.sink ? 15 : 0),
+      was = this.y;
+    this.vx += (w.x * top * level - this.vx) * k;
+    this.vz += (w.z * top * level - this.vz) * k;
+    this.vy += (rise - this.vy) * (1 - Math.exp(-4 * dt));
+    if (Math.hypot(w.x, w.z) > 0.1) this.turn(Math.atan2(w.x, w.z), dt, 4);
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    this.y = Math.min(this.y + this.vy * dt, 170);
+    this.shore();
+    this.bump(near, was);
+    this.nose(Math.atan2(this.vy, Math.max(6, this.speed)) * 0.8, dt);
+    let floor = Math.max(SEA, ground(this.x, this.z)),
+      under: Solid | null = null;
+    for (const s of near) if (this.solid(s) && s.y1 <= was + 0.3 && s.y1 > floor && outside(s, this.x, this.z, this.n) < 0.2) (floor = s.y1), (under = s);
+    if (this.y > floor) return;
+    this.y = floor;
+    this.vy = Math.max(0, this.vy);
+    if (w.lift) return;
+    this.fly = this.sky = false;
+    this.grounded = true;
+    this.on = under;
+    this.did.push('land');
+  }
+  /** Wheels on a wall: up it, along it, down it, and off the top. */
+  private wallRide(dt: number, w: Wish, jump: boolean): void {
+    const s = this.hold!;
+    outside(s, this.x, this.z, this.n);
+    const { nx, nz } = this.n,
+      up = -(w.x * nx + w.z * nz),
+      side = w.x * -nz + w.z * nx,
+      go = w.sprint ? 21 : 15;
+    if (jump || w.letGo || !this.solid(s)) {
+      this.hold = null;
+      this.vx = nx * 8;
+      this.vz = nz * 8;
+      this.vy = 6;
+      return void this.did.push('jump');
+    }
+    const k = 1 - Math.exp(-5 * dt);
+    this.vy += (up * go - this.vy) * k;
+    this.vx += (-nz * side * go - this.vx) * k;
+    this.vz += (nx * side * go - this.vz) * k;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    this.y += this.vy * dt;
+    const d = outside(s, this.x, this.z, this.n);
+    this.x += this.n.nx * (0.12 - d);
+    this.z += this.n.nz * (0.12 - d);
+    this.turn(Math.atan2(-this.n.nx, -this.n.nz), dt, 14);
+    this.nose(Math.PI / 2, dt);
+    if (Math.hypot(up, side) > 0.2) {
+      const to = Math.atan2(-side, up) - this.spin;
+      this.spin += Math.atan2(Math.sin(to), Math.cos(to)) * (1 - Math.exp(-8 * dt));
+    }
+    const low = Math.max(SEA, ground(this.x, this.z));
+    if (this.y > s.y1 - 0.2) {
+      // over the edge, wheels first
+      this.y = s.y1 + 0.1;
+      this.x -= this.n.nx * 0.8;
+      this.z -= this.n.nz * 0.8;
+      this.vx = -this.n.nx * 7;
+      this.vz = -this.n.nz * 7;
+      this.vy = 2.5;
+      this.hold = null;
+    } else if (this.y <= low && up < 0.1) {
+      this.y = low;
+      this.hold = null;
+      this.vy = 0;
+      this.vx = this.n.nx * 4;
+      this.vz = this.n.nz * 4;
+      this.face = Math.atan2(this.n.nx, this.n.nz);
+    } else this.y = Math.max(low, this.y);
   }
 
   /** Push out of anything solid at body height; remember the wall. */
@@ -476,6 +660,99 @@ export class Explorer {
     this.throwT = 0.25;
   }
 
+  /** A picture on any wall: along it, up it and down it, and over the top edge onto the roof. */
+  private wallStep(dt: number, w: Wish): void {
+    const s = this.hold!;
+    outside(s, this.x, this.z, this.n);
+    const { nx, nz } = this.n,
+      side = w.x * -nz + w.z * nx,
+      up = -(w.x * nx + w.z * nz);
+    if (Math.abs(side) > 0.2) this.face = Math.atan2(-nz * Math.sign(side), nx * Math.sign(side));
+    this.x += -nz * side * 4.5 * dt;
+    this.z += nx * side * 4.5 * dt;
+    const d = outside(s, this.x, this.z, this.n);
+    this.x += this.n.nx * (0.14 - d);
+    this.z += this.n.nz * (0.14 - d);
+    const low = ground(this.x, this.z);
+    this.y = Math.max(low, this.y + up * 3.2 * dt);
+    this.grounded = this.y <= low + 0.05;
+    this.vx = this.vz = this.vy = 0;
+    if (this.y < s.y1 - 0.5) return;
+    this.put(this.x - this.n.nx * 0.8, s.y1, this.z - this.n.nz * 0.8);
+    this.did.push('top');
+  }
+  // ── what lasting gifts ask of the body ─────────────────────────────────
+  /** Into the nearest wall, or out of it. */
+  paint(): boolean {
+    if (this.mode === 'flat') {
+      const s = this.hold;
+      if (!s) return false;
+      outside(s, this.x, this.z, this.n);
+      this.x += this.n.nx * 0.35;
+      this.z += this.n.nz * 0.35;
+      this.hold = null;
+      this.mode = 'air';
+      this.grounded = false;
+      return true;
+    }
+    if (this.small || this.flip) return false;
+    let best: Solid | null = null,
+      near = 1.6;
+    for (const s of this.realm.near(this.x, this.z)) {
+      const d = outside(s, this.x, this.z, this.n);
+      if (s.a !== -1 || !this.solid(s) || d < -0.1 || d > near || s.y1 < this.y + 1.8 || s.y0 > this.y + 0.5) continue;
+      near = d;
+      best = s;
+    }
+    if (!best) return false;
+    outside(best, this.x, this.z, this.n);
+    this.x += this.n.nx * (0.14 - near);
+    this.z += this.n.nz * (0.14 - near);
+    this.face = Math.atan2(-this.n.nz, this.n.nx);
+    this.hold = best;
+    this.on = null;
+    this.mode = 'flat';
+    return true;
+  }
+  launch(v: number): void {
+    this.vy = v;
+    this.mode = 'air';
+    this.grounded = this.rising = false;
+    this.on = this.hold = null;
+    this.coyote = 0;
+  }
+  upend(seconds: number): void {
+    this.y += this.tall;
+    this.from = this.y;
+    this.vy = 0;
+    this.flip = true;
+    this.turned = seconds;
+    this.mode = 'air';
+    this.grounded = false;
+    this.on = this.hold = null;
+  }
+  /** No room overhead to be your own size. */
+  cramped(): boolean {
+    return this.small && this.realm.near(this.x, this.z).some((s) => this.solid(s) && s.y0 < this.y + TALL && s.y1 > this.y + STEP && outside(s, this.x, this.z, this.n) < 0.34);
+  }
+  /** Your motorbike, under you: on foot, in the air, on a wall or in the water. Again to get off. */
+  callBike(): void {
+    const mine = BIKE + this.slot;
+    if (this.mode === 'ride' && this.steed === mine) return this.dismount();
+    if ((this.mode === 'flat' && !this.hold) || this.cramped() || this.taken(mine)) return void this.did.push('no');
+    if (this.mode === 'ride') this.dismount();
+    if (this.mode === 'flat') this.paint();
+    if (this.mode === 'swim') this.y = SEA;
+    this.small = this.flip = false;
+    this.hold = null;
+    this.steed = mine;
+    this.mode = 'ride';
+    this.fly = false;
+    // Called in mid-air, it comes flying.
+    if (!this.grounded && !this.barred()) this.fly = this.sky = this.y - ground(this.x, this.z) > 3;
+    this.did.push('bike');
+  }
+
   /** In the painting: left, right and up are all there is. */
   private flatStep(dt: number, w: Wish, jump: boolean): void {
     this.vx += (w.x * 6 - this.vx) * (1 - Math.exp(-13 * dt));
@@ -566,7 +843,8 @@ export class Explorer {
         return void this.did.push('fold');
       }
       case 8:
-        return this.setStone();
+        if (!this.setStone()) this.did.push('no');
+        return;
       case 9:
         if (Math.hypot(this.x - FALLS.x, this.z - FALLS.z) > FALLS.r || this.mode === 'climb') return void this.did.push('no');
         if (!this.flip && this.mates.length && this.mates.filter((f) => f.flip).length * 2 + 1 > this.mates.length) return void this.did.push('no');
@@ -578,7 +856,7 @@ export class Explorer {
         this.on = null;
         return void this.did.push('flip');
       case 10: {
-        if (this.small && this.realm.near(this.x, this.z).some((s) => this.solid(s) && s.y0 < this.y + TALL && s.y1 > this.y + STEP && outside(s, this.x, this.z, this.n) < 0.34)) return void this.did.push('no');
+        if (this.cramped()) return void this.did.push('no');
         this.small = !this.small;
         if (this.mode === 'glide') this.mode = 'air';
         return void this.did.push(this.small ? 'small' : 'grown');
@@ -627,9 +905,9 @@ export class Explorer {
     }
     return { x, y, z };
   }
-  private setStone(): void {
+  setStone(): boolean {
     const p = this.grounded ? this.stoneSpot() : null;
-    if (!p) return void this.did.push('no');
+    if (!p) return false;
     this.realm.setStone(this.slot, p.x, p.y, p.z);
     // Set down too close? Step back to make room for it.
     const near = Math.max(Math.abs(p.x - this.x), Math.abs(p.z - this.z)) - STONE - this.girth;
@@ -638,20 +916,24 @@ export class Explorer {
       this.z += Math.cos(this.face) * near;
     }
     this.did.push('stone');
+    return true;
   }
 
   /** A place's gifts stay in that place. */
   private leave(): void {
     const dim = this.realm.ascentAt(this.x, this.z)?.dim ?? -1;
-    if (dim !== 10) this.small = false;
+    // …until its light is lit: then it goes where you go, but not into another ascent.
+    const mine = (d: number) => dim === d || (dim < 0 && this.realm.lit(d));
+    if (!mine(10)) this.small = false;
+    if (dim >= 0) this.great = this.ghost = this.turned = this.veil = this.feather = 0;
     if (dim !== 4) this.layer = 0;
-    if (this.flip && Math.hypot(this.x - FALLS.x, this.z - FALLS.z) > FALLS.r + 1) {
+    if (this.flip && this.turned <= 0 && Math.hypot(this.x - FALLS.x, this.z - FALLS.z) > FALLS.r + 1) {
       this.flip = false;
       this.grounded = false;
       this.on = null;
       this.did.push('flip');
     }
-    if (dim !== 8 && this.realm.stones[this.slot].length) this.realm.stones[this.slot].length = 0;
+    if (!mine(8) && this.realm.stones[this.slot].length) this.realm.stones[this.slot].length = 0;
   }
   /** The serpent's shiver throws whoever stands in its way. */
   private shiver(): void {
@@ -660,6 +942,7 @@ export class Explorer {
     if (i < 1 || i > COILS - 4 || !this.grounded) return;
     if (this.realm.calmFor(this.slot) && this.mates.length) return;
     if (!shivers(this.realm.clock, this.hum, this.shiverEvery).some((s) => Math.abs(s - i) < 0.8)) return;
+    if (this.mode === 'ride') this.dismount();
     const p = serpentAt(i, this.realm.clock),
       dx = p.x - ASCENT_SITES[1].x,
       dz = p.z - ASCENT_SITES[1].z,
@@ -724,6 +1007,8 @@ export class Explorer {
       this.z -= Math.sin(this.face) * 1.1;
     }
     this.steed = -1;
+    this.fly = false;
+    this.hold = null;
     this.mode = 'walk';
     this.did.push('mount');
   }

@@ -68,6 +68,10 @@ export const STEEDS: Steed[] = [
   { kind: 'yak', name: 'the yak', x: -150, z: -168, speed: 12, home: 'snow' },
 ];
 
+/** Everything that can be ridden: the beasts, then one motorbike for each player, which comes when it is called. */
+export const BIKE = STEEDS.length;
+export const RIDES: Omit<Steed, 'kind'>[] = [...STEEDS, ...[0, 1, 2].map(() => ({ name: 'the motorbike', x: 9999, z: 9999, speed: 21, home: 'village' as const }))];
+
 export interface Quest {
   name: string;
   /** Index in FOLK of who asks. */

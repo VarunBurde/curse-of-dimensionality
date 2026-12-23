@@ -3,6 +3,9 @@ import { TravellerPose } from './TravellerPose';
 import { dressTraveller, dyedWardrobe } from './Traveller';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { WindSash } from './WindSash';
+import { Band } from './Band';
+import { drawBow, forge, LIFT, lightOf, WAYS } from './Armoury';
+import { ARMS, FAMILIES } from '../core/world/Arms';
 import { CUTS, disposeMeshes, forgeSword, GUARD, REST, SlashArc, SwordBody } from './Swordplay';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -176,6 +179,8 @@ export function loadHumanAssets(): Promise<HumanAssets> {
   return assetsPromise;
 }
 
+const ALONG = new THREE.Vector3(0, 0, 1);
+
 export class HumanCharacter {
   readonly group = new THREE.Group();
   private mixer: THREE.AnimationMixer;
@@ -189,6 +194,15 @@ export class HumanCharacter {
   private model: THREE.Object3D;
   private costume?: THREE.SkinnedMesh;
   private sword?: { body: SwordBody; blade: THREE.Group; arc: SlashArc; last: number; total: number; count: number; kind: number; swing: number; guard: boolean };
+  /** In the open world: any of the arms, made when first taken up. */
+  private wield?: { arm: number; family: number; body: SwordBody; arc: SlashArc; swing: number; blow: number; drawn: boolean; raised: boolean; full: number };
+  private racks = new Map<number, NonNullable<HumanCharacter['wield']>>();
+  private spine: THREE.Object3D | null = null;
+  private band?: Band;
+  private tune: { kind: number; beat: number; struck: boolean } | null = null;
+  private bars: THREE.Object3D[] | null = null;
+  private readonly away = new THREE.Vector3();
+  private readonly aim = new THREE.Vector3();
 
   constructor(assets: HumanAssets, height = 2.05) {
     const body = SkeletonUtils.clone(assets.template);
@@ -202,6 +216,7 @@ export class HumanCharacter {
     if (costume) this.pose = new TravellerPose(this.group, body, costume);
     body.traverse((o) => {
       if (o.name === 'mixamorigHead') this.head = o;
+      if (o.name === 'mixamorigSpine2') this.spine = o;
     });
 
     const neck = body.getObjectByName('mixamorigNeck');
@@ -238,6 +253,87 @@ export class HumanCharacter {
     s.blade.visible = steel;
   }
 
+  /** Take up one of the open world's arms. `drawn`: in hand, else on the back. `swing` is what is left of blow 1–3. */
+  carry(arm: number, drawn: boolean, blow: number, swing: number, raised: boolean, hidden = false): void {
+    if (this.wield?.arm !== arm) {
+      this.wield?.body.restore();
+      if (this.wield) {
+        this.wield.body.weapon.visible = false;
+        this.wield.arc.show(0, 0, 1, 1);
+      }
+      let w = this.racks.get(arm);
+      if (!w) {
+        const { family, dim } = ARMS[arm];
+        w = { arm, family, body: new SwordBody(this.group, this.model, forge(arm), WAYS[family].hold), arc: new SlashArc(this.group, lightOf(dim)), swing: 0, blow: 1, drawn: false, raised: false, full: 1 };
+        this.racks.set(arm, w);
+      }
+      this.wield = w;
+    }
+    const w = this.wield!;
+    if (swing > w.swing + 0.02) w.full = Math.max(swing, FAMILIES[w.family].swing[Math.max(0, blow - 1)]);
+    w.swing = swing;
+    w.blow = blow || w.blow;
+    w.drawn = drawn;
+    w.raised = raised;
+    w.body.weapon.visible = !hidden;
+  }
+  private wieldNow(dt: number): void {
+    const w = this.wield!,
+      way = WAYS[w.family],
+      item = w.body.weapon;
+    if (!w.drawn) {
+      w.arc.show(0, 0, 1, 1);
+      if (w.family === 4) drawBow(item, 0, false);
+      if (!this.spine) return;
+      this.group.worldToLocal(this.spine.getWorldPosition(this.away));
+      item.position.set(this.away.x + way.back.at[0], this.away.y + way.back.at[1], this.away.z + way.back.at[2]);
+      item.quaternion.setFromUnitVectors(ALONG, this.aim.set(...way.back.to).normalize());
+      if (w.family === 4) item.rotateZ(Math.PI);
+      return;
+    }
+    const u = w.swing > 0 ? 1 - w.swing / w.full : 0,
+      i = Math.max(0, Math.min(2, w.blow - 1)),
+      keys = way.blows[i],
+      hit = way.lands;
+    let draw = 0;
+    if (w.raised) w.body.toward(LIFT, 9, dt);
+    else if (!w.swing) w.body.toward(way.rest, 9, dt);
+    else if (w.family === 0) {
+      if (u < 0.72) w.body.cut(keys, 1 - (1 - Math.min(1, u * 2.4)) ** 2);
+      else w.body.toward(way.rest, 9, dt);
+    } else if (u < hit * 0.62) {
+      // the wind-up: weight goes back before it comes forward
+      w.body.toward(keys[0], 20, dt);
+      draw = u / (hit * 0.62);
+    } else if (u < hit * 1.5) {
+      const v = (u - hit * 0.62) / (hit * 0.88);
+      if (w.family === 4) {
+        w.body.toward(v < 0.43 ? keys[1] : keys[2], v < 0.43 ? 16 : 30, dt);
+        draw = v < 0.43 ? 1 : 0;
+      } else w.body.cut(keys, 1 - (1 - v) ** 2);
+    } else w.body.toward(u < 0.8 ? keys[2] : way.rest, 9, dt);
+    if (w.family === 4) {
+      w.body.draw = draw;
+      drawBow(item, draw, draw > 0);
+    }
+    if (w.family === 5) item.visible &&= !(u > hit && u < 0.95);
+    w.body.apply();
+    const arc = way.arcs[i];
+    w.arc.show(arc < 0 || u < hit * 0.62 ? 0 : (u - hit * 0.62) / (1 - hit * 0.62), Math.max(0, arc), FAMILIES[w.family].reach * 0.86, 1.05);
+  }
+  /** Play an instrument (0–3), or null to stop. */
+  perform(kind: number | null, beat = 0, struck = false): void {
+    if (kind === null) {
+      if (this.tune) this.band?.hide();
+      this.tune = null;
+    } else this.tune = { kind, beat, struck };
+  }
+  /** Both hands on these, or null to let go. */
+  steer(bars: THREE.Object3D[] | null): void {
+    if (this.pose) this.pose.tucked = !!bars;
+    this.bars = bars;
+  }
+
   /** Sword away: the arms go back to walking, climbing and hanging. */
   sheathed = false;
 
@@ -259,6 +355,8 @@ export class HumanCharacter {
     walk.timeScale = cycles * walk.getClip().duration;
     run.timeScale = cycles * run.getClip().duration;
     const s = this.sword;
+    this.band?.restore();
+    this.wield?.body.restore();
     s?.body.restore();
     this.pose?.restore();
     this.mixer.update(dt);
@@ -270,6 +368,16 @@ export class HumanCharacter {
       s.body.apply();
       s.arc.show(u, s.kind, 2.5, 1.2);
     }
+    if (this.wield && !this.tune) this.wieldNow(dt);
+    if (this.tune || this.bars) this.band ??= new Band(this.group, this.model);
+    if (this.tune) {
+      if (this.wield) {
+        this.wield.drawn = false;
+        this.wieldNow(dt);
+      }
+      this.time += dt;
+      this.band!.play(this.tune.kind, this.tune.beat, this.tune.struck, this.time);
+    } else if (this.bars) this.band!.steer(this.bars[0].getWorldPosition(this.away), this.bars[1].getWorldPosition(this.aim));
     this.sash?.update(dt, speed, turn);
   }
 
@@ -292,7 +400,14 @@ export class HumanCharacter {
     return target.set(this.group.position.x, this.group.position.y + 1.92, this.group.position.z);
   }
 
+  private time = 0;
+
   dispose(): void {
+    this.band?.dispose();
+    for (const w of this.racks.values()) {
+      w.arc.dispose();
+      disposeMeshes(w.body.weapon);
+    }
     this.sword?.arc.dispose();
     if (this.sword) disposeMeshes(this.sword.blade);
     this.pose?.dispose();

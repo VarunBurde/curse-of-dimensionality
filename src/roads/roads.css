@@ -464,3 +464,14 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 @media (pointer:coarse) { #world-pad { display:grid; } #world:not(.mapping) #world-chart { bottom:auto; left:auto; right:2vw; top:3vh; width:110px; height:110px; } #world .exp-keys button { padding:10px 12px; background:#05101eb0; } }
 @media (max-width:640px) { #world-goal { font-size:14px; max-width:58vw; } #world:not(.mapping) #world-chart { width:100px; height:100px; bottom:auto; top:12vh; } #world .exp-keys { max-width:52vw; } #world-sub { bottom:30vh; max-width:86vw; } }
 @media (prefers-reduced-motion:reduce) { #world-place.on { animation:none; opacity:1; } }
+
+#world-bag { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:4; width:min(980px,96vw); max-height:94vh; overflow:auto; box-sizing:border-box; padding:16px 22px; border-radius:10px; background:#050f1c; box-shadow:0 0 0 1px #f6bc5744,0 24px 80px #000c; pointer-events:auto; }
+#world-bag.hidden { display:none; } #world-bag h2 { margin:0 0 8px; font:500 24px var(--display); color:var(--gold); }
+#world-bag .bag-row { display:grid; grid-template-columns:44px repeat(5,minmax(0,1fr)); gap:5px; margin-bottom:4px; align-items:stretch; }
+#world-bag .bag-row > span { align-self:center; font:600 12px var(--ui); color:var(--gold); }
+#world-bag .bag-row button { min-width:0; padding:6px 9px; border:1px solid #ffffff1c; border-left:3px solid var(--hue,#888); background:#0c1a2a; text-align:left; font-size:12px; line-height:1.25; text-shadow:none; overflow-wrap:anywhere; }
+#world-bag .bag-row button small { display:block; opacity:.7; font-size:11px; }
+#world-bag .bag-row button.locked { opacity:.5; border-left-color:#555; } #world-bag .bag-row button.held { background:#3a2c10; border-color:var(--gold); }
+#world-bag .bag-row button.at { outline:2px solid var(--ivory); outline-offset:1px; opacity:1; }
+#world-bag-about { min-height:2.8em; margin:8px 0 4px; font-size:14px; line-height:1.4; } #world-bag .bag-keys { font-size:12px; opacity:.85; }
+@media (max-width:640px) { #world-bag { padding:12px 10px; } #world-bag .bag-row { grid-template-columns:26px repeat(5,minmax(0,1fr)); gap:3px; } #world-bag .bag-row button { padding:5px 4px; font-size:10px; } #world-bag .bag-row button small { display:none; } }

@@ -1,18 +1,10 @@
 import { ground } from './Land';
+import { CAMPS, CAMP_R, type Rank } from './Sites';
+import { CHAMPIONS } from './Deeds';
+export { CAMPS, CAMP_R, type Rank };
 import type { Realm } from './Realm';
 import { drum, outside, type Solid } from './Solid';
 
-/** Where Saṃśaya's doubts have set up camp, and who stands there: 0 a sword, 3 a spear, 2 a captain. */
-export const CAMPS: { name: string; x: number; z: number; who: Rank[] }[] = [
-  { name: 'The camp by the east road', x: 95, z: 22, who: [0, 0, 3] },
-  { name: 'The camp under the west hill', x: -98, z: -46, who: [0, 3, 2] },
-  { name: 'The camp on the snow road', x: -130, z: -95, who: [0, 0, 3, 2] },
-  { name: 'The camp of the north shore', x: 175, z: -175, who: [0, 3, 3, 2] },
-  { name: 'The camp past the oasis', x: 190, z: 165, who: [0, 0, 3, 3, 2] },
-  { name: 'The camp at the south end', x: -80, z: 245, who: [0, 0, 3, 2, 2] },
-];
-export type Rank = 0 | 2 | 3;
-export const CAMP_R = 24;
 /** Three pavilions round each fire: as solid as anything else you could bump into or stand on. */
 const TENT_R = 1.9;
 export const TENTS: { camp: number; a: number; solid: Solid }[] = CAMPS.flatMap((c, camp) =>
@@ -23,16 +15,17 @@ export const TENTS: { camp: number; a: number; solid: Solid }[] = CAMPS.flatMap(
     return { camp, a, solid: drum(-1, 'house', x, ground(x, z) + 2.5, z, TENT_R, 3.2, { slick: true }) };
   })
 );
-export const STAMINA_OF: Record<Rank, number> = { 0: 6, 3: 6, 2: 12 };
+export const STAMINA_OF: Record<Rank, number> = { 0: 6, 3: 6, 2: 12, 4: 34 };
 /** Wind-up you can read, the blow itself, and the breath after it, by rank. */
-const WIND: Record<Rank, number> = { 0: 0.7, 3: 0.85, 2: 1 };
-const REACH: Record<Rank, number> = { 0: 2.3, 3: 3.1, 2: 2.8 };
+const WIND: Record<Rank, number> = { 0: 0.7, 3: 0.85, 2: 1, 4: 0.95 };
+const REACH: Record<Rank, number> = { 0: 2.3, 3: 3.1, 2: 2.8, 4: 3.3 };
 const BLOW = 0.22;
 /** How long a perfect dodge leaves one open. */
 export const OPEN_FOR = 2.4;
 export const PER_FOE = 4;
+const ASLEEP = 1e6;
 
-export const STATES = ['camp', 'chase', 'wind', 'strike', 'after', 'reel', 'home'] as const;
+export const STATES = ['camp', 'chase', 'wind', 'strike', 'after', 'reel', 'home', 'held', 'calm', 'lifted'] as const;
 export type State = (typeof STATES)[number];
 export interface Foe {
   id: number;
@@ -63,7 +56,12 @@ export interface Target {
   y: number;
   z: number;
   down: boolean;
+  /** Flat on a wall: not to be seen. Small: only from close by. */
+  hidden?: boolean;
+  small?: boolean;
 }
+/** How long each spell on a doubt lasts. */
+const SPELL: Partial<Record<State, number>> = { held: 4, calm: 5, lifted: 1.6 };
 
 export const FOES: { camp: number; kind: Rank; x: number; z: number }[] = CAMPS.flatMap((c, camp) =>
   c.who.map((kind, i) => {
@@ -71,6 +69,11 @@ export const FOES: { camp: number; kind: Rank; x: number; z: number }[] = CAMPS.
     return { camp, kind, x: c.x + Math.cos(a) * 4.5, z: c.z + Math.sin(a) * 4.5 };
   })
 );
+// A champion stands alone, and only while someone has taken up its quest.
+CHAMPIONS.forEach((c, i) => FOES.push({ camp: CAMPS.length + i, kind: 4, x: c.x, z: c.z + 5 }));
+const home = (camp: number): { x: number; z: number } => CAMPS[camp] ?? CHAMPIONS[camp - CAMPS.length];
+/** Every third blow of a champion's falls all round it. */
+const SLAM = 4.8;
 
 /**
  * The doubts. What hurts them lives in the realm's growing marks (each player adds up their own blows), so friends
@@ -80,6 +83,8 @@ export class Camps {
   readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0 }));
   told: { kind: 'felled' | 'camp'; id: number }[] = [];
 
+  /** A sound left behind, which they take for you. */
+  echo: (Target & { left: number }) | null = null;
   private n = { nx: 0, nz: 0 };
 
   constructor(private realm: Realm) {}
@@ -107,14 +112,25 @@ export class Camps {
   }
 
   update(dt: number, who: Target[], host: boolean): void {
+    if (this.echo && (this.echo.left -= dt) <= 0) this.echo = null;
     for (const f of this.foes) {
+      const c = CHAMPIONS[f.camp - CAMPS.length];
+      if (c) {
+        const awake = this.realm.deed === c.deed;
+        if (!awake && !f.down) f.down = ASLEEP;
+        else if (awake && f.down === ASLEEP) {
+          f.down = 0;
+          this.go(f, 'camp');
+        }
+        if (f.down === ASLEEP) continue;
+      }
       const harm = this.realm.harm(f.id);
       f.hurt = Math.max(0, f.hurt - dt);
       f.steady -= dt;
       if (harm > f.seen) {
         f.seen = harm;
         f.hurt = 0.16;
-        if (host && this.hp(f) > 0 && (this.open(f) || (f.kind !== 2 && f.steady <= 0))) {
+        if (host && this.hp(f) > 0 && f.state !== 'held' && f.state !== 'lifted' && (this.open(f) || f.state === 'calm' || (f.kind !== 2 && f.kind !== 4 && f.steady <= 0))) {
           this.go(f, 'reel');
           f.steady = 1.6;
         }
@@ -124,7 +140,7 @@ export class Camps {
         const fell = !f.down;
         f.down += dt;
         if (fell) this.told.push({ kind: 'felled', id: f.id });
-        if (fell && this.foes.every((o) => o.camp !== f.camp || o.down)) this.told.push({ kind: 'camp', id: f.camp });
+        if (fell && f.camp < CAMPS.length && this.foes.every((o) => o.camp !== f.camp || o.down)) this.told.push({ kind: 'camp', id: f.camp });
         f.at = -1;
         continue;
       }
@@ -138,15 +154,18 @@ export class Camps {
     f.t = 0;
   }
   private think(f: Foe, dt: number, who: Target[]): void {
-    const camp = CAMPS[f.camp];
+    const camp = home(f.camp),
+      spell = SPELL[f.state];
+    if (spell) return void (f.t > spell && this.go(f, f.state === 'lifted' ? 'reel' : 'chase'));
     if (this.open(f)) return void (f.state !== 'reel' && this.go(f, 'reel'));
     let best: Target | null = null,
       near = f.state === 'camp' ? 15 : 24;
     for (const p of who) {
       const d = Math.hypot(p.x - f.x, p.z - f.z);
-      if (p.down || Math.hypot(p.x - camp.x, p.z - camp.z) > CAMP_R + 6 || Math.abs(p.y - ground(f.x, f.z)) > 5) continue;
+      if (p.down || p.hidden || (p.small && d > 4) || Math.hypot(p.x - camp.x, p.z - camp.z) > CAMP_R + 6 || Math.abs(p.y - ground(f.x, f.z)) > 5) continue;
       if (d < near) (near = d), (best = p);
     }
+    if (this.echo && Math.hypot(this.echo.x - f.x, this.echo.z - f.z) < 24) (best = this.echo), (near = Math.hypot(best.x - f.x, best.z - f.z));
     f.at = best?.slot ?? -1;
     const committed = f.state === 'wind' || f.state === 'strike' || f.state === 'after' || f.state === 'reel';
     if (!best && !committed) {
@@ -163,6 +182,8 @@ export class Camps {
     switch (f.state) {
       case 'camp':
       case 'home':
+        // a champion lets you make ready first
+        if (f.kind === 4 && f.state === 'camp' && f.t < 2.5) return;
         // one sees you, and they all know
         for (const o of this.foes) if (o.camp === f.camp && (o.state === 'camp' || o.state === 'home')) this.go(o, 'chase');
         return;
@@ -181,7 +202,7 @@ export class Camps {
         return;
       }
       case 'wind':
-        if (f.t < WIND[f.kind]) return;
+        if (f.t < this.windOf(f)) return;
         f.blow++;
         return this.go(f, 'strike');
       case 'strike':
@@ -189,7 +210,9 @@ export class Camps {
         if (f.t > BLOW) this.go(f, 'after');
         return;
       case 'after':
-        if (f.t > (f.kind === 2 ? 1.1 : 0.85)) this.go(f, 'chase');
+        // a champion's blows come in threes
+        if (f.kind === 4 && f.blow % 3 && f.t > 0.3) this.go(f, 'wind');
+        else if (f.t > (f.kind === 4 ? 1.5 : f.kind === 2 ? 1.1 : 0.85)) this.go(f, 'chase');
         return;
       case 'reel':
         if (f.t > 0.45) this.go(f, 'chase');
@@ -218,25 +241,56 @@ export class Camps {
         z += this.n.nz * (0.6 - d);
       }
     }
-    const c = CAMPS[f.camp],
+    for (const set of this.realm.stones)
+      for (const s of set) {
+        const d = outside(s, x, z, this.n);
+        if (d < 0.5) {
+          x += this.n.nx * (0.5 - d);
+          z += this.n.nz * (0.5 - d);
+        }
+      }
+    const c = home(f.camp),
       out = Math.hypot(x - c.x, z - c.z),
       k = out > CAMP_R ? CAMP_R / out : 1;
     f.x = c.x + (x - c.x) * k;
     f.z = c.z + (z - c.z) * k;
   }
 
+  /** A lasting gift was used here. Only the host says what it does to the doubts. */
+  cast(power: number, x: number, z: number, reach: number): void {
+    const to = ({ 0: 'reel', 1: 'calm', 5: 'held', 9: 'lifted', 19: 'reel' } as Record<number, State>)[power];
+    if (power === 12) this.echo = { slot: -1, x, y: ground(x, z), z, down: false, left: 6 };
+    if (!to) return;
+    for (const f of this.foes) {
+      if (f.down || Math.hypot(f.x - x, f.z - z) > reach) continue;
+      this.go(f, to);
+      const d = Math.hypot(f.x - x, f.z - z);
+      if (!power) this.walk(f, f.x - x, f.z - z, 6, 1);
+      else if (power === 19 && d > 2.4) this.walk(f, x - f.x, z - f.z, d - 2.2, 1);
+    }
+  }
+  /** Whether the blow now coming (or landing) falls all round. Jump over it, or be elsewhere. */
+  slams(f: Foe): boolean {
+    return f.kind === 4 && (f.state === 'wind' ? f.blow + 1 : f.blow) % 3 === 0;
+  }
+  private windOf(f: Foe): number {
+    // angrier at half its strength; quicker between linked blows
+    return WIND[f.kind] * (f.kind === 4 ? (this.hp(f) * 2 < STAMINA_OF[4] ? 0.72 : 1) * (f.blow % 3 && !this.slams(f) ? 0.65 : 1) : 1);
+  }
   /** 0 → 1 as a blow is wound up. */
   charge(f: Foe): number {
-    return f.state === 'wind' ? Math.min(1, f.t / WIND[f.kind]) : 0;
+    return f.state === 'wind' ? Math.min(1, f.t / this.windOf(f)) : 0;
   }
   /** Whether this foe's blow is landing on someone standing here. */
   lands(f: Foe, x: number, y: number, z: number, more = 0): boolean {
     const d = Math.hypot(x - f.x, z - f.z);
+    if (this.slams(f)) return d < SLAM + more && Math.abs(y - ground(f.x, f.z)) < 1.2;
     return d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > 0.45);
   }
   /** A captain's guard: only from behind, or once opened. */
   guarded(f: Foe, x: number, z: number): boolean {
-    if (f.kind !== 2 || this.open(f)) return false;
+    // (every other champion guards its front as a captain does)
+    if ((f.kind !== 2 && !(f.kind === 4 && f.camp % 2)) || this.open(f) || SPELL[f.state]) return false;
     const d = Math.hypot(x - f.x, z - f.z) || 1;
     return ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > -0.2;
   }

@@ -136,7 +136,7 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
   body.scale.multiplyScalar(1.12);
 
   const weapon = kind === 1 ? forgeBow() : kind === 3 ? forgeSpear() : forgeSword(kind === 2 ? 1.7 : 1.25, kind === 2 ? 0.16 : 0.08);
-  const sword = new SwordBody(group, body, weapon);
+  const sword = new SwordBody(group, body, weapon, kind === 1 ? { loose: true } : { off: kind === 3 ? 0.55 : -0.13 });
   const arc = kind === 1 ? null : new SlashArc(group, kind === 2 ? 0xffb14a : 0xff7a5a);
   const mixer = new THREE.AnimationMixer(body);
   const act = (n: string) => {

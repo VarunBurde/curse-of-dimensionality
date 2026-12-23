@@ -2387,6 +2387,7 @@ class CurseOfDimensionalityApp {
     }
 
     // Global hotkeys
+    if (snapshot.justPressed.has('Escape') && this.world.active && this.world.dismiss()) snapshot.justPressed.delete('Escape');
     if (snapshot.justPressed.has('Escape')) {
       if (!this.hud.isModalOpen() && (this.activeChamber || this.overworld)) {
         this.setMenu(true);
@@ -2413,7 +2414,7 @@ class CurseOfDimensionalityApp {
       if (this.coop && this.activeChamber && !this.attractMode && !this.duel.active) {
         for (let i = 0; i < EMOTES.length; i++) if (snapshot.justPressed.has(`Digit${i + 1}`)) this.sendEmote(i);
       }
-      if (snapshot.justPressed.has('KeyB') && this.activeChamber && !this.attractMode) {
+      if (snapshot.justPressed.has('KeyB') && this.activeChamber && !this.attractMode && !this.world.active) {
         this.book.open();
         snapshot.justPressed.clear();
       }

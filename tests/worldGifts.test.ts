@@ -1,0 +1,298 @@
+import { describe, expect, it } from 'vitest';
+import { ARMS, FAMILIES, TUNES, deedOf, hasArm, hasTune, noteAt } from '../src/core/world/Arms';
+import { CAMPS } from '../src/core/world/Camps';
+import { CHAMPIONS, DEEDS, RIDDLES, deerAt, truth } from '../src/core/world/Deeds';
+import { DeedRun, prize } from '../src/core/world/DeedRun';
+import { Explorer, still, type Wish } from '../src/core/world/Explorer';
+import { Fight } from '../src/core/world/Fight';
+import { GIFTS, Gifts, REACHES } from '../src/core/world/Gifts';
+import { ASCENT_SITES, SEA, ground } from '../src/core/world/Land';
+import { Realm } from '../src/core/world/Realm';
+import { BIKE, HOUSES } from '../src/core/world/Towns';
+
+const DT = 1 / 60;
+class One {
+  me: Explorer;
+  fight: Fight;
+  gifts: Gifts;
+  deed: DeedRun;
+  tune = -1;
+  constructor(readonly r = new Realm(), slot = 0) {
+    this.me = new Explorer(r, slot);
+    this.fight = new Fight(r, this.me);
+    this.gifts = new Gifts(r, this.me, this.fight);
+    this.deed = new DeedRun(r, this.me, this.fight);
+  }
+  at(x: number, z: number, y = ground(x, z)): this {
+    this.me.put(x, y, z);
+    return this;
+  }
+  run(secs: number, w: Partial<Wish> = {}, strike = false, foes = true): this {
+    for (let t = 0; t < secs; t += DT) {
+      this.r.update(DT);
+      this.fight.update(DT, { x: w.x ?? 0, z: w.z ?? 0, strike, dodge: false, aim: w.aim });
+      this.me.update(DT, { ...still(), ...w });
+      this.gifts.update(DT);
+      this.deed.update(DT, this.tune);
+      if (foes) this.r.camps.update(DT, [{ slot: this.me.slot, x: this.me.x, y: this.me.y, z: this.me.z, down: this.fight.down > 0, hidden: this.me.mode === 'flat' || this.me.veil > 0, small: this.me.small }], true);
+      for (const t of this.r.told.splice(0)) if (t.kind === 'cast') (this.r.camps.cast(t.power, this.me.x, this.me.z, REACHES[t.power]), this.gifts.heard(t.who, t.power, this.me.x, this.me.z));
+    }
+    return this;
+  }
+  give(g: number): this {
+    if (g < 12) this.r.light(g);
+    else (this.r.beginDeed((g - 12) * 4), this.r.winDeed());
+    this.gifts.picked = g;
+    return this;
+  }
+}
+const ahead = { x: 1, y: -0.05, z: 0 };
+
+describe('quests', () => {
+  it('every dimension has two powers and three weapons, all of different kinds, each with its own quest', () => {
+    expect(DEEDS.length).toBe(48);
+    expect(ARMS.length).toBe(37);
+    expect(GIFTS.length).toBe(24);
+    for (let d = 0; d < 12; d++) {
+      const mine = DEEDS.filter((q) => q.dim === d);
+      expect(new Set(mine.map((q) => q.kind)).size, `${d}D`).toBe(4);
+      expect(new Set(ARMS.filter((a) => a.dim === d).map((a) => a.family)).size, `${d}D`).toBe(3);
+    }
+    expect(new Set(ARMS.map((a) => a.name)).size).toBe(37);
+    for (let a = 1; a < 37; a++) expect(prize(deedOf(a))).toEqual({ arm: a });
+    for (const q of DEEDS) if (q.kind === 'riddle') expect(RIDDLES[q.dim]?.length, q.name).toBe(3);
+  });
+  it.each(DEEDS.map((q, i) => [i, q.dim, q.kind, q.name] as const))('%i: %iD %s, “%s” can be begun and won', (i, dim, kind) => {
+    const p = new One(),
+      q = DEEDS[i];
+    for (let d = 0; d < 12; d++) p.r.light(d);
+    p.at(q.x + 1, q.z).run(0.1);
+    expect(p.deed.near()).toBe(i);
+    p.r.beginDeed(i);
+    p.run(0.05);
+    expect(p.r.deed).toBe(i);
+    if (kind === 'champion') {
+      const f = p.r.camps.foes[p.r.camps.foes.length - CHAMPIONS.length + CHAMPIONS.findIndex((c) => c.deed === i)];
+      expect(f.down).toBe(0);
+      p.r.wound(f.id, 0, 99);
+    } else if (kind === 'chase') {
+      let fast = 0;
+      for (let t = 0; t < 30; t += 0.1) fast = Math.max(fast, Math.hypot(deerAt(q, t + 0.1).x - deerAt(q, t).x, deerAt(q, t + 0.1).z - deerAt(q, t).z) * 10);
+      expect(fast).toBeGreaterThan(9);
+      // waiting where it will be is enough
+      p.at(q.spots[2].x, q.spots[2].z).run(20);
+    } else if (kind === 'riddle') {
+      for (let n = 0; n < 3; n++) {
+        const wrong = q.spots[(truth(i, n) + 1) % 3],
+          right = q.spots[truth(i, n)];
+        const { answers } = p.deed.question()!;
+        expect(answers[truth(i, n)]).toBe(RIDDLES[dim][n][1]);
+        p.at(wrong.x, wrong.z);
+        expect(p.deed.answer()).toBe(0);
+        p.at(right.x, right.z);
+        expect(p.deed.answer()).toBe(-1);
+        p.run(2.6);
+        expect(p.deed.answer()).toBe(1);
+      }
+    } else {
+      for (let n = 0; n < q.spots.length; n++) {
+        // the first ring may stand close enough to the stone to be taken on starting
+        if (p.r.deed < 0) break;
+        const s = q.spots[kind === 'rings' ? p.deed.next() : n];
+        if (kind === 'song') p.tune = 0;
+        if (kind === 'targets') {
+          p.fight.arm = ARMS.findIndex((a) => FAMILIES[a.family].name === 'Bow');
+          p.at(s.x, s.z);
+          p.fight.shots.push({ family: 4, dim: 0, x: s.x - 1, y: s.y, z: s.z, vx: 38, vy: 0, vz: 0, t: 0, back: false, hit: new Set() });
+          p.run(0.1);
+        } else p.at(s.x, s.z, s.y - 0.9).run(kind === 'song' ? 3.7 : 0.03, { cut: false }, false, false);
+      }
+    }
+    p.run(0.1);
+    expect(p.r.deedDone(i)).toBe(true);
+    expect(p.r.deed).toBe(-1);
+    // and it is kept
+    const again = new Realm();
+    again.load(p.r.save());
+    expect([again.deedDone(i), again.deeds]).toEqual([true, 1]);
+  });
+  it('one that runs out of time is lost, and can be tried again', () => {
+    const p = new One(),
+      i = DEEDS.findIndex((q) => q.limit);
+    p.r.beginDeed(i);
+    p.r.givePiece(0);
+    p.run(DEEDS[i].limit + 0.5);
+    expect(p.r.deed).toBe(-1);
+    p.r.beginDeed(i);
+    expect([p.r.deed, p.r.hasPiece(0)]).toEqual([i, false]);
+  });
+  it('is shared: what a friend finds counts, whoever began it', () => {
+    const a = new Realm(),
+      b = new Realm(),
+      i = DEEDS.findIndex((q) => q.kind === 'relics');
+    a.beginDeed(i);
+    b.merge(a.marks);
+    expect(b.deed).toBe(i);
+    for (let n = 0; n < 5; n++) (n % 2 ? a : b).givePiece(n);
+    a.merge(b.marks);
+    b.merge(a.marks);
+    new One(b).at(0, 14).run(0.05);
+    a.merge(b.marks);
+    expect([a.deedDone(i), hasArm(a, 2)]).toEqual([true, i === 1 ? false : hasArm(a, 2)]);
+  });
+});
+
+describe('arms', () => {
+  it.each(FAMILIES.map((f, i) => [f.name, i] as const))('%s fells a doubt that stands before it', (_, family) => {
+    const p = new One().at(CAMPS[0].x + 4, CAMPS[0].z);
+    p.fight.arm = ARMS.findIndex((a) => a.family === family);
+    const f = p.r.camps.foes[0];
+    for (let t = 0; t < 12 && !f.down; t += DT) {
+      f.x = p.me.x + (family > 3 ? 7 : 2);
+      f.z = p.me.z;
+      p.me.face = Math.PI / 2;
+      p.run(DT, { aim: ahead }, true, false);
+      p.r.camps.update(DT, [], false);
+    }
+    expect(f.down).toBeGreaterThan(0);
+  });
+  it('a chakra cuts on its way out and again on its way back; a gada’s third blow opens a guard', () => {
+    const p = new One().at(95, 45),
+      f = p.r.camps.foes[0];
+    [f.x, f.z] = [p.me.x + 5, p.me.z];
+    p.fight.arm = 3;
+    p.run(0.3, { aim: ahead }, true, false);
+    p.run(1.6, { aim: ahead }, false, false);
+    expect(p.r.harm(f.id)).toBeGreaterThanOrEqual(2);
+    expect(p.fight.shots.length).toBe(0);
+    const g = new One().at(0, 14),
+      c = g.r.camps.foes.find((q) => q.kind === 2)!;
+    [c.x, c.z, c.face] = [2, 14, -Math.PI / 2];
+    g.fight.arm = 2;
+    g.run(1.8, {}, true, false);
+    expect(g.r.camps.open(c)).toBe(true);
+  });
+  it('instruments come with favours done, and friends play from the same notes', () => {
+    const r = new Realm();
+    expect(TUNES.map((_, i) => hasTune(r, i))).toEqual([true, false, false, false]);
+    for (const q of [0, 1, 2, 3]) (r.beginQuest(q), r.endQuest(q));
+    expect(TUNES.every((_, i) => hasTune(r, i))).toBe(true);
+    for (let t = 0; t < 4; t++) expect(Array.from({ length: 32 }, (_, b) => noteAt(t, b)).some((n) => n > 0)).toBe(true);
+  });
+});
+
+describe('lasting powers', () => {
+  it.each(GIFTS.map((g, i) => [i, g.name] as const))('%i, %s, works out in the open and rests afterwards', (i) => {
+    const p = new One().at(60, 5).run(3);
+    expect(p.gifts.use(ahead)).toBe(false);
+    p.give(i);
+    if (i === 2) p.at(CAMPS[0].x, CAMPS[0].z);
+    if (i === 2) {
+      const h = p.r.towns[0];
+      p.at(h.x + (h.r || h.hx) + 0.6, h.z);
+    }
+    expect(p.gifts.use(ahead)).toBe(true);
+    p.run(0.05);
+    expect(p.gifts.rest[i]).toBeGreaterThan(0);
+    if (GIFTS[i].rest > 1) expect(p.gifts.use(ahead)).toBe(false);
+  });
+  it('do what they say', () => {
+    const near = (g: number) => {
+      const p = new One().at(CAMPS[0].x, CAMPS[0].z).run(0.6);
+      p.give(g).gifts.use(ahead);
+      return p.run(0.05);
+    };
+    expect(near(5).r.camps.foes[0].state).toBe('held');
+    expect(near(1).r.camps.foes[0].state).toBe('calm');
+    const fold = new One().at(60, 5).give(7);
+    fold.gifts.use(ahead);
+    expect(fold.me.x).toBeGreaterThan(75);
+    const back = new One().at(60, 5).run(5).give(6);
+    back.run(1, { x: 1 });
+    back.fight.hp = 0;
+    back.fight.down = 0.5;
+    back.gifts.use(ahead);
+    expect([back.fight.down, back.fight.hp > 0, Math.round(back.me.x)]).toEqual([0, true, 60]);
+    const veil = near(14);
+    veil.run(1);
+    expect(veil.r.camps.foes.slice(0, 3).every((f) => f.at < 0)).toBe(true);
+    const fall = new One().at(CAMPS[0].x, CAMPS[0].z).run(0.3).give(15);
+    fall.gifts.use(ahead);
+    fall.run(2);
+    expect(fall.r.harm(0) + fall.r.harm(1) + fall.r.harm(2)).toBeGreaterThanOrEqual(4);
+  });
+  it('stay out of the ascents, where the climb lends its own', () => {
+    const p = new One().give(7),
+      s = ASCENT_SITES[8];
+    p.at(s.x + 5, s.z);
+    expect([p.gifts.ready, p.gifts.use(ahead)]).toEqual([-1, false]);
+  });
+  it('a guest’s power reaches the host, and moves the doubts there', () => {
+    const host = new One().at(0, 14),
+      guest = new Realm();
+    host.r.update(1);
+    guest.update(1);
+    guest.cast(1, 5);
+    host.r.merge(guest.marks);
+    host.r.update(DT);
+    expect(host.r.told).toContainEqual({ kind: 'cast', who: 1, power: 5 });
+  });
+});
+
+describe('the motorbike', () => {
+  const call = (p: One) => (p.me.callBike(), p);
+  it('comes when called, from the ground, the air and the water, and goes fast', () => {
+    const p = call(new One().at(60, 5));
+    expect([p.me.mode, p.me.steed]).toEqual(['ride', BIKE]);
+    p.me.face = Math.PI / 2;
+    p.run(2.5, { x: 1 }, false, false);
+    expect(p.me.speed).toBeGreaterThan(15);
+    const wet = new One().at(10, 180, SEA - 0.95);
+    wet.run(0.5, {}, false, false);
+    expect(wet.me.mode).toBe('swim');
+    call(wet).run(0.5, {}, false, false);
+    expect([wet.me.mode, wet.me.y >= SEA - 0.01]).toEqual(['ride', true]);
+    const high = call(new One().at(60, 5, 30));
+    high.me.grounded = false;
+    high.run(0.1, {}, false, false);
+    expect(high.me.mode).toBe('ride');
+  });
+  it('flies where you look, up as well as along, and lands', () => {
+    const p = call(new One().at(60, 5)).run(0.2, {}, false, false);
+    p.run(DT, { jump: true }, false, false).run(0.3, {}, false, false).run(DT, { jump: true }, false, false);
+    expect(p.me.fly).toBe(true);
+    const from = p.me.y;
+    p.run(2, { x: 1, aim: { x: 0.8, y: 0.6, z: 0 } }, false, false);
+    expect(p.me.y - from).toBeGreaterThan(15);
+    p.run(8, { sink: true }, false, false);
+    expect([p.me.fly, p.me.grounded]).toEqual([false, true]);
+  });
+  it('rides up a wall and onto the roof', () => {
+    const h = new Realm().towns.filter((s) => s.y1 - ground(s.x, s.z) > 3.2 && !HOUSES.some((o) => Math.hypot(o.x - s.x, o.z - s.z) > 1 && Math.hypot(o.x - s.x - 6, o.z - s.z) < 6))[0],
+      p = call(new One().at(h.x + (h.r || h.hx) + 3, h.z));
+    p.me.face = -Math.PI / 2;
+    let top = -99,
+      cling = false;
+    for (let i = 0; i < 200; i++) {
+      p.run(DT, { x: -1 }, false, false);
+      cling ||= !!p.me.hold;
+      top = Math.max(top, p.me.y);
+    }
+    expect(cling).toBe(true);
+    expect(top).toBeGreaterThanOrEqual(h.y1);
+  });
+  it('cannot be flown onto an unlit ascent, and can onto a lit one', () => {
+    const s = ASCENT_SITES[4],
+      go = (lit: boolean) => {
+        const p = call(new One().at(s.x + s.r + 30, s.z));
+        if (lit) p.r.light(4);
+        p.run(DT, { jump: true }, false, false).run(0.3, {}, false, false).run(DT, { jump: true }, false, false);
+        p.run(1.5, { lift: true }, false, false);
+        let least = 999;
+        for (let i = 0; i < 300; i++) (p.run(DT, { x: -1, aim: { x: -1, y: 0, z: 0 } }, false, false), (least = Math.min(least, Math.hypot(p.me.x - s.x, p.me.z - s.z))));
+        return least;
+      };
+    expect(go(false)).toBeGreaterThan(s.r + 13);
+    expect(go(true)).toBeLessThan(s.r);
+  });
+});

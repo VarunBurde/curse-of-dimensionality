@@ -4,6 +4,7 @@ import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Fight, type Fought } from '../src/core/world/Fight';
 import { ASCENT_SITES, TOWNS, ground, steep } from '../src/core/world/Land';
 import { Realm } from '../src/core/world/Realm';
+import { CHAMPIONS, DEEDS } from '../src/core/world/Deeds';
 import { SharedWorld } from '../src/net/SharedWorld';
 import type { SharedField } from '../src/core/types';
 
@@ -60,7 +61,7 @@ describe('camps in the land', () => {
         expect(steep(x, z).ny).toBeGreaterThan(0.8);
       }
     });
-    expect(FOES.length).toBeLessThan(26);
+    expect(FOES.length).toBeLessThan(36);
   });
   it.each(CAMPS.map((_, i) => i))('camp %s can be won alone by someone who watches and dodges', (i) => {
     const p = new Player(new Realm()).at(CAMPS[i].x + 14, CAMPS[i].z);
@@ -68,6 +69,23 @@ describe('camps in the land', () => {
     expect(p.fight.most).toBe(5);
     // the first camp teaches; from then on a captain has to be outplayed
     if (CAMPS[i].who.includes(2)) expect(p.log).toContain('perfect');
+  });
+  it.each(CHAMPIONS.map((c, i) => [i, c.dim, c.name] as const))('champion %i (%iD, %s) falls to a careful player with the first sword, and flattens an idle one', (i) => {
+    const c = CHAMPIONS[i],
+      idle = new Player(new Realm()).at(c.x, c.z - 2);
+    idle.realm.beginDeed(c.deed);
+    let first = 0;
+    for (let t = 0; t < 20 && !idle.fight.down; t += DT) {
+      idle.realm.update(DT);
+      idle.move();
+      idle.realm.camps.update(DT, [idle.target], true);
+      if (!first && idle.log.includes('hurt')) first = t;
+    }
+    expect(first).toBeGreaterThan(2.5);
+    expect(idle.fight.down).toBeGreaterThan(0);
+    const p = new Player(new Realm()).at(c.x, c.z - 4);
+    p.realm.beginDeed(c.deed);
+    expect(play(p, CAMPS.length + i, 150)).toBe(true);
   });
   it('hurts whoever just stands there, one attacker at a time', () => {
     const r = new Realm(), p = new Player(r).at(CAMPS[0].x + 6, CAMPS[0].z);
@@ -176,7 +194,7 @@ describe('fighting together', () => {
     expect([c.camps.won, c.camps.cleared(1), c.camps.hp(c.camps.foes[0]), c.camps.told.length]).toEqual([1, true, STAMINA_OF[0], 0]);
     // and one from before there were camps still loads
     const old = new Realm();
-    old.load(r.save().slice(0, -CAMPS.length));
+    old.load(r.save().slice(0, -(CAMPS.length + DEEDS.length)));
     expect(old.camps.won).toBe(0);
   });
 });

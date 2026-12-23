@@ -358,6 +358,12 @@
         <div id="world-message" role="status"></div>
         <div id="world-breath" role="img" aria-label="Breath"><i></i></div>
         <div id="world-sub" role="status"></div>
+        <div id="world-bag" class="hidden" role="dialog" aria-label="Satchel">
+          <h2>Satchel</h2>
+          <div id="world-bag-rows"></div>
+          <p id="world-bag-about" role="status"></p>
+          <div class="bag-keys"><kbd>Arrows</kbd> choose <kbd>Space</kbd> take or track <button data-press="KeyT"><kbd>T</kbd> Close</button></div>
+        </div>
         <canvas id="world-chart" width="200" height="200" aria-label="Map"></canvas>
         <div class="world-hint"><span id="world-tip" role="status"></span> <button data-press="Tab"><kbd>Tab</kbd> Close the map</button></div>
         <button id="world-carry" class="gold-action hidden">Carry on the journey</button>
@@ -374,6 +380,9 @@
           <button data-press="KeyR" id="world-strike"><kbd>Click</kbd> Strike</button>
           <button data-press="KeyC" id="world-drop"><kbd>C</kbd> <span id="world-drop-word">Let go</span></button>
           <button data-press="ShiftLeft"><kbd>Shift</kbd> Sprint</button>
+          <button data-press="KeyB"><kbd>B</kbd> <span id="world-bike">Motorbike</span></button>
+          <button data-press="KeyG"><kbd>G</kbd> <span id="world-tune">Play</span></button>
+          <button data-press="KeyT"><kbd>T</kbd> Satchel</button>
           <button data-press="KeyQ" id="world-back"><kbd>Q</kbd> Last resting place</button>
           <button data-press="Tab"><kbd>Tab</kbd> Map</button>
           <button id="world-menu"><kbd>Esc</kbd> Menu</button>

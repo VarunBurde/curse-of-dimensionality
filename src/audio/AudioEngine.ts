@@ -407,6 +407,72 @@ export class AudioEngine implements AudioHooks {
     });
   }
 
+  playInstrument(kind: number, freq: number, gain = 0.2): void {
+    if (!this.ctx || !this.masterGain || this.muted || gain < 0.004) return;
+    const ctx = this.ctx,
+      now = this.now(),
+      out = ctx.createGain();
+    out.connect(this.masterGain);
+    // each voice: [partials with their strength, attack, length, how it falls]
+    const [partials, attack, length] = (
+      [
+        [[[1, 1], [2, 0.32], [3, 0.09]], 0.07, 0.62],
+        [[[1, 1], [1.6, 0.4]], 0.004, 0.26],
+        [[[1, 1], [2, 0.6], [3, 0.42], [4, 0.24], [5, 0.16], [7, 0.08]], 0.004, 1.5],
+        [[[1, 1], [2, 0.7], [3, 0.5], [4, 0.3], [5, 0.2]], 0.35, 2.3],
+      ] as [number[][], number, number][]
+    )[kind];
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.linearRampToValueAtTime(gain, now + attack);
+    if (kind === 0 || kind === 3) out.gain.setValueAtTime(gain * 0.85, now + length * 0.6);
+    out.gain.exponentialRampToValueAtTime(0.0001, now + length);
+    for (const [ratio, much] of partials) {
+      const osc = ctx.createOscillator(),
+        env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * ratio * (kind === 1 ? 1.7 : kind === 3 ? 0.94 : kind === 2 ? 1.006 : 0.985), now);
+      // a drum's skin drops, a breath rises into the note
+      osc.frequency.exponentialRampToValueAtTime(freq * ratio, now + (kind === 1 ? 0.07 : 0.09 + 0.25 * +(kind === 3)));
+      env.gain.setValueAtTime(much, now);
+      if (kind === 2) env.gain.exponentialRampToValueAtTime(0.0001, now + length / (0.6 + ratio * 0.4));
+      osc.connect(env);
+      env.connect(out);
+      osc.start(now);
+      osc.stop(now + length + 0.02);
+    }
+    if (kind !== 2) this.playNoise('bandpass', kind === 1 ? 1500 : freq * 2, kind === 1 ? 500 : freq * 2.2, gain * (kind === 1 ? 0.7 : 0.16), kind === 1 ? 0.05 : Math.min(0.45, length));
+  }
+
+  private engine?: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
+  setEngine(power: number, flying = false): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.now();
+    if (!this.engine) {
+      if (power <= 0) return;
+      const a = this.ctx.createOscillator(),
+        b = this.ctx.createOscillator(),
+        filter = this.ctx.createBiquadFilter(),
+        gain = this.ctx.createGain();
+      a.type = 'sawtooth';
+      b.type = 'square';
+      filter.type = 'lowpass';
+      gain.gain.value = 0;
+      a.connect(filter);
+      b.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      a.start();
+      b.start();
+      this.engine = { a, b, filter, gain };
+    }
+    const { a, b, filter, gain } = this.engine,
+      hz = 44 + power * (flying ? 150 : 95);
+    a.frequency.setTargetAtTime(hz, now, 0.08);
+    b.frequency.setTargetAtTime(hz * (flying ? 1.5 : 0.502), now, 0.08);
+    filter.frequency.setTargetAtTime(180 + power * 900, now, 0.08);
+    gain.gain.setTargetAtTime(this.muted || power <= 0 ? 0 : 0.028 + 0.035 * power, now, 0.1);
+  }
+
   playWhoosh(): void {
     if (this.muted) return;
     this.playNoise('bandpass', 500, 2100, 0.22, 0.17);

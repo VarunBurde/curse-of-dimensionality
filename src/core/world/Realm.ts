@@ -4,6 +4,7 @@ import {
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
+import { DEEDS } from './Deeds';
 import { CAMPS, Camps, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from './Camps';
 
 /**
@@ -21,7 +22,16 @@ const HUM = SEED + SEEDS.length,
   BREATH = HUM + 3,
   // for each doubt: what each player has dealt it, and when it was last left open
   FOE = BREATH + 1;
-export const MARKS = FOE + FOES.length * PER_FOE;
+// …and when each player last used each lasting gift
+const CAST = FOE + FOES.length * PER_FOE;
+// The quest under way (a number that grows with each one begun), when it began, the last one given up, what has been
+// found in it (each spot remembers the quest's number), and every quest ever done.
+const NOW = CAST + 3 * 24,
+  SINCE = NOW + 1,
+  OVER = NOW + 2,
+  PIECE = NOW + 3,
+  DONE = PIECE + 8;
+export const MARKS = DONE + DEEDS.length;
 /** Seconds before the wheel can be stilled again. */
 const STILL_REST = 7;
 
@@ -31,6 +41,9 @@ export type Told =
   | { kind: 'quest'; quest: number; stage: number }
   | { kind: 'late'; quest: number }
   | { kind: 'seed' }
+  | { kind: 'piece'; n: number }
+  | { kind: 'deed'; deed: number; stage: 'begun' | 'won' | 'lost' }
+  | { kind: 'cast'; who: number; power: number }
   | { kind: 'drum' | 'still' | 'bud' | 'hum' | 'breath' };
 
 export class Realm {
@@ -102,12 +115,53 @@ export class Realm {
   wound(foe: number, by: number, much: number): void {
     this.marks[FOE + foe * PER_FOE + by] += much;
   }
-  unguard(foe: number): void {
-    this.marks[FOE + foe * PER_FOE + 3] = this.now();
+  /** Left open for a moment, or for some seconds more. */
+  unguard(foe: number, more = 0): void {
+    const i = FOE + foe * PER_FOE + 3;
+    this.marks[i] = Math.max(this.marks[i], this.now() + more);
   }
   opened(foe: number): boolean {
     const at = this.marks[FOE + foe * PER_FOE + 3];
     return at > 0 && this.clock - at < OPEN_FOR;
+  }
+  cast(who: number, power: number): void {
+    // (two within a tenth of a second still both count)
+    const i = CAST + who * 24 + power;
+    this.marks[i] = Math.max(this.now(), this.marks[i] + 0.1);
+  }
+  // ── the quest under way ────────────────────────────────────────────────
+  deedDone(i: number): boolean {
+    return this.marks[DONE + i] > 0;
+  }
+  get deeds(): number {
+    let n = 0;
+    for (let i = 0; i < DEEDS.length; i++) n += this.marks[DONE + i];
+    return n;
+  }
+  /** Which one, or −1. */
+  get deed(): number {
+    const v = this.marks[NOW],
+      i = (v - 1) % DEEDS.length;
+    return v > this.marks[OVER] && !this.deedDone(i) ? i : -1;
+  }
+  beginDeed(i: number): void {
+    this.marks[NOW] = Math.ceil(this.marks[NOW] / DEEDS.length) * DEEDS.length + i + 1;
+    this.marks[SINCE] = this.now();
+  }
+  get deedTime(): number {
+    return this.clock - this.marks[SINCE];
+  }
+  hasPiece(n: number): boolean {
+    return this.marks[PIECE + n] === this.marks[NOW];
+  }
+  givePiece(n: number): void {
+    this.marks[PIECE + n] = this.marks[NOW];
+  }
+  winDeed(): void {
+    if (this.deed >= 0) this.marks[DONE + this.deed] = 1;
+  }
+  dropDeed(): void {
+    if (this.deed >= 0) this.marks[OVER] = this.marks[NOW];
   }
   floor(x: number, z: number): number {
     return ground(x, z);
@@ -161,7 +215,7 @@ export class Realm {
 
   /** What a save keeps: lights, finished quests and seeds. */
   save(): number[] {
-    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED, HUM), ...CAMPS.map((_, c) => +this.camps.cleared(c))];
+    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED, HUM), ...CAMPS.map((_, c) => +this.camps.cleared(c)), ...this.marks.slice(DONE)];
   }
   load(v: unknown): void {
     if (!Array.isArray(v)) return;
@@ -173,7 +227,9 @@ export class Realm {
       quest.spots.forEach((_, i) => (this.marks[SPOT + q * MOST + i] = 1));
     });
     for (let i = 0; i < SEEDS.length; i++) this.marks[SEED + i] = yes(12 + QUESTS.length + i);
-    FOES.forEach((f, i) => yes(12 + QUESTS.length + SEEDS.length + f.camp) && (this.marks[FOE + i * PER_FOE] = STAMINA_OF[f.kind]));
+    const deeds = 12 + QUESTS.length + SEEDS.length + CAMPS.length;
+    DEEDS.forEach((_, i) => (this.marks[DONE + i] = yes(deeds + i)));
+    FOES.forEach((f, i) => f.camp < CAMPS.length && yes(12 + QUESTS.length + SEEDS.length + f.camp) && (this.marks[FOE + i * PER_FOE] = STAMINA_OF[f.kind]));
     this.camps.settle();
     this.last = [...this.marks];
   }
@@ -238,7 +294,14 @@ export class Realm {
       else if (i < SPOT) {
         if ((i - QUEST) % 2 === 0) this.told.push({ kind: 'quest', quest: (i - QUEST) / 2, stage: m[i] });
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
-      else if (i >= FOE) continue; // the camps tell their own story
+      else if (i >= DONE) this.told.push({ kind: 'deed', deed: i - DONE, stage: 'won' });
+      else if (i >= PIECE) this.told.push({ kind: 'piece', n: i - PIECE });
+      else if (i === OVER) this.told.push({ kind: 'deed', deed: (m[i] - 1) % DEEDS.length, stage: 'lost' });
+      else if (i === NOW) this.told.push({ kind: 'deed', deed: this.deed, stage: 'begun' });
+      else if (i === SINCE) continue;
+      else if (i >= CAST) {
+        if (this.clock - m[i] < 2) this.told.push({ kind: 'cast', who: Math.floor((i - CAST) / 24), power: (i - CAST) % 24 });
+      } else if (i >= FOE) continue; // the camps tell their own story
       else if (i >= HUM) this.told.push({ kind: i < BREATH ? 'hum' : 'breath' });
       else this.told.push({ kind: 'seed' });
     }

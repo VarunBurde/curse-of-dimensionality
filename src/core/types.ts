@@ -111,6 +111,10 @@ export interface AudioHooks {
   playWhoosh: () => void;
   /** A foot landing: 0 a soft step, 1 a jump's landing. */
   playFootstep: (footing: Footing, weight?: number) => void;
+  /** One note of the flute (0), drum (1), vīṇā (2) or conch (3). */
+  playInstrument: (kind: number, freq: number, gain?: number) => void;
+  /** The motorbike's voice: 0 silent, 1 flat out. Called every frame while ridden. */
+  setEngine: (power: number, flying?: boolean) => void;
   setDimensionAmbience: (dimIndex: number) => void;
   setTensionModulation: (amount: number, wOffset?: number) => void;
 }

@@ -176,6 +176,14 @@ The world is modelled in depth; the play is flat.
   them, or have a friend go round. A camp sent home is one more heart. Someone who falls beside friends is lifted
   up by them; alone they wake in the village. The host moves the doubts; the harm done to them is in the marks;
   whether you were hit is decided on your own screen, so a slow line never costs you a dodge.
+  Each dimension gives two powers and three arms. The first power comes with its light; the other four things are won
+  at quest stones (`Deeds.ts`, run by `DeedRun.ts`): songs, relics, targets, rings, riddles, a golden deer, and eight
+  champions of Saṃśaya. No dimension asks for the same kind twice, and a quest is shared: what one friend finds counts
+  for all. The arms (`Arms.ts`) are of six families, each with its own hold and blows (`Armoury.ts`, `Grip.ts`), and
+  every dimension has its own effect. Powers (`Gifts.ts`) work outside the ascents only. Four instruments come with
+  favours done for the townsfolk; friends who play together play the same tune, from the shared clock (`Band.ts`).
+  B calls a motorbike anywhere: it rides ground, water and walls, and flies, but not on to an ascent whose light is out.
+  T opens the satchel; a thing not yet won shows the way to its quest.
 - **The older climbs** (menu: The climbs) run on a rail (`Course.legs`, `Climb.rail`). → is on along the way, ← is back, Space leaps. Speed
   across the rail is always zero, and at a corner the rail, and the picture with it, turns. Everything on a climb
   must work on that line: walls to run on stand just behind it (`LANE_WALL`), ferries row along it, a court's
