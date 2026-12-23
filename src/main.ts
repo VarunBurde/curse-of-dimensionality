@@ -465,7 +465,7 @@ class CurseOfDimensionalityApp {
     // Invite friends mid-game: they join straight into the dimension you're in
     document.getElementById('btn-invite')?.addEventListener('click', () => {
       this.lobby.open();
-      this.lobby.setBeginLabel(this.director.isRunActive());
+      this.lobby.setBeginLabel(this.director.isRunActive(), this.world.active);
       if (this.coop) this.updateRoomStatus(this.coop);
     });
     const enterRoad = () => {
@@ -1271,7 +1271,7 @@ class CurseOfDimensionalityApp {
     const stage = this.director.getCurrentStageIndex();
     const lock = this.director.getCurrentLockIndex();
     this.letters.refresh(stage);
-    document.getElementById('pause-status')!.textContent = this.coop ? 'Online  ·  Your team is still playing' : 'Paused';
+    document.getElementById('pause-status')!.textContent = this.coop ? 'You are online: your team plays on.' : '';
     document.getElementById('pause-name')!.textContent = this.overworld ? 'The Island' : CHAPTERS[stage].name;
     document.getElementById('pause-goal')!.textContent = this.overworld ? 'Find the next shrine.' : goalFor(stage, lock)?.how ?? '';
     document.getElementById('pause-note')!.textContent = this.coop
@@ -1322,7 +1322,7 @@ class CurseOfDimensionalityApp {
       if (!this.coop) document.getElementById('pause-note')!.textContent = 'Progress saves at every tīrtha.';
       this.menu.querySelector('[data-target="btn-reset-lock"]')!.classList.add('hidden');
     }
-    this.portraits.open(stage, formFor(stage) === 'human', this.coop?.me.color);
+    this.portraits.open(stage, formFor(stage) === 'human', this.coop?.me.color, this.world.active);
     document.getElementById('pause-resume')!.focus();
   }
 

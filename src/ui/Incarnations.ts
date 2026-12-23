@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Bacterium1D } from '../entities/DimensionalBeings';
 import { PaperPal } from '../entities/FriendlyCreatures';
+import { PLAYER_COLORS } from '../net/CoopSession';
 import { HumanCharacter, loadHumanAssets } from '../entities/HumanCharacter';
 
 /** A close-up view in the paused journey. Its clock and clones are independent
@@ -59,10 +60,19 @@ export class Incarnations {
     };
   }
 
-  open(stage: number, human: boolean, colour?: string): void {
+  /** `outside`: in the open world, where each player looks different. */
+  open(stage: number, human: boolean, colour?: string, outside = false): void {
     this.colour = colour ?? '#f5c451';
-    this.traveller?.setAccent(this.colour);
+    this.slot = outside ? Math.max(0, PLAYER_COLORS.indexOf(this.colour)) : 0;
+    this.dress();
     this.select(human || stage > 2 ? 2 : stage === 2 ? 1 : 0);
+  }
+
+  private slot = 0;
+  private dress(): void {
+    if (!this.traveller) return;
+    this.traveller.setAccent(this.colour);
+    if (this.slot) this.traveller.become(this.slot);
   }
 
   private select(i: number): void {
@@ -101,7 +111,7 @@ export class Incarnations {
         .then((assets) => {
           this.traveller = new HumanCharacter(assets, 1.92);
           this.traveller.group.position.y = -0.94;
-          this.traveller.setAccent(this.colour);
+          this.dress();
           this.scene.add(this.traveller.group);
           if (this.selected === 2) this.select(2);
         })

@@ -22,7 +22,7 @@ export interface Quest48 {
 const HOW: Record<Deed, string> = {
   song: 'Play an instrument (G) at each singing stone until it answers.',
   relics: 'Find every piece. They hum when you are near.',
-  targets: 'Strike every lamp before the time runs out. A bow or a chakra reaches the high ones.',
+  targets: 'Strike every lamp before the time runs out. Jump for the high ones, or use a bow or a chakra.',
   champion: 'Beat the champion. Every third blow is the great one. Red shows where: jump a ring, step out of a line.',
   chase: 'Catch the golden deer. It is faster than you, so ride, or think.',
   rings: 'Go through every ring in order. Ride, glide or fly.',

@@ -371,7 +371,7 @@
           <div id="world-bag-rows"></div>
           <footer>
             <div id="world-bag-text" role="status"><strong id="world-bag-name"></strong> <span id="world-bag-about"></span></div>
-            <div class="bag-keys"><span class="keys-only"><kbd>Arrows</kbd> choose <kbd>Space</kbd> take or follow its quest</span> <span>Carry it in place</span> <div id="world-bag-belt"></div></div>
+            <div class="bag-keys"><span>Carry it as</span> <div id="world-bag-belt"></div> <span class="keys-only"><kbd>Arrows</kbd> look <kbd>Space</kbd> take it, or follow its quest</span></div>
           </footer>
         </div>
         <div id="world-choose" class="hidden" role="dialog" aria-modal="true" aria-labelledby="world-choose-title">
@@ -529,33 +529,33 @@
       <!-- Co-op lobby: create a room or join one (up to 3 players) -->
       <div id="coop-modal" class="overlay hidden">
         <div class="title-card coop-card">
-          <div class="dimension-badge">PLAY TOGETHER · UP TO 3 PLAYERS</div>
-          <h2 class="cc-title">Co-op</h2>
-          <label class="coop-label">YOUR NAME
+          <h2 class="cc-title">Play together</h2>
+          <p class="coop-lead">Up to three of you, in the same world.</p>
+          <label class="coop-label">Your name
             <input id="coop-name" maxlength="16" autocomplete="nickname" />
           </label>
           <!-- Opened from an invite link: joining is the only big button (creating a room here would
                put the friend in a room of their own, and nobody would ever find anybody) -->
           <div id="coop-invite" class="coop-section hidden">
-            <div class="coop-code-label">YOU'RE INVITED TO ROOM</div>
+            <div class="coop-code-label">You are invited to room</div>
             <div id="coop-invite-code" class="coop-code-big"></div>
-            <button id="btn-coop-join-invite" class="btn-primary">JOIN YOUR FRIEND</button>
+            <button id="btn-coop-join-invite" class="btn-primary">Join your friend</button>
             <button id="btn-coop-own-room" class="btn-link">or make your own room instead</button>
           </div>
           <div id="coop-start" class="coop-section">
-            <button id="btn-coop-host" class="btn-primary">CREATE A ROOM</button>
+            <button id="btn-coop-host" class="btn-primary">Create a room</button>
             <div class="coop-or">or join a friend's room</div>
             <div class="coop-row">
               <input id="coop-code" placeholder="Room code or invite link" aria-label="Room code or invite link" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-              <button id="btn-coop-join" class="btn-ghost">JOIN</button>
+              <button id="btn-coop-join" class="btn-ghost">Join</button>
             </div>
           </div>
           <div id="coop-room" class="coop-section hidden">
-            <div class="coop-code-label">ROOM CODE</div>
+            <div class="coop-code-label">Room code</div>
             <div id="coop-room-code" class="coop-code-big"></div>
             <div class="coop-row">
               <input id="coop-link" aria-label="Invite link" readonly />
-              <button id="btn-coop-copy" class="btn-ghost">COPY INVITE LINK</button>
+              <button id="btn-coop-copy" class="btn-ghost">Copy invite link</button>
             </div>
             <a id="coop-whatsapp" class="coop-share" target="_blank" rel="noopener noreferrer">Share the invite on WhatsApp</a>
             <ul id="coop-players" class="coop-players"></ul>
@@ -566,7 +566,7 @@
             </div>
           </div>
           <div id="coop-status" class="coop-status" role="status"></div>
-          <button id="btn-coop-close" class="hud-btn coop-close">ESC · CLOSE</button>
+          <button id="btn-coop-close" class="hud-btn coop-close"><span class="keycap">Esc</span> Close</button>
         </div>
       </div>
 
@@ -720,8 +720,8 @@
 
       <div id="pause-menu" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-name">
         <div class="pause-sheet">
-          <div id="pause-status" class="overline"></div>
           <h2 id="pause-name">Journey</h2>
+          <p id="pause-status"></p>
           <p id="pause-goal"></p>
           <nav aria-label="Game menu">
             <button id="pause-resume">Resume <kbd>Esc</kbd></button>
@@ -740,7 +740,7 @@
         </div>
         <section id="incarnations" aria-label="One being, many shadows">
           <div class="portrait-frame">
-            <canvas id="portrait" aria-label="Drag to turn the character. Tap or press F to animate."></canvas>
+            <canvas id="portrait" aria-label="Drag to turn the character. Press it, or F, to animate."></canvas>
           </div>
           <div class="portrait-controls">
             <button data-body="1">1D · Worm</button>
@@ -748,7 +748,7 @@
             <button data-body="3">3D · Ajita</button>
           </div>
           <p id="portrait-caption"></p>
-          <div class="portrait-help">Drag to turn &nbsp; · &nbsp; Tap to animate <kbd>F</kbd></div>
+          <div class="portrait-help">Drag to turn, press to animate <kbd>F</kbd></div>
         </section>
       </div>
       <button id="island-menu" class="hud-btn hidden">Menu <kbd>Esc</kbd></button>

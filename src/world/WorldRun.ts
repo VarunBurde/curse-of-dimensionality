@@ -1059,7 +1059,14 @@ export class WorldRun {
       rows.append(row);
       if (this.asleep(y)) {
         row.classList.add('asleep');
-        row.append(this.sealed(y - 1));
+        // (those that sleep for the same reason say so once)
+        const why = this.sealed(y - 1),
+          same = y > 1 && this.asleep(y - 1) && this.sealed(y - 2) === why;
+        row.classList.toggle('same', same);
+        let last = y;
+        while (last < 12 && this.asleep(last + 1) && this.sealed(last) === why) last++;
+        if (last > y) head.textContent = `${y - 1}D–${last - 1}D`;
+        row.append(why);
         continue;
       }
       this.cells(y).forEach((c, x) => {
@@ -1172,7 +1179,7 @@ export class WorldRun {
     if (document.pointerLockElement) document.exitPointerLock();
     this.playing = false;
     this.look = arms.indexOf(open[0]);
-    el('world-choose-title').textContent = `The weapons of ${LORE[dim].name}`;
+    el('world-choose-title').textContent = `The weapons of ${LORE[dim].name.replace(/^The /, 'the ')}`;
     el('world-choose-trait').textContent = `All three share one gift: ${TRAITS[dim][0].toLowerCase()}${TRAITS[dim].slice(1)}`;
     el('world-later').onclick = () => void this.dismiss();
     el('world-choices').replaceChildren(
@@ -1852,7 +1859,7 @@ export class WorldRun {
     if (deed && far > 190 && me.friends.every((f) => Math.hypot(deed.x - f.x, deed.z - f.z) > 190)) r.dropDeed();
     if (deed && far < 190) {
       const got = deed.spots.filter((_, i) => r.hasPiece(i)).length;
-      goal = deed.kind === 'champion' || deed.kind === 'chase' ? deed.name : `${deed.name}: ${got} of ${deed.spots.length}`;
+      goal = deed.kind === 'champion' ? 'Beat the champion.' : deed.kind === 'chase' ? deed.name : `${deed.name}: ${got} of ${deed.spots.length}`;
       // (a hidden thing is found by listening, and a riddle by thinking: for those only the place of the quest)
       const vein = deed.kind === 'chase' ? deerAt(deed, r.deedTime) : deed.spots[this.deed!.next()];
       to = deed.kind === 'relics' || deed.kind === 'riddle' || !vein ? deed : vein;

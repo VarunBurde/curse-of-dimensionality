@@ -93,8 +93,12 @@ export class CoopLobby {
     this.root.classList.add('hidden');
   }
 
-  /** One golden button: the open world from the title, this very dimension in the middle of a journey. */
-  setBeginLabel(playing: boolean): void {
+  /** One golden button: the open world from the title, this very dimension in the middle of a journey. Out in the open
+   * world already, friends come to you: nothing else to start. */
+  setBeginLabel(playing: boolean, outside = false): void {
+    playing &&= !outside;
+    this.root.classList.toggle('outside', outside);
+    document.getElementById('btn-coop-world')!.textContent = outside ? 'Back to the world' : 'Open world together';
     this.beginBtn.textContent = playing ? 'Play this dimension together' : 'Start the Journey';
     for (const [b, first] of [[this.beginBtn, playing], [document.getElementById('btn-coop-world')!, !playing]] as const) {
       b.classList.toggle('btn-primary', first);
