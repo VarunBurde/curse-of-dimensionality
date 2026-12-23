@@ -61,6 +61,8 @@ export interface Foe {
   seen: number;
   /** Seconds it still goes after whoever shot it, away from its fire. */
   fury: number;
+  /** Its whole strength this time. */
+  most: number;
 }
 export interface Target {
   slot: number;
@@ -98,7 +100,7 @@ const SLAM = 4.8,
  * striking together always count. Where they walk is decided by one player, the host, and told to the rest.
  */
 export class Camps {
-  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0, fury: 0 }));
+  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0, fury: 0, most: STAMINA_OF[f.kind] }));
   told: { kind: 'felled' | 'camp'; id: number }[] = [];
 
   /** A sound left behind, which they take for you. */
@@ -108,7 +110,7 @@ export class Camps {
   constructor(private realm: Realm) {}
 
   hp(f: Foe): number {
-    return Math.max(0, STAMINA_OF[f.kind] - this.realm.harm(f.id));
+    return Math.max(0, Math.round(STAMINA_OF[f.kind] * (1 + this.realm.rallied(f.camp) / 10)) - this.realm.harm(f.id));
   }
   open(f: Foe): boolean {
     return this.realm.opened(f.id);
@@ -122,8 +124,16 @@ export class Camps {
   }
   get won(): number {
     let n = 0;
-    for (let c = 0; c < CAMPS.length; c++) n += +this.cleared(c);
+    for (let c = 0; c < CAMPS.length; c++) n += +this.beaten(c);
     return n;
+  }
+  /** Sent home once, whether or not it has been called back since. */
+  beaten(camp: number): boolean {
+    return this.realm.rallied(camp) > 0 || this.cleared(camp);
+  }
+  /** The beaten camp whose fire is at hand, or −1. */
+  ashes(x: number, z: number): number {
+    return CAMPS.findIndex((c, i) => Math.hypot(c.x - x, c.z - z) < 2.8 && this.cleared(i));
   }
   /** After a save is read: the fallen are simply gone. */
   settle(): void {
@@ -166,6 +176,12 @@ export class Camps {
         if (f.at < 0) for (const o of this.foes) if (o.camp === f.camp) o.fury = 7;
       }
       f.fury -= dt;
+      if (f.down && f.camp < CAMPS.length && this.hp(f) > 0) {
+        // called back: they gather at their fire, and let you make ready
+        Object.assign(f, { x: f.hx, z: f.hz, down: 0, fury: 0, at: -1, most: this.hp(f) });
+        this.go(f, 'camp');
+        f.t = -3;
+      }
       if (this.hp(f) <= 0) {
         const fell = !f.down;
         f.down += dt;
@@ -214,6 +230,7 @@ export class Camps {
     switch (f.state) {
       case 'camp':
       case 'home':
+        if (f.t < 0) return;
         // a champion lets you make ready first
         if (f.kind === 4 && f.state === 'camp' && f.t < 2.5) return;
         // one sees you, and they all know
@@ -360,8 +377,8 @@ export class Camps {
     for (const o of this.foes) if (o.kind === 7 && o.camp === f.camp && !o.down && o.state !== 'reel' && !SPELL[o.state] && !this.open(o) && Math.hypot(o.x - f.x, o.z - f.z) < WARD) return o;
     return null;
   }
-  /** Whether a tent stands between an archer and this place. */
-  private hid(f: Foe, x: number, z: number): boolean {
+  /** Whether a tent stands between a doubt and this place. */
+  hid(f: Foe, x: number, z: number): boolean {
     const dx = x - f.x,
       dz = z - f.z,
       l = dx * dx + dz * dz || 1;
@@ -393,7 +410,7 @@ export class Camps {
       return shape === 'leap' ? d < 1.35 + more : side < 0.6 + more * 0.3 && Math.abs(along - run) < 1.2 + more && !this.hid(f, x, z);
     }
     if (shape === 'slam') return d < SLAM + more && Math.abs(y - ground(f.x, f.z)) < 1.2;
-    return d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > (shape === 'sweep' ? 0 : 0.6));
+    return !this.hid(f, x, z) && d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > (shape === 'sweep' ? 0 : 0.6));
   }
   /** A captain's guard: only from behind, or once opened. A murmurer's: from every side, while it rings. */
   guarded(f: Foe, x: number, z: number): boolean {

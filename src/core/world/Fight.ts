@@ -274,6 +274,7 @@ export class Fight {
         dz = f.z - m.z,
         d = Math.hypot(dx, dz);
       if (f.down || d > this.reach + (m.pillion ? 0.8 : 0) + (heavy ? 0.4 : 0) + (m.great ? 0.9 : 0) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2 || (d > 0.8 && !m.pillion && (dx * Math.sin(m.face) + dz * Math.cos(m.face)) / d < (heavy ? 0.1 : arm.wide))) continue;
+      if (camps.hid(f, m.x, m.z)) continue;
       if (heavy && arm.breaks && camps.guarded(f, m.x, m.z) && camps.opens(f)) this.realm.unguard(f.id);
       this.harm(f, arm.harm[this.combo - 1], heavy, m.x, m.z);
     }

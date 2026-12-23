@@ -705,7 +705,7 @@ export class WorldRun {
     if (w.power) {
       const who = this.beside();
       if (who >= 0 && !fight.down) this.talk(who);
-      if (who >= 0 || this.storied() || this.quested() || this.gifted()) w.power = false;
+      if (who >= 0 || this.storied() || this.quested() || this.rallies() || this.gifted()) w.power = false;
     }
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
     if (free && jp.has('KeyV') && !fight.down) this.rideThere();
@@ -914,6 +914,13 @@ export class WorldRun {
       this.audio.playErrorThud();
       this.say('No. The lamp dims a moment. Think again.', 2.4);
     }
+    return true;
+  }
+  /** E at the fire of a camp already beaten: for whoever wants the fight again. */
+  private rallies(): boolean {
+    const n = this.fight!.down ? -1 : this.realm!.camps.ashes(this.me!.x, this.me!.z);
+    if (n < 0) return false;
+    this.realm!.rally(n);
     return true;
   }
   /** E with a lasting gift, anywhere outside the ascents. */
@@ -1539,6 +1546,13 @@ export class WorldRun {
       me = this.me!;
     if (t.kind === 'beat') return this.turned(t.beat, t.last);
     if (t.kind === 'bit') return this.found(t.n);
+    if (t.kind === 'rally') {
+      const c = CAMPS[t.camp];
+      if (Math.hypot(c.x - me.x, c.z - me.z) > 60) return;
+      v.burst(c.x, ground(c.x, c.z) + 1, c.z, 0xc86aff, 60, 6);
+      this.audio.playBreakoutRiser(1);
+      return this.say(`${c.name} is back at its fire, ${this.realm!.lights ? 'and stronger than before' : 'as strong as before'}. Make ready.`, 5);
+    }
     if (t.kind === 'cast') return this.cast(t.who, t.power);
     if (t.kind === 'deed') return this.quest(t.deed, t.stage);
     if (t.kind === 'piece') {
@@ -1691,7 +1705,7 @@ export class WorldRun {
     this.audio.playBreakoutRiser(4);
     this.slow = 0.7;
     v.punch = 1;
-    this.say(`${CAMPS[id].name} is sent home. You carry one more heart.`, 6);
+    this.say(this.realm!.rallied(id) ? `${CAMPS[id].name} is sent home again. Every heart is full.` : `${CAMPS[id].name} is sent home. You carry one more heart. Its fire can call them back, if you want the fight again.`, 7);
     this.save();
   }
 
@@ -1948,9 +1962,10 @@ export class WorldRun {
       lore = a && r.open(a.dim) ? LORE[a.dim] : null,
       ready = this.gifts!.ready,
       stone = this.deed!.near(),
+      ashes = r.camps.ashes(me.x, me.z),
       reply = this.deed!.lamp(),
       lent = lore && me.lent(this.view!.look) ? (me.mates.length && WITH[a!.dim]?.power) || lore.power : '',
-      power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : reply >= 0 ? `Answer ${['red', 'blue', 'gold'][reply]}` : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
+      power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : reply >= 0 ? `Answer ${['red', 'blue', 'gold'][reply]}` : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ashes >= 0 ? 'Call the camp back' : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
     // Who can be spoken to says so over their own head.
     const p = FOLK[who],
       over = p && !this.film ? this.view!.onGlass(p.x, ground(p.x, p.z) + (p.tall ?? 1.66) + 0.5, p.z) : null,

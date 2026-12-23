@@ -46,11 +46,13 @@ const BEAT = DONE + DEEDS.length,
   VISIT = ANSWERED + 1;
 // …and the lamps of the wonders.
 const LAMP = VISIT + TOWNS.length;
-export const MARKS = LAMP + WONDERS.length;
+// …and, for each camp called back to its fire, how much strength that has added in all, in tenths. Not saved.
+const RALLY = LAMP + WONDERS.length;
+export const MARKS = RALLY + CAMPS.length;
 /** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
  * would be saved, and read back as none. */
 const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
-  i < DRUM || (i >= SEED && i < HUM) || (i >= DONE && i < BEAT) || i >= VISIT ? 1 : i >= QUEST && i < SPOT && (i - QUEST) % 2 === 0 ? 3 : i === BEAT ? BEATS.length : i === ANSWERED ? 2 : 1e9
+  i < DRUM || (i >= SEED && i < HUM) || (i >= DONE && i < BEAT) || (i >= VISIT && i < RALLY) ? 1 : i >= QUEST && i < SPOT && (i - QUEST) % 2 === 0 ? 3 : i === BEAT ? BEATS.length : i === ANSWERED ? 2 : 1e9
 );
 /** What the first saves held of each list. Anything since is kept after them, so old saves still read. */
 const OLD = { quests: 6, seeds: 21, camps: 6 };
@@ -64,6 +66,7 @@ export type Told =
   | { kind: 'late'; quest: number }
   | { kind: 'seed' }
   | { kind: 'wonder'; n: number }
+  | { kind: 'rally'; camp: number }
   | { kind: 'piece'; n: number }
   /** `last`: what was found in the very moment that ended the part before. */
   | { kind: 'beat'; beat: number; last?: number }
@@ -170,8 +173,17 @@ export class Realm {
     const i = FOE + foe * PER_FOE;
     return this.marks[i] + this.marks[i + 1] + this.marks[i + 2];
   }
+  /** How strong a camp has been in all, in tenths of what it was at first. */
+  rallied(camp: number): number {
+    return this.marks[RALLY + camp] ?? 0;
+  }
+  /** A beaten camp is called back to its fire, stronger for every light that burns. */
+  rally(camp: number): void {
+    if (this.camps.cleared(camp)) this.marks[RALLY + camp] += 10 + this.lights;
+  }
   wound(foe: number, by: number, much: number): void {
-    this.marks[FOE + foe * PER_FOE + by] += much;
+    // (never more than is left: it would count against it when it is called back)
+    this.marks[FOE + foe * PER_FOE + by] += Math.min(much, this.camps.hp(this.camps.foes[foe]));
   }
   /** Left open for a moment, or for some seconds more. */
   unguard(foe: number, more = 0): void {
@@ -344,10 +356,10 @@ export class Realm {
   save(): number[] {
     const quests = QUESTS.map((_, q) => +(this.questStage(q) === 3)),
       seeds = this.marks.slice(SEED, HUM),
-      camps = CAMPS.map((_, c) => +this.camps.cleared(c));
+      camps = CAMPS.map((_, c) => +this.camps.beaten(c));
     return [
       ...this.marks.slice(0, 12), ...quests.slice(0, OLD.quests), ...seeds.slice(0, OLD.seeds), ...camps.slice(0, OLD.camps), ...this.marks.slice(DONE, BEAT),
-      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, this.beat, ...this.marks.slice(LAMP),
+      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, this.beat, ...this.marks.slice(LAMP, RALLY),
     ];
   }
   /** What is begun and not finished: the story's part, and errands (a timed one only once all of it is found). */
@@ -487,6 +499,7 @@ export class Realm {
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
       else if (i >= BEAT) {
         if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i], last: ended });
+        else if (i >= RALLY) this.told.push({ kind: 'rally', camp: i - RALLY });
         else if (i >= LAMP) this.told.push({ kind: 'wonder', n: i - LAMP });
         else if (i >= BIT && i < RING && this.hasBit(i - BIT)) this.told.push({ kind: 'bit', n: i - BIT });
       } else if (i >= DONE) this.told.push({ kind: 'deed', deed: i - DONE, stage: 'won' });

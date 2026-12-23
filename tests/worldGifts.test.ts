@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ARMS, BELT, FAMILIES, armsOf, TUNES, deedOf, hasArm, hasTune, noteAt } from '../src/core/world/Arms';
-import { CAMPS } from '../src/core/world/Camps';
+import { CAMPS, TENTS } from '../src/core/world/Camps';
 import { CHAMPIONS, DEEDS, RIDDLES, deerAt, truth } from '../src/core/world/Deeds';
 import { DeedRun, prize } from '../src/core/world/DeedRun';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
@@ -406,7 +406,7 @@ describe('the motorbike', () => {
       p.fight.update(DT, { x: 0, z: 0, strike: false, dodge: false });
       return p.r.harm(f.id);
     };
-    expect([hurt(8), hurt(12), hurt(21), hurt(30), hurt(30, 1)]).toEqual([0, 2, 3, 4, 12]); // (opened by the rush: twice as much)
+    expect([hurt(8), hurt(12), hurt(21), hurt(30), hurt(30, 1)]).toEqual([0, 2, 3, 4, 6]); // (opened by the rush, twice as much: all it had)
   });
   it('has a fallen friend up in a third of the time', () => {
     const secs = (mode: 'walk' | 'ride') => {
@@ -501,6 +501,40 @@ describe('fair play', () => {
     b.update(1);
     expect(b.told).toEqual([]);
     for (const junk of [null, 5, { beat: 0, bits: 'x', errands: [[99], 3, [free, 7]] }]) new Realm().resume(junk);
+  });
+  it('a beaten camp can be called back, stronger with every light, and costs no heart', () => {
+    const c = CAMPS[0],
+      p = new One().at(c.x, c.z),
+      mine = p.r.camps.foes.filter((f) => f.camp === 0),
+      fell = () => mine.forEach((f) => p.r.wound(f.id, 0, 99));
+    expect(p.r.camps.ashes(c.x, c.z)).toBe(-1);
+    p.r.rally(0); // (not while it stands)
+    expect(p.r.rallied(0)).toBe(0);
+    fell();
+    p.run(0.1);
+    const was = mine.map((f) => f.most),
+      hearts = p.fight.most;
+    for (const d of [0, 1, 2, 3, 4]) p.r.light(d);
+    expect(p.r.camps.ashes(c.x, c.z)).toBe(0);
+    p.r.rally(0);
+    p.run(1);
+    expect(mine.map((f) => p.r.camps.hp(f))).toEqual(was.map((n) => Math.round(n * 1.5)));
+    expect([p.fight.most, p.fight.hp > 0, mine.every((f) => f.state === 'camp')]).toEqual([hearts, true, true]);
+    p.run(3);
+    expect(mine.some((f) => f.at === 0)).toBe(true);
+    const again = new Realm();
+    again.load(p.r.save());
+    expect([again.camps.cleared(0), again.camps.won]).toEqual([true, 1]);
+    fell();
+    expect(p.r.camps.cleared(0)).toBe(true);
+  });
+  it('no blade goes through a tent', () => {
+    const { solid: t } = TENTS[0],
+      p = new One().at(t.x + 2.2, t.z),
+      f = p.r.camps.foes[0];
+    Object.assign(f, { x: t.x - 2.2, z: t.z, face: Math.PI / 2 });
+    expect(p.r.camps.hid(f, p.me.x, p.me.z)).toBe(true);
+    expect(p.r.camps.lands(f, p.me.x, p.me.y, p.me.z, 9)).toBe(false);
   });
   it('wakes you in the nearest town you have been to', () => {
     const r = new Realm(),

@@ -1,7 +1,7 @@
 import { buildWarrior } from '../entities/Warrior';
 import { DOUBT } from '../entities/DoubtArmour';
 import type { FoeRig } from '../entities/FoeModels';
-import { REACH, CAMPS, LASTS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
+import { REACH, CAMPS, LASTS, RUNS, TENTS, type Foe } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground, terrainAt } from '../core/world/Land';
@@ -1249,8 +1249,9 @@ export class WorldView {
       }
       if (open) for (let i = 0; i < 4; i++) b.add('ember', GOLD, f.x + Math.cos(t * 4 + i * 1.57) * 0.55, y + 2.35, f.z + Math.sin(t * 4 + i * 1.57) * 0.55, 0.1);
       const hp = c.hp(f),
-        most = STAMINA_OF[f.kind];
+        most = f.most;
       if (f.kind === 4 || (f.at < 0 && hp === most)) continue; // (a champion's is at the top of the screen)
+      if (Math.hypot(this.cam.position.x - f.x, this.cam.position.z - f.z) < 2.5) continue; // (it would hang across the view)
       const w = f.kind === 2 || f.kind === 5 ? 1.5 : 1,
         k = hp / most,
         tall = y + (f.kind === 5 ? 3.3 : f.kind === 2 || f.kind === 7 ? 2.95 : 2.6),
