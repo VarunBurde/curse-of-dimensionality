@@ -50,6 +50,7 @@ export interface Friend {
   small: boolean;
   flip: boolean;
   down?: boolean;
+  slot?: number;
 }
 
 /** One traveller's body in the open world. */

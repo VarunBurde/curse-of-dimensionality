@@ -25,7 +25,7 @@ import { PEOPLE } from '../core/world/People';
 import { WONDERS, crownOf } from '../core/world/Countries';
 import { WorldArt } from './WorldArt';
 import { StoryView } from './StoryView';
-import type { JourneyRun } from '../core/world/Journey';
+import { AMBLE, type JourneyRun } from '../core/world/Journey';
 import type { Take } from '../core/world/Film';
 
 export interface Figure {
@@ -597,7 +597,11 @@ export class WorldView {
 
   /** Townspeople: made when you first come near, and turned toward you as you arrive. */
   private crowd(dt: number): void {
-    FOLK.forEach((p, i) => {
+    const out = this.journey.elder(),
+      walker = out ? this.journey.beat!.who : -1;
+    FOLK.forEach((home, i) => {
+      const p = i === walker ? { ...home, x: out!.x, z: out!.z } : home,
+        going = i === walker && out!.going;
       if (p.late && !this.realm.woken) return;
       const far = Math.hypot(p.x - this.me.x, p.z - this.me.z),
         who = this.folk[i];
@@ -615,13 +619,14 @@ export class WorldView {
         }).catch(() => {});
         return;
       }
-      const to = far < 9 ? Math.atan2(this.me.x - p.x, this.me.z - p.z) : i * 1.7,
+      if (who.group.position.x !== p.x || who.group.position.z !== p.z) who.group.position.set(p.x, ground(p.x, p.z), p.z);
+      const to = going ? out!.face : far < 9 ? Math.atan2(this.me.x - p.x, this.me.z - p.z) : i * 1.7,
         d = to - who.group.rotation.y;
       who.group.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 4);
       who.speaking = i === this.speaking;
       who.notice(far);
-      who.play(!who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
-      who.update(dt, 0);
+      who.play(going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
+      who.update(dt, going ? AMBLE : 0);
     });
   }
 

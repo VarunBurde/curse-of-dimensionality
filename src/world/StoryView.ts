@@ -2,7 +2,7 @@ import { passerby } from '../core/world/People';
 import * as THREE from 'three';
 import { SEA, TOWNS, ground, townAt } from '../core/world/Land';
 import { GATE, HOUSES, MILLS } from '../core/world/Cities';
-import { MIST, RINGS, type JourneyRun, type Spot } from '../core/world/Journey';
+import { MIST, RINGS, driftAt, type JourneyRun, type Spot } from '../core/world/Journey';
 import { outside } from '../core/world/Solid';
 import type { Explorer } from '../core/world/Explorer';
 import type { Realm } from '../core/world/Realm';
@@ -288,9 +288,22 @@ export class StoryView {
       for (let i = 0; i < 4; i++) b.add('dash', 0x77747c, p.x - fx * (0.8 + i * 0.4), y + 1.1 + 0.12 * Math.sin(t * 13 + i), p.z - fz * (0.8 + i * 0.4), 0.7 - i * 0.12, 0.05, 0.42, p.face, 0.14 * Math.sin(t * 9 + i));
       return this.beam(b, { x: p.x, y: y + 5, z: p.z });
     }
+    if (s.act === 'walk') {
+      const e = run.elder()!,
+        to = s.spots[run.next];
+      b.add('ring', e.going ? 0x8aff9a : PALE, e.x, e.y + 0.07, e.z, 0.9 + 0.12 * Math.sin(t * 3));
+      if (to && !e.going) {
+        // where he is to go next: with friends, one of them holds the lamp here
+        b.add('ring', 0xffc878, to.x, to.y + 0.08, to.z, 1.3 + 0.1 * Math.sin(t * 2));
+        b.add('drum', 0x5a4030, to.x, to.y + 0.6, to.z, 0.05, 1.2, 0.05);
+        b.add('ember', 0xffb050, to.x, to.y + 1.35 + 0.03 * Math.sin(t * 7), to.z, 0.14, 0.24, 0.14);
+      }
+      return this.beam(b, { x: e.x, y: e.y + 4, z: e.z });
+    }
     const next = run.next;
-    s.spots.forEach((p, i) => {
-      const got = r.hasBit(i);
+    s.spots.forEach((_, i) => {
+      const p = run.place(i),
+        got = r.hasBit(i);
       if (Math.hypot(p.x - me.x, p.z - me.z) > 260 && i !== next) return;
       switch (s.act) {
         case 'reach':
@@ -320,7 +333,35 @@ export class StoryView {
           for (let k = 0; k < 3; k++) b.add('ring', 0xffc878, x + 0.36, y + 0.75, z, 0.24 + k * 0.1, 0.24 + k * 0.1, 0.24 + k * 0.1, t + k, 0, Math.PI / 2);
           return;
         }
+        case 'catch':
+          if (got) return;
+          for (let k = 0; k < 4; k++) {
+            // a torn strip of cloth with a word on it, and what comes off it
+            const q = driftAt(i, r.beatTime - k * 0.09),
+              a = Math.atan2(p.x - q.x, p.z - q.z);
+            if (k) b.add('ember', PALE, q.x, q.y, q.z, 0.09 - k * 0.02);
+            else for (let j = 0; j < 3; j++) b.add('block', j === 1 ? 0xb8322a : 0xf0e2c0, p.x + 0.3 * (j - 1), p.y + 0.09 * Math.sin(t * 8 + j * 1.3), p.z, 0.32, 0.36, 0.03, 0.3 * Math.sin(t * 5 + j) + a, 0.35 * Math.sin(t * 6 + j));
+          }
+          b.add('ring', PALE, p.x, ground(p.x, p.z) + 0.07, p.z, 0.6);
+          break;
+        case 'listen': {
+          // small and brown, and seen only from close by
+          if (got || Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) > 6) return;
+          const y = p.y + 0.09 + 0.03 * Math.abs(Math.sin(t * 6));
+          b.add('leaf', 0x7a5a3c, p.x, y, p.z, 0.16, 0.18, 0.22);
+          b.add('leaf', 0x8f6b48, p.x, y + 0.2, p.z + 0.1, 0.1);
+          b.add('thorn', 0xf0a030, p.x, y + 0.2, p.z + 0.22, 0.03, 0.1, 0.03, 0, 1.57);
+          return;
+        }
         case 'hold': {
+          if (s.chapter === 6) {
+            // a door to knock at: its lamp burns while they are awake
+            const on = run.turning(i);
+            b.add('ring', on ? 0x8aff9a : PALE, p.x, p.y + 0.08, p.z, 2.4);
+            b.add('drum', 0x5a5464, p.x, p.y + 0.6, p.z, 0.1, 1.2, 0.1);
+            if (on) for (let j = 0; j < 3; j++) b.add('ember', 0xffc060, p.x, p.y + 1.35 + j * 0.14, p.z, 0.2 - j * 0.05, 0.3, 0.2 - j * 0.05, t * 2 + j);
+            break;
+          }
           const on = run.turning(i),
             w = on ? t * 3 : 0;
           b.add('drum', 0x5d5868, p.x, p.y + 0.45, p.z, 0.3, 0.9, 0.3);
@@ -376,9 +417,9 @@ export class StoryView {
           for (let j = 0; j < 4; j++) b.add('ember', i ? 0x5ab0ff : 0xffc060, p.x, p.y + 1.4 + j * 0.13, p.z, 0.2 - j * 0.04, 0.3, 0.2 - j * 0.04, t * 2 + j);
       }
       // the way there, but never a hint at a puzzle's answer
-      if (i === next || (s.act === 'gather' && s.chapter !== 4)) this.beam(b, p);
+      if ((i === next && !run.full) || (s.act === 'gather' && s.chapter !== 4)) this.beam(b, p);
     });
-    if (s.act === 'order' && Math.hypot(s.spots[0].x - me.x, s.spots[0].z - me.z) > 60) this.beam(b, { x: TOWNS[4].x, y: 30, z: TOWNS[4].z });
+    if ((s.act === 'order' || s.act === 'listen') && Math.hypot(s.spots[0].x - me.x, s.spots[0].z - me.z) > 60) this.beam(b, { x: TOWNS[4].x, y: 30, z: TOWNS[4].z });
   }
   dispose(): void {
     this.alive = false;

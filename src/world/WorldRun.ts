@@ -364,6 +364,7 @@ export class WorldRun {
       [o.x, o.y, o.z, o.layer, o.small, o.flip] = [m[1], m[2], m[3], m[9], !!m[7], !!m[8]];
       o.mode = MODES[m[5]] ?? 'walk';
       o.down = f.down;
+      o.slot = i;
       me.friends.push(o);
       const mine = r.stones[i],
         want = [0, 1, 2].filter((s) => m[12 + s * 3] > -900);
@@ -484,7 +485,7 @@ export class WorldRun {
       Object.assign(w, still());
     }
     if (w.power) {
-      const who = me.grounded ? folkNear(me.x, me.y, me.z, r.woken) : -1;
+      const who = this.beside();
       if (who >= 0 && !fight.down) this.talk(who);
       if (who >= 0 || this.storied() || this.quested() || this.gifted()) w.power = false;
     }
@@ -543,6 +544,7 @@ export class WorldRun {
     }
     this.deed!.update(dt, this.playing ? this.tune : -1);
     this.journey!.update();
+    this.hark(dt);
     this.raised = Math.max(0, this.raised - dt);
     this.targets.length = 0;
     this.targets.push({ slot: this.slot, x: me.x, y: me.y, z: me.z, down: fight.down > 0, hidden: me.mode === 'flat' || me.veil > 0, small: me.small });
@@ -603,7 +605,7 @@ export class WorldRun {
     for (const line of [...(this.lastWord ? [this.lastWord] : []), ...done.say, ...(next?.open ?? [])]) this.subs.push(line);
     if (done.act === 'choose') this.subs.push(ANSWER[r.answer - 1] ?? ANSWER[0]);
     this.lastWord = '';
-    this.shoot(done.act === 'talk' ? done.who! : -1, done.film);
+    this.shoot(done.act === 'talk' || done.act === 'walk' ? done.who! : -1, done.film);
     this.audio.playLockChime(1 + (n % 4));
     this.view!.punch = 0.5;
     if (done.chapter !== (next?.chapter ?? CHAPTERS.length)) {
@@ -647,11 +649,14 @@ export class WorldRun {
       const at = Math.hypot(b.spots[3].x - me.x, b.spots[3].z - me.z);
       if (at < 30) return b.goal + (me.friends.length ? ' Only whoever stands on it can see: say it aloud.' : j.sight ? ' You still see it, in blue.' : ` It stays with you for ${SIGHT} seconds.`);
     }
-    const p = b.act === 'talk' ? FOLK[b.who!] : b.act === 'pursue' ? j.quarry() : b.spots[j.next],
+    const p = j.mark,
       d = p ? Math.hypot(p.x - eye.x, p.z - eye.z) : 0,
       n = b.spots.filter((_, i) => r.hasBit(i)).length,
-      many = b.act === 'gather' || b.act === 'order' || b.act === 'pursue' ? ` ${n} of ${b.spots.length}.` : '';
-    return b.goal + many + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(p!.x - eye.x, p!.z - eye.z)}.` : '');
+      many = ['gather', 'order', 'pursue', 'catch', 'listen'].includes(b.act) ? ` ${n} of ${b.spots.length}.` : '',
+      ear = j.heard,
+      team = me.friends.length > 0,
+      extra = b.act === 'listen' && !p ? (ear ? ` You hear it ${ear.far > 40 ? 'far off' : ear.far > 20 ? 'faintly' : ear.far > 9 ? 'clearly' : 'very close'}${ear.above ? ', above you' : ''}.` : ' Quiet.') + (team ? ' Each of you hears a different one.' : '') : j.full ? ' Your hands are full: a friend must catch the rest.' : b.act === 'walk' && team ? ' One stays beside him, one waits with the lamp at the next ring.' : '';
+    return b.goal + many + extra + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(p!.x - eye.x, p!.z - eye.z)}.` : '');
   }
   /** Whether the story's own band is close by. */
   private get clash(): boolean {
@@ -1092,6 +1097,22 @@ export class WorldRun {
     this.subT = this.subFor = readingTime(line);
   }
 
+  /** Who of FOLK stands close enough to talk to, or −1. (Not one who is out walking.) */
+  private beside(): number {
+    const me = this.me!,
+      b = this.journey!.beat,
+      i = me.grounded ? folkNear(me.x, me.y, me.z, this.realm!.woken) : -1;
+    return b?.act === 'walk' && b.who === i ? -1 : i;
+  }
+  /** The hidden bird: its call comes quicker and higher the nearer you are. */
+  private call = 0;
+  private hark(dt: number): void {
+    const h = this.journey!.heard;
+    if (!h || (this.call -= dt) > 0) return;
+    this.call = 0.3 + h.far / 28;
+    this.audio.playPulse(1500 - Math.min(60, h.far) * 12, 0.02 + 0.06 * Math.max(0, 1 - h.far / 60), 'sine');
+  }
+
   /** The beginning, middle and end of what people ask. */
   private talk(i: number): void {
     const r = this.realm!,
@@ -1216,7 +1237,7 @@ export class WorldRun {
   /** Something of the story was found, by me or a friend. */
   private found(n: number): void {
     const b = this.journey!.beat,
-      p = b?.act === 'pursue' ? { ...this.journey!.quarry(), y: this.me!.y } : b?.spots[n];
+      p = b && this.journey!.place(n);
     if (!b || !p) return;
     this.view!.burst(p.x, p.y + 1, p.z, 0xfff0d0, 26, 3);
     if (b.act === 'order') this.audio.playTwoTones(NOTES[n], NOTES[n] * 1.5, 1.6, 0.1);
@@ -1533,7 +1554,7 @@ export class WorldRun {
       // A story once begun leads; until then the nearest light does. The other is named below it.
       const led = !!part && (r.beat > 0 || best < 0),
         light = best < 0 ? '' : `${LORE[best].name}, ${Math.round(d0 / 5) * 5} m ${this.compass(ASCENT_SITES[best].x - eye.x, ASCENT_SITES[best].z - eye.z)}`;
-      to = !led ? (ASCENT_SITES[best] ?? null) : part?.act === 'talk' ? FOLK[part.who!] : part?.act === 'pursue' ? this.journey!.quarry() : (part?.spots[this.journey!.next] ?? null);
+      to = !led ? (ASCENT_SITES[best] ?? null) : this.journey!.mark;
       goal = led ? this.thread() : light || 'Every light burns. Wander where you like.';
       beside = led ? (light && `Nearest light: ${light}`) || ' ' : '';
     }
@@ -1559,7 +1580,7 @@ export class WorldRun {
     this.text('world-story', a || fighting ? '' : (beside || this.thread()).trim());
     this.chapter();
     const out = this.gifts!.spirit,
-      who = me.grounded && !out ? folkNear(me.x, me.y, me.z, r.woken) : -1,
+      who = out ? -1 : this.beside(),
       spot = this.journey!.near,
       part = this.journey!.beat,
       steed = me.mode === 'walk' ? me.steedNear(me.taken) : -1,
@@ -1714,7 +1735,7 @@ export class WorldRun {
     const b = this.journey!.beat;
     if (b) {
       // the story's next step, in white
-      const p = b.act === 'talk' ? FOLK[b.who!] : b.act === 'pursue' ? this.journey!.quarry() : b.spots[Math.max(0, this.journey!.next)];
+      const p = this.journey!.mark ?? TOWNS[CHAPTERS[b.chapter].town];
       dot(p.x, p.z, '#ffffff', this.big ? 7 : 5, '', true);
       g.beginPath();
       if (this.big) g.arc(X(p.x), Z(p.z), 14, 0, 7);

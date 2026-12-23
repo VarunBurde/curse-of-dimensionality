@@ -4,7 +4,7 @@ import { DECK, HOUSES, PLANTER, PLANTERS } from '../src/core/world/Cities';
 import { Explorer, still, type Friend, type Wish } from '../src/core/world/Explorer';
 import { converse, denies } from '../src/core/world/Film';
 import { Fight } from '../src/core/world/Fight';
-import { BANDS, BEATS, CHAPTERS, JourneyRun, MIST, NEEDS, NOT_YET, REVEAL, RINGS, STIRS, WOKEN, arrival, quarryAt } from '../src/core/world/Journey';
+import { BANDS, BEATS, CHAPTERS, JourneyRun, MIST, NEEDS, NOT_YET, REVEAL, RINGS, STIRS, WOKEN, arrival, driftAt, quarryAt } from '../src/core/world/Journey';
 import { ASCENT_SITES, SEA, TOWNS, WORLD_R, coast, ground, steep } from '../src/core/world/Land';
 import { Realm, folkNear } from '../src/core/world/Realm';
 import { FOLK, SEEDS, STEEDS } from '../src/core/world/Towns';
@@ -178,6 +178,7 @@ describe('the long story', () => {
     const p = new One(),
       { r } = p,
       seen: string[] = [];
+    for (let d = 0; d < 8; d++) r.light(d);
     for (let guard = 0; r.beat < BEATS.length && guard < 400; guard++) {
       const i = r.beat,
         b = BEATS[i];
@@ -208,16 +209,19 @@ describe('the long story', () => {
         p.at(b.spots[1]);
         expect(p.run.act()).toBe('yes');
         expect(r.answer).toBe(2);
+      } else if (b.act === 'walk') {
+        p.at(p.run.elder()!).go(0.05);
+        while (r.beat === i && p.run.elder()!.going) p.go(0.5);
       } else {
         const n = b.act === 'order' ? b.spots.findIndex((_, k) => !r.hasBit(k)) : p.run.next;
-        p.at(b.act === 'hold' ? b.spots[guard % 2] : b.spots[Math.max(0, n)]);
+        p.at(p.run.place(Math.max(0, n)));
         if (b.act === 'order') p.run.act();
         p.go(0.05);
       }
       if (r.beat !== i) seen.push(b.act);
     }
     expect(r.beat).toBe(BEATS.length);
-    expect(new Set(seen).size).toBe(10);
+    expect(new Set(seen).size).toBe(13);
     expect(p.fight.most).toBe(4 + CHAPTERS.length);
     const again = new Realm();
     again.load(r.save());
@@ -264,6 +268,103 @@ describe('the long story', () => {
     q.r.touchBit(0);
     q.go(0.05);
     expect(q.r.beat).toBe(i + 1);
+  });
+  it('the hidden bird is found by ear alone, and friends each hear a different one', () => {
+    const p = new One();
+    until(p.r, 'listen');
+    const { spots } = BEATS[p.r.beat];
+    p.at({ x: 0, z: 0 });
+    expect([p.run.mark, p.run.heard]).toEqual([TOWNS[4], null]);
+    p.at(arrival(4));
+    expect(p.run.mark).toBe(null);
+    // walking toward what grows louder does find each
+    const near = p.run.heard!.far;
+    p.at({ x: spots[0].x + 6, z: spots[0].z });
+    expect(p.run.heard!.far).toBeLessThan(near);
+    p.at({ x: spots[2].x, z: spots[2].z });
+    expect(p.run.heard).toMatchObject({ above: true });
+    for (const slots of [[0, 1], [0, 2], [1, 2], [0, 1, 2]]) {
+      const heard = slots.map((slot) => {
+        const o = new One(p.r, slot).at(arrival(4));
+        for (const s of slots) if (s !== slot) o.me.friends.push({ ...friend(0, 0), slot: s });
+        return o.run.heard?.far;
+      });
+      expect(new Set(heard).size, `${slots}`).toBe(slots.length);
+      expect(heard).not.toContain(undefined);
+    }
+  });
+  it('the words blow over open ground, slower than one who runs, and friends must share them', () => {
+    const p = new One();
+    for (let d = 0; d < 8; d++) p.r.light(d);
+    until(p.r, 'catch');
+    const n = BEATS[p.r.beat].spots.length;
+    for (let i = 0; i < n; i++) for (let t = 0; t < 120; t += 0.2) {
+      const a = driftAt(i, t),
+        b = driftAt(i, t + 0.05);
+      expect(Math.hypot(b.x - a.x, b.z - a.z) * 20).toBeLessThan(7.2);
+      expect(ground(a.x, a.z), `${i} ${t}`).toBeGreaterThan(SEA + 0.5);
+      for (const s of p.r.near(a.x, a.z)) if (a.y > s.y0 && a.y < s.y1) expect(s.r ? Math.hypot(a.x - s.x, a.z - s.z) > s.r : Math.abs(a.x - s.x) > s.hx || Math.abs(a.z - s.z) > s.hz, `${i} ${t}`).toBe(true);
+    }
+    p.me.friends.push({ ...friend(0, 0), slot: 1 });
+    for (let i = 0; i < 3; i++) p.at(p.run.place(i)).go(0.05);
+    expect([p.r.hasBit(0), p.r.hasBit(1), p.r.hasBit(2), p.run.full]).toEqual([true, true, false, true]);
+    // the friend goes home: nothing is stuck
+    p.me.friends.length = 0;
+    expect(p.run.full).toBe(false);
+  });
+  it('the old man walks only when someone is with him, through no walls, and everyone sees him in one place', () => {
+    const p = new One(),
+      { r } = p;
+    until(r, 'walk');
+    const at = r.beat,
+      where = () => p.run.elder()!,
+      start = where();
+    p.at({ x: start.x + 20, z: start.z }).go(3);
+    expect([where().x, where().going]).toEqual([start.x, false]);
+    p.at(start);
+    for (let t = 0; r.beat === at && t < 120; t += 0.25) {
+      p.go(0.25);
+      if (r.beat !== at) break;
+      const e = where();
+      for (const s of r.near(e.x, e.z)) if (s.y1 > e.y + 0.4 && s.y0 < e.y + 1.7) expect(s.r ? Math.hypot(e.x - s.x, e.z - s.z) > s.r + 0.3 : Math.abs(e.x - s.x) > s.hx + 0.3 || Math.abs(e.z - s.z) > s.hz + 0.3, `${e.x},${e.z}`).toBe(true);
+      for (const f of FOLK) if (f !== FOLK[BEATS[at].who!]) expect(Math.hypot(f.x - e.x, f.z - e.z), f.name).toBeGreaterThan(1.2);
+      const late = new Realm();
+      late.merge(r.marks);
+      late.clock = r.clock;
+      expect(new JourneyRun(late, new Explorer(late, 1)).elder()).toEqual(e);
+      if (!e.going) p.at(e);
+    }
+    expect(r.beat).toBe(at + 1);
+  });
+  it('with a friend, one walks beside the old man and the other goes ahead with the lamp', () => {
+    const p = new One();
+    until(p.r, 'walk');
+    const e = p.run.elder()!,
+      [first] = BEATS[p.r.beat].spots,
+      f = { ...friend(e.x, e.z), slot: 1 };
+    p.me.friends.push(f);
+    p.at(e).go(0.1);
+    expect(p.r.hasBit(0)).toBe(false);
+    [f.x, f.y, f.z] = [first.x, first.y, first.z];
+    p.go(0.1);
+    expect([p.r.hasBit(0), p.run.elder()!.going]).toEqual([true, true]);
+  });
+  it('one runner can wake all four houses; they fall asleep again if left', () => {
+    const p = new One();
+    while (BEATS[p.r.beat].act !== 'hold' || BEATS[p.r.beat].chapter !== 6) p.r.nextBeat();
+    const at = p.r.beat,
+      { spots } = BEATS[at];
+    p.at(spots[0]).go(0.1).at({ x: TOWNS[7].x, z: TOWNS[7].z + 8 }).go(17);
+    expect(p.run.turning(0)).toBe(false);
+    p.at(spots[0]).go(0.1);
+    // on foot, round the square rather than through the huts
+    const c = TOWNS[7];
+    for (const s of [{ x: c.x - 18, z: c.z - 8 }, { x: c.x - 18, z: c.z + 12 }, spots[1], { x: c.x - 4, z: c.z + 20 }, spots[2], spots[3]])
+      for (let t = 0; t < 8 && Math.hypot(s.x - p.me.x, s.z - p.me.z) > 1.5 && p.r.beat === at; t += DT) {
+        const l = Math.hypot(s.x - p.me.x, s.z - p.me.z);
+        p.go(DT, { x: (s.x - p.me.x) / l, z: (s.z - p.me.z) / l, sprint: true });
+      }
+    expect(p.r.beat).toBe(at + 1);
   });
   it('friends take turns with the birds, and share whatever either finds', () => {
     const a = new One(),

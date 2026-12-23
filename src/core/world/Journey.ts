@@ -3,12 +3,13 @@ import { DECK, HOUSES, MILLS } from './Cities';
 import type { Rank } from './Sites';
 import type { Realm } from './Realm';
 import type { Explorer } from './Explorer';
+import { FOLK } from './Towns';
 
 /**
  * The long story of the open land: every map has a hole in it, and nobody will say what was there. Seven chapters, each
  * in another city, each ending on a question. One number that only grows says how far you are, so friends share it.
  */
-export type Act = 'talk' | 'reach' | 'follow' | 'hold' | 'order' | 'align' | 'pursue' | 'fight' | 'gather' | 'choose';
+export type Act = 'talk' | 'reach' | 'follow' | 'hold' | 'order' | 'align' | 'pursue' | 'fight' | 'gather' | 'choose' | 'listen' | 'catch' | 'walk';
 export interface Spot {
   x: number;
   y: number;
@@ -18,7 +19,7 @@ export interface Beat {
   act: Act;
   chapter: number;
   goal: string;
-  /** Whom to talk to, in FOLK. */
+  /** Whom to talk to, or to walk with, in FOLK. (One who begins a chapter also says when it must wait.) */
   who?: number;
   spots: Spot[];
   /** Said as it begins, and when it is done. */
@@ -26,6 +27,8 @@ export interface Beat {
   say: string[];
   /** Said as each place is found, in the order of the places. */
   tells?: string[];
+  /** 'hold': how long each stays going, alone and with friends. */
+  secs?: [number, number];
   /** 'choose': what each lamp means. */
   words?: [string, string];
   /** Its last words are filmed: on the player's own face, or from the first place toward the second. (Talks always are.) */
@@ -105,7 +108,8 @@ export const BEATS: Beat[] = [
     say: ['Nārada: I know that song. Tārā’s mother sings it over the washing. Nobody here has ever met Tārā’s mother.', 'The biggest bird: …Hush. He must not find out.', 'The smallest bird: Do not tell him who locked the gate. Do not tell him who locked the gate.'],
   },
   {
-    act: 'talk', chapter: 2, who: 11, spots: [], goal: 'Ask Āraṇyā whose voice that was.',
+    act: 'listen', chapter: 2, spots: [at(4, -6, -26), at(4, 31, -1), at(4, -14.4, 17, DECK)], goal: 'A fifth bird is hiding, and will not show itself. Stand still and listen for it.',
+    tells: ['A hidden bird: Only for one night. Only for one night.', 'A hidden bird: Hush, hush. Eight cups, and none for me.', 'A hidden bird: …and then a very small sneeze. That is how it ends.'],
     say: ['Āraṇyā: They never make things up. They have not the imagination.', 'Āraṇyā: Whoever said it stood here, under this tree, and sang while he waited. I would have seen his face. I must have seen his face.', 'Āraṇyā: Ask the star-counters, far off in the north-east. They write down every night there has ever been.'],
   },
   // IV
@@ -124,8 +128,9 @@ export const BEATS: Beat[] = [
   },
   // V
   {
-    act: 'talk', chapter: 4, who: 15, spots: [], goal: 'Warn Vāyugaḍh, the city of mills, far in the north-west.',
-    say: ['Dorje the mill-keeper: Welcome to… welcome to… It was painted on the gate. Someone has painted over it.', 'Dorje the mill-keeper: They came with the fog. When one of them walks past, you lose a word. I had a wife this morning. I have two cups out.', 'Dorje the mill-keeper: They are camped east of here. Please. Before I lose the word for please.'],
+    act: 'catch', chapter: 4, who: 15, spots: [at(6, 0, 10), at(6, 0, -10), at(6, 49, 0), at(6, -49, 0)], goal: 'Vāyugaḍh, the city of mills, in the north-west: its words are blowing away. Run them down.',
+    tells: ['Dorje the mill-keeper: “Welcome”! That was the one. I have been standing here with my mouth open.', 'Dorje the mill-keeper: “Wife”! I had one this morning. I have two cups out.', 'Dorje the mill-keeper: “Fog”. They came with the fog. When one of them walks past, you lose a word.', 'Dorje the mill-keeper: “Please”. Oh, I am glad to have that one back.'],
+    say: ['Dorje the mill-keeper: Welcome to… welcome to… No. That one is still gone. It was painted on the gate. Someone has painted over it.', 'Dorje the mill-keeper: They are camped east of here. Please. While I still have the word for please.'],
   },
   { act: 'fight', chapter: 4, spots: [land(-250, -345)], goal: 'Drive off the forgetters, east of the mills.', say: ['Nārada: That is the last of them. Listen. The mills are starting again.', 'Dorje the mill-keeper: They tore down our names and threw them on the wind! The mills have caught them. Up at the very top.'] },
   {
@@ -134,7 +139,8 @@ export const BEATS: Beat[] = [
     say: ['Dorje the mill-keeper: Vāyugaḍh! Vāyugaḍh. And her name is Lhamo. She is right there. She has been right there all day.', 'Dorje the mill-keeper: Go to old Sonam. He has been asking for you. By name.'],
   },
   {
-    act: 'talk', chapter: 4, who: 16, spots: [], goal: 'Talk to Grandfather Sonam.',
+    act: 'walk', chapter: 4, who: 16, spots: [at(6, -9, 1), at(6, 1, 2), at(6, 1, 20), at(6, -10, 12)], goal: 'Walk with Grandfather Sonam. When he stops and forgets, go to him.',
+    tells: ['Grandfather Sonam: My feet remember. It is only the rest of me. Walk with me, and it may come.', 'Grandfather Sonam: Here. You stood just here, and would not come in. It was raining on you and on nobody else.', 'Grandfather Sonam: Where was I going? …Ah. Somebody has a lamp. Thank you.', 'Grandfather Sonam: Home, then. I had my hand on this door, and you said my name.'],
     say: ['Grandfather Sonam: Ah. You came back. You said it would only be for one night.', 'Grandfather Sonam: You asked us all to forget. In every town. You asked so politely. You were crying.', 'Grandfather Sonam: …Hello. Do I know you?'],
   },
   // VI
@@ -168,7 +174,7 @@ export const BEATS: Beat[] = [
     say: ['Nārada: There. Lamps. One, and then another, and then all of them. Look at them. They think it is the next morning.'],
     film: [at(7, 0, 54, 15), at(7, 0, 4, 2)],
   },
-  { act: 'talk', chapter: 6, who: 17, spots: [], goal: 'Talk to the gatekeeper.', say: ['Smṛti the gatekeeper: Everyone who comes in goes in the book, and everyone who leaves. Look yourself up, if you like. By the gate.'] },
+  { act: 'hold', chapter: 6, secs: [16, 8], spots: [at(7, -22, -15.5), at(7, -21.5, 14), at(7, 14, 25.5), at(7, 27.5, 16)], goal: 'Four houses are still dark. Knock at all four before the first falls asleep again.', say: ['Nārada: Up! Up! It has been a hundred years! …Five more minutes, he says.', 'Smṛti the gatekeeper: Everyone who comes in goes in the book, and everyone who leaves. Look yourself up, if you like. By the gate.'] },
   {
     act: 'reach', chapter: 6, spots: [at(7, 0, 40)], goal: 'Look yourself up in the guest book, by the south gate.',
     say: ['Nārada: Here you are. In. On the very night it was locked. And you went out again on… you went out…', 'Nārada: There is no “out”.', 'Nārada: You never left, little spark. So who was it that walked away?'],
@@ -195,6 +201,15 @@ export const RINGS = { from: [1, 4, 6], to: [6, 1, 3] };
 export const TURNING = [14, 2.5],
   SIGHT = 22;
 
+/** How fast an old man walks. */
+export const AMBLE = 1.35;
+/** Where a word that got away is blowing: two go round the square, and two round the fields outside. */
+export function driftAt(i: number, t: number): Spot {
+  const out = i > 1 ? 49 : 10.5,
+    a = ((i % 2 ? -5.5 : 5.5) * t) / out + i * 1.9,
+    r = out + 2.5 * Math.sin(t * 0.7 + i * 2);
+  return at(6, Math.cos(a) * r, Math.sin(a) * r, 1.3 + 0.5 * Math.sin(t * 1.9 + i));
+}
 /** The rider's speed: more than a stag, more than an idle motorbike, less than one that sprints. And how far it leaps ahead. */
 const PACE = 23,
   LEAP = 45;
@@ -242,15 +257,67 @@ export class JourneyRun {
   get next(): number {
     const b = this.beat;
     if (!b || !b.spots.length) return -1;
-    if (b.act === 'follow') return b.spots.findIndex((_, i) => !this.realm.hasBit(i));
+    if (b.act === 'follow' || b.act === 'walk') return b.spots.findIndex((_, i) => !this.realm.hasBit(i));
     let best = -1,
       far = Infinity;
-    b.spots.forEach((p, i) => {
-      if (this.realm.hasBit(i) && (b.act === 'gather' || b.act === 'order')) return;
+    b.spots.forEach((_, i) => {
+      if (this.realm.hasBit(i) && ['gather', 'order', 'catch', 'listen'].includes(b.act)) return;
+      if (b.act === 'hold' && this.turning(i)) return;
+      const p = this.place(i);
       const d = Math.hypot(p.x - this.me.x, p.z - this.me.z);
       if (d < far) (far = d), (best = i);
     });
     return best;
+  }
+  /** Where the `i`th thing of this part is just now. */
+  place(i: number): Spot {
+    const b = this.beat!;
+    if (b.act === 'catch') return driftAt(i, this.realm.beatTime);
+    if (b.act === 'pursue') return { ...this.quarry(), y: this.me.y };
+    return b.act === 'walk' ? this.elder()! : b.spots[i];
+  }
+  /** Where the story would have you go. Nothing, once you must find it by ear. */
+  get mark(): { x: number; y?: number; z: number } | null {
+    const b = this.beat;
+    if (!b) return null;
+    if (b.act === 'talk') return FOLK[b.who!];
+    if (b.act === 'listen') return Math.hypot(TOWNS[4].x - this.me.x, TOWNS[4].z - this.me.z) > TOWNS[4].r ? TOWNS[4] : null;
+    if (b.act === 'walk') return this.elder();
+    return this.next < 0 ? null : this.place(this.next);
+  }
+  /** The hidden singer you can hear: how far off, and whether above you. With friends each hears only some: tell them. */
+  get heard(): { far: number; above: boolean } | null {
+    const b = this.beat;
+    if (b?.act !== 'listen') return null;
+    const { x, y, z, slot, friends } = this.me,
+      rank = friends.filter((f) => (f.slot ?? 9) < slot).length;
+    let best: { far: number; above: boolean } | null = null;
+    b.spots.forEach((p, i) => {
+      const far = Math.hypot(p.x - x, p.y - y, p.z - z);
+      if (!this.realm.hasBit(i) && i % (friends.length + 1) === rank && far < 80 && far < (best?.far ?? 1e9)) best = { far, above: p.y - y > 3 };
+    });
+    return best;
+  }
+  /** With friends, nobody can catch more than their share of the words. */
+  get full(): boolean {
+    const b = this.beat;
+    return b?.act === 'catch' && b.spots.filter((_, i) => this.realm.hasBit(i) && this.realm.teller(i) === this.me.slot).length >= Math.ceil(b.spots.length / (this.me.friends.length + 1));
+  }
+  /** The old man out walking: he goes from place to place, and stands at each until someone comes. Worked out from shared
+   * marks, so friends see him in the same spot. */
+  elder(): (Spot & { face: number; going: boolean }) | null {
+    const b = this.beat;
+    if (b?.act !== 'walk') return null;
+    const home = b.spots[b.spots.length - 1],
+      n = this.next < 0 ? b.spots.length : this.next,
+      to = n ? b.spots[n - 1] : home,
+      from = n > 1 ? b.spots[n - 2] : home,
+      long = Math.hypot(to.x - from.x, to.z - from.z),
+      gone = n ? Math.min(long, this.realm.since(n - 1) * AMBLE) : 0,
+      k = long ? gone / long : 0,
+      x = from.x + (to.x - from.x) * k,
+      z = from.z + (to.z - from.z) * k;
+    return { x, y: ground(x, z), z, face: Math.atan2(to.x - from.x, to.z - from.z), going: gone < long };
   }
   /** Whether the sighting stone's picture can be seen. With friends, only by whoever stands on it: they must say it aloud. */
   get sight(): boolean {
@@ -265,7 +332,7 @@ export class JourneyRun {
     return quarryAt(r.beatTime + soon, ahead);
   }
   turning(i: number): boolean {
-    return this.realm.lasts(i, TURNING[this.many]);
+    return this.realm.lasts(i, (this.beat?.secs ?? TURNING)[this.many]);
   }
   update(): void {
     const r = this.realm,
@@ -280,6 +347,24 @@ export class JourneyRun {
         if (n >= 0 && this.by(b.spots[n], 4.5)) r.giveBit(n, this.me.slot);
         break;
       }
+      case 'catch':
+        if (!this.full) b.spots.forEach((_, i) => !r.hasBit(i) && this.by(this.place(i), 2.2) && r.giveBit(i, this.me.slot));
+        break;
+      case 'walk': {
+        const e = this.elder()!,
+          n = this.next,
+          all = [this.me, ...this.me.friends],
+          by = (p: Spot, reach: number) => all.filter((o) => Math.hypot(p.x - o.x, p.z - o.z) < reach && Math.abs(p.y - o.y) < 3),
+          beside = by(e, 3.2);
+        if (e.going || !beside.length) return;
+        if (n < 0) return r.nextBeat();
+        // with friends, one is beside him and another holds the lamp where he is to go
+        if (this.many && !by(b.spots[n], 4).some((o) => beside.some((s) => s !== o))) return;
+        r.touchBit(n);
+        r.giveBit(n, this.me.slot);
+        return;
+      }
+      case 'listen':
       case 'gather':
         b.spots.forEach((p, i) => !r.hasBit(i) && this.by(p, 2.8) && r.giveBit(i, this.me.slot));
         break;
