@@ -344,3 +344,28 @@ describe('holding the aim', () => {
     expect([f.after(1), f.after(-1)]).toEqual([0, 1]);
   });
 });
+
+describe('a hard landing', () => {
+  const drop = (w: Partial<Wish>, from = 14) => {
+    const p = new Player(new Realm()).at(60, 60);
+    for (let i = 0; i < 40; i++) p.move(w);
+    p.me.put(p.me.x, ground(p.me.x, p.me.z) + from, p.me.z);
+    for (let i = 0; i < 300 && !p.me.did.includes('thud') && !p.me.did.includes('land'); i++) (p.me.did.length = 0), p.move(w);
+    return p;
+  };
+  it('goes over into a roll at a run, which takes you onward and ends on your feet', () => {
+    const p = drop({ x: 1 });
+    expect(p.me.did).toContain('thud');
+    expect(p.fight.tuck()).toBe(true);
+    const x = p.me.x;
+    for (let i = 0; i < 60; i++) p.move();
+    expect(p.me.x - x).toBeGreaterThan(2);
+    expect([p.fight.roll, p.me.grounded, p.me.mode]).toEqual([0, true, 'walk']);
+  });
+  it('stays a plain landing when you stand still or are lying down', () => {
+    expect(drop({}).fight.tuck()).toBe(false);
+    const p = drop({ x: 1 });
+    p.fight.down = 1;
+    expect(p.fight.tuck()).toBe(false);
+  });
+});

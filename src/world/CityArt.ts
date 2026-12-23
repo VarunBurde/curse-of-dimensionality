@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CANAL, SEA, TOWNS, ground } from '../core/world/Land';
-import { WORKS, type House } from '../core/world/Cities';
+import { HOUSES, SQUARES, WORKS, type House } from '../core/world/Cities';
 import { stoneSkin } from '../render/ArenaWorld';
 
 const arch = (): THREE.BufferGeometry => {
@@ -214,11 +214,76 @@ export function dress(k: Kit, town: number): void {
       }
     }
   }
+  square(k, town);
   if (town === 3) {
     for (const x of [-1, 1]) for (const z of [-1, 1]) lamp(c.x + x * 9.6, c.z + z * 9.6);
     // moored boats
     for (const [x, z, a] of [[CANAL, 7, 0], [-CANAL, -9, 0], [8, -CANAL, 1.57], [-21, CANAL, 1.57], [CANAL, 36, 0], [-CANAL, 34, 0]]) boat(k, c.x + x, c.z + z, a);
   } else if (town > 3 && town < 7) for (let i = 0; i < 10; i++) lamp(c.x + Math.cos(i * 0.628 + 0.2) * 24, c.z + Math.sin(i * 0.628 + 0.2) * 24);
+}
+const GAY = [0xd8482f, 0xf0a83a, 0x2f8f8a, 0xe8dcc8, 0x7a4fa0];
+/** The middle of a town: its centrepiece, flags on strings to poles round about, and what the stalls have to sell. */
+function square(k: Kit, town: number): void {
+  const s = SQUARES.find((q) => q.town === town);
+  if (s) {
+    const d = s.r * 2,
+      stone = [0xd8b48a, 0xe6cfa0, 0xe9e6dc, 0, 0, 0, 0xb8a890, 0xb0aca6][town];
+    k.move(s.x, ground(s.x, s.z), s.z).add('drum', stone, 0, 0, 0, d, 1, d).add('drum', stone, 0, 0.47, 0, d * 1.04, 0.1, d * 1.04);
+    let top = 5.2;
+    if (town === 0 || town === 7) {
+      // trunk and hanging roots; the crown of the living one grows with the woods
+      k.add('taper', 0x6d4f38, 0, 2.7, 0, 1.5, 5, 1.5);
+      for (let i = 0; i < 9; i++) k.add('taper', 0x7d5a40, Math.cos(i * 0.7) * 0.62, 1.2 + (i % 3) * 0.3, Math.sin(i * 0.7) * 0.62, 0.34, 1.9 + (i % 3) * 0.6, 0.34, -i * 0.7, 0, 0.16);
+      for (let i = 0; i < 7; i++) {
+        const a = i * 0.9,
+          long = 2.6 + (i % 3) * 0.6;
+        k.add('taper', 0x6d4f38, Math.cos(a) * long * 0.36, 4.8 + long * 0.3, Math.sin(a) * long * 0.36, 0.34, long, 0.34, -a, 0, -0.85);
+      }
+    } else if (town === 1) {
+      k.add('drum', 0x3f9fb4, 0, 0.53, 0, d * 0.84, 0.06, d * 0.84).add('drum', 0xc9606a, 0, 1.1, 0, 1.3, 1.3, 1.3).add('drum', stone, 0, 1.8, 0, 2.7, 0.22, 2.7).add('drum', 0x3f9fb4, 0, 1.92, 0, 2.4, 0.05, 2.4);
+      k.add('drum', 0xc9606a, 0, 2.6, 0, 0.6, 1.5, 0.6).add('drum', stone, 0, 3.4, 0, 1.4, 0.16, 1.4).add('drum', 0x3f9fb4, 0, 3.49, 0, 1.2, 0.05, 1.2).add('dome', 0xd8a040, 0, 3.8, 0, 0.6, 0.7, 0.6);
+      for (let i = 0; i < 8; i++) k.add('drum', 0xbfe6ee, Math.cos(i * 0.785) * 1.28, 1.2, Math.sin(i * 0.785) * 1.28, 0.05, 1.3, 0.05);
+      top = 4.2;
+    } else if (town === 2) {
+      k.add('box', stone, 0, 0.9, 0, 3, 0.8, 3).add('dome', 0xf4f0e6, 0, 2, 0, 2.7, 1.5, 2.7).add('box', 0xd8a040, 0, 3.1, 0, 0.9, 0.6, 0.9);
+      for (let i = 0; i < 7; i++) k.add('drum', 0xd8a040, 0, 3.5 + i * 0.17, 0, 0.8 - i * 0.1, 0.12, 0.8 - i * 0.1);
+      for (let i = 0; i < 4; i++) k.add('drum', 0xc8402f, Math.cos(i * 1.571) * 1.95, 1, Math.sin(i * 1.571) * 1.95, 0.42, 0.8, 0.42).add('drum', 0xd8a040, Math.cos(i * 1.571) * 1.95, 1, Math.sin(i * 1.571) * 1.95, 0.46, 0.1, 0.46);
+    } else {
+      k.add('taper', 0x8a6446, 0, 3.6, 0, 0.7, 7, 0.7).add('drum', 0xd8a040, 0, 7.2, 0, 0.5, 0.3, 0.5);
+      k.add('box', 0x3a3230, 0.3, 7.6, 0, 4.4, 0.1, 0.1).add('cone', 0xd8482f, 2.7, 7.6, 0, 0.6, 0.9, 0.16, 0, 0, -Math.PI / 2).add('arch', 0xe8dcc8, -1.7, 7.6, 0, 1.2, 1.2, 0.08, 0, 0, Math.PI / 2);
+      top = 6.6;
+    }
+    // flags on five strings (nobody has hung any in the lost city for a hundred years)
+    if (town !== 7) for (let i = 0; i < 5; i++) {
+      const a = i * 1.2566 + 0.55,
+        x = Math.cos(a) * 12.5,
+        z = Math.sin(a) * 12.5,
+        low = ground(s.x + x, s.z + z) - ground(s.x, s.z);
+      k.add('drum', 0x5a4636, x, low + 1.9, z, 0.13, 3.8, 0.13).add('drum', GAY[i], x, low + 3.85, z, 0.24, 0.14, 0.24);
+      for (let n = 1; n < 15; n++) {
+        const u = n / 15,
+          y = top + (low + 3.7 - top) * u - 1.1 * 4 * u * (1 - u) * 0.6;
+        k.add('box', GAY[(n + i) % 5], x * u, y - 0.17, z * u, 0.36, 0.32, 0.02, -a, 0, 0.1 * Math.sin(n * 2.3)).add('box', 0x3a3230, x * u, y, z * u, 0.86, 0.02, 0.02, -a);
+      }
+    }
+  }
+  if (town === 7) return;
+  // baskets, jars and rolled cloth at each end of the stalls
+  HOUSES.filter((b) => b.town === town && b.kind === 'stall').forEach((b, n) => {
+    for (const e of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const across = b.hx + 0.55,
+        along = (i - 1) * 0.85,
+        x = b.x + (b.turn % 2 ? along : e * across),
+        z = b.z + (b.turn % 2 ? e * across : along);
+      k.move(x, ground(x, z), z);
+      if ((n + i + e) % 3 === 0) k.add('dome', 0xb9603a, 0, 0.42, 0, 0.55, 0.5, 0.55).add('drum', 0xa04f30, 0, 0.18, 0, 0.5, 0.36, 0.5).add('drum', 0xb9603a, 0, 0.7, 0, 0.26, 0.14, 0.26);
+      else {
+        k.add('drum', 0xa87c50, 0, 0.2, 0, 0.66, 0.4, 0.66).add('hoop', 0x7a5636, 0, 0.4, 0, 0.68, 0.68, 0.68, 0, Math.PI / 2);
+        const ripe = [0xf0a83a, 0xd8482f, 0x7fa040, 0x8a4fa0][(n * 2 + i + e + 4) % 4];
+        for (let q = 0; q < 6; q++) k.add('dome', ripe, q ? Math.cos(q * 1.257) * 0.17 : 0, q ? 0.44 : 0.54, q ? Math.sin(q * 1.257) * 0.17 : 0, 0.2, 0.1, 0.2);
+      }
+    }
+  });
 }
 export function boat(k: Kit, x: number, z: number, ry: number): void {
   k.move(x, SEA, z, ry).add('box', 0x3a2a2a, 0, 0.12, 0, 1.2, 0.5, 4.2).add('box', 0xa87c50, 0, 0.36, 0, 0.95, 0.06, 4);

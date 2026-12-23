@@ -9,6 +9,8 @@ export class ResolutionGovernor {
   private ms = 16.7;
   private wait = 2;
   private calm = 0;
+  /** Seconds frames have run long without a break: the few stalls of a world being built are not a slow GPU. */
+  private long = 0;
   /** Seconds of calm before retrying a higher cap, and time since the last retry. */
   private patience = 20;
   private sinceRetry = Infinity;
@@ -28,6 +30,7 @@ export class ResolutionGovernor {
     this.ms += (dt * 1000 - this.ms) * 0.05;
     this.wait -= dt;
     const steady = this.ms < 18;
+    this.long = this.ms > 20.5 ? this.long + dt : 0;
     this.calm = steady ? this.calm + dt : 0;
     this.sinceRetry += dt;
     if (this.calm > this.patience && this.cap < this.max) {
@@ -37,7 +40,7 @@ export class ResolutionGovernor {
     }
     if (this.wait > 0) return false;
     let next = this.scale;
-    if (this.ms > 20.5 && this.scale > this.min) {
+    if (this.long > 1 && this.scale > this.min) {
       next = Math.max(this.min, this.scale - this.step);
       this.cap = next;
       if (this.sinceRetry < 10) this.patience = Math.min(160, this.patience * 2);
@@ -46,6 +49,7 @@ export class ResolutionGovernor {
     this.scale = next;
     // Let the average settle on the new scale before judging it again.
     this.ms = 16.7;
+    this.long = 0;
     this.wait = 1.5;
     return true;
   }

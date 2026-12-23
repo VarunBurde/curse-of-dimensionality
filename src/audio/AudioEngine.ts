@@ -1,4 +1,6 @@
 import { AudioHooks, Footing } from '../core/types';
+import type { Scape } from '../core/world/Soundscape';
+import { Ambience } from './Ambience';
 
 /** Every sound in the game is tuned to this root (and its octaves): 528 Hz. */
 export const ROOT_HZ = 528;
@@ -43,6 +45,9 @@ const STEPS: Record<Footing, [BiquadFilterType, number, number, number, number]>
   sand: ['bandpass', 1500, 900, 0.09, 0.12],
   snow: ['bandpass', 3200, 1100, 0.12, 0.16],
 };
+
+/** Eight-beat drums for a fight: [skin in Hz, how loud]. */
+const DRUMS: [number, number][] = [[66, 0.42], [0, 0], [198, 0.16], [132, 0.2], [66, 0.3], [198, 0.14], [132, 0.26], [198, 0.18]];
 
 export class AudioEngine implements AudioHooks {
   private ctx: BaseAudioContext | null = null;
@@ -339,8 +344,8 @@ export class AudioEngine implements AudioHooks {
   private lastImpact = -1;
 
   /** Shaped noise: the breath and crack of a blow, which no pure tone can give. */
-  private playNoise(type: BiquadFilterType, from: number, to: number, gain: number, seconds: number): void {
-    if (!this.ctx || !this.masterGain) return;
+  private playNoise(type: BiquadFilterType, from: number, to: number, gain: number, seconds: number, out = this.masterGain): void {
+    if (!this.ctx || !out) return;
     if (!this.noise) {
       this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate / 2, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
@@ -359,7 +364,7 @@ export class AudioEngine implements AudioHooks {
     env.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
     src.connect(filter);
     filter.connect(env);
-    env.connect(this.masterGain);
+    env.connect(out);
     src.start(now, Math.random() * 0.1);
     src.stop(now + seconds);
   }
@@ -407,12 +412,12 @@ export class AudioEngine implements AudioHooks {
     });
   }
 
-  playInstrument(kind: number, freq: number, gain = 0.2): void {
-    if (!this.ctx || !this.masterGain || this.muted || gain < 0.004) return;
+  playInstrument(kind: number, freq: number, gain = 0.2, bus = this.masterGain): void {
+    if (!this.ctx || !bus || this.muted || gain < 0.004) return;
     const ctx = this.ctx,
       now = this.now(),
       out = ctx.createGain();
-    out.connect(this.masterGain);
+    out.connect(bus);
     // each voice: [partials with their strength, attack, length, how it falls]
     const [partials, attack, length] = (
       [
@@ -440,7 +445,45 @@ export class AudioEngine implements AudioHooks {
       osc.start(now);
       osc.stop(now + length + 0.02);
     }
-    if (kind !== 2) this.playNoise('bandpass', kind === 1 ? 1500 : freq * 2, kind === 1 ? 500 : freq * 2.2, gain * (kind === 1 ? 0.7 : 0.16), kind === 1 ? 0.05 : Math.min(0.45, length));
+    if (kind !== 2) this.playNoise('bandpass', kind === 1 ? 1500 : freq * 2, kind === 1 ? 500 : freq * 2.2, gain * (kind === 1 ? 0.7 : 0.16), kind === 1 ? 0.05 : Math.min(0.45, length), bus);
+  }
+
+  private ambience?: Ambience;
+  private step = 0;
+  private stepAt = 0;
+  private phraseAt = 0;
+  setScape(s: Scape | null): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.now();
+    if (s) this.ambience ??= new Ambience(this.ctx, this.masterGain);
+    this.ambience?.set(s, now);
+    if (!s || this.muted || !this.musicOn) return;
+    if (s.fight > 0) {
+      // drums, written a little ahead so that no slow frame trips them
+      if (this.stepAt < now) (this.stepAt = now + 0.05), (this.step = 0);
+      for (; this.stepAt < now + 0.15; this.stepAt += 0.17, this.step++) {
+        const [skin, loud] = DRUMS[this.step % DRUMS.length];
+        if (skin) this.later(this.stepAt, () => this.playInstrument(1, skin, 1.4 * loud * s.fight, this.musicGain));
+      }
+      this.phraseAt = now + 8;
+    } else if (now > this.phraseAt) {
+      // now and then a few notes: a flute by day, strings by night
+      let at = now + 0.1,
+        note = 3 + Math.floor(Math.random() * 4);
+      if (this.phraseAt && !s.hush) for (let i = 4 + Math.floor(Math.random() * 4); i >= 0; i--) {
+        const n = i ? note : 5; // (it comes home to the root)
+        this.later(at, () => this.playInstrument(s.night > 0.5 ? 2 : 0, (ROOT_HZ / 2) * 2 ** Math.floor(n / 5) * PENTATONIC[n % 5], 0.075, this.musicGain));
+        at += [0.45, 0.45, 0.9][Math.floor(Math.random() * 3)];
+        note = Math.max(1, Math.min(9, note + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]));
+      }
+      this.phraseAt = at + 11 + 12 * Math.random();
+    }
+  }
+  private later(t: number, fn: () => void): void {
+    const was = this.offset;
+    this.offset = t - this.ctx!.currentTime;
+    fn();
+    this.offset = was;
   }
 
   private engine?: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
@@ -470,7 +513,9 @@ export class AudioEngine implements AudioHooks {
     a.frequency.setTargetAtTime(hz, now, 0.08);
     b.frequency.setTargetAtTime(hz * (flying ? 1.5 : 0.502), now, 0.08);
     filter.frequency.setTargetAtTime(180 + power * 900, now, 0.08);
+    gain.gain.cancelScheduledValues(now);
     gain.gain.setTargetAtTime(this.muted || power <= 0 ? 0 : 0.028 + 0.035 * power, now, 0.1);
+    gain.gain.setTargetAtTime(0, now + 0.4, 0.1); // (it stops by itself when the game is paused)
   }
 
   /** A motorbike's horn: two notes that do not quite agree. */
@@ -515,6 +560,7 @@ export class AudioEngine implements AudioHooks {
     const live = this.ctx as AudioContext | null;
     if (live && typeof live.close === 'function') void live.close();
     this.ctx = null;
+    this.ambience = undefined;
   }
 
   /** Tests: the drone plays by itself (nothing to schedule). */

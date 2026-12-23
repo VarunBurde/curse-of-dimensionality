@@ -1,3 +1,4 @@
+import type { Scape } from './world/Soundscape';
 import * as THREE from 'three';
 import type { TeamInfo } from './TeamParts';
 
@@ -117,6 +118,8 @@ export interface AudioHooks {
   playHorn(loud?: number): void;
   /** The motorbike's voice: 0 silent, 1 flat out. Called every frame while ridden. */
   setEngine: (power: number, flying?: boolean) => void;
+  /** The open world's own sound: the place, the hour, and drums in a fight. Null is silence. Called every frame there. */
+  setScape: (scape: Scape | null) => void;
   setDimensionAmbience: (dimIndex: number) => void;
   setTensionModulation: (amount: number, wOffset?: number) => void;
 }

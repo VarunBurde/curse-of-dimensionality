@@ -102,5 +102,18 @@ const wall = (): Solid[] =>
       return box(-1, 'house', x, ground(x, z) + 2.6 - (i % 2) * 0.35, z, 1.9, 0.45, 3);
     }),
   ]);
+/** What stands in the middle of the towns that have no bell, trees or dial there: a round step to sit on, and something tall. */
+export const SQUARES = [
+  { town: 0, x: 0, z: -6, r: 2.7 }, // an old banyan, where the village talks
+  { town: 1, x: 0, z: -3, r: 3.2 }, // a stepped fountain
+  { town: 2, x: 0, z: -2, r: 2.4 }, // a white stupa
+  { town: 6, x: 0, z: -4, r: 2.6 }, // a wind-cock as tall as a house
+  { town: 7, x: 0, z: -6, r: 2.7 }, // the same banyan, a hundred years dead
+].map((s) => ({ ...s, x: TOWNS[s.town].x + s.x, z: TOWNS[s.town].z + s.z }));
+const squares = (): Solid[] =>
+  SQUARES.flatMap((s) => {
+    const y = ground(s.x, s.z);
+    return [drum(-1, 'house', s.x, y + 0.5, s.z, s.r, 1.5), drum(-1, 'house', s.x, y + 4.5, s.z, s.town === 2 ? 1.4 : 0.6, 4.5)];
+  });
 /** Everything built that is not a house. The nine trees come first. */
-export const WORKS: Solid[] = [...wood(), ...bridges(), ...dial(), ...wall()];
+export const WORKS: Solid[] = [...wood(), ...bridges(), ...dial(), ...wall(), ...squares()];

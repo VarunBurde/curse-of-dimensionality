@@ -1,6 +1,7 @@
 import type { WebGLRenderer } from 'three';
 import type { AudioHooks, Footing, InputState, SharedField } from '../core/types';
 import type { InputManager } from '../core/InputManager';
+import { scapeAt, type Scape } from '../core/world/Soundscape';
 import { rumble } from '../core/PadInput';
 import { getBrowserStorage } from '../core/ProgressStore';
 import { Explorer, MODES, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
@@ -24,7 +25,7 @@ import { el } from '../roads/RoadHUD';
 import { Voices } from '../audio/Voices';
 import { voiceOf } from '../core/world/People';
 import { readingTime, spoken } from '../ui/Cutscene';
-import { AURA, WorldView, type Figure } from './WorldView';
+import { AURA, DAY, WorldView, type Figure } from './WorldView';
 import { NOTES } from './StoryView';
 import { mapSpan, paintMap } from './WorldArt';
 
@@ -98,6 +99,8 @@ export class WorldRun {
   private note = 0;
   private saveT = 0;
   private stepT = 0;
+  private scape: Scape | null = null;
+  private scapeT = 0;
   private place = '';
   private targets: Target[] = [];
   /** Alone, time itself takes the weight of a blow. */
@@ -253,6 +256,7 @@ export class WorldRun {
     this.realm = null;
     this.me = this.fight = this.gifts = this.deed = this.journey = null;
     this.audio.setEngine(0);
+    this.audio.setScape(null);
     if (document.pointerLockElement) document.exitPointerLock();
     el('world').classList.add('hidden');
     document.body.classList.remove('on-road');
@@ -260,6 +264,7 @@ export class WorldRun {
   suspend(): void {
     if (!this.view) return;
     this.audio.setEngine(0);
+    this.audio.setScape(null);
     this.report();
   }
 
@@ -565,6 +570,7 @@ export class WorldRun {
     this.hud(dt);
     const riding = me.mode === 'ride' && me.steed >= BIKE;
     this.audio.setEngine(riding ? 0.12 + 0.88 * Math.min(1, Math.hypot(me.speed, me.vy) / 32) : 0, me.fly);
+    this.listen(dt);
     this.view.shots = fight.shots;
     this.view.bound = this.bound;
     this.view.shine = gifts.spirit ? this.hidden() : none;
@@ -641,10 +647,10 @@ export class WorldRun {
       const at = Math.hypot(b.spots[3].x - me.x, b.spots[3].z - me.z);
       if (at < 30) return b.goal + (me.friends.length ? ' Only whoever stands on it can see: say it aloud.' : j.sight ? ' You still see it, in blue.' : ` It stays with you for ${SIGHT} seconds.`);
     }
-    const p = b.act === 'talk' ? FOLK[b.who!] : b.act === 'pursue' ? b.spots[0] : b.spots[j.next],
+    const p = b.act === 'talk' ? FOLK[b.who!] : b.act === 'pursue' ? j.quarry() : b.spots[j.next],
       d = p ? Math.hypot(p.x - eye.x, p.z - eye.z) : 0,
       n = b.spots.filter((_, i) => r.hasBit(i)).length,
-      many = b.act === 'gather' || b.act === 'order' ? ` ${n} of ${b.spots.length}.` : '';
+      many = b.act === 'gather' || b.act === 'order' || b.act === 'pursue' ? ` ${n} of ${b.spots.length}.` : '';
     return b.goal + many + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(p!.x - eye.x, p!.z - eye.z)}.` : '');
   }
   /** Whether the story's own band is close by. */
@@ -1210,7 +1216,7 @@ export class WorldRun {
   /** Something of the story was found, by me or a friend. */
   private found(n: number): void {
     const b = this.journey!.beat,
-      p = b?.spots[n];
+      p = b?.act === 'pursue' ? { ...this.journey!.quarry(), y: this.me!.y } : b?.spots[n];
     if (!b || !p) return;
     this.view!.burst(p.x, p.y + 1, p.z, 0xfff0d0, 26, 3);
     if (b.act === 'order') this.audio.playTwoTones(NOTES[n], NOTES[n] * 1.5, 1.6, 0.1);
@@ -1357,7 +1363,14 @@ export class WorldRun {
     switch (d) {
       case 'jump': case 'leap': case 'glide': a.playWhoosh(); break;
       case 'land': a.playFootstep(foot, 0.7); puff(0xd8c8a8, 5, 1.2); break;
-      case 'thud': a.playImpact(0.6); puff(0xd8c8a8, 18); v.shake = 0.8; rumble(0.6, 150); break;
+      case 'thud': {
+        const rolled = this.fight!.tuck();
+        a.playImpact(rolled ? 0.35 : 0.6);
+        puff(0xd8c8a8, 18);
+        v.shake = rolled ? 0.3 : 0.8;
+        rumble(rolled ? 0.3 : 0.6, 150);
+        break;
+      }
       case 'splash': a.playWhoosh(); puff(0xc8f0ff, 24); break;
       case 'grab': case 'top': a.playFootstep('stone', 0.4); break;
       case 'tired': this.say('Out of breath. Rest on your feet a moment.'); a.playErrorThud(); break;
@@ -1407,6 +1420,19 @@ export class WorldRun {
     );
   }
 
+  /** The place's own sound. Where you are is looked up four times a second; a fight or a voice is heard at once. */
+  private listen(dt: number): void {
+    const at = this.gifts!.spirit ?? this.me!,
+      me = this.me!,
+      r = this.realm!;
+    if (!this.scape || (this.scapeT -= dt) <= 0) {
+      this.scapeT = 0.25;
+      this.scape = scapeAt(at.x, at.y, at.z, (r.clock / DAY) % 1, Math.hypot(me.speed, me.vy), r.woken);
+    }
+    this.scape.fight = this.fight!.hunted && !this.fight!.down ? 1 : 0;
+    this.scape.hush = this.subT > 0 || this.voices.left > 0;
+    this.audio.setScape(this.scape);
+  }
   private footing(): Footing {
     const me = this.me!,
       land = terrainAt(me.x, me.z);
@@ -1507,7 +1533,7 @@ export class WorldRun {
       // A story once begun leads; until then the nearest light does. The other is named below it.
       const led = !!part && (r.beat > 0 || best < 0),
         light = best < 0 ? '' : `${LORE[best].name}, ${Math.round(d0 / 5) * 5} m ${this.compass(ASCENT_SITES[best].x - eye.x, ASCENT_SITES[best].z - eye.z)}`;
-      to = !led ? (ASCENT_SITES[best] ?? null) : part?.act === 'talk' ? FOLK[part.who!] : (part?.spots[this.journey!.next] ?? null);
+      to = !led ? (ASCENT_SITES[best] ?? null) : part?.act === 'talk' ? FOLK[part.who!] : part?.act === 'pursue' ? this.journey!.quarry() : (part?.spots[this.journey!.next] ?? null);
       goal = led ? this.thread() : light || 'Every light burns. Wander where you like.';
       beside = led ? (light && `Nearest light: ${light}`) || ' ' : '';
     }
@@ -1688,7 +1714,7 @@ export class WorldRun {
     const b = this.journey!.beat;
     if (b) {
       // the story's next step, in white
-      const p = b.act === 'talk' ? FOLK[b.who!] : b.spots[Math.max(0, this.journey!.next)];
+      const p = b.act === 'talk' ? FOLK[b.who!] : b.act === 'pursue' ? this.journey!.quarry() : b.spots[Math.max(0, this.journey!.next)];
       dot(p.x, p.z, '#ffffff', this.big ? 7 : 5, '', true);
       g.beginPath();
       if (this.big) g.arc(X(p.x), Z(p.z), 14, 0, 7);

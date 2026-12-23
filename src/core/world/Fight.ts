@@ -353,6 +353,16 @@ export class Fight {
     this.queued = this.clever = false;
     this.did.push('dodge');
   }
+  /** A hard landing at a run goes over into a roll. Only on open ground: no ledge is wide enough. */
+  tuck(): boolean {
+    const m = this.me;
+    if (!this.able || this.down || this.roll || m.on || m.speed < 3) return false;
+    m.dash = { x: Math.sin(m.face) * 9, z: Math.cos(m.face) * 9, t: ROLL };
+    this.roll = ROLL;
+    this.swing = 0;
+    this.queued = false;
+    return true;
+  }
   private rolling(dt: number): void {
     this.roll = Math.max(0, this.roll - dt);
     if (this.clever || !this.safe) return;

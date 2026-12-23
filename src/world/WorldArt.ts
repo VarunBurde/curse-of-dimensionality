@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ASCENT_SITES, MOUNTAIN, SEA, TOWNS, WORLD_R, coast, ground, steep, terrainAt, within } from '../core/world/Land';
 import { MURAL } from '../core/world/Ascents';
 import { FOLK, HOUSES, type House } from '../core/world/Towns';
-import { WORKS } from '../core/world/Cities';
+import { SQUARES, WORKS } from '../core/world/Cities';
 import { COUNTRIES, HOME, WONDERS, countryAt } from '../core/world/Countries';
 import { drawWonder, growBamboo } from './CountryArt';
 import { DRAWN, Kit, cityWall, dress, raise } from './CityArt';
@@ -206,6 +206,8 @@ export class WorldArt {
   private grass: THREE.InstancedMesh;
   private blooms: THREE.InstancedMesh;
   private grassAt = new THREE.Vector2(1e9, 0);
+  /** Small leaves that fill out the crowns of the trees close by; far ones make do with a few large leaves. */
+  private fill: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[] }[] = [];
   private water: { value: number } = { value: 0 };
   private dummy = new THREE.Object3D();
   private shade = new THREE.Color();
@@ -371,9 +373,15 @@ export class WorldArt {
         return o.matrix.clone();
       })),
     });
+    // the banyan in the village square
+    o.position.set(SQUARES[0].x, ground(SQUARES[0].x, SQUARES[0].z) - 0.4, SQUARES[0].z);
+    o.rotation.set(0, 0.8, 0);
+    o.scale.set(1.35, 1.3, 1.35);
+    o.updateMatrix();
+    cells.set('square', { kind: 0, at: [o.matrix.clone()] });
     for (const [key, { kind, at }] of cells)
       for (const [geo, mat] of [[parts[kind].bark, bark], [parts[kind].leaves, leaves]] as const) {
-        if (key === 'great' && mat === bark) continue;
+        if ((key === 'great' || key === 'square') && mat === bark) continue; // (their trunks are built with the towns)
         const m = new THREE.InstancedMesh(geo, mat, at.length);
         at.forEach((t, i) => m.setMatrixAt(i, t));
         m.computeBoundingSphere();
@@ -382,6 +390,20 @@ export class WorldArt {
         this.owned.push(m);
       }
     for (const p of parts) this.owned.push(p.bark, p.leaves);
+    COUNTRIES.forEach(({ tree }, i) => tree && tree[0] !== 'bamboo' && (kinds[own[i]!] = [tree[0], 20 + i, tree[1], tree[2]]));
+    kinds.forEach(([k, seed, h, leaf], kind) => {
+      const at = [...cells.values()].flatMap((c) => (c.kind === kind ? c.at : []));
+      if (k === 'palm' || !at.length) return; // (a palm's fronds are all there already)
+      const full = growTree(k, seed, h, leaf, 0x4a3426, k === 'mango' ? 0.7 : 1, 0.95),
+        mesh = new THREE.InstancedMesh(full.leaves, leaves, at.length);
+      full.bark.dispose();
+      mesh.count = 0;
+      mesh.frustumCulled = false; // (its trees change as you walk)
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.owned.push(full.leaves, mesh);
+      this.fill.push({ mesh, at });
+    });
   }
 
   /** The painter's wall: dusk, hills, a procession and one bird that may have moved. */
@@ -434,18 +456,28 @@ export class WorldArt {
 
   private tufts(): THREE.InstancedMesh {
     const blade = new THREE.BufferGeometry(),
-      v: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const a = i * 1.3,
-        x = Math.cos(a) * 0.12,
-        z = Math.sin(a) * 0.12,
-        dx = Math.cos(a + 1.5) * 0.035,
-        dz = Math.sin(a + 1.5) * 0.035;
-      v.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x * 2.4, 0.3 + 0.1 * Math.sin(i * 2), z * 2.4);
+      v: number[] = [],
+      rgb: number[] = [];
+    for (let i = 0; i < 13; i++) {
+      // a narrow blade that bends over, dark at the root and light at the tip
+      const a = i * 2.4,
+        r = 0.13 * Math.sqrt(i),
+        tall = 0.24 + 0.13 * Math.abs(Math.sin(i * 2.7)),
+        lean = 0.07 + 0.1 * Math.abs(Math.sin(i * 1.9)),
+        at = (side: number, up: number): number[] => [
+          Math.cos(a) * r + Math.cos(a * 1.7) * lean * up * up + Math.sin(a * 1.7) * side * 0.017,
+          tall * up,
+          Math.sin(a) * r + Math.sin(a * 1.7) * lean * up * up - Math.cos(a * 1.7) * side * 0.017,
+        ],
+        tri = (...p: [number, number][]) => p.forEach(([side, up]) => (v.push(...at(side, up)), rgb.push(...Array<number>(3).fill(0.5 + 0.75 * up))));
+      tri([-1, 0], [1, 0], [0.8, 0.55]);
+      tri([-1, 0], [0.8, 0.55], [-0.8, 0.55]);
+      tri([-0.8, 0.55], [0.8, 0.55], [0, 1]);
     }
     blade.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     blade.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
+    blade.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+    const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9, vertexColors: true });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uT = this.water;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace(
@@ -505,6 +537,11 @@ export class WorldArt {
     this.refine(x, z);
     if (Math.hypot(x - this.grassAt.x, z - this.grassAt.y) < 5) return;
     this.grassAt.set(x, z);
+    for (const { mesh, at } of this.fill) {
+      mesh.count = 0;
+      for (const m of at) if (Math.hypot(m.elements[12] - x, m.elements[14] - z) < 60 * Math.max(1, m.elements[5] / 1.35)) mesh.setMatrixAt(mesh.count++, m);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
     const cell = 0.92,
       n = 36,
       o = this.dummy,

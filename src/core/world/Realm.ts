@@ -233,6 +233,10 @@ export class Realm {
   touchBit(i: number): void {
     this.marks[GOING + i] = Math.max(this.marks[GOING + i], (this.beat + 1) * 1e6 + this.now());
   }
+  /** Seconds since it was set going. */
+  since(i: number): number {
+    return Math.max(0, this.clock + (this.beat + 1) * 1e6 - this.marks[GOING + i]);
+  }
   lasts(i: number, secs: number): boolean {
     return Math.abs(this.clock + (this.beat + 1) * 1e6 - this.marks[GOING + i]) < secs;
   }

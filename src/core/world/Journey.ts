@@ -118,7 +118,8 @@ export const BEATS: Beat[] = [
     say: ['Vidyā the star-counter: South-east! It points at nothing. It is pointing at it very firmly.', 'Vidyā the star-counter: My chart! That man, in the coat, on the… He has a loud horse too! Stop him!'],
   },
   {
-    act: 'pursue', chapter: 3, spots: [at(5, 88, 0)], goal: 'Catch the rider in the grey coat. Call your motorbike.',
+    act: 'pursue', chapter: 3, spots: [at(5, 88, 0), at(5, 88, 0), at(5, 88, 0)], goal: 'Catch the rider in the grey coat. Motorbike (B), sprint, and slide in the bends (C) for a rush.',
+    tells: ['Nārada: A sleeve! You have the whole sleeve. There was no arm in it.', 'Nārada: The other one! He has not slowed down. He has not turned his head. He… has he got a head?', 'Nārada: The collar! Hold on!'],
     say: ['Nārada: Got you! Now then, my friend, who sent…', 'Nārada: There is nobody in here. It is only a coat. It was riding along by itself.', 'Nārada: And in its pocket, a map. Every city crossed out, one each night. One is left. Vāyugaḍh, the city of mills. Tonight.'],
   },
   // V
@@ -194,10 +195,13 @@ export const RINGS = { from: [1, 4, 6], to: [6, 1, 3] };
 export const TURNING = [14, 2.5],
   SIGHT = 22;
 
+/** The rider's speed: more than a stag, more than an idle motorbike, less than one that sprints. And how far it leaps ahead. */
+const PACE = 23,
+  LEAP = 45;
 /** Where the grey coat rides at this moment: round and round the star hill, faster than any stag. */
-export function quarryAt(t: number): { x: number; z: number; face: number } {
+export function quarryAt(t: number, ahead = 0): { x: number; z: number; face: number } {
   const p = (s: number) => {
-      const a = (s * 17) / 88,
+      const a = (s * PACE + ahead) / 88,
         r = 88 + 12 * Math.sin(s * 0.6);
       return { x: TOWNS[5].x + Math.cos(a) * r, z: TOWNS[5].z + Math.sin(a) * r };
     },
@@ -253,6 +257,13 @@ export class JourneyRun {
     const b = this.beat;
     return b?.act === 'align' && (this.many ? this.by(b.spots[3], 2.2) : this.realm.lasts(3, SIGHT));
   }
+  /** Where the rider in the coat is now, `soon` seconds from now: worked out from shared marks, so friends see the same. */
+  quarry(soon = 0): { x: number; z: number; face: number } {
+    const r = this.realm;
+    let ahead = 0;
+    for (let i = 0; i < 2; i++) if (r.hasBit(i)) ahead += LEAP * (1 - Math.exp(-r.since(i) / 1.2));
+    return quarryAt(r.beatTime + soon, ahead);
+  }
   turning(i: number): boolean {
     return this.realm.lasts(i, TURNING[this.many]);
   }
@@ -281,9 +292,13 @@ export class JourneyRun {
         if (RINGS.to.every((v, i) => (RINGS.from[i] + r.ring(i)) % 8 === v)) r.nextBeat();
         return;
       case 'pursue': {
-        const q = quarryAt(r.beatTime);
-        if (Math.hypot(q.x - this.me.x, q.z - this.me.z) < 5 && Math.abs(ground(q.x, q.z) - this.me.y) < 5) r.nextBeat();
-        return;
+        // each time you catch up, a piece of the coat comes away and it leaps ahead: three times
+        const q = this.quarry(),
+          n = b.spots.findIndex((_, i) => !r.hasBit(i));
+        if (n < 0 || (n > 0 && r.lasts(n - 1, 3)) || Math.hypot(q.x - this.me.x, q.z - this.me.z) > 5 || Math.abs(ground(q.x, q.z) - this.me.y) > 5) break;
+        r.touchBit(n);
+        r.giveBit(n, this.me.slot);
+        break;
       }
       case 'fight':
         if (r.camps.band(r.beat)) r.nextBeat();

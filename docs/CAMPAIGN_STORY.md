@@ -230,6 +230,17 @@ Every light gives the land some memory back, so chapters wait for lights (`NEEDS
 and 8 before the sixth. Until then whoever begins the chapter half remembers (`NOT_YET`), and Nārada says when it stirs.
 A chapter already begun in an old save is not held up.
 
+The rider in the grey coat must be caught three times: each time a piece of the coat comes away and it leaps ahead. It is
+faster than an idle motorbike and slower than one that sprints. Where it is comes from shared marks (`quarry`), so
+friends chase the same rider and can cut it off.
+
+Every town has something in the middle of it (`SQUARES` in `Cities.ts`): a banyan, a fountain, a stupa, a wind-cock, and in
+Smṛtipura the village's own banyan, a hundred years dead.
+
+Every place has its own sound (`core/world/Soundscape.ts`, played by `audio/Ambience.ts`): wind that grows with height and
+speed, waves near water, birds by day, crickets by night, voices in towns (none in Smṛtipura until it is remembered), drums
+while anyone is after you, and now and then a few notes of flute or strings. A hard landing at a run becomes a roll.
+
 Conversations are filmed (`core/world/Film.ts`): both of you, then the speaker's face and over your shoulder by turns;
 yours while Nārada speaks. Space or E brings the next line, a step away ends it. Four moments have a view of their own
 (`film` on a part). Only players standing by are filmed; a friend elsewhere hears the words and plays on.

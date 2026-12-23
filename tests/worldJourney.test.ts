@@ -182,7 +182,7 @@ describe('the long story', () => {
         r.camps.update(DT, [], true);
         p.go(0.05);
       } else if (b.act === 'pursue') {
-        const q = quarryAt(r.beatTime + 0.2);
+        const q = p.run.quarry(0.2);
         p.at(q).go(0.4);
       } else if (b.act === 'align') {
         RINGS.to.forEach((to, k) => {
@@ -284,7 +284,7 @@ describe('the long story', () => {
     p.at(s[3]);
     expect(p.run.sight).toBe(true);
   });
-  it('the rider in the coat outruns a stag and not a motorbike, and stays on land', () => {
+  it('the rider in the coat outruns a stag and not a motorbike that sprints, and stays on land', () => {
     let slow = 99,
       fast = 0;
     for (let t = 0; t < 60; t += 0.25) {
@@ -295,8 +295,33 @@ describe('the long story', () => {
       fast = Math.max(fast, v);
       expect(ground(a.x, a.z)).toBeGreaterThan(SEA);
     }
-    expect(slow).toBeGreaterThan(14);
-    expect(fast).toBeLessThan(21);
+    expect(slow).toBeGreaterThan(18);
+    expect(fast).toBeLessThan(29);
+  });
+  it('takes three catches, and it leaps ahead after each; friends see it in the same place', () => {
+    const p = new One(),
+      { r } = p;
+    until(r, 'pursue');
+    r.update(DT);
+    const on = r.beat,
+      gap = () => Math.hypot(p.run.quarry().x - p.me.x, p.run.quarry().z - p.me.z),
+      catchUp = () => (p.at(p.run.quarry()), p.run.update(), r.update(DT));
+    catchUp();
+    catchUp(); // (still holding on: that is one catch, not two)
+    expect([r.hasBit(0), r.hasBit(1)]).toEqual([true, false]);
+    const one = new Realm(),
+      other = new JourneyRun(one, new Explorer(one, 1));
+    one.merge(r.marks);
+    one.clock = r.clock;
+    expect(other.quarry()).toEqual(p.run.quarry());
+    const before = p.run.quarry();
+    p.at(before).go(3.2);
+    expect(gap()).toBeGreaterThan(60);
+    catchUp();
+    p.go(3.2);
+    expect(r.beat).toBe(on);
+    catchUp();
+    expect(r.beat).toBe(on + 1);
   });
   it('an old save still reads, whatever has been built since', () => {
     const r = new Realm();

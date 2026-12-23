@@ -2,7 +2,7 @@ import { passerby } from '../core/world/People';
 import * as THREE from 'three';
 import { SEA, TOWNS, ground, townAt } from '../core/world/Land';
 import { GATE, HOUSES, MILLS } from '../core/world/Cities';
-import { MIST, RINGS, quarryAt, type JourneyRun, type Spot } from '../core/world/Journey';
+import { MIST, RINGS, type JourneyRun, type Spot } from '../core/world/Journey';
 import { outside } from '../core/world/Solid';
 import type { Explorer } from '../core/world/Explorer';
 import type { Realm } from '../core/world/Realm';
@@ -270,18 +270,18 @@ export class StoryView {
       return this.beam(b, { x: f.x, y: y + 4, z: f.z });
     }
     if (s.act === 'pursue') {
-      const p = quarryAt(r.beatTime),
+      const p = run.quarry(),
         y = ground(p.x, p.z);
       if (!this.rider) this.scene.add((this.rider = new Motorbike('#77747c')).group);
       this.rider.group.position.set(p.x, y, p.z);
       this.rider.group.rotation.y = p.face;
       this.rider.group.visible = true;
-      this.rider.pose(dt, t, 17, 0, 0, false, true);
+      this.rider.pose(dt, t, 23, 0, 0, false, true);
       // a coat, with nobody in it
       const fx = Math.sin(p.face),
         fz = Math.cos(p.face);
       b.add('crown', 0x8b8890, p.x - fx * 0.3, y + 1.45, p.z - fz * 0.3, 0.44, 1.1, 0.34, p.face, 0, 0.25);
-      for (const k of [-1, 1]) b.add('block', 0x8b8890, p.x + fx * 0.1 + fz * k * 0.36, y + 1.55, p.z + fz * 0.1 - fx * k * 0.36, 0.17, 0.17, 0.8, p.face, 0, 0.5);
+      for (const [i, k] of [-1, 1].entries()) if (!r.hasBit(i)) b.add('block', 0x8b8890, p.x + fx * 0.1 + fz * k * 0.36, y + 1.55, p.z + fz * 0.1 - fx * k * 0.36, 0.17, 0.17, 0.8, p.face, 0, 0.5);
       for (let i = 0; i < 4; i++) b.add('dash', 0x77747c, p.x - fx * (0.8 + i * 0.4), y + 1.1 + 0.12 * Math.sin(t * 13 + i), p.z - fz * (0.8 + i * 0.4), 0.7 - i * 0.12, 0.05, 0.42, p.face, 0.14 * Math.sin(t * 9 + i));
       return this.beam(b, { x: p.x, y: y + 5, z: p.z });
     }

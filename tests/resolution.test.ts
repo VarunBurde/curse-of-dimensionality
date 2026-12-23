@@ -37,6 +37,15 @@ describe('ResolutionGovernor', () => {
   });
 });
 
+it('a world being built does not blur the picture', () => {
+  const g = new ResolutionGovernor(1, 0.75);
+  run(g, 60, 5);
+  // the stalls measured on opening the open world, each fed as 50 ms at most
+  for (let i = 0; i < 7; i++) (g.update(0.05), run(g, 60, 0.05));
+  run(g, 60, 3);
+  expect(g.scale).toBe(1);
+});
+
 describe('ResolutionGovernor retries', () => {
   it('waits twice as long after a failed retry', () => {
     const g = new ResolutionGovernor(2);
