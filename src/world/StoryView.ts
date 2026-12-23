@@ -244,7 +244,8 @@ export class StoryView {
       g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 5);
       g.position.set(w.x, ground(w.x, w.z), w.z);
       w.who!.play(go ? 'walk' : 'idle');
-      w.who!.update(dt, 0);
+      w.who!.notice(far);
+      w.who!.update(dt, go ? 1.35 : 0); // (so the feet keep pace)
     }
   }
 

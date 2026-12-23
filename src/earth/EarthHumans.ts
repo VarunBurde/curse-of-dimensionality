@@ -4,6 +4,7 @@ import type { HumanAssets, HumanGesture, HumanMotion } from '../entities/HumanCh
 import type { Anim } from './SiddhiEvent';
 import type { Look } from '../core/world/People';
 import { dressPerson, dressTraveller, dyedWardrobe, type Face } from '../entities/Traveller';
+import { Manner } from '../entities/Manner';
 import { WindSash } from '../entities/WindSash';
 
 /**
@@ -67,6 +68,7 @@ export class RiggedPerson {
   private sash?: WindSash;
   current: RigMotion = 'idle';
   private face?: Face;
+  private manner?: Manner;
   private age = 0;
   /** In the middle of a sentence. */
   speaking = false;
@@ -85,7 +87,9 @@ export class RiggedPerson {
       const mesh = o as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
       mesh.castShadow = true;
-      const mat = (mesh.material as THREE.MeshStandardMaterial).clone(); // its own, so it can fade with its look
+      const shared = mesh.material as THREE.MeshStandardMaterial,
+        mat = shared.clone(); // its own, so it can fade with its look
+      mat.onBeforeCompile = shared.onBeforeCompile; // (a clone leaves its patterns behind)
       mesh.material = mat;
       this.materials.push(mat);
     });
@@ -103,6 +107,9 @@ export class RiggedPerson {
       (head as THREE.Object3D).add(look.hat);
     }
 
+    // a child's head is large for the body
+    if (look.who && look.height < 1.36) body.getObjectByName('mixamorigHead')?.scale.multiplyScalar(1.2);
+    if (look.who) this.manner = new Manner(this.group, body, look.who.has, look.height / MICHELLE_HEIGHT, phase);
     this.mixer = new THREE.AnimationMixer(body);
     const all = { ...assets.clips, ...assets.gestures };
     this.actions = {} as Record<RigMotion, THREE.AnimationAction>;
@@ -117,6 +124,10 @@ export class RiggedPerson {
     this.actions.idle.setEffectiveWeight(1);
   }
 
+  /** How far off the traveller is, for a greeting. */
+  notice(far: number): void {
+    this.manner?.notice(far);
+  }
   /** Cross-fade to a move (no-op when it is already playing). */
   play(m: RigMotion): void {
     if (m === this.current) return;
@@ -133,7 +144,9 @@ export class RiggedPerson {
   update(dt: number, speed: number): void {
     if (this.current === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 1.5);
     if (this.current === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 5, 0.7, 1.4);
+    this.manner?.restore();
     this.mixer.update(dt);
+    this.manner?.update(dt, this.speaking, this.current === 'walk');
     if (this.face) {
       const t = (this.age += dt),
         lid = this.face.mesh.morphTargetInfluences;

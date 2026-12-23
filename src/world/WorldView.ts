@@ -619,6 +619,7 @@ export class WorldView {
         d = to - who.group.rotation.y;
       who.group.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 4);
       who.speaking = i === this.speaking;
+      who.notice(far);
       who.play(!who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
       who.update(dt, 0);
     });

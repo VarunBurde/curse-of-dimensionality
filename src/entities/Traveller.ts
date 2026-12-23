@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import type { Look } from '../core/world/People';
+import { blend, clothe, dye, shade, spun } from './Clothes';
 
 /** Ajita's costume and face, built once in the Ch03 rig's bind pose. Dimensions
  * here are centimetres. +Z faces the player, and the left hand extends along +X.
  * Every part shares one skinned mesh, including the shadow on the temple floor. */
-type Point = [x: number, y: number, z: number];
-type Ring = [y: number, radiusX: number, radiusZ: number, centreX?: number, centreZ?: number];
-type Joint = string | [first: string, second: string, blend: number];
-type Skin = Joint | ((x: number, y: number, z: number) => Joint);
+export type Point = [x: number, y: number, z: number];
+export type Ring = [y: number, radiusX: number, radiusZ: number, centreX?: number, centreZ?: number];
+/** One bone, two and how far toward the second, or up to four with their shares. */
+export type Joint = string | [first: string, second: string, blend: number] | { [bone: string]: number };
+export type Skin = Joint | ((x: number, y: number, z: number) => Joint);
 
 const midnight = 0x172742,
   indigo = 0x2c4962,
@@ -21,15 +23,17 @@ const skin = 0xbc6942,
   ink = 0x140f1a,
   jade = 0x59fae1;
 const tau = Math.PI * 2;
-const blend = (a: string, b: string, t: number): Joint => [a, b, THREE.MathUtils.clamp(t, 0, 1)];
 
-class Tailor {
+export class Tailor {
   private positions: number[] = [];
   private colours: number[] = [];
   private bones: number[] = [];
   private weights: number[] = [];
   private triangles: number[] = [];
   private lids: number[] = [];
+  /** The second colour of a printed cloth, and its kind (see Clothes). */
+  private prints: number[] = [];
+  private print: [number, number, number, number] = [0, 0, 0, 0];
   private readonly ids = new Map<string, number>();
   private readonly tint = new THREE.Color();
   private readonly offset = new THREE.Vector3();
@@ -42,13 +46,40 @@ class Tailor {
     this.positions.push(x * 0.01, y * 0.01, z * 0.01);
     this.tint.setHex(colour).toArray(this.colours, this.colours.length);
     const weight = typeof joint === 'function' ? joint(x, y, z) : joint;
+    this.lids.push(0, lid ? (144.4 - y) * 0.0097 : 0, 0);
+    this.prints.push(...this.print);
+    if (typeof weight === 'object' && !Array.isArray(weight)) {
+      const shares = Object.entries(weight);
+      for (let k = 0; k < 4; k++) {
+        this.bones.push(shares[k] ? this.ids.get(shares[k][0])! : 0);
+        this.weights.push(shares[k]?.[1] ?? 0);
+      }
+      return;
+    }
     const [a, b, t] = typeof weight === 'string' ? ([weight, weight, 0] as const) : weight;
     const i = this.ids.get(a),
       j = this.ids.get(b);
     if (i === undefined || j === undefined) throw new Error('Missing traveller joint ' + a + ' or ' + b);
     this.bones.push(i, j, 0, 0);
     this.weights.push(1 - t, t, 0, 0);
-    this.lids.push(0, lid ? (144.4 - y) * 0.0097 : 0, 0);
+  }
+
+  /** What is sewn from now on is this kind of cloth, printed in this colour. */
+  cloth(kind: number, hue = 0): this {
+    const { r, g, b } = this.tint.setHex(hue);
+    this.print = [r, g, b, kind];
+    return this;
+  }
+  /** A loose piece: rows of as many points each. */
+  sheet(rows: Point[][], colour: number, joint: Skin): void {
+    const n = rows[0].length;
+    rows.forEach((row, r) =>
+      row.forEach(([x, y, z], i) => {
+        const v = this.positions.length / 3;
+        this.vertex(x, y, z, colour, joint);
+        if (r && i) this.triangles.push(v - n - 1, v - 1, v - n, v - n, v - 1, v);
+      })
+    );
   }
 
   /** Join rings into a continuous tailored surface. Sleeves are turned out along the arms. */
@@ -111,6 +142,7 @@ class Tailor {
           this.positions.push(position.getX(j), position.getY(j), position.getZ(j));
           this.tint.setHex(skin).toArray(this.colours, this.colours.length);
           this.lids.push(0, 0, 0);
+          this.prints.push(0, 0, 0, 0);
           for (let k = 0; k < 4; k++) {
             this.bones.push(skinIndex.getComponent(j, k));
             this.weights.push(skinWeight.getComponent(j, k));
@@ -134,6 +166,7 @@ class Tailor {
       const k = most / Math.max(most, this.colours[i], this.colours[i + 1], this.colours[i + 2]);
       for (let j = 0; j < 3; j++) this.colours[i + j] *= k;
     }
+    for (let i = 0; i < this.prints.length; i++) if (i % 4 < 3) this.prints[i] = Math.min(most, this.prints[i]);
   }
 
   finish(): THREE.BufferGeometry {
@@ -142,6 +175,7 @@ class Tailor {
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.colours, 3));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.weights, 4));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.bones, 4));
+    if (this.prints.some((v) => v)) g.setAttribute('print', new THREE.Float32BufferAttribute(this.prints, 4));
     g.morphTargetsRelative = true;
     g.morphAttributes.position = [new THREE.Float32BufferAttribute(this.lids, 3)];
     g.setIndex(this.triangles);
@@ -557,7 +591,6 @@ function limbs(b: Tailor, side: number): void {
   }
 }
 
-const shade = (c: number, k: number): number => new THREE.Color(c).multiplyScalar(k).getHex();
 /** Somebody's own face and hair, on the same bones. */
 function visage(b: Tailor, p: Look): void {
   const head = 'Head',
@@ -593,6 +626,10 @@ function visage(b: Tailor, p: Look): void {
       b.cord(ring, 0.24, 0x3a2a1a, head);
       b.cord([[x + 2.9 * side, 144.8, 9.7], [9.3 * w * side, 144.8, 5], [9.8 * w * side, 144, 0]], 0.2, 0x3a2a1a, head);
     }
+  }
+  if (p.wear === 'sari') {
+    b.oval([0, 148.4, 8.9], [0.75, 0.75, 0.4], 0xb02a24, head);
+    for (const s of [-1, 1]) (b.oval([10 * w * s, 139.8, 0.4], [0.7, 0.8, 0.6], gold, head), b.oval([10 * w * s, 137.9, 0.4], [1.1, 1.5, 1.1], gold, head));
   }
   if (p.glasses) b.cord([[-1.4 * w, 144.9, 10], [0, 145.3, 10.3], [1.4 * w, 144.9, 10]], 0.2, 0x3a2a1a, head);
   if (p.old) for (const v of [149.2, 150.6]) b.cord([[-4, v, 8.35], [0, v + 0.35, 8.75], [4, v, 8.35]], 0.15, crease, head);
@@ -683,31 +720,6 @@ function visage(b: Tailor, p: Look): void {
   }
 }
 
-/** A villager's coat: a long tunic, or a robe to the ankle, cut to their girth, with a sash and a stole. */
-function coat(b: Tailor, p: Look): void {
-  const [main, lining, hem] = p.coat,
-    g = p.girth,
-    torso: Skin = (_, y) => (y < 113 ? blend('Hips', 'Spine1', (y - 104) / 9) : blend('Spine1', 'Spine2', (y - 113) / 9)),
-    fall: Skin = (x, y) => (y > 62 ? blend('Hips', x < 0 ? 'RightUpLeg' : 'LeftUpLeg', (99 - y) / 32) : blend(x < 0 ? 'RightUpLeg' : 'LeftUpLeg', x < 0 ? 'RightLeg' : 'LeftLeg', (62 - y) / 26)),
-    belly = 1 + (g - 1) * 1.7,
-    foot = p.robe ? 13 : 62;
-  b.form([[91, 14.4 * g, 11.6 * belly], [99, 14.2 * g, 11.4 * belly], [107, 13.4 * g, 10.8 * belly], [113, 13.4 * g, 10.2 * belly], [120, 15.2 * Math.sqrt(g), 10.8], [126, 16.2, 10.3], [129, 14, 8.9], [131.8, 6, 5.8]], main, torso);
-  const skirt: Ring[] = p.robe ? [[foot, 21, 17], [34, 20, 15.6], [60, 19 * g, 14.4 * g], [82, 17.4 * g, 13 * g], [101, 14.4 * g, 11.6 * belly]] : [[foot, 20.4, 15.4], [80, 18.6 * g, 13.6 * g], [101, 14.4 * g, 11.6 * belly]];
-  b.form(skirt, main, fall, 0, 0.035);
-  const [, w0, d0] = skirt[0];
-  b.form([[foot, w0 * 1.02, d0 * 1.02], [foot + 3.4, w0 * 1.012, d0 * 1.012]], hem, fall, 0, 0.035);
-  // the opening down the front, a round collar, the sash
-  b.cord([[0, 130.6, 7.2], [1, 124, 10.9], [2, 116, 10.8 * Math.max(1, belly * 0.98)], [2.6, 106, 11.2 * belly]], 0.8, lining, torso);
-  b.form([[129.6, 9, 7.4], [131.6, 7, 6.6], [134.4, 5.7, 5.6]], lining, blend('Spine2', 'Neck', 0.4));
-  b.form([[100.5, 15 * g, 12.1 * belly], [104, 14.6 * g, 11.8 * belly], [106.6, 14 * g, 11.3 * belly]], lining, 'Hips', 0, 0.02);
-  b.cord([[-6 * g, 103, 11.4 * belly], [-7 * g, 95, 13.4 * belly], [-7.6 * g, 87, 14 * belly]], 1.5, lining, 'Hips');
-  if (p.style !== 'shawl') {
-    // a stole over one shoulder
-    const over = (z: number): Point[] => [[-10.5 * g, 104, 7 * z * belly], [-4, 113, 10.6 * z * belly], [4, 122, 11.4 * z], [9.4, 129, 8 * z], [10.4, 131.6, 0]];
-    for (const z of [1, -1]) for (const [dx, hue] of [[0, hem], [2.6, lining], [-2.6, hem]] as const) b.cord(over(z).map(([x, y, d]): Point => [x + dx, y - dx * 0.4, d]), 1.7, hue, torso);
-  }
-}
-
 /** What moves in a face: the lids are in the mesh, and the mouth opens in front of the lips. */
 export interface Face {
   mesh: THREE.SkinnedMesh;
@@ -727,17 +739,14 @@ export function dressPerson(body: THREE.Object3D, p: Look): Face | undefined {
     const b = new Tailor(mesh.skeleton);
     b.hands(mesh.geometry);
     b.redye(skin, p.skin);
-    limbs(b, -1);
-    limbs(b, 1);
-    // plain sleeves and boots, none of the traveller's brass
-    for (const [from, to] of [[midnight, shade(p.coat[0], 0.8)], [teal, p.coat[0]], [gold, p.coat[2]], [bronze, p.coat[1]], [jade, p.coat[1]], [leather, p.robe ? shade(p.coat[0], 0.62) : 0x4a3226]] as const) b.redye(from, to);
-    coat(b, p);
-    visage(b, p);
+    clothe(b, p);
+    b.cloth(0);
+    visage(b, { ...p, cloth: dye(p.cloth) });
     b.soften(0.52);
     people.set(key, (g = b.finish()));
   }
   mesh.geometry = g;
-  mesh.material = woven;
+  mesh.material = spun;
   mesh.updateMorphTargets();
   const at = mesh.skeleton.bones.findIndex((b) => b.name.endsWith('Head')),
     mouth = new THREE.Mesh(MOUTH, DARK),
