@@ -29,7 +29,7 @@ export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, powe
 
 export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat'] as const;
 export type Mode = (typeof MODES)[number];
-export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap';
+export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
@@ -100,6 +100,11 @@ export class Explorer {
   fly = false;
   pitch = 0;
   spin = 0;
+  /** Seconds this slide has lasted, and seconds left of the rush it earned. */
+  skid = 0;
+  rush = 0;
+  /** Sitting behind a friend on their motorbike. It moves by itself: this is read every frame. */
+  pillion: { x: number; y: number; z: number; face: number; steed: number } | null = null;
   /** Up here by motorbike: an unlit ascent will not be entered this way. */
   private sky = false;
   private coyote = 0;
@@ -164,6 +169,7 @@ export class Explorer {
       this.y += this.on.dy ?? 0;
       this.z += this.on.dz ?? 0;
     }
+    if (this.pillion) return this.carriedBehind(dt, w);
     if (w.back) this.goBack();
     if (w.ride) this.mountUp();
     if (w.power) this.power(w);
@@ -174,6 +180,8 @@ export class Explorer {
     this.bar();
     this.restHere();
     if (this.mode !== 'ride') this.pitch = this.spin = 0;
+    if (this.mode !== 'ride' || !this.grounded) this.skid = 0;
+    if (this.mode !== 'ride') this.rush = 0;
     const breathing = this.grounded || this.mode === 'swim' || this.mode === 'ride';
     if (breathing && !(w.sprint && this.speed > RUN)) this.stamina = Math.min(this.most, this.stamina + dt * (this.mode === 'swim' ? 0.8 : 3.6));
     if (this.tired && this.stamina > this.most * 0.35) this.tired = false;
@@ -413,21 +421,60 @@ export class Explorer {
       slide = this.vx * sz - this.vz * sx;
     if (this.grounded) {
       // On an ascent's own stones it goes no faster than feet: those are for climbing.
-      const top = this.on && !this.free(this.on) ? RUN : w.sprint ? 30 : 21;
+      const own = !!this.on && !this.free(this.on),
+        // C held in a bend: the back comes round, and the longer it slides the longer the rush that follows
+        sliding = !!w.sink && !own && wish > 0.1 && Math.hypot(this.vx, this.vz) > 8;
+      if (sliding) this.skid += dt;
+      else {
+        if (this.skid > 0.6) {
+          this.rush = Math.min(1.8, 0.6 + this.skid * 0.6);
+          this.did.push('rush');
+        }
+        this.skid = 0;
+      }
+      this.rush = own ? 0 : Math.max(0, this.rush - dt);
+      const top = own ? RUN : this.rush ? 38 : w.sprint ? 30 : 21;
       if (wish > 0.1) {
         const to = Math.atan2(w.x, w.z) - this.face,
           d = Math.atan2(Math.sin(to), Math.cos(to));
         if (Math.abs(d) > 2.3 && v > 5) v = Math.max(0, v - 30 * dt);
         else {
-          const most = dt * (4.6 - 2.5 * Math.min(1, Math.abs(v) / 24));
+          const most = dt * (4.6 - 2.5 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1);
           this.face += Math.max(-most, Math.min(most, d));
-          v += (top * Math.max(0.3, Math.cos(d)) - v) * (1 - Math.exp(-(v > top ? 2.5 : 1.15) * dt));
+          v += (top * Math.max(0.3, Math.cos(d)) - v) * (1 - Math.exp(-(v > top ? 2.5 : this.rush ? 4 : 1.15) * dt));
         }
       } else v *= Math.exp(-0.9 * dt);
-      slide *= Math.exp(-(terrainAt(this.x, this.z) === 'snow' ? 2.6 : 7) * dt);
+      slide *= Math.exp(-(sliding ? 1.8 : terrainAt(this.x, this.z) === 'snow' ? 2.6 : 7) * dt);
     }
     this.vx = v * sx + slide * sz;
     this.vz = v * sz - slide * sx;
+  }
+
+  /** Up behind a friend who is riding. */
+  sitBehind(host: NonNullable<Explorer['pillion']>): void {
+    this.pillion = host;
+    this.mode = 'ride';
+    this.steed = -1;
+    this.grounded = false;
+    this.on = this.hold = null;
+    this.dash.t = 0;
+    this.did.push('behind');
+  }
+  private carriedBehind(dt: number, w: Wish): void {
+    const p = this.pillion!,
+      x = p.x - Math.sin(p.face) * 0.5,
+      z = p.z - Math.cos(p.face) * 0.5;
+    this.vx = (x - this.x) / Math.max(dt, 1e-3);
+    this.vz = (z - this.z) / Math.max(dt, 1e-3);
+    [this.x, this.y, this.z, this.face] = [x, p.y, z, p.face];
+    this.stamina = Math.min(this.most, this.stamina + dt * 3.6);
+    if (!w.jump && !w.ride && !w.letGo) return;
+    // off, sideways, and on their own feet again
+    this.dismount();
+    this.x += Math.cos(p.face) * 1.1;
+    this.z -= Math.sin(p.face) * 1.1;
+    this.vx = this.vz = 0;
+    this.launch(4);
   }
 
   private shore(): void {
@@ -1027,6 +1074,7 @@ export class Explorer {
       this.z -= Math.sin(this.face) * 1.1;
     }
     this.steed = -1;
+    this.pillion = null;
     this.fly = false;
     this.hold = null;
     this.mode = 'walk';

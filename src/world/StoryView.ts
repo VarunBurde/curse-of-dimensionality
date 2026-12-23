@@ -183,6 +183,16 @@ export class StoryView {
     w.wait = 1;
   }
   // shortcut: each player's screen has its own passers-by, share their seed if they ever matter to play
+  /** A horn, close by: whoever is walking there steps well aside. */
+  honk(x: number, z: number): void {
+    for (const w of this.walkers) {
+      const d = Math.hypot(w.x - x, w.z - z) || 1;
+      if (w.town < 0 || d > 12) continue;
+      const tx = w.x + ((w.x - x) / d) * 6,
+        tz = w.z + ((w.z - z) / d) * 6;
+      if (this.free(tx, tz)) [w.tx, w.tz] = [tx, tz];
+    }
+  }
   private stroll(dt: number): void {
     const here = townAt(this.me.x, this.me.z),
       town = here ? TOWNS.indexOf(here) : -1,

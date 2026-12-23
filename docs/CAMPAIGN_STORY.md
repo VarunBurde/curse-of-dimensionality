@@ -203,6 +203,12 @@ time, drawn with 1–4, the D-pad or a tap; the rest wait in the satchel.
 of light, sees hidden quest pieces from afar, and leaves doubts it passes through off guard for a friend to strike. A blow
 to the body calls it back.
 
+The motorbike (B) is modelled on a TVS Apache RTR 160 of 2013, black and orange, without maker's marks. It hops, flies,
+skims water and rides walls; C held in a bend slides it, and letting go gives a rush on the back wheel (longer slide,
+longer rush, twice the blow when it hits). Strike spins it round and knocks back all who stand near. H is the horn:
+goats and passers-by get out of the way. By night it has a lamp. A friend can get on behind (F) and has both hands free
+to strike and shoot.
+
 Hold right click to aim: a blade, spear, mace or axe keeps to one enemy, a bow or chakra shoots where the crosshair points.
 The wheel changes weapon (− and = zoom). E uses the selected power, after people and quests; Z and X step through the powers held.
 
@@ -219,6 +225,14 @@ draws a map of everything and there is a hole in it. Each chapter ends on a ques
 6. **Seven lamps**: every town kept one piece; said together, they make a name, and the mist lifts.
 7. **Smṛtipura**: Tārā's village, stone for stone, a hundred years older. You choose whether to own up. The guest book
    has you coming in and never going out. Then the hole in the map is over Tārā's house.
+
+Every light gives the land some memory back, so chapters wait for lights (`NEEDS`): 1 before the second, then 2, 4, 6,
+and 8 before the sixth. Until then whoever begins the chapter half remembers (`NOT_YET`), and Nārada says when it stirs.
+A chapter already begun in an old save is not held up.
+
+Conversations are filmed (`core/world/Film.ts`): both of you, then the speaker's face and over your shoulder by turns;
+yours while Nārada speaks. Space or E brings the next line, a step away ends it. Four moments have a view of their own
+(`film` on a part). Only players standing by are filmed; a friend elsewhere hears the words and plays on.
 
 It leans on the mystery above and does not answer it: that Saṃśaya is Ajita's own forgetting is still told only in 11D.
 Every kind of part is used once in a chapter at most: talk, find, follow, two wheels at once, birds in order, turn the

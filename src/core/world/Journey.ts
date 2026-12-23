@@ -28,6 +28,8 @@ export interface Beat {
   tells?: string[];
   /** 'choose': what each lamp means. */
   words?: [string, string];
+  /** Its last words are filmed: on the player's own face, or from the first place toward the second. (Talks always are.) */
+  film?: 'me' | [Spot, Spot];
 }
 export const CHAPTERS: { name: string; town: number; before: string }[] = [
   { name: 'The hole in the map', town: 0, before: 'Tārā is drawing a map of everything. There is a place she cannot draw.' },
@@ -41,6 +43,29 @@ export const CHAPTERS: { name: string; town: number; before: string }[] = [
 const at = (town: number, x: number, z: number, up = 0): Spot => ({ x: TOWNS[town].x + x, y: ground(TOWNS[town].x + x, TOWNS[town].z + z) + up, z: TOWNS[town].z + z }),
   land = (x: number, z: number): Spot => ({ x, y: ground(x, z), z }),
   top = (i: number): Spot => ({ x: HOUSES[i].x, y: ground(HOUSES[i].x, HOUSES[i].z) + HOUSES[i].h, z: HOUSES[i].z });
+/** How many lights must burn before each chapter can begin: every light gives the land some of its memory back. (The last
+ * follows straight on.) */
+export const NEEDS = [0, 1, 2, 4, 6, 8, 0];
+/** What the one who begins a chapter says while there are too few. */
+export const NOT_YET = [
+  '',
+  'Nāvika the bridge-keeper: A bell? A drawing of a bell. It is on the tip of my tongue. It has been on the tip of my tongue for years.',
+  'Āraṇyā: That feather… no. It was here a moment ago. Everything was here a moment ago.',
+  'Vidyā the star-counter: Which night? I have them all in the book. I only cannot find the book. I am sitting on it, am I not?',
+  'Dorje the mill-keeper: Welcome! All is well here. Is it not? I have the oddest feeling that you came to warn me.',
+  'Tārā: You have your thinking face on. You were going to tell me something, and now you have forgotten it too.',
+  '',
+];
+/** Nārada, as the light is lit that was still wanting. */
+export const STIRS = [
+  '',
+  'Nārada: Did you feel that? As it caught, something came loose. In Setupura, somebody has just remembered a bell.',
+  'Nārada: Another corner lit. In Vanapuri the birds have all stopped at once, as if someone had asked them a question.',
+  'Nārada: There. On the star hill an old woman has just stood up, and found what she was sitting on.',
+  'Nārada: Far off, in the city of mills, a man has stopped smiling. He has begun to remember that he is afraid.',
+  'Nārada: Eight lights. Go home, little spark. You have it on the tip of your tongue again. Do not let go of it.',
+  '',
+];
 /** The mist round the lost city. */
 export const MIST = { x: TOWNS[7].x, z: TOWNS[7].z, r: TOWNS[7].r + 24 };
 
@@ -58,6 +83,7 @@ export const BEATS: Beat[] = [
     act: 'follow', chapter: 0, spots: [land(274, 214), land(290, 222), land(296, 238), land(306, 246), land(312, 258)], goal: 'A small lamp, with nobody near it. Follow it.',
     open: ['Nārada: There. A lamp, going along by itself. No, not by itself. Someone very small is holding it.'],
     say: ['Nārada: Straight into the mist, and gone. You cannot follow. Whoever walks in there walks out where they began.', 'Nārada: It dropped something. A drawing, in crayon. A house, a bell, and somebody waving.', 'Nārada: …Little spark. That is your scarf.'],
+    film: 'me',
   },
   // II
   {
@@ -119,11 +145,13 @@ export const BEATS: Beat[] = [
     act: 'gather', chapter: 5, spots: [at(0, 0, 14), at(1, 0, 12), at(2, 0, 8), at(3, -5, 7), at(4, 7, 12), at(5, -7, 17), at(6, 8, 0)], goal: 'Light a lamp in the middle of each of the seven towns.',
     tells: ['Tārā: Ours says… “the evening boat”!', 'Zahra of the caravans: My grandmother sold them salt. Sold whom salt?', 'Lama Tenzin: There were eight bells. I have been ringing four, and wondering why it sounded thin.', 'Nāvika the bridge-keeper: Eight cups. The eighth was for the gatekeeper.', 'Āraṇyā: The song has a last line. It has always had a last line.', 'Vidyā the star-counter: A light in the south-east, every night, until the page that was torn.', 'Dorje the mill-keeper: We ground their flour. I still set aside a sack. I never knew what for.'],
     say: ['Seven towns, all at once: Smṛtipura.', 'Nārada: Oh. Oh, I knew that. How did I not know that I knew that?', 'Nārada: Look to the south-east, little spark. The mist is going.'],
+    film: [at(7, -60, 118, 46), at(7, 0, 0, 3)],
   },
   // VII
   {
     act: 'reach', chapter: 6, spots: [at(7, 0, 4)], goal: 'Smṛtipura has come back to the map. Go in.',
     say: ['Nārada: I know this place. So do you. The temple, the watchtower, six huts and three stalls.', 'Nārada: It is Tārā’s village. Every stone of it. Only a hundred years older.'],
+    film: [at(7, 26, 30, 13), at(7, 0, -8, 3)],
   },
   {
     act: 'gather', chapter: 6, spots: [at(7, 0, -22), at(7, 14, 24.5), at(7, -16, 14)], goal: 'Look at what they left behind: the temple, and two of the huts.',
@@ -137,11 +165,13 @@ export const BEATS: Beat[] = [
   {
     act: 'choose', chapter: 6, spots: [at(7, -5, 38), at(7, 5, 38)], goal: 'Open the south gate. Then tell them it was you, or say nothing.', words: ['Open it, and tell them it was you', 'Open it, and say nothing'],
     say: ['Nārada: There. Lamps. One, and then another, and then all of them. Look at them. They think it is the next morning.'],
+    film: [at(7, 0, 54, 15), at(7, 0, 4, 2)],
   },
   { act: 'talk', chapter: 6, who: 17, spots: [], goal: 'Talk to the gatekeeper.', say: ['Smṛti the gatekeeper: Everyone who comes in goes in the book, and everyone who leaves. Look yourself up, if you like. By the gate.'] },
   {
     act: 'reach', chapter: 6, spots: [at(7, 0, 40)], goal: 'Look yourself up in the guest book, by the south gate.',
     say: ['Nārada: Here you are. In. On the very night it was locked. And you went out again on… you went out…', 'Nārada: There is no “out”.', 'Nārada: You never left, little spark. So who was it that walked away?'],
+    film: 'me',
   },
   {
     act: 'talk', chapter: 6, who: 0, spots: [], goal: 'Go home to Tārā.',
@@ -182,8 +212,14 @@ export class JourneyRun {
     private realm: Realm,
     private me: Explorer
   ) {}
+  /** What there is to do now; nothing while the next chapter waits for more lights. */
   get beat(): Beat | null {
-    return BEATS[this.realm.beat] ?? null;
+    return this.waiting ? null : (BEATS[this.realm.beat] ?? null);
+  }
+  /** How many lights the next chapter still waits for; 0 once it has begun. */
+  get waiting(): number {
+    const b = BEATS[this.realm.beat] as Beat | undefined;
+    return !b || BEATS[this.realm.beat - 1]?.chapter === b.chapter ? 0 : Math.max(0, NEEDS[b.chapter] - this.realm.lights);
   }
   private by(p: Spot, reach: number): boolean {
     return Math.hypot(p.x - this.me.x, p.z - this.me.z) < reach && Math.abs(p.y - this.me.y) < 3;

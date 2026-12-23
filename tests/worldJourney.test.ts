@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { CAMPS, CAMP_R } from '../src/core/world/Camps';
 import { DECK, HOUSES } from '../src/core/world/Cities';
 import { Explorer, still, type Friend, type Wish } from '../src/core/world/Explorer';
+import { converse, denies } from '../src/core/world/Film';
 import { Fight } from '../src/core/world/Fight';
-import { BANDS, BEATS, CHAPTERS, JourneyRun, MIST, REVEAL, RINGS, WOKEN, arrival, quarryAt } from '../src/core/world/Journey';
+import { BANDS, BEATS, CHAPTERS, JourneyRun, MIST, NEEDS, NOT_YET, REVEAL, RINGS, STIRS, WOKEN, arrival, quarryAt } from '../src/core/world/Journey';
 import { ASCENT_SITES, SEA, TOWNS, WORLD_R, coast, ground, steep } from '../src/core/world/Land';
 import { Realm, folkNear } from '../src/core/world/Realm';
 import { FOLK } from '../src/core/world/Towns';
@@ -96,6 +97,46 @@ describe('the wider land', () => {
   });
   it('still has room for its camps', () => {
     for (const c of CAMPS) for (const t of TOWNS) expect(Math.hypot(c.x - t.x, c.z - t.z), c.name).toBeGreaterThan(t.r + CAMP_R);
+  });
+});
+
+describe('the story and the lights', () => {
+  it('waits for lights before a chapter begins, and never in the middle of one', () => {
+    const p = new One(),
+      { r } = p;
+    for (let guard = 0; r.beat < BEATS.length && guard < 60; guard++) {
+      const c = BEATS[r.beat].chapter,
+        begins = r.beat > 0 && BEATS[r.beat - 1].chapter < c;
+      for (let lit = 0; begins && r.lights < NEEDS[c]; lit++) {
+        expect([p.run.waiting, p.run.beat, p.run.act()]).toEqual([NEEDS[c] - r.lights, null, null]);
+        expect(NOT_YET[c].length * STIRS[c].length).toBeGreaterThan(0);
+        // there is always one that can be lit
+        const next = [...Array(12).keys()].find((d) => !r.lit(d) && r.open(d))!;
+        r.light(next);
+      }
+      expect([p.run.waiting, p.run.beat]).toEqual([0, BEATS[r.beat]]);
+      r.nextBeat();
+    }
+    expect(r.lights).toBe(8);
+    // begun long ago with no lights at all, a chapter goes on
+    const old = new One();
+    old.r.nextBeat();
+    until(old.r, 'order');
+    expect(old.run.waiting).toBe(0);
+  });
+  it('films two people without ever crossing over or standing in a wall', () => {
+    const a = { x: 0, y: 5, z: 0, tall: 1.25 },
+      b = { x: 2, y: 5, z: 1, tall: 1.7 };
+    const side = (s: { x: number; z: number }) => Math.sign(s.x * b.z - s.z * b.x);
+    const shots = [0, 1, 2, 3].map((n) => converse(a, b, n, () => true)!);
+    expect(new Set(shots.map((s) => side(s.from))).size).toBe(1);
+    expect(shots[1].from).not.toEqual(shots[2].from);
+    expect(shots[1].from).toEqual(shots[3].from);
+    // a wall on that side: the other one, and with walls all round none at all
+    const wall = converse(a, b, 1, (from) => side(from) !== side(shots[1].from))!;
+    expect(side(wall.from)).toBe(-side(shots[1].from));
+    expect(converse(a, b, 1, () => false)).toBe(null);
+    expect([denies('It is not there.'), denies('I don’t know.'), denies('Notes of a song.')]).toEqual([true, true, false]);
   });
 });
 

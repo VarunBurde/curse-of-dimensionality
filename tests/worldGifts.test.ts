@@ -316,6 +316,52 @@ describe('the motorbike', () => {
     p.run(8, { sink: true }, false, false);
     expect([p.me.fly, p.me.grounded]).toEqual([false, true]);
   });
+  it('slides in a bend, and a slide long enough earns a rush', () => {
+    const go = (secs: number) => {
+      const p = call(new One().at(60, 5));
+      p.me.face = Math.PI / 2;
+      p.run(2, { x: 1 }, false, false);
+      let a = 0;
+      p.me.did.length = 0;
+      for (let t = 0; t < secs; t += DT) p.run(DT, { x: Math.cos((a += DT * 1.2)), z: Math.sin(a), sink: true }, false, false);
+      p.run(DT, { x: Math.cos(a), z: Math.sin(a) }, false, false);
+      return p;
+    };
+    expect([go(0.3).me.rush, go(0.3).me.did.includes('rush')]).toEqual([0, false]);
+    const p = go(1.2);
+    expect(p.me.did).toContain('rush');
+    expect(p.me.rush).toBeGreaterThan(1);
+    p.run(3, { x: 1 }, false, false);
+    expect(p.me.rush).toBe(0);
+  });
+  it('spins round when you strike, and hits everyone near once', () => {
+    const p = call(new One()),
+      f = p.r.camps.foes.filter((q) => q.camp === 0 && q.kind === 0);
+    f.slice(0, 2).forEach((q, i) => ((q.x = f[0].x + i * 0.5), (q.z = f[0].z)));
+    p.at(f[0].x - 1.5, f[0].z);
+    call(p);
+    const before = f.slice(0, 2).map((q) => p.r.camps.hp(q));
+    p.run(0.5, {}, true, false);
+    expect(f.slice(0, 2).map((q, i) => before[i] - p.r.camps.hp(q))).toEqual([2, 2]);
+  });
+  it('carries a friend behind, whose hands are free', () => {
+    const p = new One().at(60, 5),
+      host = { x: 61, y: ground(61, 5), z: 5, face: 0, steed: BIKE + 1 };
+    p.me.sitBehind(host);
+    expect([p.me.mode, p.fight.able]).toEqual(['ride', true]);
+    host.x = 90;
+    host.y = 40;
+    p.run(DT, {}, false, false);
+    expect([p.me.x, p.me.y, p.me.steed]).toEqual([90, 40, -1]);
+    p.run(DT, {}, true, false);
+    expect(p.fight.swing).toBeGreaterThan(0);
+    p.run(DT, { jump: true }, false, false);
+    expect([p.me.mode, p.me.pillion]).toEqual(['air', null]);
+    // and their own still comes when called from there
+    p.me.sitBehind(host);
+    p.me.callBike();
+    expect([p.me.steed, p.me.pillion]).toEqual([BIKE, null]);
+  });
   it('rides up a wall and onto the roof', () => {
     const h = new Realm().towns.filter((s) => s.y1 - ground(s.x, s.z) > 3.2 && !HOUSES.some((o) => Math.hypot(o.x - s.x, o.z - s.z) > 1 && Math.hypot(o.x - s.x - 6, o.z - s.z) < 6))[0],
       p = call(new One().at(h.x + (h.r || h.hx) + 3, h.z));

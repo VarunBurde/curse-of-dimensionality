@@ -473,6 +473,30 @@ export class AudioEngine implements AudioHooks {
     gain.gain.setTargetAtTime(this.muted || power <= 0 ? 0 : 0.028 + 0.035 * power, now, 0.1);
   }
 
+  /** A motorbike's horn: two notes that do not quite agree. */
+  playHorn(loud = 1): void {
+    if (!this.ctx || !this.masterGain || this.muted || loud <= 0) return;
+    const now = this.now(),
+      gain = this.ctx.createGain(),
+      soft = this.ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 2400;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.07 * loud, now + 0.015);
+    gain.gain.setValueAtTime(0.07 * loud, now + 0.3);
+    gain.gain.linearRampToValueAtTime(0, now + 0.36);
+    soft.connect(gain).connect(this.masterGain);
+    for (const hz of [415, 523]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'square';
+      o.frequency.value = hz;
+      o.connect(soft);
+      o.start(now);
+      o.stop(now + 0.38);
+      o.onended = () => o.disconnect();
+    }
+  }
+
   playWhoosh(): void {
     if (this.muted) return;
     this.playNoise('bandpass', 500, 2100, 0.22, 0.17);

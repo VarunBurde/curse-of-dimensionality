@@ -26,6 +26,7 @@ import { WONDERS, crownOf } from '../core/world/Countries';
 import { WorldArt } from './WorldArt';
 import { StoryView } from './StoryView';
 import type { JourneyRun } from '../core/world/Journey';
+import type { Take } from '../core/world/Film';
 
 export interface Figure {
   x: number;
@@ -42,7 +43,8 @@ export interface Figure {
   swing: number;
   roll: number;
   down: boolean;
-  /** Which of the arms, what is being played (−1: nothing), what is at work on them (AURA), and how the motorbike lies. */
+  /** Which of the arms, what is being played (−1: nothing), what is at work on them (AURA), and how the motorbike lies.
+   * For whoever sits behind (AURA.pillion), `pitch` is which motorbike it is. */
   arm: number;
   tune: number;
   aura: number;
@@ -52,7 +54,7 @@ export interface Figure {
   /** The astral body, while it is out of the other. */
   spirit?: { x: number; y: number; z: number; face: number } | null;
 }
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -107,7 +109,7 @@ export class WorldView {
   private idleLook = 0;
   private folk: (RiggedPerson | undefined)[] = [];
   private steeds: THREE.Group[] = [];
-  private goats: { g: THREE.Group; x: number; z: number }[] = [];
+  private goats: { shy?: number; g: THREE.Group; x: number; z: number }[] = [];
   private loading = new Set<string>();
   private aim = new THREE.Vector3();
   private want = new THREE.Vector3();
@@ -180,6 +182,8 @@ export class WorldView {
       this.scene.add(g);
       this.goats.push({ g, x: p.x, z: p.z });
     }
+    // (always there, dark by day: lights that come and go make every material compile anew)
+    this.scene.add(this.beam);
     this.yaw = Math.atan2(-Math.sin(me.face), -Math.cos(me.face));
     this.aim.set(me.x, me.y + 1.5, me.z);
     this.eased = me.y;
@@ -253,7 +257,7 @@ export class WorldView {
     const me = figures[slot]!.spirit ?? this.me,
       b = this.live;
     this.daylight(renderer, me);
-    this.art.update(this.t, me.x, me.z);
+    this.art.update(this.t, this.take?.to.x ?? me.x, this.take?.to.z ?? me.z);
     this.art.focus.value.set(me.x, me.y + 1.1, me.z);
     b.begin();
     this.ascents(b);
@@ -266,6 +270,7 @@ export class WorldView {
     this.deeds(b);
     this.story.draw(b, dt, this.t, this.journey, this.fog.color);
     this.ridden(dt, figures);
+    this.headlight(figures[slot]!);
     this.loosed(b, dt, figures, slot);
     this.heroes.forEach((h) => h && (h.group.visible = false));
     this.wings.forEach((w) => (w.visible = false));
@@ -283,6 +288,7 @@ export class WorldView {
     this.dust(b, dt);
     b.commit();
     this.camera(dt, figures[slot]!);
+    if (this.take) this.film(this.take, calm ? 0 : dt);
     const size = renderer.getSize(new THREE.Vector2()),
       aspect = size.x / Math.max(1, size.y);
     if (Math.abs(this.cam.aspect - aspect) > 0.001) {
@@ -565,6 +571,15 @@ export class WorldView {
         dz = tz - q.z,
         d = Math.hypot(dx, dz),
         go = Math.min(d, dt * (back ? 7 : 0.5));
+      if ((q.shy = Math.max(0, (q.shy ?? 0) - dt)) > 0) {
+        // away from the horn, in hops
+        const l = Math.hypot(q.x - this.me.x, q.z - this.me.z) || 1;
+        q.x += ((q.x - this.me.x) / l) * 6 * dt;
+        q.z += ((q.z - this.me.z) / l) * 6 * dt;
+        q.g.rotation.y = Math.atan2(-(q.z - this.me.z), q.x - this.me.x);
+        q.g.position.set(q.x, ground(q.x, q.z) + 0.3 * Math.abs(Math.sin(this.t * 9)), q.z);
+        return;
+      }
       if (d > 0.3) {
         q.x += (dx / d) * go;
         q.z += (dz / d) * go;
@@ -572,6 +587,12 @@ export class WorldView {
       }
       q.g.position.set(q.x, ground(q.x, q.z) + (back && d > 1 ? 0.2 * Math.abs(Math.sin(this.t * 9)) : 0), q.z);
     });
+  }
+
+  /** A horn: goats and passers-by get out of the way. (Only a picture: each player sees their own.) */
+  honk(x: number, z: number): void {
+    for (const q of this.goats) if (Math.hypot(q.x - x, q.z - z) < 16) q.shy = 1.3;
+    this.story.honk(x, z);
   }
 
   /** Townspeople: made when you first come near, and turned toward you as you arrive. */
@@ -597,7 +618,8 @@ export class WorldView {
       const to = far < 9 ? Math.atan2(this.me.x - p.x, this.me.z - p.z) : i * 1.7,
         d = to - who.group.rotation.y;
       who.group.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 4);
-      who.play(far < 4 ? 'agree' : 'idle');
+      who.speaking = i === this.speaking;
+      who.play(!who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
       who.update(dt, 0);
     });
   }
@@ -626,7 +648,8 @@ export class WorldView {
     }
     const g = hero.group,
       riding = mode === 'ride',
-      bike = riding ? this.bikes[f.steed - BIKE] : undefined,
+      behind = !!(f.aura & AURA.pillion),
+      bike = riding ? this.bikes[behind ? f.pitch : f.steed - BIKE] : undefined,
       steed = riding ? this.steeds[f.steed] : undefined,
       ease = Math.min(1, dt * 14);
     g.visible = true;
@@ -650,20 +673,20 @@ export class WorldView {
     // The sword is out while anyone is after you, and only then.
     this.out[i] = f.swing || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
-      steel = !f.down && !out && mode !== 'ride' && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
+      steel = !f.down && !out && (mode !== 'ride' || behind) && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
     hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim));
     if (f.tune >= 0) {
       const beat = this.realm.clock / BEAT;
       hero.perform(f.tune, beat, noteAt(f.tune, Math.floor(beat)) > 0);
     } else hero.perform(null);
-    hero.steer(bike ? bike.bars : null);
+    hero.steer(bike && !behind ? bike.bars : null);
     if (bike) {
       // Seated on the machine, sharing its every tilt.
       bike.tilt(this.tilt);
       g.quaternion.setFromAxisAngle(UP, f.face).multiply(this.tilt);
-      g.position.set(f.x, f.y, f.z).add(this.seat.set(0, -0.1, -0.34).applyQuaternion(g.quaternion));
-      g.position.y += bike.group.children[0].position.y;
-      g.rotateX(0.3);
+      g.position.copy(bike.group.position).add(this.seat.set(0, behind ? 0.0 : -0.1, behind ? -0.66 : -0.3).applyQuaternion(g.quaternion));
+      g.position.add(this.seat.copy(bike.shift).applyAxisAngle(UP, f.face));
+      if (!behind) g.rotateX(0.3);
     }
     if (f.roll > 0) {
       // Head over heels, about the middle of the body.
@@ -728,7 +751,7 @@ export class WorldView {
   private pointer(b: Batch, body: Figure): void {
     const to = this.bound,
       f = body.spirit ? { ...body, ...body.spirit } : body;
-    if (!to || this.sighting || MODES[f.mode] === 'flat') return;
+    if (!to || this.sighting || this.take || MODES[f.mode] === 'flat') return;
     const dx = to.x - f.x,
       dy = to.y - f.y,
       dz = to.z - f.z,
@@ -791,9 +814,28 @@ export class WorldView {
       k.group.position.set(s.x, f ? f.y : Math.max(-1.2, ground(s.x, s.z)), s.z);
       k.group.rotation.y = s.face;
       k.group.visible = Math.hypot(s.x - this.me.x, s.z - this.me.z) < 260;
-      k.pose(dt, this.t, f?.speed ?? 0, f?.pitch ?? 0, f?.spin ?? 0, !!f?.fly, !!f);
+      const a = f?.aura ?? 0,
+        rush = !!(a & AURA.rush),
+        skid = !!(a & AURA.skid),
+        whirl = !!(a & AURA.whirl);
+      k.pose(dt, this.t, f?.speed ?? 0, f?.pitch ?? 0, f?.spin ?? 0, !!f?.fly, !!f, rush, skid, whirl);
+      if (f && !f.fly && (skid || whirl || rush)) this.burst(f.x - Math.sin(f.face) * 0.7, f.y + 0.1, f.z - Math.cos(f.face) * 0.7, rush ? 0xff8a30 : 0xb8b0a4, 2, rush ? 2.5 : 1.4);
       if (f && f.y < -1.1 && f.speed > 3 && ground(f.x, f.z) < -1.2) this.burst(f.x, -1.1, f.z, 0xd8f4ff, 2, 2);
     }
+  }
+
+  /** The lamp of the motorbike I am on: a beam by night. */
+  private beam = new THREE.SpotLight(0xfff0d0, 0, 60, 0.42, 0.7, 0.45);
+  private headlight(f: Figure): void {
+    const on = MODES[f.mode] === 'ride' && f.steed >= BIKE,
+      night = this.sky.material.uniforms.uStars.value as number,
+      sx = Math.sin(f.face),
+      sz = Math.cos(f.face);
+    this.beam.intensity = on ? 22 * night : 0;
+    if (!on) return;
+    this.beam.position.set(f.x + sx * 0.7, f.y + 0.9, f.z + sz * 0.7);
+    this.beam.target.position.set(f.x + sx * 12, f.y + 12 * Math.sin(f.pitch) - 0.4, f.z + sz * 12);
+    this.beam.target.updateMatrixWorld();
   }
 
   /** Arrows and wheels in the air, mine and my friends'. */
@@ -1064,6 +1106,27 @@ export class WorldView {
     }
   }
 
+  /** A conversation is filmed from here, whatever the player's own camera does. */
+  private take: Take | null = null;
+  private rolling = 0;
+  /** Who of FOLK is speaking, or −1, and whether they shake their head at it. */
+  speaking = -1;
+  denying = false;
+  frame(take: Take | null): void {
+    this.take = take;
+    this.rolling = 0;
+    if (take) return;
+    this.cam.fov = 56;
+    this.cam.updateProjectionMatrix();
+  }
+  private film(s: Take, dt: number): void {
+    const k = Math.min(s.most, (this.rolling += dt) * s.push);
+    this.cam.position.set(s.from.x + (s.to.x - s.from.x) * k, s.from.y + (s.to.y - s.from.y) * k, s.from.z + (s.to.z - s.from.z) * k);
+    this.cam.lookAt(s.to.x, s.to.y, s.to.z);
+    this.cam.fov = s.fov;
+    this.cam.updateProjectionMatrix();
+  }
+
   private camera(dt: number, f: Figure): void {
     const me = this.me,
       out = f.spirit,
@@ -1072,7 +1135,7 @@ export class WorldView {
       k = 1 - Math.exp(-11 * dt);
     // Height follows softly on foot, at once in a fall.
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
-    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.steed >= BIKE ? 1.7 : 2.4) : 1.55;
+    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55;
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
     else this.want.set(me.x, this.eased + up, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.

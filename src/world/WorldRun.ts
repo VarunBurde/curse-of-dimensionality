@@ -14,7 +14,8 @@ import { BIKE, FOLK, QUESTS, RIDES, SEEDS } from '../core/world/Towns';
 import { outside } from '../core/world/Solid';
 import { ARMS, BEAT, BELT, FAMILIES, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
 import { DEEDS, deerAt, howTo } from '../core/world/Deeds';
-import { ANSWER, BEATS, CHAPTERS, JourneyRun, arrival, MIST, SIGHT } from '../core/world/Journey';
+import { ANSWER, BEATS, CHAPTERS, JourneyRun, NOT_YET, STIRS, arrival, MIST, SIGHT, type Spot } from '../core/world/Journey';
+import { converse, denies } from '../core/world/Film';
 import { DeedRun, prize } from '../core/world/DeedRun';
 import { GIFTS, Gifts, REACHES, giftDeed } from '../core/world/Gifts';
 import { lightOf } from '../entities/Armoury';
@@ -40,7 +41,8 @@ interface Hooks {
   here: (slot: number) => boolean;
 }
 const SAVE = 'cod.world';
-const empty = new Set<string>();
+const empty = new Set<string>(),
+  WALKS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const none: { x: number; y?: number; z: number }[] = [];
 const FIELDS = 24 + STONES * 3;
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -187,6 +189,8 @@ export class WorldRun {
     this.deed = new DeedRun(r, me, this.fight);
     this.journey = new JourneyRun(r, me);
     this.card = false;
+    this.film = null;
+    this.waited = 0;
     const [arm, tune, gift, ...belt] = Array.isArray(kept.bag) ? (kept.bag as number[]) : [],
       mine = [...new Set(belt)].filter((i) => ARMS[i] && hasArm(r, i)).slice(0, BELT);
     if (mine.length) this.fight.belt = mine;
@@ -274,7 +278,7 @@ export class WorldRun {
   // ── friends ────────────────────────────────────────────────────────────
   private report(): void {
     const m = this.me!,
-      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit },
+      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pillion ? m.pillion.steed - BIKE : m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit },
       stones = this.realm!.stones[this.slot],
       out = [this.serial, f.x, f.y, f.z, f.face, f.mode, f.speed, +f.small, +f.flip, f.layer, f.steed];
     this.figures[this.slot] = f;
@@ -292,7 +296,18 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0);
+    return (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0);
+  }
+  private horn = 0;
+  private honk(x: number, z: number): void {
+    this.audio.playHorn(Math.max(0, 1 - Math.hypot(x - this.me!.x, z - this.me!.z) / 90));
+    this.view!.honk(x, z);
+  }
+  /** A friend on a motorbike close by, with nobody behind them yet, or −1. */
+  private lift(): number {
+    const me = this.me!;
+    if (me.mode !== 'walk' || me.small) return -1;
+    return this.figures.findIndex((f, i) => f && i !== this.slot && MODES[f.mode] === 'ride' && f.steed >= BIKE && Math.hypot(f.x - me.x, f.z - me.z) < 3.2 && Math.abs(f.y - me.y) < 2 && !this.figures.some((o) => o && o.aura & AURA.pillion && o.pitch === f.steed - BIKE));
   }
   private meet(dt: number): void {
     const r = this.realm!,
@@ -326,6 +341,7 @@ export class WorldRun {
       else [f.swing, f.roll] = [f.swing % 10 > dt ? f.swing - dt : 0, Math.max(0, f.roll - dt)];
       this.heard[i] = m;
       f.down = !!m[more + 2];
+      if (m[more + 5] & AURA.horn && !(f.aura & AURA.horn)) this.honk(f.x, f.z);
       [f.arm, f.tune, f.aura, f.pitch, f.spin] = [m[more + 3], m[more + 4], m[more + 5], m[more + 6], m[more + 7]];
       f.fly = !!m[more + 8];
       if (f.aura & AURA.astral) {
@@ -428,10 +444,12 @@ export class WorldRun {
 
   update(dt: number, input: InputState | null, renderer: WebGLRenderer, calm: boolean): void {
     if (!this.realm || !this.view || !this.me) return;
-    const jp = input?.justPressed ?? empty,
+    const filmed = !!this.film, // (the press that ends it must not also jump)
+      jp = filmed ? empty : (input?.justPressed ?? empty),
       me = this.me,
       r = this.realm,
       fight = this.fight!;
+    if (filmed) this.watch(input?.justPressed ?? empty);
     me.slot = this.slot;
     if (!me.friends.length) {
       if ((this.freeze -= dt) > 0) dt *= 0.06;
@@ -446,10 +464,10 @@ export class WorldRun {
     if ((this.bag || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
     if (jp.has('Tab') && !this.bag && this.offer < 0) this.bigMap(!this.big);
     else if (this.big) this.choose(jp);
-    if (input && !this.bag && this.offer < 0) this.view.turn(input.mouseDelta.x, input.mouseDelta.y, +jp.has('Minus') - +jp.has('Equal'));
+    if (input && !filmed && !this.bag && this.offer < 0) this.view.turn(input.mouseDelta.x, input.mouseDelta.y, +jp.has('Minus') - +jp.has('Equal'));
     this.meet(dt);
     r.update(dt);
-    const able = !!input && !mapping && !this.big && !bagged && !this.bag && this.offer < 0,
+    const able = !!input && !filmed && !mapping && !this.big && !bagged && !this.bag && this.offer < 0,
       w = able ? this.wish(input!.keys, jp) : still(),
       gifts = this.gifts!,
       out = !!gifts.spirit,
@@ -466,6 +484,19 @@ export class WorldRun {
       if (who >= 0 || this.storied() || this.quested() || this.gifted()) w.power = false;
     }
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
+    this.horn -= dt;
+    if (free && jp.has('KeyH') && me.mode === 'ride' && me.steed >= BIKE && this.horn <= 0) {
+      this.horn = 0.4;
+      this.honk(me.x, me.z);
+    }
+    const host = me.pillion;
+    if (host && (fight.down || !this.figures.some((f) => f === host && MODES[f.mode] === 'ride' && f.steed >= BIKE))) {
+      me.dismount(); // (they got off, or they are gone)
+      me.launch(2);
+    } else if (w.ride && !fight.down && this.lift() >= 0) {
+      me.sitBehind(this.figures[this.lift()]!);
+      w.ride = false;
+    }
     if (free && (jp.has('KeyX') || jp.has('KeyZ')) && gifts.ready >= 0) {
       gifts.turn(jp.has('KeyX') ? 1 : -1);
       this.audio.playPulse(520, 0.06, 'sine');
@@ -563,9 +594,10 @@ export class WorldRun {
       next = BEATS[n] as (typeof BEATS)[number] | undefined;
     if (!done) return;
     this.subs.length = this.subT = this.voices.left = 0;
-    if (done.act === 'choose') this.speak(ANSWER[r.answer - 1] ?? ANSWER[0]);
     for (const line of [...(this.lastWord ? [this.lastWord] : []), ...done.say, ...(next?.open ?? [])]) this.subs.push(line);
+    if (done.act === 'choose') this.subs.push(ANSWER[r.answer - 1] ?? ANSWER[0]);
     this.lastWord = '';
+    this.shoot(done.act === 'talk' ? done.who! : -1, done.film);
     this.audio.playLockChime(1 + (n % 4));
     this.view!.punch = 0.5;
     if (done.chapter !== (next?.chapter ?? CHAPTERS.length)) {
@@ -586,7 +618,8 @@ export class WorldRun {
     this.card = false;
     const b = BEATS[this.realm!.beat] as (typeof BEATS)[number] | undefined;
     this.title(b ? `Chapter ${b.chapter + 1} of ${CHAPTERS.length}` : 'The map has no more holes, but one', b ? CHAPTERS[b.chapter].name : 'To be continued');
-    this.say('A chapter told. You carry one more heart.', 5);
+    const more = this.journey!.waiting;
+    this.say('A chapter told. You carry one more heart.' + (more ? ` The next waits for ${more} more ${more > 1 ? 'lights' : 'light'}.` : ''), 7);
   }
   private title(over: string, name: string): void {
     const card = el('world-place');
@@ -602,6 +635,7 @@ export class WorldRun {
       me = this.me!,
       eye = this.gifts!.spirit ?? me,
       r = this.realm!;
+    if (j.waiting) return `${CHAPTERS[BEATS[r.beat].chapter].name}: this chapter waits for ${j.waiting} more ${j.waiting > 1 ? 'lights' : 'light'}.`;
     if (!b) return '';
     if (b.act === 'align') {
       const at = Math.hypot(b.spots[3].x - me.x, b.spots[3].z - me.z);
@@ -963,22 +997,93 @@ export class WorldRun {
   private speak(line: string): void {
     if (this.subs.length < 5) this.subs.push(line);
   }
+  /** Who of FOLK the line on screen belongs to, or −1. */
+  private said = -1;
+  private subFor = 1;
+  /** A conversation being filmed: `cut` finds the shot for the next line. */
+  private film: { cut(speaker: number): void } | null = null;
+  /** Films what is about to be said: with one of FOLK, on the player's own face, or a view of a place. */
+  private shoot(who: number, view?: (typeof BEATS)[number]['film']): void {
+    const me = this.me!,
+      r = this.realm!,
+      v = this.view!,
+      p = FOLK[who];
+    // (only somebody standing idle: nobody is pulled out of a fight, a climb or the saddle)
+    if ((!p && !view) || !me.grounded || me.mode !== 'walk' || me.small || me.great > 0 || this.gifts!.spirit || this.fight!.hunted || this.fight!.down || this.bag || this.big || this.offer >= 0) return;
+    if (typeof view === 'object') {
+      const [from, to] = view;
+      this.film = { cut: () => {} };
+      return v.frame({ from, to, fov: 42, push: 0.012, most: 0.3 });
+    }
+    const other = p ? { x: p.x, y: ground(p.x, p.z), z: p.z, tall: p.tall ?? 1.66 } : { x: me.x + Math.sin(me.face) * 2, y: me.y, z: me.z + Math.cos(me.face) * 2, tall: 1.7 },
+      far = Math.hypot(me.x - other.x, me.z - other.z);
+    if (far > 6) return; // a friend talks to them, somewhere else
+    if (p) {
+      if (far < 1.25) {
+        const k = far > 0.05 ? 1.25 / far : 0;
+        me.put(other.x + (k ? (me.x - other.x) * k : 1.25), me.y, other.z + (me.z - other.z) * k);
+      }
+      me.face = Math.atan2(other.x - me.x, other.z - me.z);
+    }
+    const self = { x: me.x, y: me.y, z: me.z, tall: 1.7 },
+      clear = (a: Spot, b: Spot): boolean => {
+        for (let i = 0; i <= 10; i++) {
+          const k = (i / 10) * 0.85,
+            x = a.x + (b.x - a.x) * k,
+            y = a.y + (b.y - a.y) * k,
+            z = a.z + (b.z - a.z) * k;
+          if (y < ground(x, z) + 0.2 || r.near(x, z).some((s) => !s.off && y > s.y0 - 0.15 && y < s.y1 + 0.15 && outside(s, x, z, { nx: 0, nz: 0 }) < 0.2)) return false;
+        }
+        return true;
+      };
+    let n = p ? 0 : 1;
+    this.film = {
+      cut: (speaker) => {
+        // Nārada has no face: while he speaks, we watch yours.
+        const shot = p && speaker >= 0 ? converse(other, self, n, clear) : converse(self, other, 1, clear, n % 2 ? -1 : 1);
+        n++;
+        if (shot) v.frame(shot);
+        else this.wrap();
+      },
+    };
+  }
+  /** Back to the player's own eyes. */
+  private wrap(): void {
+    this.film = null;
+    this.view!.frame(null);
+  }
+  /** While filmed: Space, E or Enter for the next line; the first step away ends it, and the words go on by themselves. */
+  private watch(jp: Set<string>): void {
+    if (WALKS.some((k) => jp.has(k)) || this.fight!.hunted || this.fight!.down) return this.wrap();
+    if (jp.has('Space') || jp.has('KeyE') || jp.has('Enter')) {
+      this.subT = 0;
+      this.voices.hush();
+    }
+    if (!this.subs.length && this.subT <= 0 && this.voices.left <= 0) this.wrap();
+  }
   private subtitles(dt: number): void {
     this.subT -= dt;
     this.voices.update(dt);
+    this.view!.speaking = this.voices.left > 0 || this.subT > this.subFor * 0.3 ? this.said : -1;
     const box = el('world-sub');
     // a line stays until it has been said as well as read
     if (this.subT > 0 || this.voices.left > 0) return;
     const line = this.subs.shift();
     box.classList.toggle('on', !!line);
-    if (!line) return this.voices.hush();
+    if (!line) {
+      this.said = -1;
+      return this.voices.hush();
+    }
     const [who, words] = spoken(line),
       b = document.createElement('b');
     b.textContent = who;
     box.replaceChildren(b, words);
+    this.said = FOLK.findIndex((f) => who && f.name.split(/[ ,]/)[0] === who.split(/[ ,]/)[0]);
+    this.view!.denying = denies(words);
+    this.film?.cut(this.said);
     this.voices.volume = this.hooks.voice();
     this.voices.say(who, words, voiceOf(who, FOLK));
-    this.subT = readingTime(line);
+    this.subT = this.subFor = readingTime(line);
   }
 
   /** The beginning, middle and end of what people ask. */
@@ -993,18 +1098,27 @@ export class WorldRun {
     if (part?.act === 'talk' && part.who === i) return r.nextBeat(); // (what is said comes to everyone, in `turned`)
     if (q >= 0 && stage === 2) {
       r.endQuest(q);
-      return this.speak(QUESTS[q].thanks);
+      this.speak(QUESTS[q].thanks);
+      return this.shoot(i);
     }
     if (q >= 0 && (stage === 0 || (stage === 1 && r.questLeft(q) < 0))) {
       r.beginQuest(q);
-      return this.speak(QUESTS[q].ask);
+      this.speak(QUESTS[q].ask);
+      if (!QUESTS[q].limit) this.shoot(i); // (that one's clock is running)
+      return;
     }
     if (stage === 1) return this.speak(`${who.name.split(",")[0]}: ${QUESTS[q].limit ? 'Go, go! It will not wait.' : 'Not yet? No hurry. Some hurry.'}`);
+    const wanted = BEATS[r.beat] as (typeof BEATS)[number] | undefined;
+    if (this.journey!.waiting && wanted?.who === i) {
+      this.speak(NOT_YET[wanted.chapter]);
+      return this.shoot(i);
+    }
     const lines = r.lights >= 4 ? [who.later, ...who.says] : who.says,
       key = 'talk' + i,
       n = [...this.seen].filter((k) => k.startsWith(key + ':')).length;
     this.seen.add(`${key}:${n}`);
     this.speak(`${who.name.split(",")[0]}: ${lines[n % lines.length]}`);
+    this.shoot(i);
   }
 
   /** Things reached by standing near them: quest things, seeds, the light on top. */
@@ -1258,9 +1372,11 @@ export class WorldRun {
         v.punch = 0.4;
         if (!this.seen.has('bike')) {
           this.seen.add('bike');
-          this.say('Space hops; Space again in the air flies, and then you go where you look. Space rises, C comes down. Ride at a wall to ride up it.', 9);
+          this.say('Space hops; Space again in the air flies, and then you go where you look. Space rises, C comes down. Ride at a wall to ride up it. Hold C in a bend to slide, then let go for a rush. Strike spins it round. H sounds the horn.', 12);
         }
         break;
+      case 'rush': a.playWhoosh(); a.playImpact(0.5); v.punch = 0.7; rumble(0.7, 200); break;
+      case 'behind': a.playFootstep(foot, 1); this.say('Your hands are free: strike or shoot. Jump or F to get off.', 5); break;
       case 'fly': a.playWhoosh(); puff(0x9ad8ff, 24, 4); v.punch = 0.5; break;
       case 'wheel': a.playFootstep('stone', 1); break;
       case 'mist':
@@ -1319,7 +1435,11 @@ export class WorldRun {
     bar.classList.toggle('tired', me.tired);
     (bar.firstElementChild as HTMLElement).style.width = `${(100 * me.stamina) / me.most}%`;
     bar.style.width = `${90 + (me.most - 8) * 9}px`;
-    this.text('world-lights', `✦ ${r.lights} of 12 lights · ${r.seeds} seeds`);
+    this.text('world-lights', `✦ ${r.lights} of 12 lights · ${r.seeds} ${r.seeds === 1 ? 'seed' : 'seeds'}`);
+    el('world').classList.toggle('filming', !!this.film);
+    const waiting = this.journey!.waiting;
+    if (!waiting && this.waited) this.speak(STIRS[BEATS[r.beat].chapter]);
+    this.waited = waiting;
     // One thing to do: the ascent underfoot, else an errand, else the nearest open light.
     let goal = '',
       beside = '',
@@ -1427,15 +1547,19 @@ export class WorldRun {
     el('world-next').classList.toggle('hidden', ready < 0 || !!out);
     this.text('world-bike', me.mode === 'ride' && me.steed >= BIKE ? 'Get off' : 'Motorbike');
     this.text('world-tune', this.playing ? 'Stop playing' : `Play ${TUNES[this.tune].name}`);
-    this.text('world-ride', me.mode === 'ride' ? 'Get down' : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
-    el('world-ride').parentElement!.classList.toggle('hidden', me.mode !== 'ride' && steed < 0);
+    const own = me.mode === 'ride' && me.steed >= BIKE,
+      lift = this.lift() >= 0;
+    el('world-horn').classList.toggle('hidden', !own);
+    this.text('world-ride', me.mode === 'ride' ? 'Get down' : lift ? 'Ride behind your friend' : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
+    el('world-ride').parentElement!.classList.toggle('hidden', me.mode !== 'ride' && steed < 0 && !lift);
     el('world-back').classList.toggle('hidden', !a || me.rest?.[0] !== a.dim);
     this.text('world-leap', me.fly || out ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
-    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !out && camp < 0 && deed?.kind !== 'champion' && !this.clash);
-    this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : 'Dodge');
-    el('world-strike').classList.toggle('hidden', camp < 0 && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash);
+    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !own && !out && camp < 0 && deed?.kind !== 'champion' && !this.clash);
+    this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : own ? (me.hold ? 'Let go' : 'Slide') : me.pillion ? 'Get off' : 'Dodge');
+    el('world-strike').classList.toggle('hidden', camp < 0 && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own);
+    this.text('world-strike-word', own ? 'Spin' : 'Strike');
     const fight = this.fight!;
-    el('world-aim').classList.toggle('hidden', !!out || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
+    el('world-aim').classList.toggle('hidden', !!out || own || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
     el('world-wheel').classList.toggle('hidden', fight.belt.length < 2);
     for (let i = 0; i < BELT; i++) {
       const b = (el('world-belt').children[i] ?? el('world-belt').appendChild(this.strap(i))) as HTMLButtonElement,
@@ -1468,6 +1592,7 @@ export class WorldRun {
     return b;
   }
   private tense = false;
+  private waited = 0;
   private shown = new Map<string, string>();
   private text(id: string, v: string): void {
     if (this.shown.get(id) === v) return;

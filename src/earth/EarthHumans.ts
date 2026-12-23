@@ -3,7 +3,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HumanAssets, HumanGesture, HumanMotion } from '../entities/HumanCharacter';
 import type { Anim } from './SiddhiEvent';
 import type { Look } from '../core/world/People';
-import { dressPerson, dressTraveller, dyedWardrobe } from '../entities/Traveller';
+import { dressPerson, dressTraveller, dyedWardrobe, type Face } from '../entities/Traveller';
 import { WindSash } from '../entities/WindSash';
 
 /**
@@ -66,13 +66,18 @@ export class RiggedPerson {
   private actions: Record<RigMotion, THREE.AnimationAction>;
   private sash?: WindSash;
   current: RigMotion = 'idle';
+  private face?: Face;
+  private age = 0;
+  /** In the middle of a sentence. */
+  speaking = false;
 
   constructor(assets: HumanAssets, look: RigLook, phase = 0) {
     const body = SkeletonUtils.clone(assets.template);
     body.scale.setScalar(look.height / MICHELLE_HEIGHT);
     this.group.add(body);
     let head: THREE.Object3D | null = null;
-    if (look.who) dressPerson(body, look.who);
+    if (look.who) this.face = dressPerson(body, look.who);
+    this.age = phase;
     const costume = look.who ? undefined : dressTraveller(body);
     if (costume) costume.geometry = dyedWardrobe(look.dye) ?? costume.geometry;
     body.traverse((o) => {
@@ -129,6 +134,13 @@ export class RiggedPerson {
     if (this.current === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 1.5);
     if (this.current === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 5, 0.7, 1.4);
     this.mixer.update(dt);
+    if (this.face) {
+      const t = (this.age += dt),
+        lid = this.face.mesh.morphTargetInfluences;
+      if (lid?.length) lid[0] = Math.max(0, 1 - Math.abs((t % 3.7) - 0.09) / 0.09);
+      // syllables, in words, with a breath now and then
+      this.face.speak(this.speaking ? Math.abs(Math.sin(t * 10.5)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 3.1))) * +(Math.sin(t * 1.7) > -0.85) : 0);
+    }
     this.sash?.update(dt, speed);
   }
 

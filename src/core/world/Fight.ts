@@ -15,6 +15,8 @@ export const LIFT = 1.4;
 
 /** How far away a held blade can pick someone out. */
 const LOCK = 16;
+/** How long the motorbike takes to spin round. */
+export const WHIRL = 0.6;
 /** One traveller's sword, dodge and hearts. Only you decide whether you were hit, on your own screen. */
 export class Fight {
   hp = 4;
@@ -60,7 +62,7 @@ export class Fight {
   }
   get able(): boolean {
     const m = this.me;
-    return !this.down && !m.small && !m.flip && (m.mode === 'walk' || m.mode === 'air');
+    return !this.down && !m.small && !m.flip && (m.mode === 'walk' || m.mode === 'air' || !!m.pillion);
   }
   /** Whether anyone is after you. */
   get hunted(): boolean {
@@ -92,6 +94,13 @@ export class Fight {
       this.hp++;
     }
     if (!this.able) this.swing = this.roll = 0;
+    // On your own motorbike the blow is the machine's: it spins about its front wheel.
+    this.whirl = Math.max(-0.5, this.whirl - dt);
+    if (w.strike && m.mode === 'ride' && m.steed >= BIKE && !m.hold && this.whirl <= -0.5) {
+      this.whirl = WHIRL;
+      this.did.push('swing');
+    }
+    if (this.whirl > 0 && m.mode === 'ride') this.sweep();
     if (w.dodge && this.able && m.grounded && !this.roll && !m.tired) this.tumble(w.x, w.z);
     if (this.roll) this.rolling(dt);
     else if (w.strike && this.able) {
@@ -180,7 +189,7 @@ export class Fight {
     if (f) {
       m.face = Math.atan2(f.x - m.x, f.z - m.z);
       const gap = Math.hypot(f.x - m.x, f.z - m.z) - (this.reach - 1.2);
-      if (!far && gap > 0.1 && m.grounded) m.dash = { x: Math.sin(m.face) * (gap / 0.14), z: Math.cos(m.face) * (gap / 0.14), t: 0.14 };
+      if (!far && gap > 0.1 && m.grounded && !m.pillion) m.dash = { x: Math.sin(m.face) * (gap / 0.14), z: Math.cos(m.face) * (gap / 0.14), t: 0.14 };
     } else if (far && this.aim) m.face = Math.atan2(this.aim.x, this.aim.z);
     this.did.push('swing');
   }
@@ -253,7 +262,7 @@ export class Fight {
       const dx = f.x - m.x,
         dz = f.z - m.z,
         d = Math.hypot(dx, dz);
-      if (f.down || d > this.reach + (heavy ? 0.4 : 0) + (m.great ? 0.9 : 0) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2 || (d > 0.8 && (dx * Math.sin(m.face) + dz * Math.cos(m.face)) / d < (heavy ? 0.1 : arm.wide))) continue;
+      if (f.down || d > this.reach + (m.pillion ? 0.8 : 0) + (heavy ? 0.4 : 0) + (m.great ? 0.9 : 0) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2 || (d > 0.8 && !m.pillion && (dx * Math.sin(m.face) + dz * Math.cos(m.face)) / d < (heavy ? 0.1 : arm.wide))) continue;
       if (heavy && arm.breaks && camps.guarded(f, m.x, m.z)) this.realm.unguard(f.id);
       this.harm(f, arm.harm[this.combo - 1], heavy, m.x, m.z);
     }
@@ -300,6 +309,17 @@ export class Fight {
       if (!live) this.shots.splice(i, 1);
     }
   }
+  /** Seconds left of the motorbike's spin, then below nothing until it can spin again. */
+  whirl = -0.5;
+  private sweep(): void {
+    const m = this.me,
+      now = this.realm.clock;
+    for (const f of this.realm.camps.foes) {
+      if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > 3.1 || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2 || now - (this.rammed.get(f.id) ?? -9) < 1) continue;
+      this.rammed.set(f.id, now);
+      this.harm(f, 2, true, m.x, m.z);
+    }
+  }
   /** A motorbike at speed is a blow of its own. */
   private ram(): void {
     const m = this.me;
@@ -308,7 +328,7 @@ export class Fight {
     for (const f of this.realm.camps.foes) {
       if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > 1.7 || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 1.5 || now - (this.rammed.get(f.id) ?? -9) < 1.2) continue;
       this.rammed.set(f.id, now);
-      this.harm(f, 2, true, m.x - m.vx, m.z - m.vz);
+      this.harm(f, m.rush ? 4 : 2, true, m.x - m.vx, m.z - m.vz);
     }
   }
   private rammed = new Map<number, number>();

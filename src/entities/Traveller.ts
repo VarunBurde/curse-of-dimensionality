@@ -708,9 +708,17 @@ function coat(b: Tailor, p: Look): void {
   }
 }
 
+/** What moves in a face: the lids are in the mesh, and the mouth opens in front of the lips. */
+export interface Face {
+  mesh: THREE.SkinnedMesh;
+  /** 0 shut, 1 wide open. */
+  speak(open: number): void;
+}
+const MOUTH = new THREE.SphereGeometry(1, 14, 8),
+  DARK = new THREE.MeshStandardMaterial({ color: 0x3a1210, roughness: 0.6 });
 const people = new Map<string, THREE.BufferGeometry>();
 /** Dress a cloned body as one particular person. Each is sewn once and kept. */
-export function dressPerson(body: THREE.Object3D, p: Look): void {
+export function dressPerson(body: THREE.Object3D, p: Look): Face | undefined {
   const mesh = body.getObjectByName('Ch03') as THREE.SkinnedMesh | undefined;
   if (!mesh?.isSkinnedMesh) return;
   const key = JSON.stringify(p);
@@ -731,6 +739,24 @@ export function dressPerson(body: THREE.Object3D, p: Look): void {
   mesh.geometry = g;
   mesh.material = woven;
   mesh.updateMorphTargets();
+  const at = mesh.skeleton.bones.findIndex((b) => b.name.endsWith('Head')),
+    mouth = new THREE.Mesh(MOUTH, DARK),
+    // from the tailor's measure to the bone's own
+    fit = new THREE.Matrix4().multiplyMatrices(mesh.skeleton.boneInverses[at], mesh.bindMatrix),
+    low = 143 - (143 - 139.2) * p.long;
+  mouth.matrixAutoUpdate = mouth.visible = false;
+  mesh.skeleton.bones[at].add(mouth);
+  const place = new THREE.Vector3(0, low * 0.01, 0.0872),
+    size = new THREE.Vector3(),
+    level = new THREE.Quaternion();
+  return {
+    mesh,
+    speak(open) {
+      if (!(mouth.visible = open > 0.06)) return;
+      mouth.matrix.compose(place, level, size.set(0.017 * p.wide - 0.004 * open, 0.0115 * open, 0.005)).premultiply(fit);
+      mouth.matrixWorldNeedsUpdate = true;
+    },
+  };
 }
 
 let wardrobe: THREE.BufferGeometry | undefined;
