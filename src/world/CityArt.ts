@@ -35,10 +35,14 @@ const shapes = () => ({
 });
 type Shape = keyof ReturnType<typeof shapes>;
 
+export const FINE = 'fine';
 /** Builds a city out of simple coloured shapes, into two meshes: what is lit by the sun, and what shines at night. */
 export class Kit {
   private solid: THREE.BufferGeometry[] = [];
   private shine: THREE.BufferGeometry[] = [];
+  private small: THREE.BufferGeometry[] = [];
+  /** What is added while this is on is too small to see from another town, and is not drawn from there. */
+  fine = false;
   private base = shapes();
   private o = new THREE.Object3D();
   private at = new THREE.Object3D();
@@ -66,7 +70,7 @@ export class Kit {
     for (let i = 0; i < n; i++) this.c.toArray(col, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.deleteAttribute('uv');
-    (glow ? this.shine : this.solid).push(g);
+    (glow ? this.shine : this.fine ? this.small : this.solid).push(g);
     return this;
   }
   /** The same window, barred and with a sill, on all four walls of a box this wide and deep. */
@@ -81,17 +85,20 @@ export class Kit {
           z = -Math.sin(ry) * u + Math.cos(ry) * out;
         this.add('arch', trim, x, y, z, w * 1.35, h * 1.16, 0.12, ry);
         this.add('arch', hue, x, y - 0.02, z, w, h, 0.18, ry, 0, 0, lit(side * n + i));
+        this.fine = true;
         this.add('box', trim, x, y, z, 0.05, h * 0.94, 0.22, ry).add('box', trim, x, y - h * 0.06, z, w, 0.05, 0.22, ry).add('box', trim, x, y - h * 0.6, z, w * 1.7, 0.1, 0.4, ry);
         if (shutter) for (const s of [-1, 1]) this.add('box', shutter, x + Math.cos(ry) * s * w * 1.02, y - h * 0.12, z - Math.sin(ry) * s * w * 1.02, w * 0.56, h * 0.76, 0.16, ry);
+        this.fine = false;
       }
     }
   }
   build(wall: THREE.Material, glow: THREE.Material): THREE.Group {
     const g = new THREE.Group();
-    for (const [parts, m] of [[this.solid, wall], [this.shine, glow]] as const) {
+    for (const [parts, m] of [[this.solid, wall], [this.shine, glow], [this.small, wall]] as const) {
       if (!parts.length) continue;
       const mesh = new THREE.Mesh(mergeGeometries(parts)!, m);
       mesh.castShadow = mesh.receiveShadow = m === wall;
+      if (parts === this.small) mesh.name = FINE;
       g.add(mesh);
       parts.forEach((p) => p.dispose());
       parts.length = 0;
@@ -118,6 +125,7 @@ const SHUTTERS = [0x3f6f6a, 0xe0c070, 0x5a3f6a, 0x8a3a34],
   FRUIT = [0xf0a83a, 0xd8482f, 0x7fa040, 0x8a4fa0];
 /** A door on the side that faces the street, with two steps up to it and a lantern over it. */
 function door(k: Kit, b: House, i: number, trim: number, s = 1): void {
+  k.fine = true;
   const y = 0.5 + 1.25 * s,
     z = b.hz * 0.95;
   k.move(b.x, ground(b.x, b.z), b.z, (b.turn * Math.PI) / 2);
@@ -128,10 +136,12 @@ function door(k: Kit, b: House, i: number, trim: number, s = 1): void {
   for (const e of [-1, 1]) k.add('drum', 0xd9a441, e * 0.16 * s, y - 0.25, z + 0.28, 0.13, 0.06, 0.13, 0, Math.PI / 2);
   const top = y + 1.6 * s;
   k.add('box', 0x3a3230, 0, top + 0.3, z + 0.3, 0.06, 0.06, 0.7).add('box', LIT, 0, top, z + 0.55, 0.22, 0.32, 0.22, 0.78, 0, 0, true).add('cone', 0x3a3230, 0, top + 0.24, z + 0.55, 0.42, 0.18, 0.42);
+  k.fine = false;
 }
 /** A door, and what the people inside have put out: a stall under an awning, pots, a bench, crates, or a creeper up the wall. */
 function front(k: Kit, b: House, i: number, trim: number): void {
   door(k, b, i, trim);
+  k.fine = true;
   const s = i % 2 ? 1 : -1,
     at = b.hx * 0.62,
     z = b.hz,
@@ -164,6 +174,7 @@ function front(k: Kit, b: House, i: number, trim: number): void {
       x = -s * (b.hx * 0.86 - Math.abs(Math.sin(n * 2.4)) * (0.3 + 1.1 * up));
     k.add('bush', n % 3 ? 0x5f9a48 : 0xe0508a, x, 0.5 + up * Math.min(4.4, b.h - 1.6), z * 0.95 + 0.1, 1.05 - 0.25 * up, 0.95, 0.55, 0, 0, n);
   }
+  k.fine = false;
 }
 export const DRAWN = ['canal', 'bell', 'sky', 'observatory', 'mill', 'wind'];
 

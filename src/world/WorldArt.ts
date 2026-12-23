@@ -6,9 +6,9 @@ import { FOLK, HOUSES, type House } from '../core/world/Towns';
 import { SQUARES, WORKS } from '../core/world/Cities';
 import { COUNTRIES, HOME, WONDERS, countryAt } from '../core/world/Countries';
 import { drawWonder, growBamboo } from './CountryArt';
-import { DRAWN, Kit, cityWall, dress, raise } from './CityArt';
+import { DRAWN, FINE as SMALL, Kit, cityWall, dress, raise } from './CityArt';
 import { desertHouse, desertPalace, marketStall, monastery, mudHut, nagaraTemple, snowHouse, stonePillar } from '../render/Buildings';
-import { floraMaterials, growTree, seeThrough, type TreeKind } from '../render/Flora';
+import { farTree, floraMaterials, growTree, seeThrough, type TreeKind } from '../render/Flora';
 import { randomStream } from '../core/roads/Crossing';
 
 /** The roads between places, drawn on the ground. */
@@ -145,20 +145,22 @@ function sheet(x0: number, z0: number, size: number, cells: number, drop: (x: nu
 function fuse(root: THREE.Object3D): THREE.Object3D {
   root.updateMatrixWorld(true);
   const out = new THREE.Group(),
-    by = new Map<string, { m: THREE.Material; g: THREE.BufferGeometry[] }>(),
+    by = new Map<string, { m: THREE.Material; g: THREE.BufferGeometry[]; name: string }>(),
     keep: THREE.Object3D[] = [];
   root.traverse((o) => {
     if (o instanceof THREE.InstancedMesh || o instanceof THREE.Sprite) return void keep.push(o);
     if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
     const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
     if (o.matrixWorld.determinant() < 0) return void keep.push(o);
-    const key = (o.material as THREE.Material).uuid + Object.keys(g.attributes).sort().join();
-    const e = by.get(key) ?? { m: o.material as THREE.Material, g: [] };
+    const name = o.name === SMALL ? SMALL : '',
+      key = name + (o.material as THREE.Material).uuid + Object.keys(g.attributes).sort().join();
+    const e = by.get(key) ?? { m: o.material as THREE.Material, g: [], name };
     e.g.push(g);
     by.set(key, e);
   });
-  for (const { m, g } of by.values()) {
+  for (const { m, g, name } of by.values()) {
     const mesh = new THREE.Mesh(mergeGeometries(g) ?? g[0], m);
+    mesh.name = name;
     g.forEach((x) => x !== mesh.geometry && x.dispose());
     mesh.castShadow = mesh.receiveShadow = true;
     out.add(mesh);
@@ -222,6 +224,8 @@ export class WorldArt {
   private grass: THREE.InstancedMesh;
   private blooms: THREE.InstancedMesh;
   private grassAt = new THREE.Vector2(1e9, 0);
+  /** Every stand of trees, as drawn near and far. */
+  private stands: { mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
   /** Small leaves that fill out the crowns of the trees close by; far ones make do with a few large leaves. */
   private fill: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[] }[] = [];
   private water: { value: number } = { value: 0 };
@@ -395,6 +399,7 @@ export class WorldArt {
     o.scale.set(1.35, 1.3, 1.35);
     o.updateMatrix();
     cells.set('square', { kind: 0, at: [o.matrix.clone()] });
+    const far = parts.map(farTree);
     for (const [key, { kind, at }] of cells)
       for (const [geo, mat] of [[parts[kind].bark, bark], [parts[kind].leaves, leaves]] as const) {
         if ((key === 'great' || key === 'square') && mat === bark) continue; // (their trunks are built with the towns)
@@ -402,10 +407,11 @@ export class WorldArt {
         at.forEach((t, i) => m.setMatrixAt(i, t));
         m.computeBoundingSphere();
         m.castShadow = m.receiveShadow = true;
+        this.stands.push({ mesh: m, near: geo, far: mat === bark ? far[kind].bark : far[kind].leaves });
         this.group.add(m);
         this.owned.push(m);
       }
-    for (const p of parts) this.owned.push(p.bark, p.leaves);
+    for (const p of [...parts, ...far]) this.owned.push(p.bark, p.leaves);
     COUNTRIES.forEach(({ tree }, i) => tree && tree[0] !== 'bamboo' && (kinds[own[i]!] = [tree[0], 20 + i, tree[1], tree[2]]));
     kinds.forEach(([k, seed, h, leaf], kind) => {
       const at = [...cells.values()].flatMap((c) => (c.kind === kind ? c.at : []));
@@ -553,6 +559,14 @@ export class WorldArt {
     this.refine(x, z);
     if (Math.hypot(x - this.grassAt.x, z - this.grassAt.y) < 5) return;
     this.grassAt.set(x, z);
+    // what is a long way off is drawn simply
+    for (const { mesh, near, far } of this.stands) {
+      const { center, radius } = mesh.boundingSphere!;
+      mesh.geometry = Math.hypot(center.x - x, center.z - z) - radius > 220 ? far : near;
+    }
+    this.cities.forEach((c, i) => {
+      for (const o of c.children) if (o.name === SMALL) o.visible = Math.hypot(TOWNS[i].x - x, TOWNS[i].z - z) < TOWNS[i].r + 150;
+    });
     for (const { mesh, at } of this.fill) {
       mesh.count = 0;
       for (const m of at) if (Math.hypot(m.elements[12] - x, m.elements[14] - z) < 60 * Math.max(1, m.elements[5] / 1.35)) mesh.setMatrixAt(mesh.count++, m);

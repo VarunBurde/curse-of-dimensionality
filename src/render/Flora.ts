@@ -66,7 +66,56 @@ function limb(curve: THREE.Curve<THREE.Vector3>, r0: number, r1: number, colour:
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
+  // the same limb seen from far away: four sides, two lengths, from the points it has already
+  const rings = [0, seg >> 1, seg].filter((r, i, all) => r !== all[i - 1]),
+    sides = [0, 1, 2, 3, 4].map((k) => Math.round((radial * k) / 4)),
+    far: number[] = [];
+  for (let i = 1; i < rings.length; i++)
+    for (let j = 1; j < 5; j++) {
+      const [a, b] = [rings[i - 1], rings[i]].map((r) => r * (radial + 1)),
+        [u, w] = [sides[j - 1], sides[j]];
+      far.push(a + u, b + u, a + w, b + u, b + w, a + w);
+    }
+  g.userData.far = far;
   return g;
+}
+
+/** Limbs as one geometry, which keeps the far drawing of them all. */
+export function joinLimbs(limbs: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = mergeGeometries(limbs)!,
+    far: number[] = [];
+  let base = 0;
+  for (const l of limbs) {
+    for (const i of (l.userData.far as number[] | undefined) ?? Array.from(l.index!.array)) far.push(base + i);
+    base += l.attributes.position.count;
+    l.dispose();
+  }
+  g.userData.far = far;
+  return g;
+}
+/** A tree as it looks from far away: a third of the leaves, each larger, on simpler limbs. */
+export function farTree(parts: { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry }): { bark: THREE.BufferGeometry; leaves: THREE.BufferGeometry } {
+  if (!parts.leaves.index) return parts; // (bamboo is not made of leaf cards, and is light already)
+  const bark = parts.bark.clone().setIndex((parts.bark.userData.far as number[] | undefined) ?? parts.bark.index),
+    leaves = new THREE.BufferGeometry(),
+    from = parts.leaves.attributes,
+    each = 3,
+    grow = 1.75,
+    cards = Math.ceil(from.position.count / 4 / each),
+    idx: number[] = [];
+  for (const name of ['position', 'normal', 'color']) {
+    const src = from[name] as THREE.BufferAttribute,
+      out = new Float32Array(cards * 12);
+    for (let c = 0; c < cards; c++) for (let v = 0; v < 4; v++) for (let k = 0; k < 3; k++) {
+      const at = (n: number) => src.getComponent(c * each * 4 + n, k),
+        mid = (at(0) + at(2)) / 2;
+      out[c * 12 + v * 3 + k] = name === 'position' ? mid + (at(v) - mid) * grow : at(v);
+    }
+    leaves.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  for (let b = 0; b < cards * 4; b += 4) idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b, b + 2, b + 1, b, b + 3, b + 2);
+  leaves.setIndex(idx);
+  return { bark, leaves };
 }
 
 /** Collects leaf cards: a diamond of width w and length l, two-faced, normal out of its cluster centre. */
@@ -237,8 +286,7 @@ export function growTree(kind: TreeKind, seed: number, height = 4.5, leafHex = 0
       }
     }
   }
-  const barkGeo = mergeGeometries(limbs)!;
-  limbs.forEach((g) => g.dispose());
+  const barkGeo = joinLimbs(limbs);
   const leaves = fol.finish();
   leaves.computeBoundingBox();
   return { bark: barkGeo, leaves, tips, height: leaves.boundingBox!.max.y };

@@ -26,6 +26,8 @@ export class ArenaPost {
   ) {
     this.composer = new EffectComposer(renderer);
     smoothEdges(this.composer, renderer);
+    // Two passes here swap buffers, so the scene is always drawn into the second; the first only takes flat copies.
+    this.composer.renderTarget1.samples = 0;
     this.composer.addPass(new RenderPass(scene, camera));
     renderer.getDrawingBufferSize(this.size);
     this.bloom = new UnrealBloomPass(this.size.clone(), 0.62, 0.55, 0.82);
