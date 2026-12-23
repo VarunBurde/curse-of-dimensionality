@@ -2,7 +2,7 @@ import { WONDERS, wonderSolids } from './Countries';
 import { ASCENT_SITES, TOWNS, ground } from './Land';
 import { BEATS, REVEAL, WOKEN } from './Journey';
 import {
-  BALLS, BUDS, HUM_FOR, HUM_REST, COILS, DRUMS, DRUM_HOLD, DRUM_STEP, PER_DRUM, PILLARS, RUNGS_PER, STILL_FOR, STONE, STONE_H, buildAscents, isOpen, pillarY, rung, serpentAt, sliceR, type Ascent,
+  BALLS, BUDS, CREASES, HUM_FOR, HUM_REST, COILS, DRUMS, DRUM_HOLD, DRUM_STEP, PER_DRUM, PILLARS, RUNGS_PER, STILL_FOR, STONE, STONE_H, buildAscents, isOpen, paperAt, pillarY, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
@@ -384,6 +384,10 @@ export class Realm {
     for (let i = 0; i < PILLARS; i++) {
       const s = a[11].solids[i];
       this.shift(s, s.x, pillarY(i, t), s.z);
+    }
+    for (let i = CREASES.length; i < a[7].solids.length; i++) {
+      const p = paperAt(i - CREASES.length, t);
+      this.shift(a[7].solids[i], p.x, p.y, p.z);
     }
     for (const d of [1, 11]) {
       const top = a[d].solids[a[d].solids.length - 1];

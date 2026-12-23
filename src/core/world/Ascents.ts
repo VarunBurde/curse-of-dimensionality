@@ -37,7 +37,7 @@ export const LORE: Lore[] = [
   { name: 'The House of Three Sheets', power: 'Turn to the next sheet', how: 'Three towers stand in one place. E turns you to the next one: glassy stones turn solid, and solid walls turn to glass.', come: 'Nārada: Three houses, one address. The door you need is in the one you are not in.', lit: 'Nārada: No wall is closed on every side. You only have to know one more side.' },
   { name: 'The Swelling Tower', power: 'Still the wheel', how: 'Each floor is a slice of a greater ball turning past you: it swells, shrinks and is gone. E holds them all still for a few breaths.', come: 'Nārada: The floor is not leaving you. It is only turning its face away.', lit: 'Nārada: You stood on a thing you could never see whole. That is most of life.' },
   { name: 'The Wish Tree', power: 'Turn the bud', how: 'At each bud E chooses which of two branches is real. One goes on up. The other only holds fruit.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
-  { name: 'The Folded Isles', power: 'Fold the sky', how: 'Stand on a crease and look at another of the same colour. E folds the sky until the two touch.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
+  { name: 'The Folded Isles', power: 'Fold the sky', how: 'Stand on a crease and look at another of the same colour. E folds the sky until the two touch. Drifting papers cross to the next colour.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
   { name: 'The Glass Spire', power: 'Set down a stone', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
   { name: 'The Upward Falls', power: 'Turn the falling', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
   { name: 'The Lotus Well', power: 'Small, or great', how: 'E makes you small or great. Only the small are lifted by the breath of the lotus and fit its little doors. Only the great can jump the high steps.', come: 'Nārada: Smaller than a grain, greater than the sky, and in the same skin. Go in by the little door.', lit: 'Nārada: The heart of the flower is the size of a thumb. You could have lived there.' },
@@ -260,22 +260,43 @@ function wishTree(): Ascent {
 
 // ── 7D ─────────────────────────────────────────────────────────────────────
 export const FOLD_REACH = 32;
-/** Creases: x, height, z about the middle, and the colours each one answers to. */
-export const CREASES: [number, number, number, number[]][] = [
-  [0, 1.7, 22, [0]],
-  [-20, 9, 8, [0, 1]],
-  [21, 8, 9, [0, 2]],
-  [-8, 15, -20, [1, 3]],
-  [17, 17, -16, [2, 3]],
-  [-22, 23, -6, [3, 4]],
-  [4, 21, 16, [2]],
-  [-1, 33, -4, [4]],
+/** Creases: x, height, z about the middle, and the one colour each answers to. */
+export const CREASES: [number, number, number, number][] = [
+  [0, 1.7, 22, 0],
+  [-21, 9, 12, 0],
+  [-21, 12, -8, 1],
+  [6, 18, -22, 1],
+  [24, 21, -13, 2],
+  [14, 26, 16, 2],
+  [-6, 29, 18, 3],
+  [-14, 37, -8, 3],
+  // no way on from these: fold back
+  [21, 9, 12, 0],
+  [0, 20, 4, 1],
+  [2, 27, -6, 2],
 ];
+/** How many of them lie on the way up, in order. */
+export const FOLD_WAY = 8;
+/** Where a colour ends, drifting papers cross to the next: from crease 1 to 2, 3 to 4, 5 to 6. */
+export const PAPERS = 3;
+export function paperAt(i: number, t: number): { x: number; y: number; z: number } {
+  const run = Math.floor(i / PAPERS),
+    k = ((i % PAPERS) + 1) / (PAPERS + 1),
+    a = CREASES[run * 2 + 1],
+    b = CREASES[run * 2 + 2],
+    far = Math.hypot(b[0] - a[0], b[2] - a[2]),
+    side = (2.2 * Math.sin(t * 0.9 - i * 1.3)) / far; // to and fro across the way
+  return { x: at(7).x + a[0] + (b[0] - a[0]) * k - (b[2] - a[2]) * side, y: a[1] + (b[1] - a[1]) * k, z: at(7).z + a[2] + (b[2] - a[2]) * k + (b[0] - a[0]) * side };
+}
 function foldedIsles(): Ascent {
   const { x, z } = at(7);
-  const solids = CREASES.map(([dx, y, dz], i) => drum(7, i === CREASES.length - 1 ? 'gold' : 'stone', x + dx, y, z + dz, 3.2, i ? 2.6 : 1.6, { slick: true }));
-  const rests = solids.map((s) => ({ x: s.x, y: s.y1, z: s.z }));
+  const solids = CREASES.map(([dx, y, dz], i) => drum(7, i === FOLD_WAY - 1 ? 'gold' : 'stone', x + dx, y, z + dz, 3.2, i ? 2.6 : 1.6, { slick: true }));
+  const rests = solids.slice(0, FOLD_WAY).map((s) => ({ x: s.x, y: s.y1, z: s.z }));
   const top = rests.pop()!;
+  for (let i = 0; i < PAPERS * 3; i++) {
+    const p = paperAt(i, 0);
+    solids.push(box(7, 'light', p.x, p.y, p.z, 1.45, 1.45, 0.2, { slick: true }));
+  }
   return { dim: 7, x, z, gate: { x, z: z + 27 }, solids, summit: { ...top, x: top.x + 1.6 }, rests, winds: [] };
 }
 

@@ -903,7 +903,7 @@ export class Explorer {
       }
       case 7: {
         const to = this.foldTo(w.aim),
-          paper = !this.mates.length || this.mates.some((f) => f.mode === 'walk' && a.solids.some((s) => Math.hypot(f.x - s.x, f.z - s.z) < s.r && Math.abs(f.y - s.y1) < 0.6));
+          paper = !this.mates.length || this.mates.some((f) => f.mode === 'walk' && a.solids.some((s, i) => i < CREASES.length && Math.hypot(f.x - s.x, f.z - s.z) < s.r && Math.abs(f.y - s.y1) < 0.6));
         if (to < 0 || !paper) return void this.did.push('no');
         const s = a.solids[to];
         this.put(s.x, s.y1, s.z);
@@ -937,11 +937,11 @@ export class Explorer {
   foldTo(aim: { x: number; y: number; z: number }): number {
     const s = this.realm.ascents[7].solids,
       here = this.on ? s.indexOf(this.on) : -1;
-    if (here < 0) return -1;
+    if (here < 0 || here >= CREASES.length) return -1;
     let best = -1,
       most = 0.9;
-    for (let i = 0; i < s.length; i++) {
-      if (i === here || !CREASES[i][3].some((c) => CREASES[here][3].includes(c))) continue;
+    for (let i = 0; i < CREASES.length; i++) {
+      if (i === here || CREASES[i][3] !== CREASES[here][3]) continue;
       const dx = s[i].x - this.x,
         dy = s[i].y1 - this.y,
         dz = s[i].z - this.z,

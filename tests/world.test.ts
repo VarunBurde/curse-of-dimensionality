@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
 import { MARKS, Realm } from '../src/core/world/Realm';
-import { BUDS, CREASES, FALLS, LORE, MURAL, TRUE_SIDE, isOpen, rung } from '../src/core/world/Ascents';
+import { BUDS, CREASES, FALLS, FOLD_WAY, LORE, MURAL, PAPERS, TRUE_SIDE, isOpen, rung } from '../src/core/world/Ascents';
 import { ASCENT_SITES, MOUNTAIN, WORLD_R, ground } from '../src/core/world/Land';
 import { FOLK, HOUSES, QUESTS, SEEDS, STEEDS } from '../src/core/world/Towns';
 import { outside, type Solid } from '../src/core/world/Solid';
@@ -177,35 +177,35 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     expect(b.hop(b.solids[1 + BUDS])).toBe(true);
     expect(b.atTop).toBe(true);
   });
-  it('7D: by folds, in no fewer than four', () => {
+  /** Where to look, from where the bot stands, to see the middle of a solid's top. */
+  const look = (b: Bot, to: number) => {
+    const s = b.solids[to], d = Math.hypot(s.x - b.e.x, s.y1 - b.e.y, s.z - b.e.z);
+    return { x: (s.x - b.e.x) / d, y: (s.y1 - b.e.y) / d, z: (s.z - b.e.z) / d };
+  };
+  it.each([0, 1.7, 3.5, 5.2])('7D: four folds, with drifting papers to cross between them (from %s s)', (late) => {
     const b = new Bot(7);
+    b.until(() => false, () => ({}), late);
     expect(b.hop(b.solids[0])).toBe(true);
-    b.walk(b.solids[0].x, b.solids[0].z);
-    const look = (to: number) => {
-      const s = b.solids[to], d = Math.hypot(s.x - b.e.x, s.y1 - b.e.y, s.z - b.e.z);
-      return { x: (s.x - b.e.x) / d, y: (s.y1 - b.e.y) / d, z: (s.z - b.e.z) / d };
-    };
-    // every crease in turn: what can be reached from where
-    const reach = CREASES.map((_, i) => {
-      b.e.put(b.solids[i].x, b.solids[i].y1, b.solids[i].z);
-      b.e.on = b.solids[i];
-      return CREASES.map((__, k) => k).filter((k) => k !== i && b.e.foldTo(look(k)) === k);
-    });
-    let edge = [0], steps = 0;
-    const seen = new Set([0]);
-    while (!seen.has(CREASES.length - 1) && edge.length) {
-      edge = edge.flatMap((i) => reach[i]).filter((k) => !seen.has(k) && seen.add(k));
-      steps++;
-    }
-    expect(seen.has(CREASES.length - 1)).toBe(true);
-    expect(steps).toBe(4);
-    b.e.put(b.solids[0].x, b.solids[0].y1, b.solids[0].z);
-    b.e.on = b.solids[0];
-    for (const k of [1, 3, 5, 7]) {
-      b.tick({ power: true, aim: look(k) });
-      expect(b.e.on, `fold to ${k}`).toBe(b.solids[k]);
+    for (let k = 0; k < FOLD_WAY; k += 2) {
+      b.walk(b.solids[k].x, b.solids[k].z);
+      b.tick({ power: true, aim: look(b, k + 1) });
+      expect(b.e.on, `fold to ${k + 1}`).toBe(b.solids[k + 1]);
+      if (k + 2 < FOLD_WAY) for (let i = 0; i < PAPERS; i++) expect(b.hop(b.solids[CREASES.length + (k / 2) * PAPERS + i]), `run ${k / 2} paper ${i}`).toBe(true);
+      if (k + 2 < FOLD_WAY) expect(b.hop(b.solids[k + 2]), `onto ${k + 2}`).toBe(true);
     }
     expect(b.atTop).toBe(true);
+  });
+  it('7D: a crease folds to every other of its colour in reach and to no other colour, and paper cannot be folded from', () => {
+    const b = new Bot(7);
+    CREASES.forEach((c, i) => {
+      b.e.put(b.solids[i].x, b.solids[i].y1, b.solids[i].z);
+      b.e.on = b.solids[i];
+      const to = CREASES.map((_, k) => k).filter((k) => k !== i && b.e.foldTo(look(b, k)) === k);
+      expect(to.length, `a way back from ${i}`).toBeGreaterThan(0);
+      for (const k of to) expect(CREASES[k][3]).toBe(c[3]);
+    });
+    b.e.on = b.solids[CREASES.length];
+    expect(b.e.foldTo(look(b, 2))).toBe(-1);
   });
   it('8D: on three stones, and not without them', () => {
     const b = new Bot(8);

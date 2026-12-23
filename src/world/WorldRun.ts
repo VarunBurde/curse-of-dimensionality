@@ -459,6 +459,10 @@ export class WorldRun {
       r = this.realm,
       fight = this.fight!;
     if (filmed) this.watch(input?.justPressed ?? empty);
+    if (this.vista) {
+      this.shoot(-1, ALL_LIT);
+      this.vista = !this.film && (this.subs.length > 0 || this.subT > 0);
+    }
     me.slot = this.slot;
     if (!me.friends.length) {
       if ((this.freeze -= dt) > 0) dt *= 0.06;
@@ -467,7 +471,7 @@ export class WorldRun {
     const mapping = this.big; // (the press that picks a light must not also jump there)
     const bagged = this.bag || this.offer >= 0;
     if (this.offer >= 0) this.weigh(jp, dt);
-    else if (this.offering > 0 && !this.bag && !this.big && !this.film && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
+    else if (this.offering > 0 && !this.bag && !this.big && !this.film && !this.vista && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
     else if (jp.has('KeyT') && !this.big) this.openBag(!this.bag);
     else if (this.bag) this.browse(jp);
     if ((this.bag || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
@@ -1020,6 +1024,8 @@ export class WorldRun {
   private subFor = 1;
   /** A conversation being filmed: `cut` finds the shot for the next line. */
   private film: { cut(speaker: number): void } | null = null;
+  /** The last light has just caught: show the land, as soon as whoever is in mid-leap has landed. */
+  private vista = false;
   /** Films what is about to be said: with one of FOLK, on the player's own face, or a view of a place. `halt`: worth
    * stopping a ride for. */
   private shoot(who: number, view?: (typeof BEATS)[number]['film'], halt = false): void {
@@ -1284,7 +1290,7 @@ export class WorldRun {
       this.say(n === 12 ? 'All twelve lights burn. The land is awake.' : `${LORE[t.dim].name} is lit. ${n} of 12. You keep its power: ${GIFTS[t.dim].name} (E, outside the ascents).`, 8);
       this.owed = t.dim;
       this.offering = 3;
-      if (n === 12) this.shoot(-1, ALL_LIT);
+      this.vista = n === 12;
       this.save();
       if (t.dim === this.dim && !this.done) {
         this.finish();
@@ -1587,8 +1593,8 @@ export class WorldRun {
     // In a fight nothing hangs over your head or asks for you elsewhere.
     const fighting = this.fight!.hunted || this.fight!.down > 0 || r.camps.foes.some((f) => !f.down && f.at >= 0 && Math.hypot(f.x - me.x, f.z - me.z) < 16);
     this.bound = to && !fighting ? { x: to.x, y: to.y ?? ground(to.x, to.z), z: to.z } : null;
-    // What friends must do for each other here comes before anything else, lit or not.
-    const shared = a && me.mates.length && r.open(a.dim) ? WITH[a.dim] : undefined;
+    // What friends must do for each other here comes before anything else, lit or not, until you stand by its light.
+    const shared = a && me.mates.length && r.open(a.dim) && !(r.lit(a.dim) && me.y > a.summit.y - 3) ? WITH[a.dim] : undefined;
     this.text('world-goal', shared?.goal ?? goal);
     this.text('world-story', a || fighting ? '' : (beside || this.thread()).trim());
     this.chapter();

@@ -4,7 +4,7 @@ import { CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
-import { COILS, CREASES, DRUMS, FALLS, MURAL, STILL_FOR, shivers } from '../core/world/Ascents';
+import { COILS, CREASES, DRUMS, FALLS, MURAL, PAPERS, STILL_FOR, shivers } from '../core/world/Ascents';
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, deerAt } from '../core/world/Deeds';
@@ -68,7 +68,7 @@ const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: num
 export const DAY = 720;
 /** Colours of 4D's sheets and 7D's creases. */
 export const SHEETS = [0xff8a6a, 0x6fd8ff, 0xc89aff];
-const FOLDS = [0xff6a5a, 0x5ad0ff, 0x8aff9a, 0xffd25a, 0xd88aff];
+const FOLDS = [0xff6a5a, 0x5ad0ff, 0xffd25a, 0xd88aff];
 const GOLD = 0xffc65c;
 const UP = new THREE.Vector3(0, 1, 0);
 /** A riddle's three lamps: red, blue, gold. */
@@ -168,7 +168,7 @@ export class WorldView {
     this.scene.fog = this.fog;
     this.scene.add(this.sky, this.key, this.key.target, this.hemi, this.art.group);
     // What never moves is laid down once.
-    for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!x.shared && !(a.dim === 6 && x.look === 'leaf' && x.r < 2)) this.piece(this.rock, x);
+    for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!x.shared && !(a.dim === 6 && x.look === 'leaf' && x.r < 2) && !(a.dim === 7 && x.look === 'light')) this.piece(this.rock, x);
     for (const x of realm.ascents[0].solids.slice(0, DRUMS + 1)) this.piece(this.rock, x);
     for (const x of realm.ascents[4].solids) if (x.layer === undefined) this.piece(this.rock, x);
     this.rock.commit();
@@ -449,10 +449,17 @@ export class WorldView {
     });
     a[6].rests.forEach((p, n) => b.add('jewel', r.budSide(n) ? 0xff9ac0 : 0xb8ff9a, p.x, p.y + 1 + 0.12 * Math.sin(t * 2 + n), p.z, 0.32, 0.5, 0.32, t));
     a[7].solids.forEach((s, i) => {
-      CREASES[i][3].forEach((c, k) => {
-        b.add('ring', FOLDS[c], s.x, s.y1 + 0.12, s.z, 2.6 - k * 0.45);
-        b.add('dash', FOLDS[c], s.x + (k - 0.5) * 0.7, s.y1 + 3.2 + 0.2 * Math.sin(t * 2 + i), s.z, 0.16, 1.5, 0.16);
-      });
+      if (i >= CREASES.length) {
+        // a square of paper, edged and creased in the colour it crosses to
+        const c = FOLDS[Math.floor((i - CREASES.length) / PAPERS) + 1];
+        b.add('dash', c, s.x, s.y1 - 0.08, s.z, s.hx * 2, 0.08, s.hz * 2);
+        b.add('dash', 0xe8dfc8, s.x, s.y1 - 0.04, s.z, s.hx * 2 - 0.24, 0.08, s.hz * 2 - 0.24);
+        for (const e of [-1, 1]) b.add('dash', c, s.x, s.y1, s.z, 0.05, 0.02, s.hx * 2.4, (e * Math.PI) / 4);
+        return;
+      }
+      const c = FOLDS[CREASES[i][3]];
+      b.add('ring', c, s.x, s.y1 + 0.12, s.z, 2.6);
+      b.add('dash', c, s.x, s.y1 + 3.2 + 0.2 * Math.sin(t * 2 + i), s.z, 0.16, 1.5, 0.16);
     });
     const aimed = this.me.foldTo(this.look);
     if (aimed >= 0) {
