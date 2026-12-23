@@ -7,6 +7,8 @@ import { Legs } from '../src/entities/Footwork';
 import { drawBow, forge } from '../src/entities/Smithy';
 import { BladeTrail } from '../src/entities/Swordplay';
 import { ARMS } from '../src/core/world/Arms';
+import { buildWarrior } from '../src/entities/Warrior';
+import type { HumanAssets } from '../src/entities/HumanCharacter';
 import { WindSash } from '../src/entities/WindSash';
 import { GlassShadow } from '../src/chambers/temple/GlassShadow';
 
@@ -179,5 +181,27 @@ describe('arms and footwork', () => {
     expect(age.getX(0)).toBe(0);
     for (let i = 0; i < 20; i++) trail.update(1 / 60, false);
     expect(trail.mesh.visible).toBe(false);
+  });
+
+  it('throws an enemy the way it was struck, and lays it down on that side', () => {
+    const clips = ['idle', 'walk', 'run'].map((n) => new THREE.AnimationClip(n, 1, []));
+    // struck from in front, from behind and from its left
+    for (const [push, x, z] of [[Math.PI, 0, -1], [0, 0, 1], [-Math.PI / 2, -1, 0]]) {
+      const foe = buildWarrior({ fighter: { scene: rig().model, clips } } as unknown as HumanAssets, 1, 0x884422),
+        head = foe.group.getObjectByName('mixamorigHead')!,
+        at = new THREE.Vector3(),
+        pose = (t: number, hit: number, down: number) => {
+          foe.update({ charge: 0, hit, t, speed: 0, seed: 0, down, push });
+          foe.group.updateMatrixWorld(true);
+          return head.getWorldPosition(at);
+        };
+      for (let i = 0; i < 30; i++) pose(i / 60, 0, 0);
+      for (let i = 0; i < 5; i++) pose(0.5 + i / 60, 0.16 - i / 60, 0);
+      expect(at.x * x + at.z * z).toBeGreaterThan(0.05);
+      for (let i = 0; i < 60; i++) pose(0.6 + i / 60, 0, 0.01 + i / 60);
+      expect(at.x * x + at.z * z).toBeGreaterThan(0.8);
+      expect(at.y).toBeLessThan(0.7);
+      foe.dispose();
+    }
   });
 });

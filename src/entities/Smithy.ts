@@ -178,7 +178,8 @@ class Anvil {
       glass = this.dim === 8,
       { steel, worn, chased } = textures(),
       stuff: Record<string, THREE.Material> = {
-        steel: new THREE.MeshStandardMaterial({ color: metal, vertexColors: true, map: steel, roughnessMap: worn, metalness: glass ? 0.1 : 0.88, roughness: glass ? 0.08 : 0.36, emissive: light, emissiveIntensity: glass ? 0.2 : 0.035, transparent: glass, opacity: glass ? 0.8 : 1 }),
+        // (crystal is not see-through: a second kind of material would be compiled, and felt, the first time it is taken up)
+        steel: new THREE.MeshStandardMaterial({ color: metal, vertexColors: true, map: steel, roughnessMap: worn, metalness: glass ? 0.1 : 0.88, roughness: glass ? 0.08 : 0.36, emissive: light, emissiveIntensity: glass ? 0.22 : 0.035 }),
         brass: new THREE.MeshStandardMaterial({ color: 0xd09a48, vertexColors: true, metalness: 0.95, roughness: 0.34, bumpMap: chased, bumpScale: 0.6 }),
         hilt: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
         glow: new THREE.MeshBasicMaterial({ color: light, toneMapped: false }),

@@ -3,8 +3,8 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { FoePose, FoeRig } from './FoeModels';
 import type { HumanAssets } from './HumanCharacter';
-import { STAND } from './Footwork';
-import { BladeTrail, BOW, CHOP, CHOP_FEET, forgeSword, disposeMeshes, GUARD, LOW, REST, SwordBody, THRUST, THRUST_FEET, type Stance } from './Swordplay';
+import { STAND, type Step } from './Footwork';
+import { BladeTrail, BOW, CHOP, CHOP_FEET, forgeSword, disposeMeshes, GUARD, LOW, REST, SPRAWL, SwordBody, THRUST, THRUST_FEET, type Stance } from './Swordplay';
 
 /** Armoured foes on the same skeleton as the hero's motion. Armour is built in centimetres and
  * hung on the bones, one merged mesh per bone. */
@@ -141,6 +141,8 @@ function forgeBow(): THREE.Group {
 }
 
 const RATE = 9;
+/** Knees going from under it. */
+const BUCKLE: Step = [0, 0.42, -0.05, 0.16, 0.1, -0.16, -0.12];
 export function buildWarrior(assets: HumanAssets, kind: number, tint: number): FoeRig {
   const group = new THREE.Group(),
     body = SkeletonUtils.clone(assets.fighter.scene);
@@ -193,11 +195,17 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
     pz = 0,
     speed = 0,
     wound = 0,
-    blow = 0;
+    blow = 0,
+    hurt = 0,
+    // how far a blow has thrown it, how fast it is going, and which way (in its own space)
+    reel = 0,
+    kick = 0,
+    dx = 0,
+    dz = -1;
 
   return {
     group,
-    update({ charge, hit, t, broken = 0, down = 0 }: FoePose) {
+    update({ charge, hit, t, broken = 0, down = 0, push }: FoePose) {
       const dt = Math.min(0.05, Math.max(0, t - last));
       last = t;
       // Feet follow the ground really covered, so nobody slides.
@@ -218,9 +226,24 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       if (wound > 0.75 && charge === 0 && !broken && !down) blow = 1;
       wound = charge;
       blow = Math.max(0, blow - dt / 0.42);
-      const still = down || broken ? 0 : 1 - go;
-      sword.legs?.ease(down ? 0 : 0.4 + 0.6 * still, still, dt);
-      if (broken || down) sword.toward(LOW, 12, dt, STAND);
+      if (hit > hurt + 0.02) {
+        const a = push === undefined ? Math.PI : push - group.rotation.y;
+        dx = Math.sin(a);
+        dz = Math.cos(a);
+        // the big ones only sway
+        kick += (charge ? 3 : 6) * (kind === 2 || kind === 5 || group.scale.x > 1.5 ? 0.5 : 1);
+      }
+      hurt = hit;
+      // a stiff spring: thrown over at once, back up a little too far, and still again
+      kick += (-190 * reel - 15 * kick) * dt;
+      reel = THREE.MathUtils.clamp(reel + kick * dt, -0.4, 0.4);
+      sword.reel.x = dz * reel * 0.75;
+      sword.reel.z = -dx * reel * 0.75;
+      const still = down || broken ? 0 : 1 - go,
+        buckling = down > 0 && down < 0.28;
+      sword.legs?.ease(buckling ? 1 : down ? 0 : 0.4 + 0.6 * still, buckling ? 1 : still, dt);
+      if (down) sword.toward(SPRAWL, 11, dt, BUCKLE);
+      else if (broken) sword.toward(LOW, 12, dt, STAND);
       else if (kind === 1) sword.toward(charge ? BOW : REST, RATE, dt);
       else if (blow) sword.cut(keys, Math.min(1, (1 - blow) * 3), dt, steps);
       else sword.toward(charge ? keys[0] : ready, charge ? 7 : RATE, dt, charge ? steps[0] : STAND);
@@ -229,10 +252,13 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       trail?.update(dt, blow > 0.62, kind === 3);
 
       // Weight: sink into a wind-up, reel from a blow, drop when the guard is gone, then fall.
-      const fall = 1 - (1 - Math.min(1, down * 1.9)) ** 2;
-      body.rotation.x = -hit * 2.4 + charge * 0.06 + (broken ? 0.16 + 0.04 * Math.sin(t * 9) : 0) - fall * 1.5;
-      body.position.set(0, -charge * 0.07 - (broken ? 0.1 : 0) + fall * 0.16 - Math.max(0, down - 1.1) * 0.9, -hit * 1.6 + (blow > 0.5 ? (1 - blow) * 0.7 : blow * 0.7));
-      const glow = Math.min(1, hit * 6);
+      // It goes over the way it was struck, faster as it goes, and lies still.
+      const fall = Math.min(1, down * 1.7) ** 2,
+        over = reel * 0.6 + fall * 1.5;
+      body.rotation.x = dz * over + charge * 0.06 + (broken && !down ? 0.16 + 0.04 * Math.sin(t * 9) : 0);
+      body.rotation.z = -dx * over;
+      body.position.set(dx * Math.max(0, reel) * 0.5, -charge * 0.07 - (broken ? 0.1 : 0) + fall * 0.16 - Math.max(0, down - 1.1) * 0.9, dz * Math.max(0, reel) * 0.5 + (blow > 0.5 ? (1 - blow) * 0.7 : blow * 0.7));
+      const glow = Math.min(1, hit * 6) ** 3 * 0.7;
       plate.emissive.setRGB(glow, glow * 0.8, glow * 0.6);
       cloth.emissive.copy(plate.emissive).multiplyScalar(0.6);
       eye.color.setHex(down ? 0x000000 : glare);

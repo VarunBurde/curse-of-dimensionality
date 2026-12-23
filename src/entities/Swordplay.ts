@@ -11,6 +11,8 @@ export const REST: Stance = [-0.42, -0.88, 0.05, -0.12, -0.72, 0.62, 0.4, -0.9, 
 export const GUARD: Stance = [-0.5, -0.5, 0.7, 0.3, 0.4, 0.86, 0.5, -0.45, 0.72, -0.34, 0.42, 0.84, 0.78, 0.62, 0.12, -0.2, 0.08, 1, 1];
 export const BOW: Stance = [-0.75, -0.05, 0.6, 0.55, 0.15, 0.8, 0.45, -0.02, 0.9, 0.12, 0, 1, 0, 1, 0, 0.35, 0, 1, 1];
 export const LOW: Stance = [-0.3, -0.95, 0.25, 0, -0.95, 0.3, 0.3, -0.95, 0.25, 0, -0.95, 0.3, -0.35, -0.75, 0.55, 0, 0.55, 1, 1];
+/** Arms flung wide, the weapon with them. */
+export const SPRAWL: Stance = [-0.9, 0.35, 0.25, -0.7, 0.6, 0.3, 0.9, 0.3, 0.3, 0.75, 0.55, 0.2, -0.9, 0.3, 0.3, 0, -0.1, 1, 1];
 const DOWN: Stance = [-0.12, -0.25, 0.95, 0.12, -0.45, 0.9, 0.18, -0.3, 0.93, -0.12, -0.42, 0.9, 0, -0.45, 0.9, 0, 0.42, 1, 1];
 /** Overhead, forward, buried. */
 export const CHOP: readonly Stance[] = [
@@ -95,6 +97,8 @@ export class SwordBody {
   private dt = 0;
   /** The whole body turned about, in radians: a spin. */
   spin = 0;
+  /** The back thrown over by a blow: forward, and to the side. */
+  readonly reel = { x: 0, z: 0 };
   /** How far a bow is drawn, 0–1. */
   draw = 0;
 
@@ -175,7 +179,7 @@ export class SwordBody {
     this.legs?.apply(this.body);
     // the hips have done some of the turning; the back shares the rest, and the eyes stay on whoever it is
     const twist = n[15] - (this.legs?.yaw ?? 0);
-    this.e.set(n[16] / 3, twist / 3, 0, 'YXZ');
+    this.e.set(n[16] / 3 + this.reel.x, twist / 3, this.reel.z, 'YXZ');
     for (let i = 0; i < 3; i++) this.turn(this.back[i]);
     this.e.set(-n[16] * 0.35, -n[15] * 0.4, 0, 'YXZ');
     for (let i = 3; i < 5; i++) this.turn(this.back[i]);

@@ -1343,7 +1343,9 @@ export class WorldRun {
       a = this.audio,
       f = this.fight!.struck,
       at = f ?? me,
-      spark = (c: number, n: number, k: number) => v.burst(at.x, ground(at.x, at.z) + 1.2, at.z, c, n, k),
+      // where the weapon meets it, not the middle of its chest
+      far = Math.hypot(me.x - at.x, me.z - at.z) || 1,
+      spark = (c: number, n: number, k: number) => v.burst(at.x + ((me.x - at.x) / far) * Math.min(0.45, far), ground(at.x, at.z) + 1.3, at.z + ((me.z - at.z) / far) * Math.min(0.45, far), c, n, k),
       weigh = (freeze: number, shake: number, buzz: number) => {
         this.freeze = freeze;
         v.shake = Math.max(v.shake, shake);

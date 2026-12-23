@@ -22,6 +22,8 @@ export interface FoePose {
   broken?: number;
   /** Seconds since it was felled. */
   down?: number;
+  /** Which way the last blow drove it, in the world: an angle like a facing. */
+  push?: number;
 }
 export interface FoeRig {
   group: THREE.Group;

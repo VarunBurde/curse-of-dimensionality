@@ -1046,7 +1046,14 @@ export class WorldView {
       g.position.set(g.position.x + (f.x - g.position.x) * ease, y + up, g.position.z + (f.z - g.position.z) * ease);
       const turn = f.face - g.rotation.y;
       g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-      rig.update({ charge, hit: f.hurt, t, speed: 0, seed: f.id, broken: open ? 1 : 0, down: f.down });
+      // thrown away from whoever is nearest: that is who struck it
+      let from: { x: number; z: number } = me,
+        near = far;
+      for (const o of me.friends) {
+        const d = Math.hypot(f.x - o.x, f.z - o.z);
+        if (d < near) (near = d), (from = o);
+      }
+      rig.update({ charge, hit: f.hurt, t, speed: 0, seed: f.id, broken: open ? 1 : 0, down: f.down, push: Math.atan2(f.x - from.x, f.z - from.z) });
       if (f.down) continue;
       // What is coming, on the ground where it will land; and the glint that says: now.
       const shape = c.shape(f),
