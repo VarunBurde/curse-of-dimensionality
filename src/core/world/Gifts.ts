@@ -2,7 +2,7 @@ import { SEA, WORLD_R, ground, steep } from './Land';
 import { MIST } from './Journey';
 import { outside } from './Solid';
 import { BOW, loose } from './Arms';
-import type { Explorer } from './Explorer';
+import type { Explorer, Wish } from './Explorer';
 import type { Fight } from './Fight';
 import type { Realm } from './Realm';
 
@@ -12,7 +12,7 @@ export const GIFTS: { name: string; how: string; rest: number; riding?: boolean 
   { name: 'Serpent’s hum', how: 'Doubts near you stand and listen, until they are struck.', rest: 14, riding: true },
   { name: 'Painting', how: 'Beside a wall, become a picture on it: unseen, untouched, and free to slide up it. Again to step out.', rest: 0.4 },
   { name: 'Hanumān’s leap', how: 'A leap over a house, with fresh breath to glide from it. (More breath, always.)', rest: 6 },
-  { name: 'Another sheet', how: 'For a few breaths, blows and walls pass through you.', rest: 13 },
+  { name: 'Astral body', how: 'Leave your body sitting and fly out of it as light, through walls. Hidden things shine to you, and doubts you pass through drop their guard. Again to return; a blow to your body calls you back.', rest: 24 },
   { name: 'Still the wheel', how: 'Every doubt near you stops where it stands.', rest: 16, riding: true },
   { name: 'The other branch', how: 'Go back to where and how you were four seconds ago. Works even when you have fallen.', rest: 20 },
   { name: 'Fold the land', how: 'Be where you are looking.', rest: 5 },
@@ -39,6 +39,9 @@ export const REACHES = [9, 12, 0, 0, 0, 11, 0, 36, 0, 8, 0, 12, 24, 44, 0, 6, 12
 /** The quest that wins a second gift, or −1 for the first twelve: those come with the light. */
 export const giftDeed = (g: number): number => (g < 12 ? -1 : (g - 12) * 4);
 const BACK = 4;
+/** How long the spirit can stay out, and how far the cord reaches. */
+export const ASTRAL = 14;
+const CORD = 120;
 
 export class Gifts {
   picked = -1;
@@ -46,6 +49,13 @@ export class Gifts {
   private trail: { x: number; y: number; z: number; hp: number }[] = [];
   private trailT = 0;
   private n = { nx: 0, nz: 0 };
+
+  /** 4: the astral body, while it is out. */
+  spirit: { x: number; y: number; z: number; face: number; left: number } | null = null;
+  /** Why it came back, for the picture: called, or its body struck. */
+  woke: '' | 'called' | 'struck' = '';
+  private seat = { x: 0, z: 0, hp: 0 };
+  private touched = new Set<number>();
 
   constructor(
     private realm: Realm,
@@ -69,6 +79,7 @@ export class Gifts {
 
   update(dt: number): void {
     this.weigh();
+    this.tether(dt);
     for (let i = 0; i < 24; i++) this.rest[i] = Math.max(0, this.rest[i] - dt);
     if ((this.trailT += dt) < 0.25 || this.fight.down) return;
     this.trailT = 0;
@@ -79,6 +90,41 @@ export class Gifts {
       if (this.trail.length >= BACK * 4) this.trail.shift();
       this.trail.push({ x, y, z, hp: this.fight.hp });
     }
+  }
+
+  /** The astral body flies where you look; nothing is solid to it but the ground. */
+  drift(dt: number, w: Wish): void {
+    const s = this.spirit;
+    if (!s) return;
+    const v = (w.sprint ? 24 : 15) * dt,
+      ahead = w.aim ? w.x * w.aim.x + w.z * w.aim.z : 0;
+    s.x += w.x * v;
+    s.z += w.z * v;
+    // (the camera looks down a little on level flight)
+    s.y += v * (ahead * ((w.aim?.y ?? 0) + 0.18) + 0.7 * (+!!w.lift - +!!w.sink));
+    if (w.x || w.z) s.face = Math.atan2(w.x, w.z);
+    const m = this.me,
+      far = Math.hypot(s.x - m.x, s.y - m.y, s.z - m.z);
+    if (far > CORD) for (const k of ['x', 'y', 'z'] as const) s[k] = m[k] + ((s[k] - m[k]) * CORD) / far;
+    s.y = Math.max(s.y, Math.max(SEA, ground(s.x, s.z)) + 0.3);
+    for (const f of this.realm.camps.foes) {
+      if (f.down || this.touched.has(f.id) || Math.hypot(f.x - s.x, f.z - s.z) > 2.2 || Math.abs(ground(f.x, f.z) - s.y) > 3) continue;
+      this.touched.add(f.id);
+      this.realm.unguard(f.id, 2);
+    }
+  }
+  /** Back into the body. */
+  wake(why: 'called' | 'struck' = 'called'): void {
+    if (this.spirit) this.woke = why;
+    this.spirit = null;
+  }
+  private tether(dt: number): void {
+    const s = this.spirit,
+      m = this.me;
+    if (!s) return;
+    if (this.fight.down || this.fight.hp < this.seat.hp) this.wake('struck');
+    else if ((s.left -= dt) <= 0 || m.mode !== 'walk' || Math.hypot(m.x - this.seat.x, m.z - this.seat.z) > 3) this.wake();
+    this.seat.hp = this.fight.hp;
   }
 
   /** Use the gift in hand. False when it cannot be used here and now. */
@@ -102,7 +148,10 @@ export class Gifts {
         m.tired = false;
         return true;
       case 4:
-        m.ghost = 3.5;
+        if (m.mode !== 'walk' || !m.grounded || m.flip || m.small) return false;
+        this.spirit = { x: m.x, y: m.y + 0.6, z: m.z, face: m.face, left: ASTRAL };
+        this.seat = { x: m.x, z: m.z, hp: this.fight.hp };
+        this.touched.clear();
         return true;
       case 6: {
         const p = this.trail[0];

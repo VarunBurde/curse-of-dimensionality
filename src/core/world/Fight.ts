@@ -2,7 +2,7 @@ import { BEATS, CHAPTERS } from './Journey';
 import type { Explorer } from './Explorer';
 import type { Realm } from './Realm';
 import type { Foe } from './Camps';
-import { ARMS, BOW, FAMILIES, fly, loose, type Family, type Shot } from './Arms';
+import { ARMS, BOW, FAMILIES, fly, loose, type Family, type Shot, BELT } from './Arms';
 import { BIKE } from './Towns';
 
 export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned';
@@ -26,6 +26,8 @@ export class Fight {
   did: Fought[] = [];
   /** Which arm is in hand. */
   arm = 0;
+  /** The weapons carried, up to BELT of them; the one in hand is always among them. */
+  belt: number[] = [0];
   readonly shots: Shot[] = [];
   /** Lasting gifts at work: blows a ball turns aside, seconds of doubled blows, seconds in which you cannot fall. */
   shield = 0;
@@ -114,8 +116,9 @@ export class Fight {
   get reach(): number {
     return this.with.reach * (this.trait === 1 ? 1.35 : this.trait === 7 && this.with.flies ? 1.5 : 1);
   }
-  /** Take up another: whatever was under way is let go. */
-  take(arm: number): void {
+  /** Take up another: whatever was under way is let go. One not yet carried goes into a free place, or `place`, or that of the one in hand. */
+  take(arm: number, place = this.belt.length < BELT ? this.belt.length : this.belt.indexOf(this.arm)): void {
+    if (!this.belt.includes(arm)) this.belt[Math.min(place, this.belt.length)] = arm;
     this.arm = arm;
     this.swing = this.combo = 0;
     this.queued = false;

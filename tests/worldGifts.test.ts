@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARMS, FAMILIES, TUNES, deedOf, hasArm, hasTune, noteAt } from '../src/core/world/Arms';
+import { ARMS, BELT, FAMILIES, armsOf, TUNES, deedOf, hasArm, hasTune, noteAt } from '../src/core/world/Arms';
 import { CAMPS } from '../src/core/world/Camps';
 import { CHAMPIONS, DEEDS, RIDDLES, deerAt, truth } from '../src/core/world/Deeds';
 import { DeedRun, prize } from '../src/core/world/DeedRun';
@@ -181,6 +181,22 @@ describe('arms', () => {
   });
 });
 
+describe('the four weapons carried', () => {
+  it('fill the free places first, then take the place of the one in hand', () => {
+    const f = new One().fight;
+    expect([f.belt, f.arm]).toEqual([[0], 0]);
+    for (const a of [1, 2, 3]) f.take(a);
+    expect([f.belt, f.arm]).toEqual([[0, 1, 2, 3], 3]);
+    f.take(1); // drawn, not carried twice
+    expect([f.belt, f.arm]).toEqual([[0, 1, 2, 3], 1]);
+    f.take(9);
+    expect([f.belt, f.arm, f.belt.length]).toEqual([[0, 9, 2, 3], 9, BELT]);
+  });
+  it('are won by the three weapon quests of a dimension', () => {
+    for (let d = 0; d < 12; d++) for (const a of armsOf(d)) expect([ARMS[a].dim, DEEDS[deedOf(a)].dim, prize(deedOf(a))]).toEqual([d, d, { arm: a }]);
+  });
+});
+
 describe('lasting powers', () => {
   it.each(GIFTS.map((g, i) => [i, g.name] as const))('%i, %s, works out in the open and rests afterwards', (i) => {
     const p = new One().at(60, 5).run(3);
@@ -220,6 +236,31 @@ describe('lasting powers', () => {
     fall.gifts.use(ahead);
     fall.run(2);
     expect(fall.r.harm(0) + fall.r.harm(1) + fall.r.harm(2)).toBeGreaterThanOrEqual(4);
+  });
+  it('4: the astral body flies out through walls while the body sits, opens doubts to a friend, and comes back', () => {
+    const p = new One().at(60, 5).give(4),
+      fly = (secs: number, w: Partial<Wish>) => {
+        for (let t = 0; t < secs; t += DT) p.gifts.drift(DT, { ...still(), ...w });
+        return p.run(0.02, {}, false, false);
+      };
+    p.gifts.use(ahead);
+    fly(1, { x: 1 });
+    expect([Math.round(p.me.x), p.gifts.spirit!.x > 73]).toEqual([60, true]);
+    fly(60, { x: 1 });
+    expect(p.gifts.spirit!.x).toBeLessThan(181); // the cord holds
+    const foe = p.r.camps.foes[0];
+    Object.assign(p.gifts.spirit!, { x: foe.x, y: ground(foe.x, foe.z) + 1, z: foe.z });
+    expect(p.r.opened(0)).toBe(false);
+    fly(0.05, {});
+    expect(p.r.opened(0)).toBe(true);
+    p.run(15, {}, false, false);
+    expect([p.gifts.spirit, p.gifts.woke]).toEqual([null, 'called']);
+    p.gifts.rest[4] = 0;
+    p.gifts.use(ahead);
+    p.fight.hp--;
+    p.fight['calm'] = 0; // (as a blow does)
+    p.run(0.05, {}, false, false);
+    expect([p.gifts.spirit, p.gifts.woke]).toEqual([null, 'struck']);
   });
   it('stay out of the ascents, where the climb lends its own', () => {
     const p = new One().give(7),

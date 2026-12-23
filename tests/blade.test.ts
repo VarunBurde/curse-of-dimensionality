@@ -181,6 +181,9 @@ describe('Controllers', () => {
   });
   it('strikes and guards from the shoulders in a sword fight, and selects in menus', () => {
     expect([...padControls(pad([4, 5]), 'temple').values()]).toEqual(['KeyG', 'Space']);
+    // the D-pad draws weapons in the open world, and walks elsewhere
+    expect([...padControls(pad([12, 15]), 'open').values()]).toEqual(['Digit1', 'Digit4']);
+    expect([...padControls(pad([12]), 'world').values()]).toEqual(['ArrowUp']);
     expect([...padControls(pad([0]), 'menu').values()]).toEqual(['Enter']);
     expect(padGlyph('ShiftLeft', 'temple')).toBe('B');
     expect(padGlyph('KeyZ', 'temple')).toBe('');

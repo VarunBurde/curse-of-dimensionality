@@ -11,8 +11,8 @@ import { CAMPS, type Target } from '../core/world/Camps';
 import { Fight, type Fought } from '../core/world/Fight';
 import { BIKE, FOLK, QUESTS, RIDES, SEEDS } from '../core/world/Towns';
 import { outside } from '../core/world/Solid';
-import { ARMS, BEAT, FAMILIES, HEARD, TRAITS, TUNES, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
-import { DEEDS, howTo } from '../core/world/Deeds';
+import { ARMS, BEAT, BELT, FAMILIES, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
+import { DEEDS, deerAt, howTo } from '../core/world/Deeds';
 import { ANSWER, BEATS, CHAPTERS, JourneyRun, arrival, MIST, SIGHT } from '../core/world/Journey';
 import { DeedRun, prize } from '../core/world/DeedRun';
 import { GIFTS, Gifts, REACHES, giftDeed } from '../core/world/Gifts';
@@ -36,7 +36,8 @@ interface Hooks {
 }
 const SAVE = 'cod.world';
 const empty = new Set<string>();
-const FIELDS = 20 + STONES * 3;
+const none: { x: number; y?: number; z: number }[] = [];
+const FIELDS = 24 + STONES * 3;
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** The open world: one land, twelve ascents, alone or with friends. */
@@ -59,6 +60,12 @@ export class WorldRun {
   /** The quest the satchel points to, or −1. */
   private track = -1;
   private bag = false;
+  /** Choosing which weapon to go after: whose three (−1: not choosing), which is looked at, and seconds until it opens. */
+  private offer = -1;
+  private look = 0;
+  private offering = 0;
+  /** Where the line at the top says to go: the arrow overhead points there. */
+  private bound: { x: number; y: number; z: number } | null = null;
   private at: [number, number] = [0, 0];
   view?: WorldView;
   /** The ascent the journey sent you to, or −1 when you are simply out walking. */
@@ -113,7 +120,7 @@ export class WorldRun {
     }
     // A click takes the mouse for looking about; Esc gives it back.
     canvas.addEventListener('click', () => {
-      if (this.active && !this.big && !this.bag && matchMedia('(pointer:fine)').matches) void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+      if (this.active && !this.big && !this.bag && this.offer < 0 && matchMedia('(pointer:fine)').matches) void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
     });
   }
 
@@ -125,9 +132,9 @@ export class WorldRun {
   }
 
   // ── what is kept ───────────────────────────────────────────────────────
-  private saved(): { marks?: unknown; at?: [number, number]; bag?: unknown } {
+  private saved(): { marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown } {
     try {
-      const v = JSON.parse(this.store?.getItem(SAVE) ?? '{}') as { marks?: unknown; at?: [number, number]; bag?: unknown };
+      const v = JSON.parse(this.store?.getItem(SAVE) ?? '{}') as { marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown };
       return v && typeof v === 'object' ? v : {};
     } catch {
       return {};
@@ -136,7 +143,7 @@ export class WorldRun {
   private save(): void {
     if (!this.realm || !this.me) return;
     try {
-      this.store?.setItem(SAVE, JSON.stringify({ marks: this.realm.save(), at: [Math.round(this.me.x), Math.round(this.me.z)], bag: [this.fight!.arm, this.tune, this.gifts!.picked] }));
+      this.store?.setItem(SAVE, JSON.stringify({ marks: this.realm.save(), at: [Math.round(this.me.x), Math.round(this.me.z)], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], track: this.track }));
     } catch {
       /* private mode: progress lasts the session */
     }
@@ -167,13 +174,19 @@ export class WorldRun {
     this.deed = new DeedRun(r, me, this.fight);
     this.journey = new JourneyRun(r, me);
     this.card = 0;
-    const [arm, tune, gift] = Array.isArray(kept.bag) ? (kept.bag as number[]) : [];
-    this.fight.arm = ARMS[arm] && hasArm(r, arm) ? arm : 0;
+    const [arm, tune, gift, ...belt] = Array.isArray(kept.bag) ? (kept.bag as number[]) : [],
+      mine = [...new Set(belt)].filter((i) => ARMS[i] && hasArm(r, i)).slice(0, BELT);
+    if (mine.length) this.fight.belt = mine;
+    this.fight.take(ARMS[arm] && hasArm(r, arm) ? arm : this.fight.belt[0]);
     this.tune = TUNES[tune] && hasTune(r, tune) ? tune : 0;
     this.gifts.picked = GIFTS[gift] && this.gifts.has(gift) ? gift : GIFTS.findIndex((_, i) => this.gifts!.has(i));
     this.playing = false;
     this.raised = 0;
-    this.track = -1;
+    const chosen = DEEDS[kept.track as number];
+    this.track = chosen && r.open(chosen.dim) && !r.deedDone(kept.track as number) ? (kept.track as number) : -1;
+    this.offering = 0;
+    this.bound = null;
+    this.choosing(-1);
     this.freeze = this.slow = 0;
     this.early = [];
     me.taken = (i) => this.figures.some((f, k) => k !== this.slot && f?.steed === i);
@@ -246,17 +259,25 @@ export class WorldRun {
   // ── friends ────────────────────────────────────────────────────────────
   private report(): void {
     const m = this.me!,
-      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pitch, spin: m.spin, fly: m.fly },
+      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit },
       stones = this.realm!.stones[this.slot],
       out = [this.serial, f.x, f.y, f.z, f.face, f.mode, f.speed, +f.small, +f.flip, f.layer, f.steed];
     this.figures[this.slot] = f;
     for (let i = 0; i < STONES; i++) out.push(stones[i]?.x ?? 0, stones[i]?.y0 ?? -999, stones[i]?.z ?? 0);
-    out.push(f.swing, f.roll, +f.down, f.arm, f.tune, f.aura, f.pitch, f.spin, +f.fly);
+    out.push(f.swing, f.roll, +f.down, f.arm, f.tune, f.aura, f.pitch, f.spin, +f.fly, f.spirit?.x ?? 0, f.spirit?.y ?? 0, f.spirit?.z ?? 0, f.spirit?.face ?? 0);
     this.messages[this.slot] = out;
+  }
+  /** Hidden things still to be found, which only the astral body sees from afar. */
+  private hidden(): { x: number; y?: number; z: number }[] {
+    const r = this.realm!,
+      out: { x: number; y?: number; z: number }[] = [];
+    if (r.deed >= 0 && DEEDS[r.deed].kind === 'relics') DEEDS[r.deed].spots.forEach((s, i) => r.hasPiece(i) || out.push(s));
+    QUESTS.forEach((q, n) => q.hidden && r.questStage(n) === 1 && q.spots.forEach((s, i) => r.found(n, i) || out.push(s)));
+    return out;
   }
   private aura(): number {
     const m = this.me!;
-    return (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0);
+    return (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0);
   }
   private meet(dt: number): void {
     const r = this.realm!,
@@ -292,6 +313,14 @@ export class WorldRun {
       f.down = !!m[more + 2];
       [f.arm, f.tune, f.aura, f.pitch, f.spin] = [m[more + 3], m[more + 4], m[more + 5], m[more + 6], m[more + 7]];
       f.fly = !!m[more + 8];
+      if (f.aura & AURA.astral) {
+        const s = (f.spirit ??= { x: f.x, y: f.y, z: f.z, face: f.face }),
+          e = 1 - Math.exp(-14 * dt);
+        s.x += (m[more + 9] - s.x) * e;
+        s.y += (m[more + 10] - s.y) * e;
+        s.z += (m[more + 11] - s.z) * e;
+        s.face = m[more + 12];
+      } else f.spirit = null;
       if (f.steed >= 0 && f.steed === me.steed && i < this.slot) me.dismount();
       this.figures[i] = f;
       // Judged by where they said they are, not by where the picture has caught up to.
@@ -394,23 +423,35 @@ export class WorldRun {
       else if ((this.slow -= dt) > 0) dt *= 0.32;
     }
     const mapping = this.big; // (the press that picks a light must not also jump there)
-    const bagged = this.bag;
-    if (jp.has('KeyT') && !this.big) this.openBag(!this.bag);
+    const bagged = this.bag || this.offer >= 0;
+    if (this.offer >= 0) this.weigh(jp, dt);
+    else if (this.offering > 0 && !this.bag && !this.big && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
+    else if (jp.has('KeyT') && !this.big) this.openBag(!this.bag);
     else if (this.bag) this.browse(jp);
-    if (this.bag && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
-    if (jp.has('Tab') && !this.bag) this.bigMap(!this.big);
+    if ((this.bag || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
+    if (jp.has('Tab') && !this.bag && this.offer < 0) this.bigMap(!this.big);
     else if (this.big) this.choose(jp);
-    if (input && !this.bag) this.view.turn(input.mouseDelta.x, input.mouseDelta.y, input.wheelDelta ?? 0);
+    if (input && !this.bag && this.offer < 0) this.view.turn(input.mouseDelta.x, input.mouseDelta.y, input.wheelDelta ?? 0);
     this.meet(dt);
     r.update(dt);
-    const free = !!input && !mapping && !this.big && !bagged && !this.bag,
-      w = free ? this.wish(input!.keys, jp) : still();
+    const able = !!input && !mapping && !this.big && !bagged && !this.bag && this.offer < 0,
+      w = able ? this.wish(input!.keys, jp) : still(),
+      gifts = this.gifts!,
+      out = !!gifts.spirit,
+      free = able && !out;
+    if (out) {
+      // Out of the body: the keys move the light, and the body sits.
+      if (w.power) gifts.wake();
+      else gifts.drift(dt, w);
+      Object.assign(w, still());
+    }
     if (w.power) {
       const who = me.grounded ? folkNear(me.x, me.y, me.z, r.woken) : -1;
       if (who >= 0 && !fight.down) this.talk(who);
       if (who >= 0 || this.storied() || this.quested() || this.gifted()) w.power = false;
     }
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
+    if (free) for (let i = 0; i < BELT; i++) if (jp.has('Digit' + (i + 1))) this.unsheathe(i);
     this.play(dt, free && jp.has('KeyG'), w);
     // A captured mouse strikes; a finger on the glass only looks around.
     fight.update(dt, { x: w.x, z: w.z, strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)), dodge: free && jp.has('KeyC') && me.mode === 'walk', aim: this.view.look });
@@ -419,6 +460,13 @@ export class WorldRun {
     me.update(dt, w);
     if (!this.realm) return;
     this.gifts!.update(dt);
+    if (gifts.woke) {
+      if (gifts.woke === 'struck') this.say('A blow to your body calls you back.', 3);
+      gifts.woke = '';
+      this.view.warp = 0.7;
+      this.view.burst(me.x, me.y + 0.8, me.z, lightOf(4), 26, 3.5);
+      this.audio.playPulse(233, 0.11, 'triangle');
+    }
     if (this.gifts!.fell) {
       this.gifts!.fell = false;
       this.view.burst(me.x, me.y + 0.1, me.z, 0xffa050, 60, 9);
@@ -456,6 +504,8 @@ export class WorldRun {
     const riding = me.mode === 'ride' && me.steed >= BIKE;
     this.audio.setEngine(riding ? 0.12 + 0.88 * Math.min(1, Math.hypot(me.speed, me.vy) / 32) : 0, me.fly);
     this.view.shots = fight.shots;
+    this.view.bound = this.bound;
+    this.view.shine = gifts.spirit ? this.hidden() : none;
     this.view.next = this.deed!.next();
     this.view.spot = this.gifts!.ready === 7 && !this.gifts!.rest[7] ? this.gifts!.foldSpot(this.view.look) : this.gifts!.ready === 13 && !this.gifts!.rest[13] ? this.gifts!.foldSpot(this.view.look, REACHES[13]) : null;
     this.view.draw(renderer, dt, this.slot, this.figures, calm);
@@ -560,7 +610,7 @@ export class WorldRun {
     if (n < 0) return false;
     if (g.use(this.view!.look)) return true;
     this.audio.playErrorThud();
-    this.say(g.rest[n] > 0 ? `${GIFTS[n].name}: ${Math.ceil(g.rest[n])} more seconds.` : this.me!.mode === 'ride' && !GIFTS[n].riding ? 'Get down first.' : ({ 2: 'Stand close beside a wall.', 6: 'There is nothing to go back to yet.', 7: 'Look at open ground.', 8: 'There is no room for a stone there.', 13: 'Look at open ground or a roof.' }[n] ?? 'Not from here.'), 2);
+    this.say(g.rest[n] > 0 ? `${GIFTS[n].name}: ${Math.ceil(g.rest[n])} more seconds.` : this.me!.mode === 'ride' && !GIFTS[n].riding ? 'Get down first.' : ({ 2: 'Stand close beside a wall.', 6: 'There is nothing to go back to yet.', 4: 'Stand on firm ground first.', 7: 'Look at open ground.', 8: 'There is no room for a stone there.', 13: 'Look at open ground or a roof.' }[n] ?? 'Not from here.'), 2);
     return true;
   }
   /** A gift was used, by me or a friend. */
@@ -654,7 +704,7 @@ export class WorldRun {
     const arm = (i: number) => {
       const a = ARMS[i],
         kind = FAMILIES[a.family].name;
-      return { name: a.name, under: kind, about: `${kind}. ${a.dim < 0 ? 'Quick cuts in threes.' : TRAITS[a.dim]}`, has: hasArm(r, i), held: fight.arm === i, deed: deedOf(i), hue: lightOf(a.dim), take: () => fight.take(i) };
+      return { name: a.name, under: fight.belt.includes(i) ? `${kind} · carried as ${fight.belt.indexOf(i) + 1}` : kind, about: `${kind}. ${a.dim < 0 ? 'Quick cuts in threes.' : TRAITS[a.dim]}`, has: hasArm(r, i), held: fight.belt.includes(i), deed: deedOf(i), hue: lightOf(a.dim), take: () => fight.take(i) };
     };
     if (!row) return [arm(0), ...TUNES.map((t, i) => ({ name: t.name, under: 'Instrument', about: hasTune(r, i) ? `${t.how} Press G to play.` : `Given after ${t.after} favours for the townsfolk. You have done ${errands(r)}.`, has: hasTune(r, i), held: this.tune === i, deed: -1, hue: 0xc8ff8a, take: () => void (this.tune = i) }))];
     const d = row - 1;
@@ -665,7 +715,8 @@ export class WorldRun {
   }
   /** Escape: put away the satchel or the map, if either is open. */
   dismiss(): boolean {
-    const was = this.bag || this.big;
+    const was = this.bag || this.big || this.offer >= 0;
+    if (this.offer >= 0) (this.offering = 0), this.choosing(-1);
     if (this.bag) this.openBag(false);
     if (this.big) this.bigMap(false);
     return was;
@@ -724,6 +775,99 @@ export class WorldRun {
       y = has('KeyS', 'ArrowDown') - has('KeyW', 'ArrowUp');
     if (x || y) this.point(this.at[0] + x, this.at[1] + y);
     if (has('Space', 'Enter', 'KeyE')) this.takeUp();
+    for (let i = 0; i < BELT; i++) if (jp.has('Digit' + (i + 1))) this.pack(i);
+  }
+  /** In the satchel, 1–4: carry the weapon looked at in that place. */
+  private pack(i: number): void {
+    const [x, y] = this.at,
+      arm = y ? (x > 1 ? armsOf(y - 1)[x - 2] : -1) : x ? -1 : 0,
+      f = this.fight!;
+    if (arm < 0 || !hasArm(this.realm!, arm)) return this.audio.playErrorThud();
+    const was = f.belt.indexOf(arm),
+      to = Math.min(i, f.belt.length - +(was >= 0)),
+      there = f.belt[to];
+    if (was < 0) f.belt[to] = arm;
+    else [f.belt[was], f.belt[to]] = [there, arm];
+    // whatever left the belt also leaves the hand
+    if (!f.belt.includes(f.arm)) f.take(arm);
+    this.audio.playClang(true);
+    this.openBag(true); // (its labels say what is carried where)
+    this.save();
+  }
+  /** Draw the weapon carried in this place. */
+  private unsheathe(i: number): void {
+    const f = this.fight!,
+      arm = f.belt[i];
+    if (arm === undefined) return this.say('That place is empty. Win weapons and carry four of them (T).', 3);
+    if (arm === f.arm || f.down) return;
+    f.take(arm);
+    this.audio.playClang(true);
+    if (this.me!.mode === 'walk') this.raised = 0.5;
+  }
+
+  // ── which weapon next ──────────────────────────────────────────────────
+  private owed = -1;
+  /** Offers the three weapons of a dimension just lit; −1 puts the choice away. */
+  private choosing(dim: number): void {
+    const r = this.realm!,
+      arms = dim < 0 ? [] : armsOf(dim),
+      open = arms.filter((a) => !hasArm(r, a));
+    this.offer = open.length ? dim : -1;
+    el('world-choose').classList.toggle('hidden', this.offer < 0);
+    if (this.offer < 0) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.playing = false;
+    this.look = arms.indexOf(open[0]);
+    el('world-choose-title').textContent = `The weapons of ${LORE[dim].name}`;
+    el('world-later').onclick = () => void this.dismiss();
+    el('world-choices').replaceChildren(
+      ...arms.map((a, i) => {
+        const b = document.createElement('button'),
+          d = DEEDS[deedOf(a)],
+          line = (tag: string, text: string) => Object.assign(document.createElement(tag), { textContent: text });
+        b.append(line('strong', ARMS[a].name), line('small', FAMILIES[ARMS[a].family].name), TRAITS[dim], line('i', hasArm(r, a) ? 'Already yours.' : `Quest: ${d.name}. ${howTo(d.kind)}`));
+        b.style.setProperty('--hue', '#' + lightOf(dim).toString(16).padStart(6, '0'));
+        b.disabled = hasArm(r, a);
+        b.onpointerenter = () => this.eye(i);
+        b.onclick = () => (this.eye(i), this.pursue());
+        return b;
+      })
+    );
+    this.eye(this.look);
+    this.offering = -0.6;
+  }
+  private eye(i: number): void {
+    this.look = i;
+    [...el('world-choices').children].forEach((b, k) => b.classList.toggle('at', k === i));
+  }
+  private weigh(jp: Set<string>, dt: number): void {
+    // a jump pressed just as it opened is not a choice
+    if ((this.offering += dt) < 0) return;
+    const has = (...k: string[]) => +k.some((c) => jp.has(c)),
+      step = has('KeyD', 'ArrowRight', 'KeyS', 'ArrowDown') - has('KeyA', 'ArrowLeft', 'KeyW', 'ArrowUp'),
+      arms = armsOf(this.offer);
+    if (step) {
+      let i = this.look;
+      do i = (i + step + 3) % 3;
+      while (hasArm(this.realm!, arms[i]) && i !== this.look);
+      this.eye(i);
+    }
+    if (has('Space', 'Enter', 'KeyE')) this.pursue();
+    else if (has('KeyT', 'KeyC')) (this.offering = 0), this.choosing(-1);
+  }
+  private pursue(): void {
+    const arm = armsOf(this.offer)[this.look];
+    if (hasArm(this.realm!, arm)) return;
+    this.offering = 0;
+    this.choosing(-1);
+    this.follow(deedOf(arm), ARMS[arm].name);
+  }
+  /** From now on the arrow leads to this quest. */
+  private follow(deed: number, prize: string): void {
+    this.track = deed;
+    this.audio.playPulse(520, 0.06, 'sine');
+    this.say(`${prize}: won by the quest “${DEEDS[deed].name}”. Follow the arrow over your head.`, 6);
+    this.save();
   }
   private takeUp(): void {
     const c = this.cells(this.at[1])[this.at[0]];
@@ -736,10 +880,8 @@ export class WorldRun {
     }
     const d = DEEDS[c.deed];
     if (!d || !this.realm!.open(d.dim)) return this.audio.playErrorThud();
-    this.track = c.deed;
-    this.audio.playPulse(520, 0.06, 'sine');
     this.openBag(false);
-    this.say(`“${d.name}” is marked on your map.`, 4);
+    this.follow(c.deed, c.name);
   }
   /** A quest begun, won or lost. */
   private quest(id: number, stage: 'begun' | 'won' | 'lost'): void {
@@ -775,7 +917,7 @@ export class WorldRun {
     card.classList.remove('on');
     void card.offsetWidth;
     card.classList.add('on');
-    this.say('arm' in p ? `${TRAITS[d.dim]} It is in your hand.` : `${GIFTS[p.gift].how} Press E.`, 8);
+    this.say('arm' in p ? `${TRAITS[d.dim]} It is in your hand, and is number ${this.fight!.belt.indexOf(p.arm) + 1} of the four you carry.` : `${GIFTS[p.gift].how} Press E.`, 8);
     this.save();
   }
 
@@ -937,7 +1079,9 @@ export class WorldRun {
       this.speak(LORE[t.dim].lit);
       this.gifts!.picked = t.dim;
       const n = this.realm!.lights;
-      this.say(n === 12 ? 'All twelve lights burn. The land is awake.' : `${LORE[t.dim].name} is lit. ${n} of 12. You keep its power: ${GIFTS[t.dim].name} (E, outside the ascents). New quests wait nearby; see the satchel (T).`, 8);
+      this.say(n === 12 ? 'All twelve lights burn. The land is awake.' : `${LORE[t.dim].name} is lit. ${n} of 12. You keep its power: ${GIFTS[t.dim].name} (E, outside the ascents).`, 8);
+      this.owed = t.dim;
+      this.offering = 3;
       this.save();
       if (t.dim === this.dim && !this.done) {
         this.finish();
@@ -1113,13 +1257,17 @@ export class WorldRun {
     bar.style.width = `${90 + (me.most - 8) * 9}px`;
     this.text('world-lights', `✦ ${r.lights} of 12 lights · ${r.seeds} seeds`);
     // One thing to do: the ascent underfoot, else an errand, else the nearest open light.
-    let goal = '';
+    let goal = '',
+      to: { x: number; z: number; y?: number } | null = null;
     const deed = DEEDS[r.deed];
     const camp = CAMPS.findIndex((c, i) => Math.hypot(c.x - me.x, c.z - me.z) < 32 && !r.camps.cleared(i));
     const busy = QUESTS.findIndex((_, q) => r.questStage(q) === 2 || (r.questStage(q) === 1 && r.questLeft(q) > 0));
     if (deed) {
       const got = deed.spots.filter((_, i) => r.hasPiece(i)).length;
       goal = deed.kind === 'champion' || deed.kind === 'chase' ? deed.name : `${deed.name}: ${got} of ${deed.spots.length}`;
+      // (a hidden thing is found by listening, and a riddle by thinking: for those only the place of the quest)
+      const vein = deed.kind === 'chase' ? deerAt(deed, r.deedTime) : deed.spots[this.deed!.next()];
+      to = deed.kind === 'relics' || deed.kind === 'riddle' || !vein ? deed : vein;
       if (deed.limit) goal += ` · ${clock(Math.max(0, deed.limit - r.deedTime))}`;
       if (deed.kind === 'song' && this.deed!.heard > 0) goal += ` · it listens… ${Math.round(this.deed!.heard * 100)}%`;
       if (deed.kind === 'relics') {
@@ -1138,10 +1286,13 @@ export class WorldRun {
       if (Math.hypot(deed.x - me.x, deed.z - me.z) > 190 && !me.friends.length) r.dropDeed();
     } else if (this.track >= 0 && !r.deedDone(this.track)) {
       const d = DEEDS[this.track];
+      to = d;
       goal = `“${d.name}”, ${Math.round(Math.hypot(d.x - me.x, d.z - me.z) / 5) * 5} m ${this.compass(d.x - me.x, d.z - me.z)}`;
     } else if (busy >= 0) {
       const q = QUESTS[busy],
-        left = r.questLeft(busy);
+        left = r.questLeft(busy),
+        rest = q.spots.filter((_, i) => !r.found(busy, i)).sort((p, o) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(o.x - me.x, o.z - me.z));
+      to = r.questStage(busy) === 2 ? FOLK[q.who] : q.hidden ? null : rest[0];
       goal = r.questStage(busy) === 2 ? `Return to ${FOLK[q.who].name}.` : `${q.name}: ${q.spots.filter((_, i) => r.found(busy, i)).length} of ${q.spots.length}`;
       if (left < 1e6 && r.questStage(busy) === 1) goal += ` · ${clock(left)}`;
       if (q.hidden && r.questStage(busy) === 1) {
@@ -1153,8 +1304,8 @@ export class WorldRun {
           this.audio.playPulse(150 + 200 * (1 - d / 60), 0.06, 'sine');
         }
       }
-    } else if (camp >= 0) goal = `${CAMPS[camp].name}: ${r.camps.foes.filter((f) => f.camp === camp && !f.down).length} left`;
-    else if (a && !r.lit(a.dim) && r.open(a.dim)) goal = 'Reach the light at the top.';
+    } else if (camp >= 0) (to = CAMPS[camp]), (goal = `${CAMPS[camp].name}: ${r.camps.foes.filter((f) => f.camp === camp && !f.down).length} left`);
+    else if (a && !r.lit(a.dim) && r.open(a.dim)) (to = a.summit), (goal = 'Reach the light at the top.');
     else {
       let best = -1,
         d0 = 1e9;
@@ -1162,14 +1313,18 @@ export class WorldRun {
         const far = Math.hypot(ASCENT_SITES[d].x - me.x, ASCENT_SITES[d].z - me.z);
         if (!r.lit(d) && r.open(d) && far < d0) (best = d), (d0 = far);
       }
+      const part = this.journey!.beat;
+      to = best >= 0 ? ASCENT_SITES[best] : part?.act === 'talk' ? FOLK[part.who!] : (part?.spots[this.journey!.next] ?? null);
       goal = best < 0 ? 'Every light burns. Wander where you like.' : `${LORE[best].name}, ${Math.round(d0 / 5) * 5} m ${this.compass(ASCENT_SITES[best].x - me.x, ASCENT_SITES[best].z - me.z)}`;
     }
+    this.bound = to && { x: to.x, y: to.y ?? ground(to.x, to.z), z: to.z };
     // What friends must do for each other here comes before anything else, lit or not.
     const shared = a && me.mates.length && r.open(a.dim) ? WITH[a.dim] : undefined;
     this.text('world-goal', shared?.goal ?? goal);
     this.text('world-story', a ? '' : this.thread());
     this.chapter(dt);
-    const who = me.grounded ? folkNear(me.x, me.y, me.z, r.woken) : -1,
+    const out = this.gifts!.spirit,
+      who = me.grounded && !out ? folkNear(me.x, me.y, me.z, r.woken) : -1,
       spot = this.journey!.near,
       part = this.journey!.beat,
       steed = me.mode === 'walk' ? me.steedNear(me.taken) : -1,
@@ -1177,7 +1332,7 @@ export class WorldRun {
       ready = this.gifts!.ready,
       stone = this.deed!.near(),
       lent = lore ? (me.mates.length && WITH[a!.dim]?.power) || lore.power : '',
-      power = spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
+      power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
     this.text('world-power', who >= 0 ? `Talk to ${FOLK[who].name}` : power);
     el('world-power').parentElement!.classList.toggle('hidden', who < 0 && !power);
     this.text('world-bike', me.mode === 'ride' && me.steed >= BIKE ? 'Get off' : 'Motorbike');
@@ -1185,11 +1340,22 @@ export class WorldRun {
     this.text('world-ride', me.mode === 'ride' ? 'Get down' : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
     el('world-ride').parentElement!.classList.toggle('hidden', me.mode !== 'ride' && steed < 0);
     el('world-back').classList.toggle('hidden', !a || me.rest?.[0] !== a.dim);
-    this.text('world-leap', me.fly ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
-    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && camp < 0 && deed?.kind !== 'champion' && !this.clash);
-    this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly ? 'Come down' : 'Dodge');
+    this.text('world-leap', me.fly || out ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
+    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !out && camp < 0 && deed?.kind !== 'champion' && !this.clash);
+    this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : 'Dodge');
     el('world-strike').classList.toggle('hidden', camp < 0 && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash);
     const fight = this.fight!;
+    for (let i = 0; i < BELT; i++) {
+      const b = (el('world-belt').children[i] ?? el('world-belt').appendChild(this.strap(i))) as HTMLButtonElement,
+        arm = fight.belt[i],
+        name = ARMS[arm]?.name ?? 'empty';
+      if (b.dataset.arm !== name) {
+        b.dataset.arm = b.lastChild!.textContent = name;
+        b.disabled = arm === undefined;
+        b.style.setProperty('--hue', arm === undefined ? '#555' : '#' + lightOf(ARMS[arm].dim).toString(16).padStart(6, '0'));
+      }
+      b.classList.toggle('held', arm === fight.arm);
+    }
     this.text('world-hearts', '♥'.repeat(fight.hp) + '♡'.repeat(Math.max(0, fight.most - fight.hp)));
     el('world-hearts').classList.toggle('on', camp >= 0 || this.clash || deed?.kind === 'champion' || fight.hp < fight.most);
     el('world-hurt').classList.toggle('low', fight.down > 0 || fight.hp === 1);
@@ -1202,6 +1368,12 @@ export class WorldRun {
       this.mapT = 0.1;
       this.chart();
     }
+  }
+  private strap(i: number): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }), document.createElement('span'));
+    b.onclick = () => this.unsheathe(i);
+    return b;
   }
   private tense = false;
   private shown = new Map<string, string>();

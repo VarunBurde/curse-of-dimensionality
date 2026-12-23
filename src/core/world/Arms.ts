@@ -68,6 +68,10 @@ const FORGED: [string, number][][] = [
 export const ARMS: Arm[] = [{ name: 'Traveller’s sword', family: 0, dim: -1 }, ...FORGED.flatMap((three, dim) => three.map(([name, family]) => ({ name, family, dim })))];
 /** The quest that wins this weapon, or −1. */
 export const deedOf = (arm: number): number => (arm ? ARMS[arm].dim * 4 + 1 + ((arm - 1) % 3) : -1);
+/** The three weapons of a dimension. */
+export const armsOf = (dim: number): number[] => [1, 2, 3].map((n) => dim * 3 + n);
+/** How many weapons are carried at once. */
+export const BELT = 4;
 export const hasArm = (r: Realm, i: number): boolean => i === 0 || r.deedDone(deedOf(i));
 
 export const TUNES = [

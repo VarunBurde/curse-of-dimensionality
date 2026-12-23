@@ -337,6 +337,9 @@ export class HumanCharacter {
   /** Sword away: the arms go back to walking, climbing and hanging. */
   sheathed = false;
 
+  set lotus(on: boolean) {
+    if (this.pose) this.pose.lotus = on;
+  }
   set seated(on: boolean) {
     if (this.pose) this.pose.seated = on;
   }

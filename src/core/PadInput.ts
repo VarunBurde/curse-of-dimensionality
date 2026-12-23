@@ -42,7 +42,8 @@ export function padControls(pad: PadState, place: PadPlace): Map<string, string>
     if (code && b && (b.pressed || b.value > 0.5)) held.set('b' + i, code);
   });
   ARROWS.forEach((code, i) => {
-    if (pad.buttons[DPAD + i]?.pressed) held.set('d' + i, code);
+    // out in the open world the D-pad draws the four weapons carried
+    if (pad.buttons[DPAD + i]?.pressed) held.set('d' + i, place === 'open' ? 'Digit' + (i + 1) : code);
   });
   const [x = 0, y = 0] = pad.axes,
     size = Math.hypot(x, y);

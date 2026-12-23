@@ -195,6 +195,14 @@ The world is modelled in depth; the play is flat.
   down, left and right in the picture; dragging only glances aside. Walls and trees in front of you are cut away
   (`HumanStage.cutaway`). In 3D, C still gives you your own eyes, and the golden feet need them.
 
+When a light is lit, its three weapons are offered and the player picks which quest to go after; an arrow over their
+head points to whatever the top line says (never at a hidden thing or a riddle's answer). Four weapons are carried at a
+time, drawn with 1–4, the D-pad or a tap; the rest wait in the satchel.
+
+4D's first power is the astral body (it replaces "Another sheet"): the body sits, the spirit flies through walls on a cord
+of light, sees hidden quest pieces from afar, and leaves doubts it passes through off guard for a friend to strike. A blow
+to the body calls it back.
+
 ## The forgotten city (the open world's own story)
 
 `src/core/world/Journey.ts` holds it: seven chapters, twenty-five parts, in eight towns (`Land.ts`, `Cities.ts`). Tārā

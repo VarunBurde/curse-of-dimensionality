@@ -2411,7 +2411,7 @@ class CurseOfDimensionalityApp {
         else this.fireGhostHint();
       }
       if (snapshot.justPressed.has('KeyV') && !this.onRoad) this.toggleCartesian();
-      if (this.coop && this.activeChamber && !this.attractMode && !this.duel.active) {
+      if (this.coop && this.activeChamber && !this.attractMode && !this.duel.active && !this.world.active) {
         for (let i = 0; i < EMOTES.length; i++) if (snapshot.justPressed.has(`Digit${i + 1}`)) this.sendEmote(i);
       }
       if (snapshot.justPressed.has('KeyB') && this.activeChamber && !this.attractMode && !this.world.active) {

@@ -363,8 +363,15 @@
           <h2>Satchel</h2>
           <div id="world-bag-rows"></div>
           <p id="world-bag-about" role="status"></p>
-          <div class="bag-keys"><kbd>Arrows</kbd> choose <kbd>Space</kbd> take or track <button data-press="KeyT"><kbd>T</kbd> Close</button></div>
+          <div class="bag-keys"><kbd>Arrows</kbd> choose <kbd>Space</kbd> take or track <kbd>1</kbd>–<kbd>4</kbd> carry a weapon there <button data-press="KeyT"><kbd>T</kbd> Close</button></div>
         </div>
+        <div id="world-choose" class="hidden" role="dialog" aria-labelledby="world-choose-title">
+          <h2 id="world-choose-title"></h2>
+          <p>Which weapon will you go after first? An arrow over your head shows the way to its quest.</p>
+          <div id="world-choices"></div>
+          <div class="bag-keys"><kbd>←</kbd> <kbd>→</kbd> look <kbd>Space</kbd> choose <button id="world-later"><kbd>Esc</kbd> Later</button></div>
+        </div>
+        <div id="world-belt" role="group" aria-label="Weapons carried"></div>
         <canvas id="world-chart" width="200" height="200" aria-label="Map"></canvas>
         <div class="world-hint"><span id="world-tip" role="status"></span> <button data-press="Tab"><kbd>Tab</kbd> Close the map</button></div>
         <button id="world-carry" class="gold-action hidden">Carry on the journey</button>

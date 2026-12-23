@@ -46,8 +46,10 @@ export interface Figure {
   pitch: number;
   spin: number;
   fly: boolean;
+  /** The astral body, while it is out of the other. */
+  spirit?: { x: number; y: number; z: number; face: number } | null;
 }
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -119,6 +121,12 @@ export class WorldView {
   /** Set by the run each frame: my own shots, which quest place is next, and where a fold would land. */
   shots: Shot[] = [];
   next = -1;
+  /** Hidden things the astral body sees. */
+  shine: { x: number; y?: number; z: number }[] = [];
+  private spirits: (HumanCharacter | null)[] = [null, null, null];
+  private ghosts = [0, 1, 2].map((i) => new THREE.MeshBasicMaterial({ color: PLAYER_COLORS[i], transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false }));
+  /** Where to go: an arrow over my own head points there. */
+  bound: { x: number; y: number; z: number } | null = null;
   spot: { x: number; y: number; z: number } | null = null;
   private eased = 0;
   private fight = 1;
@@ -217,9 +225,9 @@ export class WorldView {
   // ── every frame ────────────────────────────────────────────────────────
   draw(renderer: THREE.WebGLRenderer, dt: number, slot: number, figures: (Figure | null)[], calm: boolean): void {
     this.t += dt;
-    const me = this.me,
+    const me = figures[slot]!.spirit ?? this.me,
       b = this.live;
-    this.daylight(renderer);
+    this.daylight(renderer, me);
     this.art.update(this.t, me.x, me.z);
     this.art.focus.value.set(me.x, me.y + 1.1, me.z);
     b.begin();
@@ -235,6 +243,10 @@ export class WorldView {
     this.heroes.forEach((h) => h && (h.group.visible = false));
     this.wings.forEach((w) => (w.visible = false));
     figures.forEach((f, i) => f && this.figure(i, f, dt));
+    this.spirits.forEach((h) => h && (h.group.visible = false));
+    figures.forEach((f, i) => f?.spirit && this.astral(b, i, f, f.spirit, dt));
+    for (const s of this.shine) b.add('dash', 0xffffff, s.x, (s.y ?? ground(s.x, s.z)) + 25, s.z, 0.09, 50, 0.09, this.t);
+    this.pointer(b, figures[slot]!);
     this.dust(b, dt);
     b.commit();
     this.camera(dt, figures[slot]!);
@@ -251,7 +263,7 @@ export class WorldView {
     this.post.render(dt, calm);
   }
 
-  private daylight(renderer: THREE.WebGLRenderer): void {
+  private daylight(renderer: THREE.WebGLRenderer, me: { x: number; y: number; z: number }): void {
     const h = (this.realm.clock / DAY) % 1;
     let i = HOURS.length - 1;
     while (HOURS[i].at > h) i--;
@@ -274,8 +286,8 @@ export class WorldView {
     this.hemi.groundColor.copy(this.fog.color).multiplyScalar(0.4);
     this.hemi.intensity = a.fill + (b.fill - a.fill) * k;
     const dir = u.uDir.value as THREE.Vector3;
-    this.key.target.position.set(this.me.x, this.me.y, this.me.z);
-    this.key.position.set(this.me.x + dir.x * 80, this.me.y + Math.max(0.35, dir.y) * 80, this.me.z + dir.z * 80);
+    this.key.target.position.set(me.x, me.y, me.z);
+    this.key.position.set(me.x + dir.x * 80, me.y + Math.max(0.35, dir.y) * 80, me.z + dir.z * 80);
     this.sky.position.copy(this.cam.position);
     if (!this.env) {
       const pmrem = new THREE.PMREMGenerator(renderer),
@@ -560,11 +572,14 @@ export class WorldView {
     if (mode === 'flat' && Math.abs(f.z - MURAL.z) < 1 && Math.abs(f.x - MURAL.x) < MURAL.w) g.position.z = MURAL.z + 0.34;
     const hanging = mode === 'glide',
       climbing = mode === 'climb';
-    hero.seated = riding;
+    const out = !!(f.aura & AURA.astral);
+    hero.seated = riding || out;
+    hero.lotus = out;
+    if (out) g.position.y -= 0.74;
     // The sword is out while anyone is after you, and only then.
     this.out[i] = f.swing ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
-      steel = !f.down && mode !== 'ride' && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
+      steel = !f.down && !out && mode !== 'ride' && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
     hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1));
     if (f.tune >= 0) {
       const beat = this.realm.clock / BEAT;
@@ -603,6 +618,60 @@ export class WorldView {
     if (f.layer) this.live.add('ring', SHEETS[f.layer], f.x, f.y + 0.06, f.z, 0.6);
   }
 
+  /** Someone out of their body: a figure of light, and the cord that leads home. */
+  private astral(b: Batch, i: number, f: Figure, s: { x: number; y: number; z: number; face: number }, dt: number): void {
+    const dx = s.x - f.x,
+      dy = s.y - f.y,
+      dz = s.z - f.z,
+      far = Math.hypot(dx, dy, dz);
+    b.add('dash', this.ghosts[i].color.getHex(), f.x + dx / 2, f.y + 0.7 + dy / 2, f.z + dz / 2, 0.025, 0.025, far, Math.atan2(dx, dz), 0, -Math.atan2(dy, Math.hypot(dx, dz)));
+    for (let k = 0; k < 6; k++) {
+      const u = (this.t * 0.35 + k / 6) % 1;
+      b.add('ember', 0xffffff, f.x + dx * u, f.y + 0.7 + dy * u, f.z + dz * u, 0.07);
+    }
+    const h = this.spirits[i];
+    if (!h) {
+      if (this.loading.has('spirit' + i)) return;
+      this.loading.add('spirit' + i);
+      void loadHumanAssets().then((assets) => {
+        if (!this.alive) return;
+        const made = (this.spirits[i] = new HumanCharacter(assets, 1.72));
+        made.group.traverse((o) => {
+          if (o instanceof THREE.Mesh) (o.material = this.ghosts[i]), (o.castShadow = false);
+        });
+        this.scene.add(made.group);
+      }).catch(() => {});
+      return;
+    }
+    const g = h.group;
+    g.visible = true;
+    g.rotation.order = 'YXZ';
+    g.position.set(s.x, s.y + 0.12 * Math.sin(this.t * 2), s.z);
+    const turn = Math.atan2(Math.sin(s.face - g.rotation.y), Math.cos(s.face - g.rotation.y));
+    g.rotation.y += turn * Math.min(1, dt * 9);
+    g.rotation.x = 0.55;
+    h.update(dt, 0, 0, true);
+  }
+
+  private pointer(b: Batch, body: Figure): void {
+    const to = this.bound,
+      f = body.spirit ? { ...body, ...body.spirit } : body;
+    if (!to || MODES[f.mode] === 'flat') return;
+    const dx = to.x - f.x,
+      dz = to.z - f.z,
+      far = Math.hypot(dx, dz),
+      over = f.y + (f.flip ? 0.5 : f.small ? 1 : f.aura & AURA.great ? 3.4 : MODES[f.mode] === 'ride' ? 2.35 : 2) + 0.04 * Math.sin(this.t * 3.4),
+      c = GOLD;
+    // Arrived: it turns down, to say "here".
+    const down = far < 4 && Math.abs(to.y - f.y) < 3,
+      ry = Math.atan2(dx, dz),
+      rise = down ? -Math.PI / 2 : THREE.MathUtils.clamp(Math.atan2(to.y - f.y, far), -0.9, 1.1),
+      flat = Math.cos(rise),
+      up = Math.sin(rise),
+      put = (d: number): [number, number, number] => [f.x + Math.sin(ry) * flat * d, over + 0.12 + up * d, f.z + Math.cos(ry) * flat * d];
+    b.add('dash', c, ...put(-0.18), 0.09, 0.09, 0.4, ry, 0, -rise);
+    b.add('thorn', 0xffe9a8, ...put(0.2), 0.19, 0.42, 0.19, ry, 0, Math.PI / 2 - rise);
+  }
   private aura(f: Figure): void {
     const b = this.live,
       t = this.t,
@@ -855,15 +924,17 @@ export class WorldView {
 
   private camera(dt: number, f: Figure): void {
     const me = this.me,
+      out = f.spirit,
       flat = MODES[f.mode] === 'flat',
       ride = me.mode === 'ride',
       k = 1 - Math.exp(-11 * dt);
     // Height follows softly on foot, at once in a fall.
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
     const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.steed >= BIKE ? 1.7 : 2.4) : 1.55;
-    this.want.set(me.x, this.eased + up, me.z);
+    if (out) this.want.set(out.x, out.y + 1.2, out.z);
+    else this.want.set(me.x, this.eased + up, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.
-    const foe = this.rival();
+    const foe = out ? null : this.rival();
     if (foe) {
       this.want.x += (foe.x - me.x) * 0.22;
       this.want.z += (foe.z - me.z) * 0.22;
@@ -885,7 +956,7 @@ export class WorldView {
       sx = Math.sin(this.yaw) * Math.cos(this.pitch),
       sy = Math.sin(this.pitch),
       sz = Math.cos(this.yaw) * Math.cos(this.pitch),
-      solids = this.realm.near(me.x, me.z);
+      solids = out ? [] : this.realm.near(me.x, me.z);
     let fit = 1;
     for (let i = 1; i <= 14; i++) {
       const d = (back * i) / 14,
@@ -926,6 +997,8 @@ export class WorldView {
     this.post?.dispose();
     this.key.shadow.map?.dispose();
     this.heroes.forEach((h) => h?.dispose());
+    this.spirits.forEach((h) => h?.dispose());
+    this.ghosts.forEach((m) => m.dispose());
     this.folk.forEach((p) => p?.dispose());
     this.foes.forEach((f) => f?.dispose());
     this.bikes.forEach((k) => k?.dispose());

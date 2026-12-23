@@ -50,6 +50,8 @@ export class TravellerPose {
   seated = false;
   /** Feet drawn up and back, as on a motorbike. */
   tucked = false;
+  /** Legs crossed on the ground, hands on the knees. */
+  lotus = false;
   private landing = 0;
   private wasAirborne = false;
   private yaw?: number;
@@ -160,6 +162,17 @@ export class TravellerPose {
         this.aim(this.right, -0.3, -0.75, 0.55, this.sit);
         this.aim(this.leftElbow, -0.1, -0.1, 1, this.sit);
         this.aim(this.elbow, 0.1, -0.1, 1, this.sit);
+      }
+      if (this.lotus) {
+        const s = this.sit;
+        this.aim(this.leftThigh, 0.8, -0.1, 0.6, s);
+        this.aim(this.thigh, -0.8, -0.1, 0.6, s);
+        this.aim(this.shin, -0.95, -0.12, 0.12, s);
+        this.aim(this.rightShin, 0.95, -0.12, 0.3, s);
+        this.aim(this.left, 0.5, -0.8, 0.3, s);
+        this.aim(this.right, -0.5, -0.8, 0.3, s);
+        this.aim(this.leftElbow, 0.3, -0.45, 0.85, s);
+        this.aim(this.elbow, -0.3, -0.45, 0.85, s);
       }
       if (this.hang > 0.002) {
         this.aim(this.left, 0.2, 1, 0.3, this.hang);
