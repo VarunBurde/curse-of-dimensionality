@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { Bacterium1D } from '../src/entities/DimensionalBeings';
 import { dressTraveller } from '../src/entities/Traveller';
 import { TravellerPose } from '../src/entities/TravellerPose';
+import { Legs } from '../src/entities/Footwork';
+import { drawBow, forge } from '../src/entities/Smithy';
+import { BladeTrail } from '../src/entities/Swordplay';
+import { ARMS } from '../src/core/world/Arms';
 import { WindSash } from '../src/entities/WindSash';
 import { GlassShadow } from '../src/chambers/temple/GlassShadow';
 
@@ -21,7 +25,7 @@ function rig() {
     return bone;
   };
   const hips = joint('Hips', model, 0, 1);
-  const chest = joint('Spine2', joint('Spine1', hips, 0, 0.13), 0, 0.1);
+  const chest = joint('Spine2', joint('Spine1', joint('Spine', hips, 0, 0.03), 0, 0.1), 0, 0.1);
   joint('Head', joint('Neck', chest, 0, 0.09), 0, 0.05);
   for (const side of ['Left', 'Right']) {
     const s = side === 'Left' ? 1 : -1;
@@ -115,5 +119,65 @@ describe('Ajita and the lower forms', () => {
     }
     expect(worm.group.position.toArray()).toEqual([5, 2, 0]);
     expect(Math.abs(worm.group.children[0].rotation.y)).toBeCloseTo(Math.PI, 2);
+  });
+});
+
+describe('arms and footwork', () => {
+  it('forges every weapon whole, thin where the fist goes, and in few pieces', () => {
+    ARMS.forEach(({ name, family }, i) => {
+      const g = forge(i);
+      if (family === 4) drawBow(g, 0.5, true);
+      g.updateMatrixWorld(true);
+      let meshes = 0;
+      g.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        meshes++;
+        for (const k of ['position', 'normal']) expect(o.geometry.attributes[k].array.every(Number.isFinite), `${name} ${k}`).toBe(true);
+      });
+      expect(meshes, name).toBeLessThan(9);
+      const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
+      expect(size.length(), name).toBeGreaterThan(0.5);
+      expect(size.length(), name).toBeLessThan(2.8);
+    });
+  });
+
+  it('puts the feet where a blow wants them, and gives the bones back', () => {
+    const { group, model } = rig(),
+      legs = new Legs(group, model),
+      foot = model.getObjectByName('mixamorigRightFoot')!,
+      hips = model.getObjectByName('mixamorigHips')!,
+      was = foot.getWorldPosition(new THREE.Vector3()),
+      at = new THREE.Vector3();
+    for (let i = 0; i < 90; i++) {
+      legs.restore();
+      legs.ease(1, 1, 1 / 60);
+      legs.toward([0.4, 0.2, 0.1, 0.12, -0.1, -0.12, 0.4], 12, 1 / 60);
+      group.updateMatrixWorld(true);
+      legs.apply(group.quaternion);
+    }
+    foot.getWorldPosition(at);
+    expect(at.distanceTo(new THREE.Vector3(-0.12, was.y, 0.4))).toBeLessThan(0.02);
+    legs.restore();
+    group.updateMatrixWorld(true);
+    expect(foot.getWorldPosition(at).distanceTo(was)).toBeLessThan(1e-4);
+    expect(hips.position.y).toBe(1);
+  });
+
+  it('leaves light along the blade’s own way, and lets it die', () => {
+    const scene = new THREE.Group(),
+      blade = new THREE.Group();
+    scene.add(blade);
+    const trail = new BladeTrail(blade, blade, 0xffffff, [0.4, 1]);
+    for (let i = 0; i < 6; i++) {
+      blade.rotation.y = i * 0.3;
+      trail.update(1 / 60, true);
+    }
+    const { position, age } = trail.mesh.geometry.attributes;
+    expect(trail.mesh.visible).toBe(true);
+    // every tip is about as far out as the blade is long: a curve, not corners cut across it
+    for (let i = 1; i < position.count; i += 2) expect(Math.hypot(position.getX(i), position.getZ(i))).toBeCloseTo(1, 1);
+    expect(age.getX(0)).toBe(0);
+    for (let i = 0; i < 20; i++) trail.update(1 / 60, false);
+    expect(trail.mesh.visible).toBe(false);
   });
 });

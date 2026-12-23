@@ -3,7 +3,8 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { FoePose, FoeRig } from './FoeModels';
 import type { HumanAssets } from './HumanCharacter';
-import { BOW, CHOP, forgeSword, disposeMeshes, GUARD, LOW, REST, SlashArc, SwordBody, THRUST, type Stance } from './Swordplay';
+import { STAND } from './Footwork';
+import { BladeTrail, BOW, CHOP, CHOP_FEET, forgeSword, disposeMeshes, GUARD, LOW, REST, SwordBody, THRUST, THRUST_FEET, type Stance } from './Swordplay';
 
 /** Armoured foes on the same skeleton as the hero's motion. Armour is built in centimetres and
  * hung on the bones, one merged mesh per bone. */
@@ -173,7 +174,7 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
 
   const weapon = kind === 1 ? forgeBow() : kind === 3 ? forgeSpear() : kind === 5 ? forgeHammer() : kind === 7 ? forgeBell() : forgeSword(kind === 2 ? 1.7 : kind === 6 ? 0.85 : 1.25, kind === 2 ? 0.16 : 0.08);
   const sword = new SwordBody(group, body, weapon, kind === 1 ? { loose: true } : { off: kind === 3 || kind === 7 ? 0.55 : kind === 5 ? 0.3 : -0.13 });
-  const arc = kind === 1 ? null : new SlashArc(group, kind === 2 || kind === 5 ? 0xffb14a : kind === 6 ? 0xb06aff : 0xff7a5a);
+  const trail = kind === 1 ? null : new BladeTrail(group, weapon, kind === 2 || kind === 5 ? 0xffb14a : kind === 6 ? 0xb06aff : 0xff7a5a, ({ 2: [0.7, 1.75], 3: [1.5, 2.15], 5: [1.1, 1.9], 6: [0.35, 0.9], 7: [1.2, 1.95] } as Record<number, [number, number]>)[kind] ?? [0.5, 1.3]);
   const mixer = new THREE.AnimationMixer(body);
   const act = (n: string) => {
     const a = mixer.clipAction(assets.fighter.clips.find((c) => c.name === n)!);
@@ -185,6 +186,7 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
     run = act('run');
   idle.time = Math.random() * 2;
   const keys = kind === 3 ? THRUST : CHOP,
+    steps = kind === 3 ? THRUST_FEET : CHOP_FEET,
     ready: Stance = kind === 1 ? BOW : kind === 3 ? THRUST[0] : kind === 2 || kind === 7 ? GUARD : REST;
   let last = 0,
     px = NaN,
@@ -216,12 +218,15 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       if (wound > 0.75 && charge === 0 && !broken && !down) blow = 1;
       wound = charge;
       blow = Math.max(0, blow - dt / 0.42);
-      if (broken || down) sword.toward(LOW, 12, dt);
+      const still = down || broken ? 0 : 1 - go;
+      sword.legs?.ease(down ? 0 : 0.4 + 0.6 * still, still, dt);
+      if (broken || down) sword.toward(LOW, 12, dt, STAND);
       else if (kind === 1) sword.toward(charge ? BOW : REST, RATE, dt);
-      else if (blow) sword.cut(keys, Math.min(1, (1 - blow) * 3));
-      else sword.toward(charge ? keys[0] : ready, charge ? 7 : RATE, dt);
+      else if (blow) sword.cut(keys, Math.min(1, (1 - blow) * 3), dt, steps);
+      else sword.toward(charge ? keys[0] : ready, charge ? 7 : RATE, dt, charge ? steps[0] : STAND);
+      group.updateWorldMatrix(true, true);
       sword.apply();
-      arc?.show(blow ? 1 - blow : 0, 2, kind === 2 ? 2.4 : 1.9, 1.15);
+      trail?.update(dt, blow > 0.62, kind === 3);
 
       // Weight: sink into a wind-up, reel from a blow, drop when the guard is gone, then fall.
       const fall = 1 - (1 - Math.min(1, down * 1.9)) ** 2;
@@ -240,7 +245,7 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       plate.dispose();
       eye.dispose();
       slit.dispose();
-      arc?.dispose();
+      trail?.dispose();
       disposeMeshes(weapon);
       group.removeFromParent();
     },

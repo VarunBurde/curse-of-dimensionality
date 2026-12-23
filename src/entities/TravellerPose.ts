@@ -28,6 +28,8 @@ export class TravellerPose {
   private leftThigh: Link;
   private rightShin: Link;
   private links: Link[];
+  /** The back and neck, lowest first. */
+  private back: Link[];
   private readonly from = new THREE.Vector3();
   private readonly to = new THREE.Vector3();
   private readonly parentInverse = new THREE.Quaternion();
@@ -52,7 +54,18 @@ export class TravellerPose {
   tucked = false;
   /** Legs crossed on the ground, hands on the knees. */
   lotus = false;
+  /** Head over heels: knees to the chest and the back round. */
+  rolling = false;
+  swimming = false;
+  private roll = 0;
+  private swim = 0;
+  private stroke = 0;
+  /** How far the knees give on landing: more, the harder it is. */
   private landing = 0;
+  private height = NaN;
+  private rise = 0;
+  private pace = 0;
+  private push = 0;
   private wasAirborne = false;
   private yaw?: number;
   private lean = 0;
@@ -77,7 +90,8 @@ export class TravellerPose {
     this.leftElbow = link('LeftForeArm', 'LeftHand');
     this.leftThigh = link('LeftUpLeg', 'LeftLeg');
     this.rightShin = link('RightLeg', 'RightFoot');
-    this.links = [this.right, this.left, this.elbow, this.thigh, this.shin, this.leftElbow, this.leftThigh, this.rightShin];
+    this.back = [link('Spine', 'Spine1'), link('Spine1', 'Spine2'), link('Neck', 'Head')];
+    this.links = [...this.back, this.right, this.left, this.elbow, this.thigh, this.shin, this.leftElbow, this.leftThigh, this.rightShin];
 
     const inner = new THREE.Mesh(this.circle, this.shine);
     const outer = new THREE.Mesh(this.circle, this.shine);
@@ -121,13 +135,22 @@ export class TravellerPose {
     const travel = THREE.MathUtils.smoothstep(speed, 0, 5);
     this.lean = THREE.MathUtils.damp(this.lean, THREE.MathUtils.clamp(-turn * 0.024, -0.16, 0.16) * travel, 9, dt);
     this.flight = THREE.MathUtils.damp(this.flight, airborne ? 1 : 0, airborne ? 12 : 18, dt);
-    if (this.wasAirborne && !airborne) this.landing = 1;
+    // up or down, and gathering speed or losing it: all told from where the body has gone
+    const y = this.group.position.y,
+      climbed = dt > 0 && Math.abs(y - this.height) < 2 ? (y - this.height) / dt : 0;
+    this.height = y;
+    if (this.wasAirborne && !airborne) this.landing = THREE.MathUtils.clamp(-this.rise * 0.028, 0.08, 0.36);
     this.wasAirborne = airborne;
-    this.landing *= Math.exp(-11 * dt);
+    this.rise = airborne ? THREE.MathUtils.damp(this.rise, climbed, 20, dt) : 0;
+    this.landing *= Math.exp(-8 * dt);
+    this.push = THREE.MathUtils.damp(this.push, dt > 0 && !airborne ? THREE.MathUtils.clamp((speed - this.pace) / dt / 60, -1, 1) : 0, 10, dt);
+    this.pace = speed;
+    this.roll = THREE.MathUtils.damp(this.roll, this.rolling ? 1 : 0, 22, dt);
+    this.swim = THREE.MathUtils.damp(this.swim, this.swimming ? 1 : 0, 9, dt);
     const breath = (1 - travel) * Math.sin(t * 2.42);
     this.model.rotation.z = this.lean;
-    this.model.rotation.x = 0.007 * breath + 0.085 * this.landing;
-    this.model.position.y = -0.067 * this.landing + 0.005 * breath;
+    this.model.rotation.x = 0.007 * breath + 0.5 * this.landing + 0.09 * THREE.MathUtils.smoothstep(speed, 4.5, 9) + 0.12 * this.push;
+    this.model.position.y = -this.landing + 0.005 * breath;
     const blink = Math.abs(t - this.nextBlink);
     if (t > this.nextBlink + 0.14) this.nextBlink = t + 3.63 + 0.93 * Math.sin(t * 7.4);
     this.costume.morphTargetInfluences![0] = 1 - THREE.MathUtils.smoothstep(blink, 0.012, 0.094);
@@ -141,17 +164,64 @@ export class TravellerPose {
     this.hang = THREE.MathUtils.damp(this.hang, hanging ? 1 : 0, 20, dt);
     this.climb = THREE.MathUtils.damp(this.climb, climbing ? 1 : 0, 14, dt);
     this.sit = THREE.MathUtils.damp(this.sit, this.seated ? 1 : 0, 14, dt);
-    if (this.sit > 0.002 || this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002) {
+    if (this.sit > 0.002 || this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002 || this.landing > 0.004 || this.roll > 0.002 || this.swim > 0.002) {
       this.applied = true;
       for (const link of this.links) link.rest.copy(link.bone.quaternion);
       this.group.getWorldQuaternion(this.bodyRotation);
       const a = this.raise,
         f = this.flight;
-      this.aim(this.left, 0.93, -0.35, -0.18, Math.max(f, a * 0.37));
-      this.aim(this.right, -0.87 + 0.42 * a, -0.27, 0.14 + 0.7 * a, Math.max(f, a));
+      // going up, the arms are thrown ahead and one knee drives; coming down, they spread and the legs reach for the ground
+      const up = THREE.MathUtils.smoothstep(this.rise, -5, 5),
+        beat = 0.12 * Math.sin(t * 11) * (1 - up);
+      this.aim(this.left, 0.95 - 0.5 * up, -0.05 + 0.1 * up + beat, -0.12 + 0.75 * up, Math.max(f, a * 0.37));
+      this.aim(this.right, -0.95 + 0.45 * up * f + 0.42 * a, -0.05 - 0.7 * up * f + beat, 0.05 - 0.45 * up * f + 0.8 * a, Math.max(f, a));
+      this.aim(this.leftElbow, 0.35 - 0.3 * up, 0.35 + 0.3 * up, 0.5 + 0.4 * up, f * 0.8);
+      this.aim(this.elbow, -0.5, -0.1 - 0.4 * up, 0.55, f * 0.8 * (1 - a));
       this.aim(this.elbow, 0.03, 0.5 + 0.15 * Math.sin(t * 3), 1, a);
-      this.aim(this.thigh, -0.13, -0.57, 0.78, f * 0.85);
-      this.aim(this.shin, 0.12, -0.61, -0.83, f);
+      this.aim(this.thigh, -0.13, -0.75 + 0.3 * up, 0.5 + 0.4 * up, f * 0.9);
+      this.aim(this.rightShin, -0.05, -1, -0.15 - 0.3 * up, f * 0.9);
+      this.aim(this.leftThigh, 0.12, -0.95, 0.24 - 0.5 * up, f * 0.9);
+      this.aim(this.shin, 0.08, -0.85 + 0.2 * up, -0.4 - 0.45 * up, f);
+      if (this.landing > 0.004) {
+        // the knees give, and the feet stay on the ground
+        const bend = Math.acos(1 - Math.min(0.5, this.landing / 0.84)),
+          c = Math.cos(bend),
+          s = Math.sin(bend),
+          k = Math.min(1, this.landing * 14) * (1 - 0.7 * travel);
+        for (const [l, x] of [[this.thigh, -0.14], [this.leftThigh, 0.14]] as const) this.aim(l, x, -c, s, k);
+        for (const [l, x] of [[this.rightShin, -0.02], [this.shin, 0.02]] as const) this.aim(l, x, -c, -s, k);
+      }
+      if (this.swim > 0.002) {
+        // hand over hand, the legs beating behind
+        const w = this.swim;
+        this.stroke += dt * 4.6;
+        for (const [upper, lower, x, o] of [[this.left, this.leftElbow, 0.22, 0], [this.right, this.elbow, -0.22, Math.PI]] as const) {
+          const p = this.stroke + o,
+            back = Math.max(0, -Math.sin(p));
+          this.aim(upper, x + x * 2 * back, Math.cos(p), Math.sin(p), w);
+          this.aim(lower, x * 0.3, Math.cos(p - 0.35 + 0.9 * back), Math.sin(p - 0.35 + 0.9 * back), w);
+        }
+        const kick = 0.24 * Math.sin(this.stroke * 2.6);
+        this.aim(this.leftThigh, 0.07, -1, 0.06 + kick, w);
+        this.aim(this.thigh, -0.07, -1, 0.06 - kick, w);
+        this.aim(this.shin, 0.02, -1, -0.12 + kick * 0.6, w);
+        this.aim(this.rightShin, -0.02, -1, -0.12 - kick * 0.6, w);
+        this.aim(this.back[2], 0, 0.75, -0.55, w * 0.7);
+      }
+      if (this.roll > 0.002) {
+        const r = this.roll;
+        this.aim(this.back[0], 0, 0.9, 0.45, r);
+        this.aim(this.back[1], 0, 0.6, 0.8, r);
+        this.aim(this.back[2], 0, 0.1, 1, r);
+        this.aim(this.thigh, -0.16, 0.12, 1, r);
+        this.aim(this.leftThigh, 0.16, 0.02, 1, r);
+        this.aim(this.rightShin, -0.02, -0.8, -0.6, r);
+        this.aim(this.shin, 0.02, -0.75, -0.65, r);
+        this.aim(this.left, 0.35, -0.5, 0.8, r);
+        this.aim(this.right, -0.35, -0.5, 0.8, r);
+        this.aim(this.leftElbow, -0.6, -0.35, 0.7, r);
+        this.aim(this.elbow, 0.6, -0.35, 0.7, r);
+      }
       if (this.sit > 0.002) {
         this.aim(this.leftThigh, 0.62, -0.42, 0.66, this.sit);
         this.aim(this.thigh, -0.62, -0.42, 0.66, this.sit);

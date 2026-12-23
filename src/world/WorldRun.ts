@@ -19,7 +19,7 @@ import { ANSWER, BEATS, CHAPTERS, JourneyRun, NOT_YET, STIRS, arrival, MIST, SIG
 import { converse, denies } from '../core/world/Film';
 import { DeedRun, prize } from '../core/world/DeedRun';
 import { GIFTS, Gifts, REACHES, giftDeed } from '../core/world/Gifts';
-import { lightOf } from '../entities/Armoury';
+import { lightOf } from '../entities/Smithy';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { el } from '../roads/RoadHUD';
 import { Voices } from '../audio/Voices';

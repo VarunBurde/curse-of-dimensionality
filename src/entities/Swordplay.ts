@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Legs, type Step } from './Footwork';
 import { Hand } from './Grip';
 
 /** Full-body combat poses laid over the walk cycle, in body space: +Z ahead, −X the sword hand. */
@@ -31,6 +32,24 @@ export const THRUST: readonly Stance[] = [
 ];
 export const CUTS = [ACROSS, BACK, CHOP];
 
+/** The feet and hips under each of those. */
+export const ACROSS_FEET: readonly Step[] = [
+  [-0.6, 0.11, -0.08, 0.14, 0.24, -0.19, -0.24],
+  [0, 0.16, 0.12, 0.15, 0.16, -0.16, 0.22],
+  [0.55, 0.19, 0.2, 0.17, -0.18, -0.1, 0.5],
+];
+export const BACK_FEET: readonly Step[] = [ACROSS_FEET[2], [0, 0.15, 0.12, 0.16, 0.26, -0.16, 0.16], [-0.6, 0.18, 0.2, 0.12, 0.52, -0.19, -0.2]];
+export const CHOP_FEET: readonly Step[] = [
+  [-0.25, 0.0, -0.1, 0.14, 0.18, -0.17, -0.26],
+  [0.05, 0.14, 0.14, 0.16, 0.04, -0.15, 0.3],
+  [0.2, 0.32, 0.26, 0.18, -0.32, -0.13, 0.6],
+];
+export const THRUST_FEET: readonly Step[] = [
+  [-0.7, 0.14, -0.14, 0.12, 0.3, -0.2, -0.3],
+  [-0.1, 0.18, 0.14, 0.13, 0.5, -0.19, -0.32],
+  [0.3, 0.24, 0.32, 0.13, 0.68, -0.18, -0.34],
+];
+
 const LINKS = [['RightArm', 'RightForeArm'], ['RightForeArm', 'RightHand'], ['LeftArm', 'LeftForeArm'], ['LeftForeArm', 'LeftHand']];
 const UP = new THREE.Vector3(0, 1, 0),
   FORWARD = new THREE.Vector3(0, 0, 1),
@@ -51,7 +70,8 @@ const F = new THREE.Vector3(),
 export class SwordBody {
   private bones: THREE.Object3D[];
   private ends: THREE.Object3D[];
-  private spine: THREE.Object3D;
+  /** The back, lowest first; then the neck and the head. */
+  private back: THREE.Object3D[];
   private touched: THREE.Object3D[];
   private rest: THREE.Quaternion[];
   private now = Float32Array.from(REST);
@@ -66,6 +86,15 @@ export class SwordBody {
   private up = new THREE.Vector3();
   private right?: Hand;
   private left?: Hand;
+  readonly legs?: Legs;
+  private from = Float32Array.from(REST);
+  private edge = new THREE.Vector3(0, 1, 0);
+  private was = new THREE.Vector3();
+  private round = new THREE.Quaternion();
+  /** Seconds since the last pose, for how fast the blade goes. */
+  private dt = 0;
+  /** The whole body turned about, in radians: a spin. */
+  spin = 0;
   /** How far a bow is drawn, 0–1. */
   draw = 0;
 
@@ -79,12 +108,13 @@ export class SwordBody {
     const bone = (n: string) => model.getObjectByName('mixamorig' + n)!;
     this.bones = LINKS.map((l) => bone(l[0]));
     this.ends = LINKS.map((l) => bone(l[1]));
-    this.spine = bone('Spine1');
-    this.touched = [this.spine, ...this.bones];
+    this.back = ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head'].map(bone);
+    this.touched = [...this.back, ...this.bones];
     this.rest = this.touched.map(() => new THREE.Quaternion());
     if (!hold.loose) {
       this.right = new Hand(model, 'Right');
       this.left = new Hand(model, 'Left');
+      this.legs = new Legs(group, model);
     }
     group.add(weapon);
   }
@@ -95,17 +125,39 @@ export class SwordBody {
     this.left?.restore();
     if (this.applied) this.touched.forEach((b, i) => b.quaternion.copy(this.rest[i]));
     this.applied = false;
+    this.legs?.restore();
   }
   /** Ease toward a held stance. */
-  toward(s: Stance, rate: number, dt: number): void {
+  toward(s: Stance, rate: number, dt: number, step?: Step): void {
+    this.dt = dt;
+    if (step) this.legs?.toward(step, rate, dt);
     const k = 1 - Math.exp(-rate * dt);
     for (let i = 0; i < 19; i++) this.now[i] += (s[i] - this.now[i]) * k;
   }
-  /** A cut at `u` of its way, 0 → 1. */
-  cut(keys: readonly Stance[], u: number): void {
-    const v = Math.min(1.999, Math.max(0, u) * 2),
-      i = Math.floor(v);
-    for (let j = 0; j < 19; j++) this.now[j] = keys[i][j] + (keys[i + 1][j] - keys[i][j]) * (v - i);
+  /** Remember how the body is, to wind up from there. */
+  brace(): void {
+    this.from.set(this.now);
+    this.legs?.brace();
+  }
+  /** The wind-up: `u` of the way from there to the first pose of a blow. */
+  gather(keys: readonly Stance[], u: number, dt: number, steps?: readonly Step[]): void {
+    this.dt = dt;
+    for (let j = 0; j < 19; j++) this.now[j] = this.from[j] + (keys[0][j] - this.from[j]) * u;
+    if (steps) this.legs?.gather(steps[0], u, dt);
+  }
+  /** A cut at `u` of its way, 0 → 1 and a little past: one smooth arc through its three poses. */
+  cut(keys: readonly Stance[], u: number, dt = 0, steps?: readonly Step[]): void {
+    this.dt = dt;
+    const v = Math.min(1.12, Math.max(0, u)),
+      a = (1 - v) * (1 - 2 * v),
+      b = 4 * v * (1 - v),
+      c = v * (2 * v - 1);
+    for (let j = 0; j < 17; j++) this.now[j] = keys[0][j] * a + keys[1][j] * b + keys[2][j] * c;
+    this.now[17] = this.now[18] = 1;
+    const w = Math.min(1, v) * 2,
+      i = Math.min(1, Math.floor(w));
+    for (let j = 17; j < 19; j++) this.now[j] = keys[i][j] + (keys[i + 1][j] - keys[i][j]) * (w - i);
+    if (steps) this.legs?.through(steps, a, b, c, dt);
   }
   private turn(bone: THREE.Object3D): void {
     // Rotate a bone by `q`, given in body space.
@@ -118,10 +170,15 @@ export class SwordBody {
   apply(): void {
     this.touched.forEach((b, i) => this.rest[i].copy(b.quaternion));
     this.applied = true;
-    this.group.getWorldQuaternion(this.body);
+    this.group.getWorldQuaternion(this.body).multiply(this.round.setFromAxisAngle(UP, this.spin));
     const n = this.now;
-    this.e.set(n[16], n[15], 0, 'YXZ');
-    this.turn(this.spine);
+    this.legs?.apply(this.body);
+    // the hips have done some of the turning; the back shares the rest, and the eyes stay on whoever it is
+    const twist = n[15] - (this.legs?.yaw ?? 0);
+    this.e.set(n[16] / 3, twist / 3, 0, 'YXZ');
+    for (let i = 0; i < 3; i++) this.turn(this.back[i]);
+    this.e.set(-n[16] * 0.35, -n[15] * 0.4, 0, 'YXZ');
+    for (let i = 3; i < 5; i++) this.turn(this.back[i]);
     this.right?.begin();
     this.left?.begin();
     this.bones.forEach((bone, i) => {
@@ -136,7 +193,7 @@ export class SwordBody {
     if (!this.right || !this.left) {
       this.group.worldToLocal(this.ends[1].getWorldPosition(this.a));
       w.position.copy(this.a);
-      w.quaternion.setFromRotationMatrix(this.m.lookAt(this.b, ZERO, UP));
+      w.quaternion.setFromRotationMatrix(this.m.lookAt(this.b, ZERO, UP)).premultiply(this.round);
       return;
     }
     const { bow, off } = this.hold,
@@ -146,7 +203,18 @@ export class SwordBody {
       // limbs along +Z, the back of the bow (+Y) toward whoever is aimed at
       F.set(0, 0, 1).addScaledVector(this.b, -this.b.z).normalize();
       w.quaternion.setFromRotationMatrix(this.m.makeBasis(this.a.crossVectors(F, this.b), F, this.b));
-    } else w.quaternion.setFromRotationMatrix(this.m.lookAt(this.b, ZERO, Math.abs(this.b.y) > 0.97 ? FORWARD : UP));
+      w.quaternion.premultiply(this.round);
+    } else {
+      // The edge goes first: its back is turned to wherever the blade has just come from.
+      F.copy(this.b).applyQuaternion(this.round);
+      AT.copy(this.was).sub(F);
+      this.was.copy(F);
+      const fast = this.dt > 0 ? AT.length() / this.dt : 0;
+      if (fast > 3) this.edge.lerp(AT.normalize(), Math.min(1, this.dt * 30));
+      else this.edge.lerp(Math.abs(F.y) > 0.97 ? POLE.copy(FORWARD).applyQuaternion(this.round) : UP, Math.min(1, this.dt * 8));
+      if (POLE.crossVectors(this.edge, F).lengthSq() < 0.02) this.edge.copy(Math.abs(F.y) > 0.9 ? FORWARD : UP);
+      w.quaternion.setFromRotationMatrix(this.m.lookAt(F, ZERO, this.edge));
+    }
     this.b.applyQuaternion(this.body);
     this.up.copy(UP).applyQuaternion(this.body);
     lead.grip(this.b, this.up);
@@ -193,6 +261,110 @@ export function disposeMeshes(root: THREE.Object3D): void {
     o.geometry.dispose();
     (o.material as THREE.Material).dispose();
   });
+}
+
+const SAMPLES = 12,
+  BETWEEN = 5,
+  ROWS = (SAMPLES - 1) * BETWEEN + 1;
+/** The light left along the way a blade has really gone: a ribbon in the world, from the middle of the blade to its point. */
+export class BladeTrail {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** Root and tip of the last few frames, newest first, and how long ago each was. */
+  private held = new Float32Array(SAMPLES * 7);
+  private count = 0;
+  private a = new THREE.Vector3();
+  constructor(
+    private owner: THREE.Object3D,
+    private weapon: THREE.Object3D,
+    colour: number,
+    /** Along the weapon, from where to where; and how far the ribbon stands out sideways, for a thrust. */
+    private span: [number, number],
+    private life = 0.17
+  ) {
+    const g = new THREE.BufferGeometry(),
+      side = new Float32Array(ROWS * 2),
+      ix: number[] = [];
+    for (let i = 0; i < ROWS; i++) {
+      side[i * 2 + 1] = 1;
+      if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
+    }
+    for (const [name, size] of [['position', 3], ['age', 1]] as const) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(ROWS * 2 * size), size).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('side', new THREE.BufferAttribute(side, 1));
+    g.setIndex(ix);
+    this.mesh = new THREE.Mesh(
+      g,
+      new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: { c: { value: new THREE.Color(colour) } },
+        vertexShader: `attribute float age; attribute float side; varying float a; varying float s;
+          void main(){ a=age; s=side; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
+        fragmentShader: `varying float a; varying float s; uniform vec3 c;
+          void main(){
+            float left=1.-clamp(a,0.,1.), streak=.72+.28*sin(s*46.+sin(s*17.)*3.);
+            float edge=smoothstep(.0,.96,s)*smoothstep(1.,.985,s);
+            float v=left*left*(pow(edge,3.)+edge*.26*streak);
+            gl_FragColor=vec4(mix(c,vec3(1.),pow(edge,5.)*left*.85)*v,v);
+          }`,
+      })
+    );
+    this.mesh.name = 'Trail';
+    this.mesh.frustumCulled = this.mesh.visible = false;
+  }
+  /** Once a frame, after the weapon has moved. */
+  update(dt: number, cutting: boolean, thrust = false): void {
+    const h = this.held;
+    for (let i = 0; i < this.count; i++) h[i * 7 + 6] += dt;
+    while (this.count && h[(this.count - 1) * 7 + 6] > this.life) this.count--;
+    if (cutting && dt > 0) {
+      h.copyWithin(7, 0, (SAMPLES - 1) * 7);
+      this.weapon.updateWorldMatrix(true, false);
+      const [from, to] = this.span;
+      this.weapon.localToWorld(this.a.set(0, thrust ? 0.09 : 0, thrust ? to : from)).toArray(h, 0);
+      this.weapon.localToWorld(this.a.set(0, thrust ? -0.09 : 0, to)).toArray(h, 3);
+      h[6] = 0;
+      this.count = Math.min(SAMPLES, this.count + 1);
+    }
+    this.mesh.visible = this.count > 1;
+    if (!this.mesh.visible) return;
+    if (!this.mesh.parent) this.scene()?.add(this.mesh);
+    const at = this.mesh.geometry.attributes.position as THREE.BufferAttribute,
+      age = this.mesh.geometry.attributes.age as THREE.BufferAttribute,
+      last = this.count - 1;
+    for (let r = 0; r < ROWS; r++) {
+      const u = Math.min(last, r / BETWEEN),
+        i = Math.min(last - 1, Math.floor(u)),
+        f = u - i,
+        // a smooth curve through the frames, however few they were
+        p0 = Math.max(0, i - 1) * 7,
+        p1 = i * 7,
+        p2 = (i + 1) * 7,
+        p3 = Math.min(last, i + 2) * 7;
+      for (let k = 0; k < 6; k++) {
+        const b = h[p1 + k],
+          c = h[p2 + k],
+          m = (c - h[p0 + k]) / 2,
+          n = (h[p3 + k] - b) / 2;
+        at.array[r * 6 + k] = b + f * (m + f * (3 * (c - b) - 2 * m - n + f * (2 * (b - c) + m + n)));
+      }
+      age.array[r * 2] = age.array[r * 2 + 1] = u >= last ? 1 : (h[p1 + 6] + (h[p2 + 6] - h[p1 + 6]) * f) / this.life;
+    }
+    at.needsUpdate = age.needsUpdate = true;
+  }
+  /** The world, so that the ribbon stays behind when its owner moves on. */
+  private scene(): THREE.Object3D | null {
+    let o = this.owner;
+    while (o.parent) o = o.parent;
+    return o === this.owner ? null : o;
+  }
+  clear(): void {
+    this.count = 0;
+    this.mesh.visible = false;
+  }
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
 }
 
 /** The light a fast blade leaves behind: one crescent, brightest at the edge. */

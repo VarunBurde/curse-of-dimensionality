@@ -8,7 +8,7 @@ import { COILS, CREASES, DRUMS, FALLS, FERRY, MURAL, PAPERS, STEPS, STILL_FOR, p
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, deerAt } from '../core/world/Deeds';
-import { lightOf } from '../entities/Armoury';
+import { lightOf } from '../entities/Smithy';
 import { Motorbike } from '../render/Motorbike';
 import { MODES, type Explorer } from '../core/world/Explorer';
 import type { Solid } from '../core/world/Solid';
@@ -705,6 +705,8 @@ export class WorldView {
     const out = !!(f.aura & AURA.astral);
     hero.seated = riding || out;
     hero.lotus = out;
+    hero.rolling = f.roll > 0;
+    hero.swimming = mode === 'swim';
     if (out) g.position.y -= 0.74;
     // The sword is out while anyone is after you, and only then.
     this.out[i] = f.swing || f.aura & AURA.aim ? 4 : this.out[i] - dt;
