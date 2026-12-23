@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
 import { MARKS, Realm } from '../src/core/world/Realm';
-import { BUDS, CREASES, FALLS, FOLD_WAY, LORE, MURAL, PAPERS, TRUE_SIDE, isOpen, plates, rung } from '../src/core/world/Ascents';
+import { BUDS, CREASES, FALLS, FERRY, FOLD_WAY, LORE, MURAL, PAPERS, TRUE_SIDE, ferryAt, isOpen, plates, rung } from '../src/core/world/Ascents';
 import { ASCENT_SITES, MOUNTAIN, WORLD_R, ground } from '../src/core/world/Land';
 import { FOLK, HOUSES, QUESTS, SEEDS, STEEDS } from '../src/core/world/Towns';
 import { outside, type Solid } from '../src/core/world/Solid';
@@ -266,21 +266,43 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     expect(b.until(() => b.e.grounded && b.e.on === mine[2], () => b.toward(mine[2].x, mine[2].z), 6)).toBe(true);
     expect(b.until(() => b.e.on === b.solids[1], () => ({ z: -1, jump: b.e.grounded }), 4)).toBe(false);
   });
-  it('9D: by falling up and down again', () => {
-    const b = new Bot(9), over = (a: Solid, c: Solid): [number, number] => [(a.x + c.x) / 2, (a.z + c.z) / 2];
-    b.walk(b.solids[0].x, b.solids[0].z);
-    for (let k = 0; k < 4; k++) {
-      const roof = b.solids[k * 2], isle = b.solids[k * 2 + 1];
-      b.until(() => b.e.speed < 0.2, () => ({}), 1);
-      b.tick({ power: true });
-      expect(b.until(() => b.e.grounded && b.e.on === roof && b.e.flip, () => ({}), 3), `under ${k}`).toBe(true);
-      const [x, z] = over(roof, isle);
-      b.walk(x + (isle.x - roof.x) * 0.05, z + (isle.z - roof.z) * 0.05, 0.3);
-      b.tick({ power: true });
-      expect(b.until(() => b.e.grounded && b.e.on === isle, () => ({}), 3), `isle ${k}`).toBe(true);
-      if (k < 3) b.walk(...over(isle, b.solids[k * 2 + 2]), 0.3);
-    }
-    b.walk(b.solids[7].x, b.solids[7].z);
+  /** E, and wait to stand on (or under) a rock. */
+  const turn = (b: Bot, s: Solid, go: { x: number; z: number } | null = null) => {
+    if (!go) b.until(() => b.e.speed < 0.2, () => ({}), 1);
+    b.tick({ power: true, ...go });
+    return b.until(() => b.e.grounded && b.e.on === s, () => (go ? b.toward(s.x, s.z) : {}), 3);
+  };
+  /** Hop to the next underside, upside down. */
+  const under = (b: Bot, s: Solid) => b.until(() => b.e.grounded && b.e.on === s, () => {
+    const on = b.e.on, w = b.toward(s.x, s.z), n = { nx: 0, nz: 0 };
+    return { ...w, jump: !!on && outside(on, b.e.x + w.x * 0.5, b.e.z + w.z * 0.5, n) > 0 };
+  }, 5);
+  it.each([0, 3, 6])('9D: up and down, along the undersides, under the ferry, and turning in mid-leap (from %s s)', (late) => {
+    const b = new Bot(9), s = b.solids, mid = (p: Solid, q: Solid, k = 0.5): [number, number] => [p.x + (q.x - p.x) * k, p.z + (q.z - p.z) * k];
+    b.until(() => false, () => ({}), late);
+    b.walk(s[0].x, s[0].z);
+    expect(turn(b, s[0]) && b.e.flip).toBe(true);
+    b.walk(...mid(s[0], s[1], 0.55), 0.3);
+    expect(turn(b, s[1])).toBe(true);
+    b.walk(s[2].x, s[2].z, 0.3);
+    expect(turn(b, s[2]) && b.e.flip).toBe(true);
+    for (const k of [3, 4, 5]) expect(under(b, s[k]), `underside ${k}`).toBe(true);
+    b.walk(s[5].x, s[5].z, 0.3);
+    expect(turn(b, s[6])).toBe(true);
+    // wait at the far edge until the ferry has come and all but stopped, ride it, and get off at the other end
+    b.walk(...mid(s[6], { ...s[FERRY], ...ferryAt(0) }, 0.8), 0.3);
+    b.until(() => false, () => ({}), 0.5);
+    expect(b.until(() => Math.hypot(s[FERRY].x - b.e.x, s[FERRY].z - b.e.z) < 1.4, () => ({}), 10)).toBe(true);
+    expect(turn(b, s[FERRY]) && b.e.flip).toBe(true);
+    expect(b.until(() => Math.hypot(s[8].x - b.e.x, s[8].z - b.e.z) < 4.2, () => b.toward(s[FERRY].x, s[FERRY].z), 10)).toBe(true);
+    expect(turn(b, s[8])).toBe(true);
+    // straight up from the edge there is nothing: it takes a run
+    b.walk(s[8].x, s[8].z);
+    expect(b.until(() => !b.e.on, () => b.toward(s[9].x, s[9].z), 4)).toBe(true);
+    expect(turn(b, s[9], b.toward(s[9].x, s[9].z)) && b.e.flip).toBe(true);
+    b.walk(...mid(s[9], s[10], 0.45), 0.3);
+    expect(turn(b, s[10])).toBe(true);
+    b.walk(s[10].x, s[10].z);
     expect(b.atTop).toBe(true);
     expect(FALLS.top).toBeGreaterThan(b.e.y);
   });

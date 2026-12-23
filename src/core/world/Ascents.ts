@@ -39,7 +39,7 @@ export const LORE: Lore[] = [
   { name: 'The Wish Tree', power: 'Turn the bud', how: 'At each bud E chooses which of two branches is real. One goes on up. The other only holds fruit.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
   { name: 'The Folded Isles', power: 'Fold the sky', how: 'Stand on a crease and look at another of the same colour. E folds the sky until the two touch. Drifting papers cross to the next colour.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
   { name: 'The Glass Spire', power: 'Set down a stone', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you. A stone left on a plate makes a pale step solid.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
-  { name: 'The Upward Falls', power: 'Turn the falling', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
+  { name: 'The Upward Falls', power: 'Turn the falling', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go. You can turn in mid-leap too.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
   { name: 'The Lotus Well', power: 'Small, or great', how: 'E makes you small or great. Only the small are lifted by the breath of the lotus and fit its little doors. Only the great can jump the high steps.', come: 'Nārada: Smaller than a grain, greater than the sky, and in the same skin. Go in by the little door.', lit: 'Nārada: The heart of the flower is the size of a thumb. You could have lived there.' },
   { name: 'The Breath', power: '', how: 'No power is lent here. The pillars breathe in a wave. Step up as yours rises and the next one sinks to meet you.', come: 'Nārada: I have nothing left to lend you. Breathe out. Now breathe in.', lit: 'Nārada: …Oh. There you are. All of you.' },
 ];
@@ -333,19 +333,25 @@ function glassSpire(): Ascent {
 
 // ── 9D ─────────────────────────────────────────────────────────────────────
 export const FALLS = { ...at(9), r: 24, top: 52 };
+/** Rocks round a ring, 2 m thick: angle, top, radius. You stand on some and under others. */
+const ROCKS: [number, number, number][] = [
+  [0.4, 15, 5], [1.02, 9, 5], // up, along, and down
+  [1.3, 23, 2.2], [1.64, 23, 1.5], [1.98, 23, 1.5], [2.34, 23, 2.2], [2.6, 17, 5], // hop from one underside to the next
+  [2.9, 31, 2.6], [4.2, 25, 5], // under the ferry
+  [5.22, 39, 4], [5.85, 33, 5], // out over the edge, and turn in mid-leap
+];
+/** Which rocks are islands to land and rest on, and which one is the ferry. */
+const ISLES = [1, 6, 8, 10];
+export const FERRY = 7;
+/** The ferry swings between the second island and the third. */
+export function ferryAt(t: number): { x: number; y: number; z: number } {
+  const a = 3.42 - 0.54 * Math.cos(t * 0.7);
+  return { x: at(9).x + Math.cos(a) * 13, y: ROCKS[FERRY][1], z: at(9).z + Math.sin(a) * 13 };
+}
 function upwardFalls(): Ascent {
-  const { x, z } = at(9),
-    solids: Solid[] = [],
-    rests = [{ x: x + 14, y: 1.2, z: z + 6 }];
-  // Along a ring: over your head an island, and past its far edge the next one below it.
-  const isle = (a: number, y1: number, deep: number, look: Solid['look'] = 'stone') => solids.push(drum(9, look, x + Math.cos(a) * 13, y1, z + Math.sin(a) * 13, 5, deep, { slick: true }));
-  for (let k = 0; k < 4; k++) {
-    const a = 0.4 + k * 1.25;
-    isle(a, 13 + k * 8 + 2, 2); // its underside is at 13, 21, 29, 37
-    isle(a + 0.62, 9 + k * 8, 2, k === 3 ? 'gold' : 'stone'); // its top is at 9, 17, 25, 33
-    const s = solids[solids.length - 1];
-    rests.push({ x: s.x, y: s.y1, z: s.z });
-  }
+  const { x, z } = at(9);
+  const solids = ROCKS.map(([a, y, r], i) => drum(9, i === FERRY ? 'light' : i === ROCKS.length - 1 ? 'gold' : 'stone', x + Math.cos(a) * 13, y, z + Math.sin(a) * 13, r, 2, { slick: true }));
+  const rests = [{ x: x + 14, y: 1.2, z: z + 6 }, ...ISLES.map((i) => ({ x: solids[i].x, y: solids[i].y1, z: solids[i].z }))];
   const top = rests.pop()!;
   return { dim: 9, x, z, gate: { x: x + 18, z: z + 7 }, solids, summit: top, rests, winds: [] };
 }

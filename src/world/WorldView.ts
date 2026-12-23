@@ -4,7 +4,7 @@ import { CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
-import { COILS, CREASES, DRUMS, FALLS, MURAL, PAPERS, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
+import { COILS, CREASES, DRUMS, FALLS, FERRY, MURAL, PAPERS, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, deerAt } from '../core/world/Deeds';
@@ -488,6 +488,11 @@ export class WorldView {
         const k = i / 14;
         b.add('ember', GOLD, this.me.x + (rope.x - this.me.x) * k, this.me.y + 1.2 + (rope.y - this.me.y) * k - Math.sin(k * Math.PI) * 0.7, this.me.z + (rope.z - this.me.z) * k, 0.07, 0.16, 0.07);
       }
+    // the ferry of the falls: a gilded keel to stand under, and lamps hung from it to be seen from the island below
+    const f = a[9].solids[FERRY];
+    b.add('drum', 0x7fc8d8, f.x, f.y1 - 0.9, f.z, f.r, 1.8, f.r);
+    b.add('drum', GOLD, f.x, f.y0 + 0.1, f.z, f.r * 0.98, 0.2, f.r * 0.98);
+    for (let k = 0; k < 6; k++) b.add('ember', 0xffe9a0, f.x + Math.cos(k * 1.047 + t * 0.4) * f.r, f.y0 - 0.5, f.z + Math.sin(k * 1.047 + t * 0.4) * f.r, 0.14, 0.3, 0.14);
     // the upward falls: threads of water running the wrong way
     for (let i = 0; i < 64; i++) {
       const w = i * 2.399,
