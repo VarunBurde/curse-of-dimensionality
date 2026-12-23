@@ -234,7 +234,8 @@ The rider in the grey coat must be caught three times: each time a piece of the 
 faster than an idle motorbike and slower than one that sprints. Where it is comes from shared marks (`quarry`), so
 friends chase the same rider and can cut it off.
 
-Four parts that were once only talks are things to do. In Vanapuri a hidden bird is found by ear (friends each hear a
+Six parts that were once only talks are things to do. The feather blows up the winding stair to Vanapuri’s decks and is
+followed (friends take turns to catch it), and the book of nights stands at the top of Jyotirnagar’s great stair. In Vanapuri a hidden bird is found by ear (friends each hear a
 different one). In Vāyugaḍh the town's words blow about and must be run down (friends share them out), and Grandfather
 Sonam is walked home (with a friend, one stays beside him and one waits ahead with the lamp). In Smṛtipura four doors
 must be knocked at before the first sleeper nods off (friends split up, with half the time).

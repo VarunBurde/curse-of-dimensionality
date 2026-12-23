@@ -100,8 +100,10 @@ export const BEATS: Beat[] = [
   },
   // III
   {
-    act: 'talk', chapter: 2, who: 11, spots: [], goal: 'Take the feather to Vanapuri, the city in the trees.',
-    say: ['Āraṇyā: One of ours. Our birds say only what they have heard, and they say it exactly.', 'Āraṇyā: Four of them learned one song, all on the same night, and will not sing it for me. They sit up on the decks.', 'Āraṇyā: Wake them as they learned it. The biggest has the lowest voice, and it comes first. The smallest comes last.'],
+    act: 'follow', chapter: 2, who: 11, goal: 'Take the feather to Vanapuri, the city in the trees. There the wind wants it back: follow it up.',
+    // (past Āraṇyā, up the winding stair, and over a plank to the deck beside the biggest bird’s)
+    spots: [at(4, 7, 12), at(4, 16.1, 22.9, 0.85), at(4, 12, 13.7, 4.25), at(4, 18.2, 14, DECK), at(4, 17, 8.5, DECK), at(4, 17, -3, DECK)],
+    say: ['Āraṇyā: You climb like someone who has been here before. That feather is one of ours. Our birds say only what they have heard, and they say it exactly.', 'Āraṇyā: Four of them learned one song, all on the same night, and will not sing it for me. They sit up on the decks.', 'Āraṇyā: Wake them as they learned it. The biggest has the lowest voice, and it comes first. The smallest comes last.'],
   },
   {
     act: 'order', chapter: 2, spots: [at(4, 17, -17, DECK), at(4, -17, 17, DECK), at(4, 17, 17, DECK), at(4, -17, -17, DECK)].map((p, i) => ({ ...p, x: p.x + (i % 2 ? 2.6 : -2.6) })), goal: 'Up on the decks, wake the four birds, from the biggest to the smallest.',
@@ -114,8 +116,9 @@ export const BEATS: Beat[] = [
   },
   // IV
   {
-    act: 'talk', chapter: 3, who: 13, spots: [], goal: 'Ask in Jyotirnagar, on the star hill, which night it was.',
-    say: ['Vidyā the star-counter: Every night since the first stair was laid is in this book. One page has been torn out. Neatly. With a ruler.', 'Vidyā the star-counter: But the three rings in the square still remember it. Set them as they stood that night, and they will point.', 'Vidyā the star-counter: Stand on the sighting stone and you will see how they stood. It fades when you step off. Be quick, or bring a friend to read it out.'],
+    act: 'reach', chapter: 3, who: 13, spots: [at(5, 0, -17.8, 12)], goal: 'Which night was it? The book of nights is in Jyotirnagar, on the star hill, at the top of the great stair.',
+    film: [at(5, 0, -22, 19), at(5, 0, 21, 1)],
+    say: ['Vidyā the star-counter: You have found the book! Every night since the first stair was laid is in there. One page has been torn out. Neatly. With a ruler.', 'Vidyā the star-counter: But the three rings in the square still remember it. Set them as they stood that night, and they will point.', 'Vidyā the star-counter: Stand on the sighting stone and you will see how they stood. It fades when you step off. Be quick, or bring a friend to read it out.'],
   },
   {
     act: 'align', chapter: 3, spots: [at(5, -8, 22), at(5, 0, 25), at(5, 8, 22), at(5, 0, 13.5)], goal: 'Turn the three rings to match what the sighting stone shows.',
@@ -276,6 +279,12 @@ export class JourneyRun {
     if (b.act === 'pursue') return { ...this.quarry(), y: this.me.y };
     return b.act === 'walk' ? this.elder()! : b.spots[i];
   }
+  /** With friends, the feather goes from one to the next: whoever caught it last must let another. */
+  get turns(): boolean {
+    const b = this.beat,
+      n = this.next;
+    return b?.act === 'follow' && b.chapter === 2 && this.many > 0 && n > 0 && this.realm.teller(n - 1) === this.me.slot;
+  }
   /** Where the story would have you go. Nothing, once you must find it by ear. */
   get mark(): { x: number; y?: number; z: number } | null {
     const b = this.beat;
@@ -340,11 +349,12 @@ export class JourneyRun {
     if (!b) return;
     switch (b.act) {
       case 'reach':
-        if (this.by(b.spots[0], b.spots[0].y === SEA ? 4 : 5)) r.nextBeat();
+        // (at the book, both feet on the stair: the view from there is filmed)
+        if (b.chapter === 3 ? this.me.grounded && this.by(b.spots[0], 1.8) : this.by(b.spots[0], b.spots[0].y === SEA ? 4 : 5)) r.nextBeat();
         return;
       case 'follow': {
         const n = this.next;
-        if (n >= 0 && this.by(b.spots[n], 4.5)) r.giveBit(n, this.me.slot);
+        if (n >= 0 && !this.turns && this.by(b.spots[n], b.chapter === 2 ? 2.6 : 4.5)) r.giveBit(n, this.me.slot);
         break;
       }
       case 'catch':

@@ -655,7 +655,7 @@ export class WorldRun {
       many = ['gather', 'order', 'pursue', 'catch', 'listen'].includes(b.act) ? ` ${n} of ${b.spots.length}.` : '',
       ear = j.heard,
       team = me.friends.length > 0,
-      extra = b.act === 'listen' && !p ? (ear ? ` You hear it ${ear.far > 40 ? 'far off' : ear.far > 20 ? 'faintly' : ear.far > 9 ? 'clearly' : 'very close'}${ear.above ? ', above you' : ''}.` : ' Quiet.') + (team ? ' Each of you hears a different one.' : '') : j.full ? ' Your hands are full: a friend must catch the rest.' : b.act === 'walk' && team ? ' One stays beside him, one waits with the lamp at the next ring.' : '';
+      extra = b.act === 'listen' && !p ? (ear ? ` You hear it ${ear.far > 40 ? 'far off' : ear.far > 20 ? 'faintly' : ear.far > 9 ? 'clearly' : 'very close'}${ear.above ? ', above you' : ''}.` : ' Quiet.') + (team ? ' Each of you hears a different one.' : '') : j.full ? ' Your hands are full: a friend must catch the rest.' : j.turns ? ' It slips past you: a friend must catch it next.' : b.act === 'walk' && team ? ' One stays beside him, one waits with the lamp at the next ring.' : '';
     return b.goal + many + extra + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(p!.x - eye.x, p!.z - eye.z)}.` : '');
   }
   /** Whether the story's own band is close by. */

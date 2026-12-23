@@ -269,6 +269,23 @@ describe('the long story', () => {
     q.go(0.05);
     expect(q.r.beat).toBe(i + 1);
   });
+  it('friends take turns with the feather, and it leads over solid footing up to the decks', () => {
+    const p = new One(),
+      i = BEATS.findIndex((b) => b.act === 'follow' && b.chapter === 2),
+      { spots } = BEATS[i];
+    for (let d = 0; d < 8; d++) p.r.light(d);
+    while (p.r.beat < i) p.r.nextBeat();
+    for (const s of [...spots, ...BEATS.find((b) => b.act === 'reach' && b.chapter === 3)!.spots]) {
+      const q = new One().at(s).go(0.4);
+      expect([q.me.grounded, Math.abs(q.me.y - s.y) < 0.6], `${s.x},${s.y},${s.z}`).toEqual([true, true]);
+    }
+    p.me.friends.push({ ...friend(0, 0), slot: 1 });
+    p.at(spots[0]).go(0.05).at(spots[1]).go(0.05);
+    expect([p.r.hasBit(0), p.r.hasBit(1), p.run.turns]).toEqual([true, false, true]);
+    p.r.giveBit(1, 1);
+    p.at(spots[2]).go(0.05);
+    expect(p.r.hasBit(2)).toBe(true);
+  });
   it('the hidden bird is found by ear alone, and friends each hear a different one', () => {
     const p = new One();
     until(p.r, 'listen');

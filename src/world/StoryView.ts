@@ -2,7 +2,7 @@ import { passerby } from '../core/world/People';
 import * as THREE from 'three';
 import { SEA, TOWNS, ground, townAt } from '../core/world/Land';
 import { GATE, HOUSES, MILLS } from '../core/world/Cities';
-import { MIST, RINGS, driftAt, type JourneyRun, type Spot } from '../core/world/Journey';
+import { BEATS, MIST, RINGS, driftAt, type JourneyRun, type Spot } from '../core/world/Journey';
 import { outside } from '../core/world/Solid';
 import type { Explorer } from '../core/world/Explorer';
 import type { Realm } from '../core/world/Realm';
@@ -37,6 +37,9 @@ export class StoryView {
   private walkers: Walker[] = Array.from({ length: WALKERS }, () => ({ town: -1, x: 0, z: 0, tx: 0, tz: 0, wait: 0 }));
   private asked = 0;
   private lamp = new THREE.Vector3(1e6, 0, 0);
+  private feather = new THREE.Vector3(1e6, 0, 0);
+  /** When each hidden bird was last still sitting. */
+  private sat: number[] = [];
   private rider?: Motorbike;
   private alive = true;
   private n = { nx: 0, nz: 0 };
@@ -300,6 +303,14 @@ export class StoryView {
       }
       return this.beam(b, { x: e.x, y: e.y + 4, z: e.z });
     }
+    if (s.chapter === 3) {
+      // the book of nights, open on its stand at the end of the great stair
+      const { x, y } = BOOK,
+        z = BOOK.z - 0.25;
+      b.add('block', 0x6d4a2c, x, y + 0.5, z, 0.2, 1, 0.2);
+      b.add('block', 0x4a3020, x, y + 1.04, z, 1.1, 0.06, 0.7, 0, 0, 0.35);
+      for (const e of [-1, 1]) b.add('block', 0xf4ead2, x + e * 0.26, y + 1.12, z, 0.5, 0.06, 0.62, 0, e * 0.12, 0.35);
+    }
     const next = run.next;
     s.spots.forEach((_, i) => {
       const p = run.place(i),
@@ -314,10 +325,27 @@ export class StoryView {
             b.add('block', 0xa87c50, p.x, y + 0.42, p.z, 1, 0.06, 4.1, 0.5);
             b.add('drum', 0xf0e2c8, p.x, y + 0.56, p.z, 0.1, 0.2, 0.1);
             b.add('ember', 0xffc060, p.x + 0.9, y + 1.3 + 0.05 * Math.sin(t * 9), p.z + 1.6, 0.14, 0.24, 0.14);
+          } else if (s.chapter === 3) {
+            b.add('ring', PALE, p.x, p.y + 0.08, p.z, 1.4 + 0.12 * Math.sin(t * 3));
           } else for (let k = 0; k < 2; k++) b.add('ring', PALE, p.x, p.y + 0.08, p.z, 1 + ((t * 0.7 + k / 2) % 1) * 3.4);
           break;
         case 'follow': {
           if (i !== next) return;
+          if (s.chapter === 2) {
+            // a feather on the wind, always one gust ahead
+            const f = this.feather;
+            if (f.distanceTo(p as THREE.Vector3) > 40) f.set(p.x, p.y, p.z);
+            f.lerp(p as THREE.Vector3, 1 - Math.exp(-2.2 * dt));
+            const x = f.x + 0.35 * Math.sin(t * 1.3),
+              y = f.y + 1.35 + 0.22 * Math.sin(t * 2.1),
+              z = f.z + 0.35 * Math.cos(t * 1.1),
+              lean = 0.5 * Math.sin(t * 1.7);
+            b.add('leaf', 0x4f9a6a, x, y, z, 0.13, 0.02, 0.42, t * 0.9, lean, 0.4);
+            b.add('leaf', 0xe8f4d8, x, y + 0.012, z, 0.03, 0.02, 0.5, t * 0.9, lean, 0.4);
+            for (let k = 0; k < 3; k++) b.add('ember', 0xc8ffd8, x - 0.3 * Math.sin(t * 2 + k * 2.1), y - 0.15 - k * 0.16, z - 0.3 * Math.cos(t * 2 + k * 2.1), 0.05 - k * 0.01);
+            b.add('ring', run.turns ? 0x8a94a8 : PALE, p.x, p.y + 0.08, p.z, 1.2 + 0.12 * Math.sin(t * 3));
+            break;
+          }
           // someone small, always one bend ahead
           if (this.lamp.x > 1e5) this.lamp.set(p.x, 0, p.z);
           const dx = p.x - this.lamp.x,
@@ -346,21 +374,29 @@ export class StoryView {
           break;
         case 'listen': {
           // small and brown, and seen only from close by
-          if (got || Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) > 6) return;
+          if (!got) this.sat[i] = t;
+          const up = t - (this.sat[i] ?? -9);
+          if (up > 2.2 || (!got && Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) > 6)) return;
           // (it stands on whatever is under it, hops, and turns to look at you)
-          const a = Math.atan2(me.x - p.x, me.z - p.z),
-            y = (p.y > ground(p.x, p.z) + 2 ? p.y : ground(p.x, p.z)) + 0.05 * Math.max(0, Math.sin(t * 7) - 0.6),
-            put = (key: 'leaf' | 'block' | 'thorn', hue: number, side: number, up: number, on: number, w: number, h: number, d: number, rx = 0) =>
-              b.add(key, hue, p.x + Math.sin(a) * on + Math.cos(a) * side, y + up, p.z + Math.cos(a) * on - Math.sin(a) * side, w, h, d, a, 0, rx);
+          // (found, it is up and away from you)
+          const a = Math.atan2(me.x - p.x, me.z - p.z) + (got ? Math.PI : 0),
+            off = 1.6 * up * up,
+            x = p.x + Math.sin(a) * off,
+            z = p.z + Math.cos(a) * off,
+            y = (p.y > ground(p.x, p.z) + 2 ? p.y : ground(p.x, p.z)) + (got ? 1.5 * up + 0.6 * up * up : 0.05 * Math.max(0, Math.sin(t * 7) - 0.6)),
+            put = (key: 'leaf' | 'block' | 'thorn', hue: number, side: number, h0: number, on: number, w: number, h: number, d: number, rx = 0, rz = 0) =>
+              b.add(key, hue, x + Math.sin(a) * on + Math.cos(a) * side, y + h0, z + Math.cos(a) * on - Math.sin(a) * side, w, h, d, a, rz, rx);
           put('leaf', 0x8a6440, 0, 0.17, 0, 0.095, 0.095, 0.15, -0.35);
           put('leaf', 0xe2c49a, 0, 0.155, 0.045, 0.08, 0.08, 0.1, -0.35);
           put('leaf', 0x9a7048, 0, 0.3, 0.1, 0.072, 0.07, 0.075);
           put('thorn', 0xf0a030, 0, 0.295, 0.2, 0.02, 0.08, 0.02, 1.57);
           put('block', 0x5c4028, 0, 0.17, -0.2, 0.07, 0.02, 0.18, 0.5);
           for (const e of [-1, 1]) {
-            put('leaf', 0x6a4a2e, e * 0.085, 0.185, -0.04, 0.02, 0.06, 0.13, -0.3);
+            const beat = 0.8 * Math.sin(t * 34);
+            if (got) put('leaf', 0x6a4a2e, e * 0.2, 0.22 + 0.13 * beat, -0.02, 0.17, 0.015, 0.09, 0, e * beat);
+            else put('leaf', 0x6a4a2e, e * 0.085, 0.185, -0.04, 0.02, 0.06, 0.13, -0.3);
             put('leaf', 0x14100c, e * 0.048, 0.315, 0.142, 0.011, 0.012, 0.011);
-            put('block', 0xd08830, e * 0.035, 0.045, 0.02, 0.012, 0.09, 0.012);
+            if (!got) put('block', 0xd08830, e * 0.035, 0.045, 0.02, 0.012, 0.09, 0.012);
           }
           return;
         }
@@ -442,3 +478,4 @@ export class StoryView {
   }
 }
 const WHITE = new THREE.Color(1, 1, 1);
+const BOOK = BEATS.find((b) => b.act === 'reach' && b.chapter === 3)!.spots[0];
