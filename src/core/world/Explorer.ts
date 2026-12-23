@@ -1,6 +1,6 @@
 import { MIST } from './Journey';
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
-import { BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, plates, shivers, serpentAt } from './Ascents';
+import { budOver, BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, plates, shivers, serpentAt } from './Ascents';
 import { BIKE, RIDES } from './Towns';
 import { outside, type Solid } from './Solid';
 import type { Realm } from './Realm';
@@ -896,7 +896,7 @@ export class Explorer {
         if (!r.still()) this.did.push('no');
         return;
       case 6: {
-        const n = a.rests.findIndex((p) => Math.hypot(p.x - this.x, p.z - this.z) < 3.2 && Math.abs(p.y - this.y) < 2);
+        const n = budOver(this.y);
         if (n >= 0) r.turnBud(n);
         else this.did.push('no');
         return;

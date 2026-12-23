@@ -30,13 +30,13 @@ export interface Lore {
 }
 
 export const LORE: Lore[] = [
-  { name: 'The Drum Hill', power: 'Strike the drum', how: 'E strikes a drum. The stones above it exist only while its sound lasts, so strike and run.', come: 'Nārada: Before there was anywhere to stand, there was a drum. Strike it, and stand on the sound.', lit: 'Nārada: A point with nowhere to go, and you went up. The whole valley heard that.' },
+  { name: 'The Drum Hill', power: 'Strike the drum', how: 'E strikes a drum. The stones above it exist only while its sound lasts. The first drum rings long, the second comes and goes, the third runs on ahead of you.', come: 'Nārada: Before there was anywhere to stand, there was a drum. Strike it, and stand on the sound.', lit: 'Nārada: A point with nowhere to go, and you went up. The whole valley heard that.' },
   { name: 'Ananta’s Back', power: '', how: 'The serpent is the road. Walk up its back, and jump the golden shiver each time it runs down at you.', come: 'Nārada: That is not a wall, little spark. It is breathing. Ask nicely and walk along him.', lit: 'Nārada: A line has only forward and back. You found that a line can also climb.' },
   { name: 'The Painted Cliff', power: 'Become a picture', how: 'E against the cliff makes you a painting: painted ledges hold you, but ink stops you. E again steps out onto the stone shelves.', come: 'Nārada: The painter ran out of wall before he ran out of world. Go in and see.', lit: 'Nārada: You were flat, and you were not less. Remember how that felt.' },
   { name: 'Hanumān’s Mountain', power: '', how: 'Any face can be climbed while your breath lasts. Rest on the ledges. Leap off and press Space again to glide.', come: 'Nārada: He was told to bring one herb and brought the whole mountain. There is no path. That is the gift.', lit: 'Nārada: Look how far it goes. Now jump. The air will hold you.' },
   { name: 'The House of Three Sheets', power: 'Turn to the next sheet', how: 'Three towers stand in one place. E turns you to the next one: glassy stones turn solid, and solid walls turn to glass.', come: 'Nārada: Three houses, one address. The door you need is in the one you are not in.', lit: 'Nārada: No wall is closed on every side. You only have to know one more side.' },
-  { name: 'The Swelling Tower', power: 'Still the wheel', how: 'Each floor is a slice of a greater ball turning past you: it swells, shrinks and is gone. E holds them all still for a few breaths.', come: 'Nārada: The floor is not leaving you. It is only turning its face away.', lit: 'Nārada: You stood on a thing you could never see whole. That is most of life.' },
-  { name: 'The Wish Tree', power: 'Turn the bud', how: 'At each bud E chooses which of two branches is real. One goes on up. The other only holds fruit.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
+  { name: 'The Swelling Tower', power: 'Still the wheel', how: 'Each floor is a slice of a greater ball turning past you: it swells, shrinks and is gone. E holds the pink ones still for a few breaths, and only then do the blue ones turn.', come: 'Nārada: The floor is not leaving you. It is only turning its face away.', lit: 'Nārada: You stood on a thing you could never see whole. That is most of life.' },
+  { name: 'The Wish Tree', power: 'Turn the bud', how: 'E chooses which of two branches is real, the pink or the green. Higher up the way crosses from one to the other: turn it in mid-leap.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
   { name: 'The Folded Isles', power: 'Fold the sky', how: 'Stand on a crease and look at another of the same colour. E folds the sky until the two touch. Drifting papers cross to the next colour.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
   { name: 'The Glass Spire', power: 'Set down a stone', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you. A stone left on a plate makes a pale step solid.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
   { name: 'The Upward Falls', power: 'Turn the falling', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go. You can turn in mid-leap too.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
@@ -77,9 +77,19 @@ const at = (dim: number) => ASCENT_SITES[dim];
 // ── 0D ─────────────────────────────────────────────────────────────────────
 export const DRUMS = 3;
 export const PER_DRUM = 6;
-/** Seconds between one stone sounding and the next, and how long each lasts. */
-export const DRUM_STEP = 0.42;
-export const DRUM_HOLD = 4.6;
+/** Each drum's rhythm: seconds between one stone sounding and the next, how long each lasts, and how soon it sounds again. */
+const RHYTHM = [
+  [0.42, 4.6, Infinity],
+  [1.3, 1.9, 2.6],
+  [0.95, 1.8, Infinity],
+];
+const DRUM_FADES = 18;
+/** Seconds stone `i` of drum `d` will go on sounding, `since` seconds after the blow; 0 while it is silent. */
+export function sounding(d: number, i: number, since: number): number {
+  const [step, hold, again] = RHYTHM[d],
+    u = since - i * step;
+  return u < 0 || since > DRUM_FADES ? 0 : Math.max(0, hold - (u % again));
+}
 function drumHill(): Ascent {
   const { x, z } = at(0),
     solids: Solid[] = [],
@@ -199,6 +209,9 @@ function threeSheets(): Ascent {
 // ── 5D ─────────────────────────────────────────────────────────────────────
 export const BALLS = 16;
 export const STILL_FOR = 3.2;
+/** The blue floors: they turn only while the others are held still, and so slowly that one you can land on outlasts the hold. */
+export const BLUE = [7, 12, 14];
+export const BLUE_PACE = 0.66;
 /** Radius of floor `i`: the slice of a turning ball that this world can see. */
 export function sliceR(i: number, t: number): number {
   if (i % 5 === 0) return 2.6; // the wheel's hubs never leave
@@ -222,12 +235,20 @@ function swellingTower(): Ascent {
 // ── 6D ─────────────────────────────────────────────────────────────────────
 export const BUDS = 5;
 const RUNGS = 4;
-/** Which side goes on up from each bud (0 left, 1 right); the other holds fruit. */
-export const TRUE_SIDE = [1, 0, 0, 1, 0];
+/** Which side each rung of the way up is on, from each bud (0 green, 1 pink); the rung across from it leans away. */
+export const WAY_UP = [
+  [1, 1, 1, 1],
+  [0, 0, 0, 0],
+  [0, 0, 1, 1],
+  [1, 0, 0, 1],
+  [0, 1, 0, 1],
+];
 export const budAt = (n: number): { x: number; y: number; z: number } => {
   const a = n * 1.9;
   return { x: at(6).x + Math.cos(a) * 9, y: 2 + n * 5.4, z: at(6).z + Math.sin(a) * 9 };
 };
+/** The bud whose branches are at this height, or −1. */
+export const budOver = (y: number): number => (y < 1.4 ? -1 : Math.min(BUDS - 1, Math.max(0, Math.floor((y - 1.8) / 5.4))));
 /** Solid index of rung `i` on `side` of bud `n`. */
 export const rung = (n: number, side: number, i: number): number => 1 + (BUDS + 1) + (n * 2 + side) * RUNGS + i;
 export const RUNGS_PER = RUNGS;
@@ -247,7 +268,7 @@ function wishTree(): Ascent {
     for (let side = 0; side < 2; side++)
       for (let i = 1; i <= RUNGS; i++) {
         const k = i / (RUNGS + 1),
-          real = side === TRUE_SIDE[n],
+          real = side === WAY_UP[n][i - 1],
           a = a0 + 1.9 * k * (real ? 1 : 0.6),
           r = real ? 9 : 9 + 9 * k, // the other branch leans away, out over the drop
           y = from.y + (to.y - from.y) * k;

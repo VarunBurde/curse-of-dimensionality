@@ -4,7 +4,7 @@ import { REACH, CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/C
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
-import { COILS, CREASES, DRUMS, FALLS, FERRY, MURAL, PAPERS, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
+import { COILS, CREASES, BLUE, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, deerAt } from '../core/world/Deeds';
@@ -363,10 +363,13 @@ export class WorldView {
       b.add('drum', 0x9a3f2a, p.x, p.y + 0.32, p.z, 0.95, 0.6, 0.95);
       b.add('drum', 0xf0e2c4, p.x, p.y + 0.64, p.z, 0.85, 0.05, 0.85);
     }
-    for (const s of a[0].solids.slice(DRUMS + 1)) {
+    for (let i = 0; i < DRUMS * PER_DRUM; i++) {
+      const s = a[0].solids[DRUMS + 1 + i],
+        left = r.sounds(Math.floor(i / PER_DRUM), i % PER_DRUM);
       if (s.off) b.add('ring', 0x7ab8ff, s.x, s.y1, s.z, s.r * 0.35);
       else {
-        b.add('drum', 0xdcecff, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
+        // it warms as its sound dies away
+        b.add('drum', left < 0.6 ? 0xffb37a : 0xdcecff, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
         b.add('ring', 0x9fd4ff, s.x, s.y1 + 0.03, s.z, s.r * (1.02 + 0.1 * Math.sin(t * 9)));
       }
     }
@@ -435,15 +438,16 @@ export class WorldView {
     }
     a[5].solids.forEach((s, i) => {
       if (s.off) return void b.add('ember', 0xffb0c8, s.x, s.y1, s.z, 0.18);
-      b.add('drum', i % 5 ? (r.stilled ? 0xa8d8ff : 0xf0a8bc) : 0xe0b35a, s.x, s.y1 - 0.27, s.z, s.r, 0.55, s.r);
-      if (i % 5) b.add('ring', r.stilled ? 0x8fe0ff : 0xffc0d4, s.x, s.y1 + 0.02, s.z, 3.1);
+      b.add('drum', i % 5 ? (BLUE.includes(i) ? 0x6f9cf0 : r.stilled ? 0xf8d8e2 : 0xf0a8bc) : 0xe0b35a, s.x, s.y1 - 0.27, s.z, s.r, 0.55, s.r);
+      if (i % 5) b.add('ring', BLUE.includes(i) ? 0x8fc0ff : 0xffc0d4, s.x, s.y1 + 0.02, s.z, 3.1);
     });
     if (r.stilled) b.add('ring', 0x8fe0ff, a[5].x, 2 + (24 * r.stillRest) / (STILL_FOR + 4), a[5].z, 11.5);
     a[6].solids.forEach((s, i) => {
       if (i < 7) return;
-      if (s.off) b.add('glass', 0xc8ffb0, s.x, s.y1 - 0.2, s.z, 1.5, 0.3, 1.5, i);
+      const side = Math.floor((i - 7) / 4) % 2;
+      if (s.off) b.add('glass', side ? 0xffb8d4 : 0xc8ffb0, s.x, s.y1 - 0.2, s.z, 1.5, 0.3, 1.5, i);
       else {
-        b.add('drum', 0x7fc060, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
+        b.add('drum', side ? 0xe88ab0 : 0x7fc060, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r);
         b.add('leaf', 0x5f9a48, s.x, s.y1 - 0.55, s.z, 0.7, 0.4, 0.7, i);
       }
     });

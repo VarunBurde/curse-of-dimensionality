@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
 import { MARKS, Realm } from '../src/core/world/Realm';
-import { BUDS, CREASES, FALLS, FERRY, FOLD_WAY, LORE, MURAL, PAPERS, TRUE_SIDE, ferryAt, isOpen, plates, rung } from '../src/core/world/Ascents';
+import { BLUE, BUDS, CREASES, FALLS, FERRY, FOLD_WAY, LORE, MURAL, PAPERS, WAY_UP, ferryAt, isOpen, plates, rung } from '../src/core/world/Ascents';
 import { ASCENT_SITES, MOUNTAIN, WORLD_R, ground } from '../src/core/world/Land';
 import { FOLK, HOUSES, QUESTS, SEEDS, STEEDS } from '../src/core/world/Towns';
 import { outside, type Solid } from '../src/core/world/Solid';
@@ -64,7 +64,7 @@ describe('the twelve ascents can each be climbed in their own way', () => {
       b.tick({ power: true });
       for (let i = 0; i < 6; i++) {
         const s = b.solids[4 + d * 6 + i];
-        b.until(() => !s.off, () => ({}), 1);
+        b.until(() => b.realm.sounds(d, i) > 1, () => ({}), 3);
         expect(b.hop(s, 3), `drum ${d} stone ${i}`).toBe(true);
       }
       expect(b.hop(b.solids[d + 1])).toBe(true);
@@ -151,28 +151,51 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     expect(b.hop(b.solids[b.solids.length - 1])).toBe(true);
     expect(b.atTop).toBe(true);
   });
-  it('5D: floors that swell and go, stilled when they would leave you', () => {
+  it.each([0, 0.4, 0.9, 1.3, 1.8, 2.3, 2.7, 3.2, 3.6, 4.1, 5, 6.4])('5D: pink floors held still, and blue ones that turn only then (from %s s)', (late) => {
     const b = new Bot(5);
+    b.until(() => false, () => ({}), late);
     b.hop(b.solids[0]);
     for (const [i, s] of b.solids.entries()) {
       if (!i) continue;
-      const here = b.solids[i - 1];
-      let was = 0;
-      b.until(() => { const grows = s.r > was; was = s.r; return s.r > 1.9 && (grows || b.realm.stilled); }, () => {
-        const hush = here.r < 1.3 && s.r > 1.2 && b.realm.stillRest === 0;
-        return { ...b.toward(here.x, here.z), power: hush };
-      }, 12);
+      const here = b.solids[i - 1], blue = BLUE.includes(i), next = BLUE.includes(i + 1), firm = (i - 1) % 5 === 0 || BLUE.includes(i - 1);
+      let was = s.r;
+      const go = b.until(() => {
+        const grows = s.r > was;
+        was = s.r;
+        if (i % 5 === 0) return true; // gold never leaves
+        if (blue) return s.r > 1.7 && (grows || !b.realm.stilled);
+        // before stepping on a pink one with a blue beyond it: the wheel must be ready to be held
+        return s.r > 1.9 && (b.realm.stilled ? !firm : grows && (!next || b.realm.stillRest < 0.6));
+      }, () => ({ ...b.toward(here.x, here.z), power: b.realm.stillRest === 0 && (blue ? s.r <= 1.7 || !firm : !firm && here.r < 1.3 && s.r > 1.2) }), 25);
+      expect(go, `waiting for floor ${i}`).toBe(true);
       expect(b.hop(s, 3), `floor ${i}`).toBe(true);
     }
     expect(b.atTop).toBe(true);
+  });
+  it('5D: with nobody holding the wheel the blue floors do not stir', () => {
+    const r = new Realm(), at = () => BLUE.map((i) => r.ascents[5].solids[i].r);
+    r.update(DT);
+    const was = at();
+    for (let i = 0; i < 480; i++) r.update(DT);
+    expect(at()).toEqual(was);
+    expect(r.still()).toBe(true);
+    for (let i = 0; i < 60; i++) r.update(DT);
+    expect(at()).not.toEqual(was);
   });
   it('6D: by choosing which branch is real', () => {
     const b = new Bot(6);
     for (let n = 0; n < BUDS; n++) {
       expect(b.hop(b.solids[1 + n]), `bud ${n}`).toBe(true);
-      if (b.realm.budSide(n) !== TRUE_SIDE[n]) b.tick({ power: true });
-      b.tick();
-      for (let i = 0; i < 4; i++) expect(b.hop(b.solids[rung(n, TRUE_SIDE[n], i)]), `bud ${n} rung ${i}`).toBe(true);
+      for (let i = 0; i < 4; i++) {
+        const side = WAY_UP[n][i], s = b.solids[rung(n, side, i)];
+        // from the bud, at leisure; from a rung, only once in the air
+        if (b.realm.budSide(n) !== side) {
+          if (i) b.until(() => !b.e.grounded, () => ({ ...b.toward(s.x, s.z), jump: outside(b.e.on!, b.e.x + b.toward(s.x, s.z).x * 0.5, b.e.z + b.toward(s.x, s.z).z * 0.5, { nx: 0, nz: 0 }) > 0 }), 2);
+          b.tick({ ...(i ? b.toward(s.x, s.z) : {}), power: true });
+          expect(b.realm.budSide(n)).toBe(side);
+        }
+        expect(b.hop(s), `bud ${n} rung ${i}`).toBe(true);
+      }
     }
     expect(b.hop(b.solids[1 + BUDS])).toBe(true);
     expect(b.atTop).toBe(true);

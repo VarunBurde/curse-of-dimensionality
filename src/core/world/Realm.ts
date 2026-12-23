@@ -2,7 +2,7 @@ import { WONDERS, wonderSolids } from './Countries';
 import { ASCENT_SITES, TOWNS, ground } from './Land';
 import { BEATS, REVEAL, WOKEN } from './Journey';
 import {
-  BALLS, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, DRUM_HOLD, DRUM_STEP, PER_DRUM, PILLARS, RUNGS_PER, STILL_FOR, STEPS, STONE, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
+  BALLS, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
@@ -77,6 +77,8 @@ export class Realm {
   told: Told[] = [];
   /** 5D's own time: it stops while the wheel is stilled. */
   wheel = 0;
+  /** …and the blue floors', which runs only then. */
+  blue = 0;
   readonly camps = new Camps(this);
   private near_: Solid[] = [];
   private last: number[] = [...this.marks];
@@ -99,6 +101,10 @@ export class Realm {
   }
   strike(d: number): void {
     this.marks[DRUM + d] = this.now();
+  }
+  /** Seconds a drum's stone will go on sounding. */
+  sounds(d: number, i: number): number {
+    return this.marks[DRUM + d] ? sounding(d, i, this.clock - this.marks[DRUM + d]) : 0;
   }
   still(): boolean {
     if (this.clock - this.marks[STILL] < STILL_REST) return false;
@@ -362,21 +368,17 @@ export class Realm {
     const t = this.clock,
       a = this.ascents;
     for (let d = 0; d < DRUMS; d++) {
-      const since = this.marks[DRUM + d] ? t - this.marks[DRUM + d] : -1;
-      for (let i = 0; i < PER_DRUM; i++) {
-        const s = a[0].solids[DRUMS + 1 + d * PER_DRUM + i],
-          from = i * DRUM_STEP;
-        s.off = since < from || since > from + DRUM_HOLD;
-      }
+      for (let i = 0; i < PER_DRUM; i++) a[0].solids[DRUMS + 1 + d * PER_DRUM + i].off = !this.sounds(d, i);
     }
     for (let i = 0; i < COILS; i++) {
       const p = serpentAt(i, t);
       this.shift(a[1].solids[i], p.x, p.y, p.z);
     }
-    if (!this.stilled) this.wheel += dt;
+    if (this.stilled) this.blue += dt * BLUE_PACE;
+    else this.wheel += dt;
     for (let i = 0; i < BALLS; i++) {
       const s = a[5].solids[i],
-        r = sliceR(i, this.wheel);
+        r = sliceR(i, BLUE.includes(i) ? this.blue : this.wheel);
       s.r = s.hx = s.hz = r;
       s.off = r < 0.45;
     }
