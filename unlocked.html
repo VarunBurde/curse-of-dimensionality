@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- For trying things out, dev server only (vite build takes index.html alone): http://localhost:5173/unlocked.html
+     Puts the present game away in its save slot and opens one with everything unlocked in an empty slot. -->
+<meta charset="utf-8" />
+<title>Everything unlocked</title>
+<body style="font: 18px/1.5 system-ui; max-width: 34em; margin: 15vh auto; padding: 0 1em">
+<script type="module">
+  import { SaveSlots } from '/src/core/SaveSlots.ts';
+  import { unlockEarth } from '/src/earth/EarthUnlock.ts';
+  import { UPGRADES } from '/src/core/Sadhana.ts';
+  import { StageSiddhiStore } from '/src/core/StageSiddhis.ts';
+  import { Realm } from '/src/core/world/Realm.ts';
+  import { DEEDS } from '/src/core/world/Deeds.ts';
+  import { QUESTS } from '/src/core/world/Towns.ts';
+  import { TOWNS } from '/src/core/world/Land.ts';
+
+  const MINE = 'dev.unlockedSlot',
+    slots = new SaveSlots(localStorage),
+    games = slots.games(),
+    kept = Number(localStorage.getItem(MINE) ?? NaN),
+    mine = games[kept] ? kept : -1, // come back to it as it was left
+    slot = mine >= 0 ? mine : games[slots.active] ? games.findIndex((g) => !g) : slots.active;
+  if (slot < 0) document.body.textContent = 'All three save slots hold a game, so nothing was changed. Empty one in the game’s campaign menu, then open this page again.';
+  else if (slot !== slots.active && !slots.use(slot)) document.body.textContent = 'This browser has no room for another save. Nothing was changed.';
+  else {
+    if (mine < 0) {
+      const r = new Realm();
+      for (let d = 0; d < 12; d++) r.light(d);
+      DEEDS.forEach((_, i) => (r.beginDeed(i), r.winDeed()));
+      QUESTS.forEach((_, q) => r.endQuest(q));
+      TOWNS.forEach((_, t) => t < 7 && r.visit(t)); // the forgotten city, the camps and the story are left to play
+      localStorage.setItem('cod.world', JSON.stringify({ marks: r.save(), bag: [0, 0, 0, 0, 4, 11, 24] }));
+      localStorage.setItem('cod.sadhana.v1', JSON.stringify(Object.fromEntries(UPGRADES.map((u) => [u.id, u.costs.length]))));
+      const siddhis = new StageSiddhiStore(localStorage);
+      for (let d = 0; d < 12; d++) siddhis.grantUpTo(d, Infinity);
+      unlockEarth(localStorage);
+      localStorage.setItem(MINE, String(slot));
+    }
+    location.replace('/');
+  }
+</script>
