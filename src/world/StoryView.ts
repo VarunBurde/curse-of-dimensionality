@@ -347,10 +347,21 @@ export class StoryView {
         case 'listen': {
           // small and brown, and seen only from close by
           if (got || Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) > 6) return;
-          const y = p.y + 0.09 + 0.03 * Math.abs(Math.sin(t * 6));
-          b.add('leaf', 0x7a5a3c, p.x, y, p.z, 0.16, 0.18, 0.22);
-          b.add('leaf', 0x8f6b48, p.x, y + 0.2, p.z + 0.1, 0.1);
-          b.add('thorn', 0xf0a030, p.x, y + 0.2, p.z + 0.22, 0.03, 0.1, 0.03, 0, 1.57);
+          // (it stands on whatever is under it, hops, and turns to look at you)
+          const a = Math.atan2(me.x - p.x, me.z - p.z),
+            y = (p.y > ground(p.x, p.z) + 2 ? p.y : ground(p.x, p.z)) + 0.05 * Math.max(0, Math.sin(t * 7) - 0.6),
+            put = (key: 'leaf' | 'block' | 'thorn', hue: number, side: number, up: number, on: number, w: number, h: number, d: number, rx = 0) =>
+              b.add(key, hue, p.x + Math.sin(a) * on + Math.cos(a) * side, y + up, p.z + Math.cos(a) * on - Math.sin(a) * side, w, h, d, a, 0, rx);
+          put('leaf', 0x8a6440, 0, 0.17, 0, 0.095, 0.095, 0.15, -0.35);
+          put('leaf', 0xe2c49a, 0, 0.155, 0.045, 0.08, 0.08, 0.1, -0.35);
+          put('leaf', 0x9a7048, 0, 0.3, 0.1, 0.072, 0.07, 0.075);
+          put('thorn', 0xf0a030, 0, 0.295, 0.2, 0.02, 0.08, 0.02, 1.57);
+          put('block', 0x5c4028, 0, 0.17, -0.2, 0.07, 0.02, 0.18, 0.5);
+          for (const e of [-1, 1]) {
+            put('leaf', 0x6a4a2e, e * 0.085, 0.185, -0.04, 0.02, 0.06, 0.13, -0.3);
+            put('leaf', 0x14100c, e * 0.048, 0.315, 0.142, 0.011, 0.012, 0.011);
+            put('block', 0xd08830, e * 0.035, 0.045, 0.02, 0.012, 0.09, 0.012);
+          }
           return;
         }
         case 'hold': {

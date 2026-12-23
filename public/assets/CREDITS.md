@@ -16,6 +16,7 @@
 | `statues/krishna.glb` — "Krishna, MUEC" | Giravolt (https://sketchfab.com/giravolt), https://sketchfab.com/3d-models/krishna-muec-002635095eb14f929d74333806ab47d2 | CC BY 4.0 — changes: rotated, simplified (450k→148k tris), compressed (meshopt, WebP) |
 | `statues/brahma.glb` — "brahma statue" | KimtueKP (https://sketchfab.com/kimtuekp), https://sketchfab.com/3d-models/brahma-statue-c893e9e9e48847268e4eaca7b6661d7f | CC BY 4.0 — changes: scanned ground plane and floaters removed, simplified (234k→139k tris), compressed (meshopt, WebP) |
 | `statues/ananta.glb` — "1987.14.1 Naga Finial" | Cleveland Museum of Art (Open Access), https://sketchfab.com/3d-models/1987141-naga-finial-67e041ad74ac4571bb8084783e9a7565 | CC0 1.0 (optimised for web) |
+| `src/fonts/cinzel-dots-*.woff2` | Cinzel, by The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel) | SIL OFL 1.1 (`src/fonts/Cinzel-OFL.txt`) — changes: only ḌḤḶṀṂṄṆṚṢṬ and their small forms, made from Cinzel’s own letters and dot |
 
 
 ## Original character work

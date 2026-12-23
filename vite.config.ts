@@ -13,6 +13,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // (stylesheets are read as empty otherwise: titleFont.test.ts needs this one)
+    css: { include: /src\/style\.css/ },
     include: ['tests/**/*.test.ts'],
     // Whole climbs are simulated frame by frame; CI machines need more than the default 5 s
     testTimeout: 30_000,
