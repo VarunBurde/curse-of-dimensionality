@@ -1205,6 +1205,7 @@ export class WorldView {
     this.alive = false;
     this.art.dispose();
     this.story.dispose();
+    this.wild.dispose();
     this.rock.dispose();
     this.live.dispose();
     this.sky.geometry.dispose();

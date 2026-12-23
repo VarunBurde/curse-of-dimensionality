@@ -3,10 +3,36 @@ import { HOME, countryAt } from '../core/world/Countries';
 import { ASCENT_SITES, SEA, TOWNS, ground, terrainAt } from '../core/world/Land';
 import * as THREE from 'three';
 import type { Batch } from '../roads/Archipelago';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { beast } from '../render/Fauna';
 
 const open = (x: number, z: number): boolean =>
   terrainAt(x, z) === 'village' && ground(x, z) > SEA + 1.4 && !TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r + 8) && !ASCENT_SITES.some((t) => Math.hypot(x - t.x, z - t.z) < t.r + 6) && !CAMPS.some((t) => Math.hypot(x - t.x, z - t.z) < 34);
+
+const FLOCK = 9;
+/** One colour over a whole shape, ready to be joined with others. */
+const dyed = (g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
+  const flat = g.index ? g.toNonIndexed() : g,
+    c = new THREE.Color(hex);
+  flat.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: flat.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+  flat.deleteAttribute('uv');
+  if (!flat.attributes.normal) flat.computeVertexNormals();
+  return flat;
+};
+const flat = (...points: number[]): THREE.BufferGeometry => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+/** A bird facing +x: a slim body with a beak and a fanned tail, and one swept wing (the other is its mirror). */
+const birdBody = (): THREE.BufferGeometry =>
+  mergeGeometries([
+    dyed(new THREE.SphereGeometry(1, 10, 7).scale(0.25, 0.075, 0.075), 0xffffff),
+    dyed(new THREE.SphereGeometry(1, 8, 6).scale(0.075, 0.06, 0.055).translate(0.25, 0.035, 0), 0xffffff),
+    dyed(new THREE.ConeGeometry(0.02, 0.12, 5).rotateZ(-Math.PI / 2).translate(0.37, 0.03, 0), 0xe0a040),
+    dyed(flat(-0.18, 0.01, 0, -0.44, 0, -0.1, -0.44, 0, 0.1), 0xc8c8c8),
+  ])!;
+const birdWing = (): THREE.BufferGeometry =>
+  mergeGeometries([
+    dyed(flat(0.13, 0, 0, -0.12, 0, 0, 0.17, 0.05, 0.34, -0.12, 0, 0, -0.1, 0.05, 0.36, 0.17, 0.05, 0.34), 0xffffff),
+    dyed(flat(0.17, 0.05, 0.34, -0.1, 0.05, 0.36, -0.14, 0, 0.82), 0x8a8a8a),
+  ])!;
 
 /**
  * What lives in the open: herds that run from you, birds that go up as you come near, moths by day, fireflies by
@@ -18,7 +44,21 @@ export class Wild {
   private look = 0;
   private flocks = Array.from({ length: 2 }, () => ({ x: 1e9, z: 0, y: 0, a: 0, up: 0 }));
 
+  /** Flat shading, so the mirrored wing is lit from the same side as the other. */
+  private feathers = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide, flatShading: true });
+  private bodies = new THREE.InstancedMesh(birdBody(), this.feathers, FLOCK * 2);
+  private wings = new THREE.InstancedMesh(birdWing(), this.feathers, FLOCK * 4);
+  private o = new THREE.Object3D();
+
   constructor(scene: THREE.Scene) {
+    this.o.rotation.order = 'YXZ';
+    for (const m of [this.bodies, this.wings]) {
+      m.frustumCulled = false; // (they are never where they were)
+      m.castShadow = true;
+      const c = new THREE.Color();
+      for (let i = 0; i < m.count; i++) m.setColorAt(i, c.setHex(i < m.count / 2 ? 0xd9d4c6 : 0x5c4c40));
+      scene.add(m);
+    }
     this.herd.forEach((d, i) => {
       d.g.scale.setScalar(i ? 1.1 + (i % 2) * 0.2 : 1.45);
       d.g.visible = false;
@@ -28,7 +68,8 @@ export class Wild {
 
   draw(b: Batch, dt: number, t: number, me: { x: number; y: number; z: number }, night: number): void {
     this.graze(dt, t, me);
-    if (night < 0.6) this.fly(b, dt, t, me);
+    this.bodies.visible = this.wings.visible = night < 0.6;
+    if (night < 0.6) this.fly(dt, t, me);
     const { land, much } = countryAt(me.x, me.z),
       wild = terrainAt(me.x, me.z) === 'village' && !TOWNS.some((s) => Math.hypot(me.x - s.x, me.z - s.z) < s.r);
     // The bits in the air hang in a box that comes along with you: each wraps round as you walk.
@@ -97,7 +138,24 @@ export class Wild {
     }
   }
 
-  private fly(b: Batch, dt: number, t: number, me: { x: number; z: number }): void {
+  /** Bird `i` of all: where it is, the way it faces, how far its wings are raised and how wide they are held. */
+  private bird(i: number, x: number, y: number, z: number, ry: number, raise: number, wide: number): void {
+    const o = this.o;
+    o.position.set(x, y, z);
+    o.rotation.set(0, ry, 0);
+    o.scale.setScalar(1);
+    o.updateMatrix();
+    this.bodies.setMatrixAt(i, o.matrix);
+    for (const s of [-1, 1]) {
+      o.rotation.x = -s * raise;
+      o.scale.z = s * wide;
+      o.updateMatrix();
+      this.wings.setMatrixAt(i * 2 + (s > 0 ? 1 : 0), o.matrix);
+    }
+  }
+
+  private fly(dt: number, t: number, me: { x: number; z: number }): void {
+    this.bodies.instanceMatrix.needsUpdate = this.wings.instanceMatrix.needsUpdate = true;
     this.flocks.forEach((f, n) => {
       if (Math.hypot(f.x - me.x, f.z - me.z) > 190) {
         const a = Math.random() * 6.283;
@@ -108,10 +166,11 @@ export class Wild {
       }
       const sits = !n && !f.up;
       if (sits && Math.hypot(f.x - me.x, f.z - me.z) > 16 && open(f.x, f.z)) {
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < FLOCK; i++) {
           const x = f.x + Math.cos(i * 2.4) * Math.sqrt(i) * 0.9,
             z = f.z + Math.sin(i * 2.4) * Math.sqrt(i) * 0.9;
-          b.add('leaf', 0xe8e4da, x, ground(x, z) + 0.16 + 0.05 * Math.max(0, Math.sin(t * 5 + i * 2)), z, 0.1, 0.1, 0.17, i);
+          // (feeding, wings folded against the body)
+          this.bird(i, x, ground(x, z) + 0.07 + 0.03 * Math.max(0, Math.sin(t * 5 + i * 2)), z, i, -0.35, 0.13);
         }
         return;
       }
@@ -124,17 +183,22 @@ export class Wild {
       const ry = -f.a,
         fx = Math.cos(f.a),
         fz = Math.sin(f.a);
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < FLOCK; i++) {
         // a loose arrowhead
         const back = Math.ceil(i / 2) * 1.5,
           side = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.25,
           x = f.x - fx * back - fz * side,
           z = f.z - fz * back + fx * side,
           y = Math.max(ground(x, z), SEA) + base + 0.5 * Math.sin(t * 1.3 + i),
-          flap = 0.7 * Math.sin(t * (sits ? 14 : 9) + i * 0.9);
-        b.add('dash', n ? 0x2e3440 : 0xf4f1e8, x, y, z, 0.42, 0.09, 0.1, ry);
-        for (const s of [-1, 1]) b.add('dash', n ? 0x3c4452 : 0xffffff, x - fz * s * 0.3, y + 0.24 * Math.sin(flap), z + fx * s * 0.3, 0.2, 0.02, 0.62, ry, 0, -s * flap);
+          // a run of wingbeats, then a glide on spread wings
+          beat = Math.min(1, Math.max(0, 0.6 + 1.6 * Math.sin(t * 0.7 + n * 2 + i * 0.35)));
+        this.bird(n * FLOCK + i, x, y, z, ry, 0.14 + 0.62 * beat * Math.sin(t * (n ? 6 : 9) + i * 0.9), 1);
       }
     });
+  }
+
+  dispose(): void {
+    for (const m of [this.bodies, this.wings]) (m.geometry.dispose(), m.dispose());
+    this.feathers.dispose();
   }
 }
