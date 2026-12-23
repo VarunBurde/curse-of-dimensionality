@@ -1,4 +1,5 @@
 import { SEA, WORLD_R, ground, steep } from './Land';
+import { MIST } from './Journey';
 import { outside } from './Solid';
 import { BOW, loose } from './Arms';
 import type { Explorer } from './Explorer';
@@ -214,7 +215,7 @@ export class Gifts {
         z = m.z + (aim.z / l) * d,
         g = ground(x, z),
         sight = m.y + 1.7 + (aim.y / l) * d;
-      if (Math.hypot(x, z) > WORLD_R || this.realm.ascentAt(x, z)) break;
+      if (Math.hypot(x, z) > WORLD_R || this.realm.ascentAt(x, z) || (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r)) break;
       let y = g;
       for (const s of this.realm.near(x, z)) if (outside(s, x, z, this.n) < 0.4) y = Math.max(y, s.y1);
       if (y > g + 0.1 ? sight > y - 3 : g > SEA && steep(x, z).ny > 0.72) good = { x, y, z };

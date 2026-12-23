@@ -1,3 +1,4 @@
+import { MIST } from './Journey';
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
 import { BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, shivers, serpentAt } from './Ascents';
 import { BIKE, RIDES } from './Towns';
@@ -28,7 +29,7 @@ export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, powe
 
 export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat'] as const;
 export type Mode = (typeof MODES)[number];
-export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'rest' | 'back' | 'leap';
+export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
@@ -425,6 +426,19 @@ export class Explorer {
   }
 
   private shore(): void {
+    const mx = this.x - MIST.x || 0.01,
+      mz = this.z - MIST.z,
+      deep = Math.hypot(mx, mz);
+    if (deep < MIST.r && this.realm.veiled) {
+      // Whoever walks into the mist walks out where they went in.
+      const k = (MIST.r + 1.5) / (deep || 1);
+      this.x = MIST.x + mx * k;
+      this.z = MIST.z + mz * k;
+      this.vx = (mx / (deep || 1)) * 5;
+      this.vz = (mz / (deep || 1)) * 5;
+      if (this.grounded || this.y < ground(this.x, this.z)) this.y = Math.max(this.y, ground(this.x, this.z));
+      this.did.push('mist');
+    }
     const out = Math.hypot(this.x, this.z);
     if (out <= WORLD_R + 12) return;
     this.x *= (WORLD_R + 12) / out;

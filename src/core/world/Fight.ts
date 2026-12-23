@@ -1,3 +1,4 @@
+import { BEATS, CHAPTERS } from './Journey';
 import type { Explorer } from './Explorer';
 import type { Realm } from './Realm';
 import type { Foe } from './Camps';
@@ -49,9 +50,9 @@ export class Fight {
     private me: Explorer
   ) {}
 
-  /** Four hearts, and one more for every camp sent home. */
+  /** Four hearts, and one more for every camp sent home and every chapter of the story told, up to twelve. */
   get most(): number {
-    return 4 + this.realm.camps.won;
+    return Math.min(12, 4 + this.realm.camps.won + (BEATS[this.realm.beat]?.chapter ?? CHAPTERS.length));
   }
   get able(): boolean {
     const m = this.me;

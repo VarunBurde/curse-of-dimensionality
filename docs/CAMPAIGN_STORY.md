@@ -195,6 +195,25 @@ The world is modelled in depth; the play is flat.
   down, left and right in the picture; dragging only glances aside. Walls and trees in front of you are cut away
   (`HumanStage.cutaway`). In 3D, C still gives you your own eyes, and the golden feet need them.
 
+## The forgotten city (the open world's own story)
+
+`src/core/world/Journey.ts` holds it: seven chapters, twenty-five parts, in eight towns (`Land.ts`, `Cities.ts`). Tārā
+draws a map of everything and there is a hole in it. Each chapter ends on a question that only another city can answer:
+
+1. **The hole in the map** (Tārā's village): a road that stops, a small lamp in the mist, a crayon drawing of *your* scarf.
+2. **The boat that comes back empty** (Setupura, on canals): eight cups for seven people, and the eighth is warm.
+3. **What the birds repeat** (Vanapuri, in the trees): "Do not tell him who locked the gate."
+4. **The night that was torn out** (Jyotirnagar, the star-counters): the rider in the grey coat is only a coat.
+5. **A town forgetting its name** (Vāyugaḍh, of the mills): Grandfather Sonam knew you. You asked them to forget, crying.
+6. **Seven lamps**: every town kept one piece; said together, they make a name, and the mist lifts.
+7. **Smṛtipura**: Tārā's village, stone for stone, a hundred years older. You choose whether to own up. The guest book
+   has you coming in and never going out. Then the hole in the map is over Tārā's house.
+
+It leans on the mystery above and does not answer it: that Saṃśaya is Ajita's own forgetting is still told only in 11D.
+Every kind of part is used once in a chapter at most: talk, find, follow, two wheels at once, birds in order, turn the
+rings, chase, fight, gather, choose. With friends: one at each wheel, birds woken in turns, and only whoever stands on
+the sighting stone sees the picture and must say it aloud.
+
 ## How the campaign is staged
 
 - **Scenes, not pages.** On climbs and expeditions a story of more than one line plays as a cutscene

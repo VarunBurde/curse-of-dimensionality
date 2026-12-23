@@ -1,4 +1,5 @@
-import { ASCENT_SITES, ground } from './Land';
+import { ASCENT_SITES, TOWNS, ground } from './Land';
+import { BEATS, REVEAL, WOKEN } from './Journey';
 import {
   BALLS, BUDS, HUM_FOR, HUM_REST, COILS, DRUMS, DRUM_HOLD, DRUM_STEP, PER_DRUM, PILLARS, RUNGS_PER, STILL_FOR, STONE, STONE_H, buildAscents, isOpen, pillarY, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
@@ -31,7 +32,20 @@ const NOW = CAST + 3 * 24,
   OVER = NOW + 2,
   PIECE = NOW + 3,
   DONE = PIECE + 8;
-export const MARKS = DONE + DEEDS.length;
+// The long story: how far it is, when this part began, the try, what has been found in it, three rings, the answer given;
+// and which towns have been visited.
+const BEAT = DONE + DEEDS.length,
+  BEGUN = BEAT + 1,
+  TRY = BEAT + 2,
+  BIT = BEAT + 3,
+  RING = BIT + 8,
+  // (wheels and pictures that run for a while, by when they were last set going)
+  GOING = RING + 3,
+  ANSWERED = GOING + 4,
+  VISIT = ANSWERED + 1;
+export const MARKS = VISIT + TOWNS.length;
+/** What the first saves held of each list. Anything since is kept after them, so old saves still read. */
+const OLD = { quests: 6, seeds: 21, camps: 6 };
 /** Seconds before the wheel can be stilled again. */
 const STILL_REST = 7;
 
@@ -42,6 +56,8 @@ export type Told =
   | { kind: 'late'; quest: number }
   | { kind: 'seed' }
   | { kind: 'piece'; n: number }
+  | { kind: 'beat'; beat: number }
+  | { kind: 'bit'; n: number }
   | { kind: 'deed'; deed: number; stage: 'begun' | 'won' | 'lost' }
   | { kind: 'cast'; who: number; power: number }
   | { kind: 'drum' | 'still' | 'bud' | 'hum' | 'breath' };
@@ -163,6 +179,67 @@ export class Realm {
   dropDeed(): void {
     if (this.deed >= 0) this.marks[OVER] = this.marks[NOW];
   }
+  // ── the long story ─────────────────────────────────────────────────────
+  /** Which part of it is under way; BEATS.length once it is all told. */
+  get beat(): number {
+    return this.marks[BEAT];
+  }
+  nextBeat(): void {
+    this.marks[BEAT] = Math.min(BEATS.length, this.marks[BEAT] + 1);
+    this.marks[BEGUN] = this.now();
+  }
+  get beatTime(): number {
+    return this.clock - this.marks[BEGUN];
+  }
+  get veiled(): boolean {
+    return this.beat < REVEAL;
+  }
+  get woken(): boolean {
+    return this.beat >= WOKEN;
+  }
+  /** Things found carry the number of this part and this try, and in tenths who found them. */
+  private get stamp(): number {
+    return (this.beat + 1) * 1000 + (this.marks[TRY] % 1000);
+  }
+  hasBit(i: number): boolean {
+    return Math.floor(this.marks[BIT + i] + 0.05) === this.stamp;
+  }
+  teller(i: number): number {
+    return Math.round((this.marks[BIT + i] % 1) * 10);
+  }
+  giveBit(i: number, who: number): void {
+    this.marks[BIT + i] = Math.max(this.marks[BIT + i], Math.round((this.stamp + who / 10) * 10) / 10);
+  }
+  afresh(): void {
+    this.marks[TRY]++;
+  }
+  /** Set going: a wheel, a picture. */
+  touchBit(i: number): void {
+    this.marks[GOING + i] = Math.max(this.marks[GOING + i], (this.beat + 1) * 1e6 + this.now());
+  }
+  lasts(i: number, secs: number): boolean {
+    return Math.abs(this.clock + (this.beat + 1) * 1e6 - this.marks[GOING + i]) < secs;
+  }
+  ring(i: number): number {
+    return this.marks[RING + i];
+  }
+  turnRing(i: number): void {
+    this.marks[RING + i]++;
+  }
+  /** 1 or 2, or 0 while nothing has been answered. */
+  get answer(): number {
+    return this.marks[ANSWERED];
+  }
+  choose(n: number): void {
+    this.marks[ANSWERED] = Math.max(this.marks[ANSWERED], n + 1);
+    this.nextBeat();
+  }
+  visited(town: number): boolean {
+    return this.marks[VISIT + town] > 0;
+  }
+  visit(town: number): void {
+    this.marks[VISIT + town] = 1;
+  }
   floor(x: number, z: number): number {
     return ground(x, z);
   }
@@ -215,21 +292,40 @@ export class Realm {
 
   /** What a save keeps: lights, finished quests and seeds. */
   save(): number[] {
-    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED, HUM), ...CAMPS.map((_, c) => +this.camps.cleared(c)), ...this.marks.slice(DONE)];
+    const quests = QUESTS.map((_, q) => +(this.questStage(q) === 3)),
+      seeds = this.marks.slice(SEED, HUM),
+      camps = CAMPS.map((_, c) => +this.camps.cleared(c));
+    return [
+      ...this.marks.slice(0, 12), ...quests.slice(0, OLD.quests), ...seeds.slice(0, OLD.seeds), ...camps.slice(0, OLD.camps), ...this.marks.slice(DONE, BEAT),
+      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT), this.answer, this.beat,
+    ];
   }
   load(v: unknown): void {
     if (!Array.isArray(v)) return;
     const yes = (i: number) => +(v[i] === 1);
     for (let d = 0; d < 12; d++) this.marks[d] = yes(d);
+    const first = 12 + OLD.quests + OLD.seeds + OLD.camps + DEEDS.length,
+      // where the i-th of a list is kept: the early ones in their old place, later ones after everything
+      place = (i: number, old: number, start: number, later: number) => (i < old ? start + i : later + i - old),
+      quests = first,
+      seeds = quests + QUESTS.length - OLD.quests,
+      camps = seeds + SEEDS.length - OLD.seeds,
+      towns = camps + CAMPS.length - OLD.camps;
     QUESTS.forEach((quest, q) => {
-      if (!yes(12 + q)) return;
+      if (!yes(place(q, OLD.quests, 12, quests))) return;
       this.marks[QUEST + q * 2] = 3;
       quest.spots.forEach((_, i) => (this.marks[SPOT + q * MOST + i] = 1));
     });
-    for (let i = 0; i < SEEDS.length; i++) this.marks[SEED + i] = yes(12 + QUESTS.length + i);
-    const deeds = 12 + QUESTS.length + SEEDS.length + CAMPS.length;
+    for (let i = 0; i < SEEDS.length; i++) this.marks[SEED + i] = yes(place(i, OLD.seeds, 12 + OLD.quests, seeds));
+    const deeds = first - DEEDS.length;
     DEEDS.forEach((_, i) => (this.marks[DONE + i] = yes(deeds + i)));
-    FOES.forEach((f, i) => f.camp < CAMPS.length && yes(12 + QUESTS.length + SEEDS.length + f.camp) && (this.marks[FOE + i * PER_FOE] = STAMINA_OF[f.kind]));
+    FOES.forEach((f, i) => f.camp < CAMPS.length && yes(place(f.camp, OLD.camps, 12 + OLD.quests + OLD.seeds, camps)) && (this.marks[FOE + i * PER_FOE] = STAMINA_OF[f.kind]));
+    TOWNS.forEach((_, i) => (this.marks[VISIT + i] = yes(towns + i)));
+    const story = towns + TOWNS.length,
+      whole = (n: unknown, most: number) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= most ? (n as number) : 0);
+    this.marks[ANSWERED] = whole(v[story], 2);
+    this.marks[BEAT] = whole(v[story + 1], BEATS.length);
+    this.marks[BEGUN] = this.now();
     this.camps.settle();
     this.last = [...this.marks];
   }
@@ -294,7 +390,10 @@ export class Realm {
       else if (i < SPOT) {
         if ((i - QUEST) % 2 === 0) this.told.push({ kind: 'quest', quest: (i - QUEST) / 2, stage: m[i] });
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
-      else if (i >= DONE) this.told.push({ kind: 'deed', deed: i - DONE, stage: 'won' });
+      else if (i >= BEAT) {
+        if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i] });
+        else if (i >= BIT && i < RING && this.hasBit(i - BIT)) this.told.push({ kind: 'bit', n: i - BIT });
+      } else if (i >= DONE) this.told.push({ kind: 'deed', deed: i - DONE, stage: 'won' });
       else if (i >= PIECE) this.told.push({ kind: 'piece', n: i - PIECE });
       else if (i === OVER) this.told.push({ kind: 'deed', deed: (m[i] - 1) % DEEDS.length, stage: 'lost' });
       else if (i === NOW) this.told.push({ kind: 'deed', deed: this.deed, stage: 'begun' });
@@ -345,6 +444,6 @@ export class Realm {
 }
 
 /** Who stands within reach, or −1. */
-export function folkNear(x: number, y: number, z: number): number {
-  return FOLK.findIndex((f) => Math.hypot(f.x - x, f.z - z) < 2.6 && Math.abs(ground(f.x, f.z) - y) < 2);
+export function folkNear(x: number, y: number, z: number, awake = false): number {
+  return FOLK.findIndex((f) => (!f.late || awake) && Math.hypot(f.x - x, f.z - z) < 2.6 && Math.abs(ground(f.x, f.z) - y) < 2);
 }

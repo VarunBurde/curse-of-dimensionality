@@ -21,6 +21,8 @@ import { RiggedPerson } from '../earth/EarthHumans';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { Batch } from '../roads/Archipelago';
 import { WorldArt } from './WorldArt';
+import { StoryView } from './StoryView';
+import type { JourneyRun } from '../core/world/Journey';
 
 export interface Figure {
   x: number;
@@ -66,7 +68,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export const LAMPS = [0xff6a5a, 0x5ab0ff, 0xffd25a];
 const BOSSES = [0x8a7a4a, 0x2a5a42, 0x7a2a5a, 0x7a4a22, 0x2a3a7a, 0x4a2a6a, 0x3a5a22, 0x1f4a6a, 0x4a7a8a, 0x5a3a6a, 0x8a3a5a, 0x1a1420];
 const LOOKS: Record<Solid['look'], number> = {
-  stone: 0xb9ab95, dark: 0x5d5868, gold: 0xe0b35a, scale: 0x3f8a6a, paint: 0xf3d389, ink: 0x14121e, glass: 0x26303e, wood: 0x7a5636, leaf: 0x6fae52, petal: 0xf0a8bc, water: 0x5fc8e0, light: 0xcfe8ff, house: 0,
+  stone: 0xb9ab95, dark: 0x5d5868, gold: 0xe0b35a, scale: 0x3f8a6a, paint: 0xf3d389, ink: 0x14121e, glass: 0x26303e, wood: 0x7a5636, leaf: 0x6fae52, petal: 0xf0a8bc, water: 0x5fc8e0, light: 0xcfe8ff, house: 0, plank: 0xa87c50,
 };
 
 export class WorldView {
@@ -80,7 +82,8 @@ export class WorldView {
   private dist = 6.4;
   private near = 1;
   private t = 0;
-  private art = new WorldArt();
+  private art: WorldArt;
+  private story: StoryView;
   private rock = new Batch(this.scene);
   private live = new Batch(this.scene);
   private sky: ReturnType<typeof paintedSky>;
@@ -124,8 +127,11 @@ export class WorldView {
 
   constructor(
     private realm: Realm,
-    private me: Explorer
+    private me: Explorer,
+    private journey: JourneyRun
   ) {
+    this.art = new WorldArt(me);
+    this.story = new StoryView(this.scene, realm, me);
     this.sky = paintedSky(HOURS[0], 900);
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
@@ -223,6 +229,7 @@ export class WorldView {
     this.crowd(dt);
     this.camps(b, dt);
     this.deeds(b);
+    this.story.draw(b, dt, this.t, this.journey, this.fog.color);
     this.ridden(dt, figures);
     this.loosed(b, dt, figures, slot);
     this.heroes.forEach((h) => h && (h.group.visible = false));
@@ -259,6 +266,7 @@ export class WorldView {
     mix(u.uRidge.value as THREE.Color, a.ridge, b.ridge);
     u.uStars.value = a.stars + (b.stars - a.stars) * k;
     u.uTime.value = this.t;
+    this.art.dawn(this.realm.woken, u.uStars.value);
     mix(this.fog.color, a.horizon, b.horizon);
     mix(this.key.color, a.key, b.key);
     this.key.intensity = a.power + (b.power - a.power) * k;
@@ -435,6 +443,18 @@ export class WorldView {
         } else if (q.look === 'well' && got) {
           b.add('drum', 0xc79a5a, p.x, p.y + 0.4, p.z, 1.3, 0.8, 1.3);
           b.add('drum', 0x3fa0c0, p.x, p.y + 0.82, p.z, 1.05, 0.05, 1.05);
+        } else if (q.look === 'duck' && !got) {
+          const x = p.x + 0.5 * Math.sin(t * 0.5 + i),
+            y = p.y + 0.12 + 0.03 * Math.sin(t * 2 + i);
+          b.add('leaf', 0xf6f0e0, x, y, p.z, 0.4, 0.24, 0.26);
+          b.add('leaf', 0x2f7a4a, x + 0.36, y + 0.32, p.z, 0.15);
+          b.add('block', 0xf0a030, x + 0.55, y + 0.3, p.z, 0.2, 0.05, 0.12);
+        } else if (q.look === 'honey' && !got) {
+          for (let k = 0; k < 3; k++) b.add('leaf', 0xe8a020, p.x, p.y + 0.3 + k * 0.28, p.z, 0.4 - k * 0.1, 0.2, 0.4 - k * 0.1);
+          for (let k = 0; k < 4; k++) b.add('ember', 0x2a1a0a, p.x + Math.cos(t * 4 + k * 1.6) * 0.8, p.y + 0.8 + 0.3 * Math.sin(t * 5 + k), p.z + Math.sin(t * 4 + k * 1.6) * 0.8, 0.05);
+        } else if (q.look === 'lens' && !got && Math.hypot(p.x - this.me.x, p.z - this.me.z) < 5) {
+          b.add('ring', 0xcfeaff, p.x, p.y + 0.5, p.z, 0.3, 0.3, 0.3, t, 0, Math.PI / 2);
+          b.add('ember', 0xffffff, p.x, p.y + 0.5, p.z, 0.06 + 0.04 * Math.sin(t * 6));
         } else if (q.look === 'kite' && stage < 2) b.add('jewel', 0xff5a4a, p.x, p.y + 0.9, p.z, 0.8, 0.9, 0.05, 0.4, 0.2 * Math.sin(t * 2));
         if (on && !q.hidden) b.add('dash', 0xffe08a, p.x, p.y + 16, p.z, 0.12, 26, 0.12);
       });
@@ -474,6 +494,7 @@ export class WorldView {
   /** Townspeople: made when you first come near, and turned toward you as you arrive. */
   private crowd(dt: number): void {
     FOLK.forEach((p, i) => {
+      if (p.late && !this.realm.woken) return;
       const far = Math.hypot(p.x - this.me.x, p.z - this.me.z),
         who = this.folk[i];
       if (who) who.group.visible = far < 130;
@@ -761,8 +782,8 @@ export class WorldView {
         this.loading.add('foe' + f.id);
         void loadHumanAssets().then((assets) => {
           if (!this.alive) return;
-          const boss = CHAMPIONS[f.camp - CAMPS.length],
-            r = boss ? buildWarrior(assets, [2, 3, 0][f.camp % 3], BOSSES[boss.dim]) : buildWarrior(assets, f.kind, { 0: 0x6e1f22, 3: 0x1f4a52, 2: 0x2a1a2e, 4: 0 }[f.kind]);
+          const boss = f.kind === 4,
+            r = boss ? buildWarrior(assets, [2, 3, 0][f.camp % 3], BOSSES[CHAMPIONS[f.camp - CAMPS.length]?.dim] ?? 0xb8b4ac) : buildWarrior(assets, f.kind, { 0: 0x6e1f22, 3: 0x1f4a52, 2: 0x2a1a2e, 4: 0 }[f.kind]);
           if (f.kind === 2) r.group.scale.setScalar(1.18);
           if (boss) r.group.scale.setScalar(1.55);
           r.group.position.set(f.x, ground(f.x, f.z), f.z);
@@ -896,6 +917,7 @@ export class WorldView {
   dispose(): void {
     this.alive = false;
     this.art.dispose();
+    this.story.dispose();
     this.rock.dispose();
     this.live.dispose();
     this.sky.geometry.dispose();

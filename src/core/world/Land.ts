@@ -1,5 +1,5 @@
 /** The one world every ascent stands in: its ground, waters and places. +x east, +z south, metres. */
-export const WORLD_R = 330;
+export const WORLD_R = 640;
 export const SEA = -1.2;
 
 export interface Site {
@@ -9,12 +9,19 @@ export interface Site {
 }
 export interface Town extends Site {
   name: string;
-  terrain: 'village' | 'desert' | 'snow';
+  terrain: 'village' | 'desert' | 'snow' | 'lagoon' | 'forest' | 'high' | 'wind' | 'ash';
+  /** How far it stands above the land round it. */
+  lift?: number;
 }
 export const TOWNS: Town[] = [
   { x: 0, z: 0, r: 46, name: 'Tārā’s village', terrain: 'village' },
   { x: 195, z: -15, r: 42, name: 'Marupur, the desert city', terrain: 'desert' },
   { x: -165, z: -185, r: 42, name: 'Himgiri, the snow city', terrain: 'snow' },
+  { x: 90, z: 440, r: 52, name: 'Setupura, the city of bridges', terrain: 'lagoon' },
+  { x: -430, z: 190, r: 48, name: 'Vanapuri, the city in the trees', terrain: 'forest' },
+  { x: 400, z: -210, r: 52, name: 'Jyotirnagar, where stars are counted', terrain: 'high', lift: 13 },
+  { x: -340, z: -350, r: 46, name: 'Vāyugaḍh, the city of mills', terrain: 'wind', lift: 17 },
+  { x: 370, z: 310, r: 46, name: 'Smṛtipura', terrain: 'ash' },
 ];
 
 /** Where each dimension's ascent stands, by dimension. `r` is the ground it keeps level. */
@@ -40,7 +47,32 @@ const smooth = (a: number, b: number, v: number): number => {
   return t * t * (3 - 2 * t);
 };
 /** 1 at the heart of a place, easing to 0 over `blend` past its edge. */
-export const within = (s: Site, x: number, z: number, blend: number): number => 1 - smooth(s.r, s.r + blend, Math.hypot(x - s.x, z - s.z));
+export const within = (s: Site, x: number, z: number, blend: number): number => {
+  const dx = x - s.x,
+    dz = z - s.z,
+    far = s.r + blend;
+  return dx > far || dx < -far || dz > far || dz < -far ? 0 : 1 - smooth(s.r, far, Math.hypot(dx, dz));
+};
+/** Setupura's canals: two each way, this far from its middle, this wide to each side. */
+export const CANAL = 15;
+export const BANK = 3.5;
+/** How deep the water has cut here: canals through the city, a lagoon round it, and a road in from north, east and west. */
+function lagoon(x: number, z: number): number {
+  const c = TOWNS[3],
+    dx = x - c.x,
+    dz = z - c.z,
+    d = Math.hypot(dx, dz);
+  if (d > c.r + 50) return 0;
+  const line = Math.min(Math.abs(Math.abs(dx) - CANAL), Math.abs(Math.abs(dz) - CANAL)),
+    road = Math.min(dz < 0 ? Math.abs(dx) : 99, Math.abs(dz)),
+    ring = smooth(c.r - 1, c.r + 7, d) * (1 - smooth(c.r + 28, c.r + 48, d));
+  return Math.max(4.2 * (1 - smooth(BANK - 2, BANK, line)) * (1 - smooth(c.r - 1, c.r + 3, d)), 6 * ring * smooth(3.5, 8, road));
+}
+/** Where the land ends, by direction: no straight shore. */
+export const coast = (x: number, z: number): number => {
+  const a = Math.atan2(z, x);
+  return 604 + 14 * Math.sin(a * 3 + 1) + 12 * Math.sin(a * 5);
+};
 
 /** Hanumān's mountain: bands of cliff between ledges wide enough to rest on, broken by ridges, so every side is a different climb. */
 function mountain(x: number, z: number): number {
@@ -62,6 +94,7 @@ function mountain(x: number, z: number): number {
 const hills = (x: number, z: number): number =>
   3.2 + 2.6 * Math.sin(x * 0.031 + 1.3) * Math.cos(z * 0.027) + 1.7 * Math.sin(x * 0.013 - z * 0.019) + 1.1 * Math.sin(z * 0.058 + x * 0.021);
 
+const HIGH = { ...TOWNS[2], r: 20 };
 /** Height of the bare ground. */
 export function ground(x: number, z: number): number {
   let level = 0;
@@ -69,12 +102,20 @@ export function ground(x: number, z: number): number {
   for (let i = 0; i < ASCENT_SITES.length; i++) level = Math.max(level, within(ASCENT_SITES[i], x, z, 18));
   let y = hills(x, z) * (1 - level) + 1.2 * level;
   // the high country round Himgiri
-  y += 4 * within({ ...TOWNS[2], r: 20 }, x, z, 95);
+  y += 4 * within(HIGH, x, z, 95);
+  for (const s of TOWNS) if (s.lift) y += s.lift * within(s, x, z, 78);
+  y -= lagoon(x, z);
   // the lake, deepest in the middle
   const lake = Math.hypot(x - LAKE.x, z - LAKE.z);
   y -= 6.5 * (1 - smooth(LAKE.r * 0.55, LAKE.r + 6, lake));
   // out to sea
-  y -= 14 * smooth(WORLD_R - 34, WORLD_R, Math.hypot(x, z));
+  const out = Math.hypot(x, z);
+  if (out > 330) {
+    // the outer country rolls higher
+    y += 5 * smooth(330, 420, out) * (1 - level) * (1 - smooth(500, 560, out)) * (0.5 + 0.5 * Math.sin(x * 0.017 + 2) * Math.cos(z * 0.021 - 1));
+    const edge = coast(x, z);
+    y -= 14 * smooth(edge - 34, edge, out);
+  }
   return y + mountain(x, z);
 }
 
@@ -88,6 +129,7 @@ export function steep(x: number, z: number): { nx: number; ny: number; nz: numbe
 }
 
 export function terrainAt(x: number, z: number): Town['terrain'] {
+  for (const s of TOWNS) if ((s.terrain === 'high' || s.terrain === 'wind' || s.terrain === 'ash') && within(s, x, z, 60) > 0.5) return s.terrain;
   if (within({ ...TOWNS[1], r: 62 }, x, z, 40) > 0.5) return 'desert';
   if (within({ ...TOWNS[2], r: 70 }, x, z, 40) > 0.5 || ground(x, z) > 30) return 'snow';
   return 'village';

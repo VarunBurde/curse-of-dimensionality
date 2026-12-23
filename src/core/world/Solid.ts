@@ -25,7 +25,7 @@ export interface Solid {
   dy?: number;
   dz?: number;
 }
-export type Look = 'stone' | 'dark' | 'gold' | 'scale' | 'paint' | 'ink' | 'glass' | 'wood' | 'leaf' | 'petal' | 'water' | 'light' | 'house';
+export type Look = 'stone' | 'dark' | 'gold' | 'scale' | 'paint' | 'ink' | 'glass' | 'wood' | 'leaf' | 'petal' | 'water' | 'light' | 'plank' | 'house';
 
 export const box = (a: number, look: Look, x: number, y1: number, z: number, hx: number, hz: number, deep = 0.7, more: Partial<Solid> = {}): Solid => ({ a, look, x, z, y0: y1 - deep, y1, hx, hz, r: 0, ...more });
 export const drum = (a: number, look: Look, x: number, y1: number, z: number, r: number, deep = 0.7, more: Partial<Solid> = {}): Solid => ({ a, look, x, z, y0: y1 - deep, y1, hx: r, hz: r, r, ...more });

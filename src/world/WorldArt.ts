@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ASCENT_SITES, MOUNTAIN, SEA, TOWNS, WORLD_R, ground, steep, terrainAt, within } from '../core/world/Land';
+import { ASCENT_SITES, MOUNTAIN, SEA, TOWNS, WORLD_R, coast, ground, steep, terrainAt, within } from '../core/world/Land';
 import { MURAL } from '../core/world/Ascents';
 import { FOLK, HOUSES, type House } from '../core/world/Towns';
+import { WORKS } from '../core/world/Cities';
+import { DRAWN, Kit, cityWall, dress, raise } from './CityArt';
 import { desertHouse, desertPalace, marketStall, monastery, mudHut, nagaraTemple, snowHouse, stonePillar } from '../render/Buildings';
 import { floraMaterials, growTree, seeThrough, type TreeKind } from '../render/Flora';
 import { randomStream } from '../core/roads/Crossing';
@@ -11,12 +13,24 @@ import { randomStream } from '../core/roads/Crossing';
 const ROADS: [number, number, number, number][] = [
   [0, 10, 0, -22], [-28, 4, 34, 0], [34, 0, 150, -12], [150, -12, 216, -14], [0, -22, 40, -66], [0, 10, 12, 108],
   [-28, 4, -76, 46], [34, 0, 98, 84], [0, -22, -56, -84], [-56, -84, -150, -165], [0, -22, 4, -134], [150, -12, 134, -92], [-28, 4, -150, -16], [216, -14, 242, 76],
+  // to the outer cities
+  [34, 0, 78, 48], [78, 48, 150, 135], [150, 135, 118, 290], [118, 290, 90, 392], [90, 392, 90, 424],
+  [-76, 46, -118, 92], [-118, 92, -205, 105], [-205, 105, -310, 130], [-310, 130, -400, 178],
+  [150, -12, 262, -60], [262, -60, 345, -165], [345, -165, 392, -196],
+  [-165, -185, -240, -260], [-240, -260, -318, -330],
+  [150, 135, 215, 180], [215, 180, 264, 224],
+  [264, 224, 370, 310],
 ];
+/** The last road leads to a place nobody remembers: it is not drawn on the ground, only broken off. */
+const LOST = ROADS.length - 1;
 function roadNear(x: number, z: number): number {
   let best = 1e9;
-  for (const [x0, z0, x1, z1] of ROADS) {
-    const dx = x1 - x0,
-      dz = z1 - z0,
+  for (let i = 0; i < LOST; i++) {
+    const [x0, z0, x1, z1] = ROADS[i],
+      dx = x1 - x0,
+      dz = z1 - z0;
+    if (x < Math.min(x0, x1) - 12 || x > Math.max(x0, x1) + 12 || z < Math.min(z0, z1) - 12 || z > Math.max(z0, z1) + 12) continue;
+    const
       t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz)));
     // a road wanders a little
     const wob = Math.sin((x + z) * 0.09) * 1.6;
@@ -31,12 +45,20 @@ const GRASS = new THREE.Color(0x6b7f45),
   ROCK = new THREE.Color(0x7d746a),
   DIRT = new THREE.Color(0xa88458),
   BEACH = new THREE.Color(0xd8c596);
+/** What each of the newer towns does to the ground round it, and its paving. */
+const LANDS: Record<string, [THREE.Color, THREE.Color]> = Object.fromEntries(
+  ([['lagoon', 0x7a9a5a, 0xb8a68c], ['forest', 0x3f5f30, 0x6b5a3c], ['high', 0x8a8a78, 0xc8ac94], ['wind', 0xa08a50, 0xa89a86], ['ash', 0x85827c, 0x8f8b86]] as const).map(([k, a, b]) => [k, [new THREE.Color(a), new THREE.Color(b)]])
+);
 
 function tint(x: number, z: number, y: number, ny: number, c: THREE.Color): void {
   const desert = within({ ...TOWNS[1], r: 62 }, x, z, 40),
     snow = Math.max(within({ ...TOWNS[2], r: 70 }, x, z, 40), Math.min(1, Math.max(0, (y - 24) / 14)));
   c.copy(GRASS).lerp(MEADOW, 0.5 + 0.2 * Math.sin(x * 0.043 + 1.7 * Math.sin(z * 0.021)) + 0.2 * Math.sin(z * 0.037 - 1.3 * Math.sin(x * 0.029 + 2)) + 0.1 * Math.sin(x * 0.13 + z * 0.11));
   c.lerp(SAND, desert).lerp(SNOW, snow);
+  for (const t of TOWNS) {
+    const land = LANDS[t.terrain];
+    if (land) c.lerp(land[0], 0.8 * within(t, x, z, 70)).lerp(land[1], (t.terrain === 'forest' ? 0.4 : 0.85) * within({ ...t, r: t.r - 5 }, x, z, 6));
+  }
   c.lerp(BEACH, 1 - Math.min(1, Math.max(0, (y - SEA - 0.4) / 1.2)));
   c.lerp(ROCK, Math.min(1, Math.max(0, (0.86 - ny) / 0.16)));
   const road = roadNear(x, z);
@@ -65,18 +87,27 @@ function earthSkin(m: THREE.MeshStandardMaterial): void {
   };
 }
 
-function sheet(x0: number, z0: number, size: number, cells: number, drop: (x: number, z: number) => number): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(size, size, cells, cells).rotateX(-Math.PI / 2).translate(x0, 0, z0),
+/** `hem`: the outermost row is folded down, so that no gap shows beside a coarser or finer neighbour. */
+function sheet(x0: number, z0: number, size: number, cells: number, drop: (x: number, z: number) => number, hem = false): THREE.BufferGeometry {
+  if (hem) (size *= 1 + 2 / cells), (cells += 2);
+  const edge = size / 2 - size / cells,
+    g = new THREE.PlaneGeometry(size, size, cells, cells).rotateX(-Math.PI / 2).translate(x0, 0, z0),
     p = g.attributes.position as THREE.BufferAttribute,
     col = new Float32Array(p.count * 3),
     c = new THREE.Color(),
     nor = g.attributes.normal as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i),
+    let x = p.getX(i),
       z = p.getZ(i),
-      y = ground(x, z),
+      low = 0;
+    if (hem && Math.max(Math.abs(x - x0), Math.abs(z - z0)) > edge + 1e-3) {
+      x = x0 + Math.max(-edge, Math.min(edge, x - x0));
+      z = z0 + Math.max(-edge, Math.min(edge, z - z0));
+      low = 5;
+    }
+    const y = ground(x, z),
       n = steep(x, z);
-    p.setY(i, y - drop(x, z));
+    p.setXYZ(i, x, y - drop(x, z) - low, z);
     nor.setXYZ(i, n.nx, n.ny, n.nz);
     tint(x, z, y, n.ny, c);
     c.toArray(col, i * 3);
@@ -126,7 +157,7 @@ function model(b: House, i: number): THREE.Object3D {
     case 'palace': return desertPalace();
     case 'snow': return snowHouse(i);
     case 'monastery': return monastery();
-    case 'tower': {
+    default: {
       const g = new THREE.Group(),
         wood = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 });
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -144,6 +175,20 @@ function model(b: House, i: number): THREE.Object3D {
   }
 }
 
+/** Where grass stands. */
+const GREEN = ['village', 'wind', 'high'];
+/** The land is drawn in squares: coarse ones from the start, a fine one in its place once you come near. */
+const TILES = 8,
+  TILE = (WORLD_R * 2 + 40) / TILES;
+/** Places with banks and ledges too small for the common ground: these have a finer sheet of their own. */
+const FINE = [
+  { x: MOUNTAIN.x, z: MOUNTAIN.z, r: MOUNTAIN.r, cells: 210 },
+  { x: TOWNS[3].x, z: TOWNS[3].z, r: TOWNS[3].r + 8, cells: 120 },
+];
+/** The common ground dips out of the way of the fine sheets. (The mountain's is round: its corners are common ground too.) */
+const dip = (x: number, z: number): number =>
+  Math.hypot(x - FINE[0].x, z - FINE[0].z) < FINE[0].r - 5 || Math.max(Math.abs(x - FINE[1].x), Math.abs(z - FINE[1].z)) < FINE[1].r - 5 ? 9 : 0;
+
 /** Everything that never moves: the ground, sea, towns, woods and the painted wall. */
 export class WorldArt {
   readonly group = new THREE.Group();
@@ -154,25 +199,55 @@ export class WorldArt {
   private water: { value: number } = { value: 0 };
   private dummy = new THREE.Object3D();
   private shade = new THREE.Color();
+  private earth: THREE.MeshStandardMaterial;
+  private tiles: { x: number; z: number; far: THREE.Mesh; near?: THREE.Mesh }[] = [];
+  private wall = cityWall();
+  private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private ash = new THREE.MeshStandardMaterial({ color: 0x9a9690, roughness: 1 });
+  /** Each town's buildings, and the lost city's true colours while it sleeps. */
+  private cities: THREE.Object3D[] = [];
+  private colours = new Map<THREE.Mesh, THREE.Material>();
 
-  constructor() {
+  constructor(at: { x: number; z: number }) {
     const earth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
     earthSkin(earth);
-    // The mountain is climbed by hand, so its ground is drawn finely; the coarse sheet dips out of its way.
-    const inside = (x: number, z: number) => (Math.hypot(x - MOUNTAIN.x, z - MOUNTAIN.z) < MOUNTAIN.r - 5 ? 9 : 0);
-    for (const g of [sheet(0, 0, WORLD_R * 2 + 60, 230, inside), sheet(MOUNTAIN.x, MOUNTAIN.z, MOUNTAIN.r * 2, 210, () => -0.02)]) {
-      const m = new THREE.Mesh(g, earth);
-      m.receiveShadow = true;
-      m.castShadow = g.attributes.position.count < 50000;
-      this.group.add(m);
-      this.owned.push(g);
-    }
-    this.owned.push(earth);
+    this.earth = earth;
+    for (const f of FINE) this.land(sheet(f.x, f.z, f.r * 2, f.cells, () => -0.02)).castShadow = true;
+    for (let i = 0; i < TILES; i++)
+      for (let k = 0; k < TILES; k++) {
+        const x = (i + 0.5 - TILES / 2) * TILE,
+          z = (k + 0.5 - TILES / 2) * TILE;
+        this.tiles.push({ x, z, far: this.land(sheet(x, z, TILE, 13, dip, true)) });
+      }
+    while (this.refine(at.x, at.z));
+    this.owned.push(earth, this.wall, this.glow, this.ash);
     this.sea();
     this.towns();
     this.woods();
     this.mural();
     this.grass = this.tufts();
+  }
+
+  private land(g: THREE.BufferGeometry): THREE.Mesh {
+    const m = new THREE.Mesh(g, this.earth);
+    m.receiveShadow = true;
+    this.group.add(m);
+    this.owned.push(g);
+    return m;
+  }
+  /** Draws the nearest square that still lacks its fine sheet. False once all those near have one. */
+  private refine(x: number, z: number): boolean {
+    let best: (typeof this.tiles)[number] | undefined,
+      least = 170;
+    for (const t of this.tiles) {
+      const d = Math.max(Math.abs(t.x - x), Math.abs(t.z - z)) - TILE / 2;
+      if (t.near) t.near.visible = !(t.far.visible = d > 230);
+      else if (d < least) (least = d), (best = t);
+    }
+    if (!best) return false;
+    best.near = this.land(sheet(best.x, best.z, TILE, 52, dip, true));
+    best.far.visible = false;
+    return true;
   }
 
   private sea(): void {
@@ -188,7 +263,7 @@ export class WorldArt {
           normal=normalize(normal+mat3(viewMatrix)*vec3(w.x,0.,w.y)); }`
       );
     };
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(1400, 64).rotateX(-Math.PI / 2), m);
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(2200, 64).rotateX(-Math.PI / 2), m);
     mesh.position.y = SEA;
     mesh.receiveShadow = true;
     this.group.add(mesh);
@@ -196,10 +271,12 @@ export class WorldArt {
   }
 
   private towns(): void {
+    const kit = new Kit();
     for (let t = 0; t < TOWNS.length; t++) {
       const crowd = new THREE.Group();
       HOUSES.forEach((b, i) => {
-        if (Math.hypot(b.x - TOWNS[t].x, b.z - TOWNS[t].z) > TOWNS[t].r) return;
+        if (b.town !== t) return;
+        if (DRAWN.includes(b.kind)) return raise(kit, b, i);
         const m = model(b, i),
           holder = new THREE.Group(),
           fit = new THREE.Box3().setFromObject(m),
@@ -213,8 +290,20 @@ export class WorldArt {
         holder.position.set(b.x, ground(b.x, b.z), b.z);
         crowd.add(holder);
       });
-      this.group.add(fuse(crowd));
+      dress(kit, t);
+      crowd.add(kit.build(this.wall, this.glow));
+      const city = fuse(crowd);
+      this.group.add(city);
+      this.cities.push(city);
+      if (t === 7) city.traverse((o) => o instanceof THREE.Mesh && this.colours.set(o, o.material as THREE.Material));
     }
+    kit.dispose();
+  }
+  /** The lost city: grey as ash until it is remembered. `night` (0–1) lights the windows everywhere. */
+  dawn(woken: boolean, night: number): void {
+    for (const [mesh, own] of this.colours) mesh.material = woken ? own : this.ash;
+    // by day only dark glass
+    this.glow.color.setRGB(0.1 + 1.9 * night, 0.2 + 1.8 * night, 0.7 + 1.3 * night);
   }
 
   private woods(): void {
@@ -227,9 +316,9 @@ export class WorldArt {
       parts = kinds.map(([k, seed, h, leaf]) => growTree(k, seed, h, leaf, 0x4a3426, 0.22, 1.7)),
       cells = new Map<string, { kind: number; at: THREE.Matrix4[] }>(),
       o = this.dummy;
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 4600; i++) {
       const a = rand() * Math.PI * 2,
-        r = Math.sqrt(rand()) * (WORLD_R - 22),
+        r = Math.sqrt(rand()) * (WORLD_R - 40),
         x = Math.cos(a) * r,
         z = Math.sin(a) * r,
         pick = rand(),
@@ -242,7 +331,8 @@ export class WorldArt {
       if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5)) continue;
       const land = terrainAt(x, z);
       if (land === 'desert' && pick > 0.35) continue;
-      const kind = land === 'desert' ? 3 : land === 'snow' ? 2 : pick < 0.45 ? 0 : 1,
+      if (land === 'ash' || (land === 'high' && pick > 0.3)) continue;
+      const kind = land === 'desert' ? 3 : land === 'snow' || land === 'high' || land === 'wind' ? 2 : pick < 0.45 ? 0 : 1,
         key = `${Math.floor(x / 120)}:${Math.floor(z / 120)}:${kind}`,
         cell = cells.get(key) ?? { kind, at: [] };
       o.position.set(x, y - 0.1, z);
@@ -252,8 +342,20 @@ export class WorldArt {
       cell.at.push(o.matrix.clone());
       cells.set(key, cell);
     }
-    for (const { kind, at } of cells.values())
+    // the city in the trees: nine crowns, each over its own trunk
+    cells.set('great', {
+      kind: 0,
+      at: WORKS.filter((w) => w.look === 'wood').flatMap((w, i) => [0, 1].map((n) => {
+        o.position.set(w.x, w.y1 - 13.5 + n * 2, w.z);
+        o.rotation.set(0, i * 1.7 + n * 2.4, 0);
+        o.scale.set(3.1, 2.6, 3.1);
+        o.updateMatrix();
+        return o.matrix.clone();
+      })),
+    });
+    for (const [key, { kind, at }] of cells)
       for (const [geo, mat] of [[parts[kind].bark, bark], [parts[kind].leaves, leaves]] as const) {
+        if (key === 'great' && mat === bark) continue;
         const m = new THREE.InstancedMesh(geo, mat, at.length);
         at.forEach((t, i) => m.setMatrixAt(i, t));
         m.computeBoundingSphere();
@@ -346,6 +448,7 @@ export class WorldArt {
   /** Grass stands only round the traveller: the same tuft at the same spot every time you pass. */
   update(t: number, x: number, z: number): void {
     this.water.value = t;
+    this.refine(x, z);
     if (Math.hypot(x - this.grassAt.x, z - this.grassAt.y) < 5) return;
     this.grassAt.set(x, z);
     const cell = 0.92,
@@ -364,7 +467,7 @@ export class WorldArt {
           px = (gx + h - 0.5) * cell,
           pz = (gz + h2 - 0.5) * cell,
           y = ground(px, pz);
-        if (y < SEA + 0.6 || y > 26 || terrainAt(px, pz) !== 'village' || roadNear(px, pz) < 2.4 || steep(px, pz).ny < 0.8) continue;
+        if (y < SEA + 0.6 || y > 26 || !GREEN.includes(terrainAt(px, pz)) || TOWNS.some((s) => LANDS[s.terrain] && Math.hypot(px - s.x, pz - s.z) < s.r - 2) || roadNear(px, pz) < 2.4 || steep(px, pz).ny < 0.8) continue;
         o.position.set(px, y - 0.02, pz);
         o.rotation.set(0, h * 6.3, 0);
         // shrink to nothing at the edge, so none pops in
@@ -383,33 +486,38 @@ export class WorldArt {
     this.group.removeFromParent();
   }
 }
-/** A small painted map of the whole land, for the HUD. */
-export function paintMap(size: number): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!,
-    img = g.createImageData(size, size),
+/** A small painted map of the whole land, for the HUD. It fills in a few rows each time `more` is called. */
+export function paintMap(size: number): { canvas: HTMLCanvasElement; more: () => void } {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!,
+    img = g.createImageData(size, 8),
     col = new THREE.Color(),
-    span = WORLD_R * 2 + 20;
-  for (let j = 0; j < size; j++)
-    for (let i = 0; i < size; i++) {
-      const x = ((i + 0.5) / size - 0.5) * span,
-        z = ((j + 0.5) / size - 0.5) * span,
-        y = ground(x, z),
-        n = steep(x, z),
-        at = (j * size + i) * 4;
-      if (y < SEA) col.setRGB(0.05, 0.2, 0.3).lerp(new THREE.Color(0x2f8296), Math.max(0, 1 + (y - SEA) / 5));
-      else {
-        tint(x, z, y, n.ny, col);
-        col.multiplyScalar(0.75 + 0.5 * Math.max(-0.5, n.nx * -0.6 + n.nz * -0.6));
+    shoal = new THREE.Color(0x2f8296);
+  let j0 = 0;
+  const more = (): void => {
+    if (j0 >= size) return;
+    for (let j = 0; j < 8; j++)
+      for (let i = 0; i < size; i++) {
+        const x = ((i + 0.5) / size - 0.5) * mapSpan,
+          z = ((j0 + j + 0.5) / size - 0.5) * mapSpan,
+          at = (j * size + i) * 4,
+          y = Math.hypot(x, z) > coast(x, z) + 30 ? -12 : ground(x, z);
+        if (y < SEA) col.setRGB(0.05, 0.2, 0.3).lerp(shoal, Math.max(0, 1 + (y - SEA) / 5));
+        else {
+          const n = steep(x, z);
+          tint(x, z, y, n.ny, col);
+          col.multiplyScalar(0.75 + 0.5 * Math.max(-0.5, n.nx * -0.6 + n.nz * -0.6));
+        }
+        col.convertLinearToSRGB();
+        img.data[at] = col.r * 255;
+        img.data[at + 1] = col.g * 255;
+        img.data[at + 2] = col.b * 255;
+        img.data[at + 3] = 255;
       }
-      col.convertLinearToSRGB();
-      img.data[at] = col.r * 255;
-      img.data[at + 1] = col.g * 255;
-      img.data[at + 2] = col.b * 255;
-      img.data[at + 3] = Math.hypot(x, z) < WORLD_R + 8 ? 255 : 0;
-    }
-  g.putImageData(img, 0, 0);
-  return c;
+    g.putImageData(img, 0, j0);
+    j0 += 8;
+  };
+  return { canvas, more };
 }
 export const mapSpan = WORLD_R * 2 + 20;

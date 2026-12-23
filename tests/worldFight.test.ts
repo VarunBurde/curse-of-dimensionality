@@ -61,7 +61,7 @@ describe('camps in the land', () => {
         expect(steep(x, z).ny).toBeGreaterThan(0.8);
       }
     });
-    expect(FOES.length).toBeLessThan(36);
+    expect(FOES.length).toBeLessThan(60);
   });
   it.each(CAMPS.map((_, i) => i))('camp %s can be won alone by someone who watches and dodges', (i) => {
     const p = new Player(new Realm()).at(CAMPS[i].x + 14, CAMPS[i].z);
@@ -194,7 +194,7 @@ describe('fighting together', () => {
     expect([c.camps.won, c.camps.cleared(1), c.camps.hp(c.camps.foes[0]), c.camps.told.length]).toEqual([1, true, STAMINA_OF[0], 0]);
     // and one from before there were camps still loads
     const old = new Realm();
-    old.load(r.save().slice(0, -(CAMPS.length + DEEDS.length)));
+    old.load(r.save().slice(0, 12 + 6 + 21)); // from before there were camps
     expect(old.camps.won).toBe(0);
   });
 });

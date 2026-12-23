@@ -1,6 +1,7 @@
 import { ground } from './Land';
 import { CAMPS, CAMP_R, type Rank } from './Sites';
 import { CHAMPIONS } from './Deeds';
+import { BANDS } from './Journey';
 export { CAMPS, CAMP_R, type Rank };
 import type { Realm } from './Realm';
 import { drum, outside, type Solid } from './Solid';
@@ -71,7 +72,10 @@ export const FOES: { camp: number; kind: Rank; x: number; z: number }[] = CAMPS.
 );
 // A champion stands alone, and only while someone has taken up its quest.
 CHAMPIONS.forEach((c, i) => FOES.push({ camp: CAMPS.length + i, kind: 4, x: c.x, z: c.z + 5 }));
-const home = (camp: number): { x: number; z: number } => CAMPS[camp] ?? CHAMPIONS[camp - CAMPS.length];
+// …and the story's own bands, likewise.
+export const BAND = CAMPS.length + CHAMPIONS.length;
+BANDS.forEach((b, i) => b.who.forEach((kind, k) => FOES.push({ camp: BAND + i, kind, x: b.x + Math.cos(k * 1.3) * (b.who.length > 1 ? 4.5 : 0), z: b.z + Math.sin(k * 1.3) * (b.who.length > 1 ? 4.5 : 0) })));
+const home = (camp: number): { x: number; z: number } => CAMPS[camp] ?? CHAMPIONS[camp - CAMPS.length] ?? BANDS[camp - BAND];
 /** Every third blow of a champion's falls all round it. */
 const SLAM = 4.8;
 
@@ -95,6 +99,10 @@ export class Camps {
   open(f: Foe): boolean {
     return this.realm.opened(f.id);
   }
+  /** Whether the band of this part of the story is beaten. */
+  band(beat: number): boolean {
+    return this.cleared(BAND + BANDS.findIndex((b) => b.beat === beat));
+  }
   cleared(camp: number): boolean {
     return this.foes.every((f) => f.camp !== camp || this.hp(f) <= 0);
   }
@@ -114,9 +122,9 @@ export class Camps {
   update(dt: number, who: Target[], host: boolean): void {
     if (this.echo && (this.echo.left -= dt) <= 0) this.echo = null;
     for (const f of this.foes) {
-      const c = CHAMPIONS[f.camp - CAMPS.length];
-      if (c) {
-        const awake = this.realm.deed === c.deed;
+      if (f.camp >= CAMPS.length) {
+        const c = CHAMPIONS[f.camp - CAMPS.length],
+          awake = c ? this.realm.deed === c.deed : this.realm.beat === BANDS[f.camp - BAND].beat;
         if (!awake && !f.down) f.down = ASLEEP;
         else if (awake && f.down === ASLEEP) {
           f.down = 0;
@@ -240,6 +248,11 @@ export class Camps {
         x += this.n.nx * (0.6 - d);
         z += this.n.nz * (0.6 - d);
       }
+    }
+    if (f.camp >= BAND) for (const s of this.realm.towns) {
+      if (Math.abs(s.x - x) > 9 || Math.abs(s.z - z) > 9) continue;
+      const d = outside(s, x, z, this.n);
+      if (d < 0.7) (x += this.n.nx * (0.7 - d)), (z += this.n.nz * (0.7 - d));
     }
     for (const set of this.realm.stones)
       for (const s of set) {

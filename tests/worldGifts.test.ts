@@ -72,7 +72,7 @@ describe('quests', () => {
     p.run(0.05);
     expect(p.r.deed).toBe(i);
     if (kind === 'champion') {
-      const f = p.r.camps.foes[p.r.camps.foes.length - CHAMPIONS.length + CHAMPIONS.findIndex((c) => c.deed === i)];
+      const f = p.r.camps.foes.find((q) => q.camp === CAMPS.length + CHAMPIONS.findIndex((c) => c.deed === i))!;
       expect(f.down).toBe(0);
       p.r.wound(f.id, 0, 99);
     } else if (kind === 'chase') {

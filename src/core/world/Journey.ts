@@ -1,0 +1,281 @@
+import { SEA, TOWNS, ground } from './Land';
+import { DECK, HOUSES, MILLS } from './Cities';
+import type { Rank } from './Sites';
+import type { Realm } from './Realm';
+import type { Explorer } from './Explorer';
+
+/**
+ * The long story of the open land: every map has a hole in it, and nobody will say what was there. Seven chapters, each
+ * in another city, each ending on a question. One number that only grows says how far you are, so friends share it.
+ */
+export type Act = 'talk' | 'reach' | 'follow' | 'hold' | 'order' | 'align' | 'pursue' | 'fight' | 'gather' | 'choose';
+export interface Spot {
+  x: number;
+  y: number;
+  z: number;
+}
+export interface Beat {
+  act: Act;
+  chapter: number;
+  goal: string;
+  /** Whom to talk to, in FOLK. */
+  who?: number;
+  spots: Spot[];
+  /** Said as it begins, and when it is done. */
+  open?: string[];
+  say: string[];
+  /** Said as each place is found, in the order of the places. */
+  tells?: string[];
+  /** 'choose': what each lamp means. */
+  words?: [string, string];
+}
+export const CHAPTERS: { name: string; town: number; before: string }[] = [
+  { name: 'The hole in the map', town: 0, before: 'Tārā is drawing a map of everything. There is a place she cannot draw.' },
+  { name: 'The boat that comes back empty', town: 3, before: 'Someone in the mist has been drawing you, and a bell. Setupura has a bell like it.' },
+  { name: 'What the birds repeat', town: 4, before: 'Every evening Setupura lays eight cups for seven people. In the eighth was a forest feather.' },
+  { name: 'The night that was torn out', town: 5, before: 'The birds of Vanapuri heard a man under their tree. “Do not tell him who locked the gate.”' },
+  { name: 'A town forgetting its name', town: 6, before: 'An empty coat was crossing out cities, one each night. One was left.' },
+  { name: 'Seven lamps', town: 0, before: 'Grandfather Sonam knew you. You asked them all to forget, he said. You were crying.' },
+  { name: 'Smṛtipura', town: 7, before: 'Seven towns said it at once, and the mist lifted.' },
+];
+const at = (town: number, x: number, z: number, up = 0): Spot => ({ x: TOWNS[town].x + x, y: ground(TOWNS[town].x + x, TOWNS[town].z + z) + up, z: TOWNS[town].z + z }),
+  land = (x: number, z: number): Spot => ({ x, y: ground(x, z), z }),
+  top = (i: number): Spot => ({ x: HOUSES[i].x, y: ground(HOUSES[i].x, HOUSES[i].z) + HOUSES[i].h, z: HOUSES[i].z });
+/** The mist round the lost city. */
+export const MIST = { x: TOWNS[7].x, z: TOWNS[7].z, r: TOWNS[7].r + 24 };
+
+export const BEATS: Beat[] = [
+  // I
+  {
+    act: 'talk', chapter: 0, who: 0, spots: [], goal: 'Tārā has a question about her map.',
+    say: ['Tārā: I am making a map of everything. See? Only there is a hole in it, there, in the south-east. The crayon slides off.', 'Tārā: I asked everybody what goes there. They get a look. Then they talk about goats.', 'Tārā: You go everywhere. Will you go and look? Take the loud horse.'],
+  },
+  {
+    act: 'reach', chapter: 0, spots: [land(262, 222)], goal: 'Follow the road south-east, to where it stops.',
+    say: ['Nārada: A good road, and it stops in the middle of a field. Nobody builds a road to a field.', 'Nārada: There was a name on this milestone. Scratched off. The dust is still warm, little spark.'],
+  },
+  {
+    act: 'follow', chapter: 0, spots: [land(274, 214), land(290, 222), land(296, 238), land(306, 246), land(312, 258)], goal: 'A small lamp, with nobody near it. Follow it.',
+    open: ['Nārada: There. A lamp, going along by itself. No, not by itself. Someone very small is holding it.'],
+    say: ['Nārada: Straight into the mist, and gone. You cannot follow. Whoever walks in there walks out where they began.', 'Nārada: It dropped something. A drawing, in crayon. A house, a bell, and somebody waving.', 'Nārada: …Little spark. That is your scarf.'],
+  },
+  // II
+  {
+    act: 'talk', chapter: 1, who: 9, spots: [], goal: 'Ask in Setupura, the city of bridges, about the bell in the drawing.',
+    say: ['Nāvika the bridge-keeper: That is our bell. It rings for the evening boat. The evening boat comes in empty. It always has.', 'Nāvika the bridge-keeper: We lay eight cups for it. Seven people come. We never talk about why. Odd, now I say it.', 'Nāvika the bridge-keeper: Tonight it is stuck behind the sluice. Two wheels, and both must be turning at once. Quick feet will do. A friend is better.'],
+  },
+  { act: 'hold', chapter: 1, spots: [at(3, -21, 0), at(3, 21, 0)], goal: 'Turn both sluice wheels, east and west, before either stops.', say: ['Nāvika the bridge-keeper: There she comes! Down by the south-east crossing.'] },
+  {
+    act: 'reach', chapter: 1, spots: [{ x: TOWNS[3].x + 15, y: SEA, z: TOWNS[3].z + 15 }], goal: 'Look in the boat, where the canals cross in the south-east.',
+    say: ['Nāvika the bridge-keeper: Empty. As always. …No. Look, under the seat. A cup.', 'Nārada: Eight cups. The eighth is still warm.', 'Nāvika the bridge-keeper: Then somebody sat here tonight. There is a feather in it, a forest bird’s. From Vanapuri, over in the west.'],
+  },
+  // III
+  {
+    act: 'talk', chapter: 2, who: 11, spots: [], goal: 'Take the feather to Vanapuri, the city in the trees.',
+    say: ['Āraṇyā: One of ours. Our birds say only what they have heard, and they say it exactly.', 'Āraṇyā: Four of them learned one song, all on the same night, and will not sing it for me. They sit up on the decks.', 'Āraṇyā: Wake them as they learned it. The biggest has the lowest voice, and it comes first. The smallest comes last.'],
+  },
+  {
+    act: 'order', chapter: 2, spots: [at(4, 17, -17, DECK), at(4, -17, 17, DECK), at(4, 17, 17, DECK), at(4, -17, -17, DECK)].map((p, i) => ({ ...p, x: p.x + (i % 2 ? 2.6 : -2.6) })), goal: 'Up on the decks, wake the four birds, from the biggest to the smallest.',
+    say: ['Nārada: I know that song. Tārā’s mother sings it over the washing. Nobody here has ever met Tārā’s mother.', 'The biggest bird: …Hush. He must not find out.', 'The smallest bird: Do not tell him who locked the gate. Do not tell him who locked the gate.'],
+  },
+  {
+    act: 'talk', chapter: 2, who: 11, spots: [], goal: 'Ask Āraṇyā whose voice that was.',
+    say: ['Āraṇyā: They never make things up. They have not the imagination.', 'Āraṇyā: Whoever said it stood here, under this tree, and sang while he waited. I would have seen his face. I must have seen his face.', 'Āraṇyā: Ask the star-counters, far off in the north-east. They write down every night there has ever been.'],
+  },
+  // IV
+  {
+    act: 'talk', chapter: 3, who: 13, spots: [], goal: 'Ask in Jyotirnagar, on the star hill, which night it was.',
+    say: ['Vidyā the star-counter: Every night since the first stair was laid is in this book. One page has been torn out. Neatly. With a ruler.', 'Vidyā the star-counter: But the three rings in the square still remember it. Set them as they stood that night, and they will point.', 'Vidyā the star-counter: Stand on the sighting stone and you will see how they stood. It fades when you step off. Be quick, or bring a friend to read it out.'],
+  },
+  {
+    act: 'align', chapter: 3, spots: [at(5, -8, 22), at(5, 0, 25), at(5, 8, 22), at(5, 0, 13.5)], goal: 'Turn the three rings to match what the sighting stone shows.',
+    say: ['Vidyā the star-counter: South-east! It points at nothing. It is pointing at it very firmly.', 'Vidyā the star-counter: My chart! That man, in the coat, on the… He has a loud horse too! Stop him!'],
+  },
+  {
+    act: 'pursue', chapter: 3, spots: [at(5, 88, 0)], goal: 'Catch the rider in the grey coat. Call your motorbike.',
+    say: ['Nārada: Got you! Now then, my friend, who sent…', 'Nārada: There is nobody in here. It is only a coat. It was riding along by itself.', 'Nārada: And in its pocket, a map. Every city crossed out, one each night. One is left. Vāyugaḍh, the city of mills. Tonight.'],
+  },
+  // V
+  {
+    act: 'talk', chapter: 4, who: 15, spots: [], goal: 'Warn Vāyugaḍh, the city of mills, far in the north-west.',
+    say: ['Dorje the mill-keeper: Welcome to… welcome to… It was painted on the gate. Someone has painted over it.', 'Dorje the mill-keeper: They came with the fog. When one of them walks past, you lose a word. I had a wife this morning. I have two cups out.', 'Dorje the mill-keeper: They are camped east of here. Please. Before I lose the word for please.'],
+  },
+  { act: 'fight', chapter: 4, spots: [land(-250, -345)], goal: 'Drive off the forgetters, east of the mills.', say: ['Nārada: That is the last of them. Listen. The mills are starting again.', 'Dorje the mill-keeper: They tore down our names and threw them on the wind! The mills have caught them. Up at the very top.'] },
+  {
+    act: 'gather', chapter: 4, spots: MILLS.map(top), goal: 'Bring down the name-flags from the tops of the five mills.',
+    tells: ['The flag says: Pasang, who sharpens knives.', 'The flag says: Nyima, aged four.', 'The flag says: Lhamo.', 'The flag says: Vāyugaḍh.', 'The flag says: Sonam, who never forgets.'],
+    say: ['Dorje the mill-keeper: Vāyugaḍh! Vāyugaḍh. And her name is Lhamo. She is right there. She has been right there all day.', 'Dorje the mill-keeper: Go to old Sonam. He has been asking for you. By name.'],
+  },
+  {
+    act: 'talk', chapter: 4, who: 16, spots: [], goal: 'Talk to Grandfather Sonam.',
+    say: ['Grandfather Sonam: Ah. You came back. You said it would only be for one night.', 'Grandfather Sonam: You asked us all to forget. In every town. You asked so politely. You were crying.', 'Grandfather Sonam: …Hello. Do I know you?'],
+  },
+  // VI
+  {
+    act: 'talk', chapter: 5, who: 0, spots: [], goal: 'Go home, and tell Tārā.',
+    say: ['Tārā: You did it? But you are nice.', 'Tārā: I have been thinking. If everybody forgot a bit, then everybody has still got a bit.', 'Tārā: Light a lamp in every town, and ask them all to say the first thing that comes. Seven towns. I will do the shouting.'],
+  },
+  {
+    act: 'gather', chapter: 5, spots: [at(0, 0, 14), at(1, 0, 12), at(2, 0, 8), at(3, -5, 7), at(4, 7, 12), at(5, -7, 17), at(6, 8, 0)], goal: 'Light a lamp in the middle of each of the seven towns.',
+    tells: ['Tārā: Ours says… “the evening boat”!', 'Zahra of the caravans: My grandmother sold them salt. Sold whom salt?', 'Lama Tenzin: There were eight bells. I have been ringing four, and wondering why it sounded thin.', 'Nāvika the bridge-keeper: Eight cups. The eighth was for the gatekeeper.', 'Āraṇyā: The song has a last line. It has always had a last line.', 'Vidyā the star-counter: A light in the south-east, every night, until the page that was torn.', 'Dorje the mill-keeper: We ground their flour. I still set aside a sack. I never knew what for.'],
+    say: ['Seven towns, all at once: Smṛtipura.', 'Nārada: Oh. Oh, I knew that. How did I not know that I knew that?', 'Nārada: Look to the south-east, little spark. The mist is going.'],
+  },
+  // VII
+  {
+    act: 'reach', chapter: 6, spots: [at(7, 0, 4)], goal: 'Smṛtipura has come back to the map. Go in.',
+    say: ['Nārada: I know this place. So do you. The temple, the watchtower, six huts and three stalls.', 'Nārada: It is Tārā’s village. Every stone of it. Only a hundred years older.'],
+  },
+  {
+    act: 'gather', chapter: 6, spots: [at(7, 0, -22), at(7, 14, 24.5), at(7, -16, 14)], goal: 'Look at what they left behind: the temple, and two of the huts.',
+    tells: ['Nārada: A bell with no tongue. Someone did not want it to ring.', 'Nārada: A table for eight. The dust has settled on seven of the cups.', 'Nārada: This door was locked from the outside. There are marks on it. Low down. About as high as a child.'],
+    say: ['Nārada: Somebody is standing in the square. He was not there before.', 'Nārada: …He has your walk.'],
+  },
+  {
+    act: 'fight', chapter: 6, spots: [at(7, 0, 8)], goal: 'The one who locked the gate.',
+    say: ['Nārada: Off with the mask, then, and let us… No. There is nobody in this one either.', 'Nārada: But it was humming. All the while it fought you, it was humming her song.', 'Nārada: It has dropped a key. Your key, I think. What will you tell them?'],
+  },
+  {
+    act: 'choose', chapter: 6, spots: [at(7, -5, 38), at(7, 5, 38)], goal: 'Open the south gate. Then tell them it was you, or say nothing.', words: ['Open it, and tell them it was you', 'Open it, and say nothing'],
+    say: ['Nārada: There. Lamps. One, and then another, and then all of them. Look at them. They think it is the next morning.'],
+  },
+  { act: 'talk', chapter: 6, who: 17, spots: [], goal: 'Talk to the gatekeeper.', say: ['Smṛti the gatekeeper: Everyone who comes in goes in the book, and everyone who leaves. Look yourself up, if you like. By the gate.'] },
+  {
+    act: 'reach', chapter: 6, spots: [at(7, 0, 40)], goal: 'Look yourself up in the guest book, by the south gate.',
+    say: ['Nārada: Here you are. In. On the very night it was locked. And you went out again on… you went out…', 'Nārada: There is no “out”.', 'Nārada: You never left, little spark. So who was it that walked away?'],
+  },
+  {
+    act: 'talk', chapter: 6, who: 0, spots: [], goal: 'Go home to Tārā.',
+    say: ['Tārā: I finished it! Every single place, and no more holes. Look!', 'Tārā: …That is funny. That one was not there this morning.', 'Tārā: Why is there a hole where our house is?'],
+  },
+];
+/** Where one who travels to a town by the map sets foot in it. */
+export const arrival = (town: number): Spot => at(town, 0, 8);
+/** From here the lost city can be entered; from here it is awake. */
+export const REVEAL = BEATS.findIndex((b) => b.chapter === 6);
+export const WOKEN = BEATS.findIndex((b) => b.act === 'choose') + 1;
+/** What the gatekeeper says first, by what you chose. */
+export const ANSWER = ['Smṛti the gatekeeper: You told us. Nobody has ever told us anything. Sit. The soup is a hundred years old, but the bread is worse.', 'Smṛti the gatekeeper: You have the look of someone holding a door shut from the inside. It will keep. We are good at waiting.'];
+
+/** Bands that stand only while the story needs them. */
+export const BANDS: { beat: number; name: string; x: number; z: number; who: Rank[] }[] = BEATS.flatMap((b, beat) => (b.act === 'fight' ? [{ beat, name: b.goal, x: b.spots[0].x, z: b.spots[0].z, who: (b.chapter === 4 ? [0, 3, 0, 2, 3] : [4]) as Rank[] }] : []));
+/** The rings: how they stand at first, and as they stood that night, in eighths of a turn. */
+export const RINGS = { from: [1, 4, 6], to: [6, 1, 3] };
+/** How long a sluice wheel turns by itself, alone and with friends; and how long the sighting stone's picture stays when alone. */
+export const TURNING = [14, 2.5],
+  SIGHT = 22;
+
+/** Where the grey coat rides at this moment: round and round the star hill, faster than any stag. */
+export function quarryAt(t: number): { x: number; z: number; face: number } {
+  const p = (s: number) => {
+      const a = (s * 17) / 88,
+        r = 88 + 12 * Math.sin(s * 0.6);
+      return { x: TOWNS[5].x + Math.cos(a) * r, z: TOWNS[5].z + Math.sin(a) * r };
+    },
+    a = p(t),
+    b = p(t + 0.05);
+  return { ...a, face: Math.atan2(b.x - a.x, b.z - a.z) };
+}
+
+/** What one player does in the story. */
+export class JourneyRun {
+  constructor(
+    private realm: Realm,
+    private me: Explorer
+  ) {}
+  get beat(): Beat | null {
+    return BEATS[this.realm.beat] ?? null;
+  }
+  private by(p: Spot, reach: number): boolean {
+    return Math.hypot(p.x - this.me.x, p.z - this.me.z) < reach && Math.abs(p.y - this.me.y) < 3;
+  }
+  private get many(): number {
+    return +(this.me.friends.length > 0);
+  }
+  /** Which place E would act on now, or −1. */
+  get near(): number {
+    const b = this.beat;
+    if (!b || !['order', 'align', 'choose'].includes(b.act) || this.me.mode === 'ride') return -1;
+    const n = b.spots.findIndex((p, i) => this.by(p, 2.6) && !(b.act === 'align' && i === 3) && !(b.act === 'order' && this.realm.hasBit(i)));
+    return n;
+  }
+  /** The next place to go: the first not found, or the nearest where any will do. */
+  get next(): number {
+    const b = this.beat;
+    if (!b || !b.spots.length) return -1;
+    if (b.act === 'follow') return b.spots.findIndex((_, i) => !this.realm.hasBit(i));
+    let best = -1,
+      far = Infinity;
+    b.spots.forEach((p, i) => {
+      if (this.realm.hasBit(i) && (b.act === 'gather' || b.act === 'order')) return;
+      const d = Math.hypot(p.x - this.me.x, p.z - this.me.z);
+      if (d < far) (far = d), (best = i);
+    });
+    return best;
+  }
+  /** Whether the sighting stone's picture can be seen. With friends, only by whoever stands on it: they must say it aloud. */
+  get sight(): boolean {
+    const b = this.beat;
+    return b?.act === 'align' && (this.many ? this.by(b.spots[3], 2.2) : this.realm.lasts(3, SIGHT));
+  }
+  turning(i: number): boolean {
+    return this.realm.lasts(i, TURNING[this.many]);
+  }
+  update(): void {
+    const r = this.realm,
+      b = this.beat;
+    if (!b) return;
+    switch (b.act) {
+      case 'reach':
+        if (this.by(b.spots[0], b.spots[0].y === SEA ? 4 : 5)) r.nextBeat();
+        return;
+      case 'follow': {
+        const n = this.next;
+        if (n >= 0 && this.by(b.spots[n], 4.5)) r.giveBit(n, this.me.slot);
+        break;
+      }
+      case 'gather':
+        b.spots.forEach((p, i) => !r.hasBit(i) && this.by(p, 2.8) && r.giveBit(i, this.me.slot));
+        break;
+      case 'hold':
+        b.spots.forEach((p, i) => this.by(p, 2.6) && r.touchBit(i));
+        if (b.spots.every((_, i) => this.turning(i))) r.nextBeat();
+        return;
+      case 'align':
+        if (this.by(b.spots[3], 2.2)) r.touchBit(3);
+        if (RINGS.to.every((v, i) => (RINGS.from[i] + r.ring(i)) % 8 === v)) r.nextBeat();
+        return;
+      case 'pursue': {
+        const q = quarryAt(r.beatTime);
+        if (Math.hypot(q.x - this.me.x, q.z - this.me.z) < 5 && Math.abs(ground(q.x, q.z) - this.me.y) < 5) r.nextBeat();
+        return;
+      }
+      case 'fight':
+        if (r.camps.band(r.beat)) r.nextBeat();
+        return;
+      case 'order':
+      case 'choose':
+      case 'talk':
+        break;
+    }
+    if (b.act !== 'talk' && b.act !== 'choose' && b.spots.every((_, i) => r.hasBit(i))) r.nextBeat();
+  }
+  /** E. 'yes', 'no' (wrong bird), 'turns' (a friend must wake the next one), or null: nothing here. */
+  act(): 'yes' | 'no' | 'turns' | null {
+    const n = this.near,
+      r = this.realm,
+      b = this.beat;
+    if (n < 0 || !b) return null;
+    if (b.act === 'align') r.turnRing(n);
+    else if (b.act === 'choose') r.choose(n);
+    else {
+      // With friends, nobody wakes two birds running.
+      if (this.many && n > 0 && r.hasBit(n - 1) && r.teller(n - 1) === this.me.slot) return 'turns';
+      if (n > 0 && !r.hasBit(n - 1)) {
+        r.afresh();
+        return 'no';
+      }
+      r.giveBit(n, this.me.slot);
+    }
+    return 'yes';
+  }
+}
