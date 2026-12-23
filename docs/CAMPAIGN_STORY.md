@@ -171,6 +171,11 @@ The world is modelled in depth; the play is flat.
   picture (2D), a rope from above (3D), flights that cannot carry two on one sheet (4D), someone to hold the paper
   (7D), someone to stay down (9D), someone great beside the breath (10D), pillars that wait until all have rested
   (11D). Drums, the wheel, buds and stones (0D, 5D, 6D, 8D) are shared by nature. Alone, none of this applies.
+  Between the ascents stand six camps of Saṃśaya's doubts (`Camps.ts`; your side of it is `Fight.ts`). Strike in
+  threes, dodge with C; a dodge at the last moment leaves the attacker open. Captains guard their front: outplay
+  them, or have a friend go round. A camp sent home is one more heart. Someone who falls beside friends is lifted
+  up by them; alone they wake in the village. The host moves the doubts; the harm done to them is in the marks;
+  whether you were hit is decided on your own screen, so a slow line never costs you a dodge.
 - **The older climbs** (menu: The climbs) run on a rail (`Course.legs`, `Climb.rail`). → is on along the way, ← is back, Space leaps. Speed
   across the rail is always zero, and at a corner the rail, and the picture with it, turns. Everything on a climb
   must work on that line: walls to run on stand just behind it (`LANE_WALL`), ferries row along it, a court's

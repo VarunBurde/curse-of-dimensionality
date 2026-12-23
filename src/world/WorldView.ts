@@ -1,3 +1,7 @@
+import { buildWarrior } from '../entities/Warrior';
+import type { FoeRig } from '../entities/FoeModels';
+import { CAMPS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
+import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
 import { COILS, CREASES, DRUMS, FALLS, MURAL, STILL_FOR, shivers } from '../core/world/Ascents';
@@ -25,6 +29,10 @@ export interface Figure {
   flip: boolean;
   layer: number;
   steed: number;
+  /** Which cut of three, times ten, plus the seconds left of it. */
+  swing: number;
+  roll: number;
+  down: boolean;
 }
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
@@ -67,6 +75,8 @@ export class WorldView {
   private fog = new THREE.Fog(0xffffff, 110, 950);
   private heroes: (HumanCharacter | undefined)[] = [];
   private wings: THREE.Mesh[] = [];
+  private foes: (FoeRig | undefined)[] = [];
+  private idleLook = 0;
   private folk: (RiggedPerson | undefined)[] = [];
   private steeds: THREE.Group[] = [];
   private goats: { g: THREE.Group; x: number; z: number }[] = [];
@@ -79,6 +89,7 @@ export class WorldView {
   private puffs: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; c: number; k: number }[] = [];
   private alive = true;
   private eased = 0;
+  private fight = 1;
   /** Which way the camera looks, for folds. */
   readonly look = new THREE.Vector3(0, 0, -1);
 
@@ -127,6 +138,7 @@ export class WorldView {
   }
 
   turn(dx: number, dy: number, zoom: number): void {
+    if (dx || dy) this.idleLook = 0;
     this.yaw -= dx * 0.0042;
     this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0034, -0.95, 1.25);
     this.dist = THREE.MathUtils.clamp(this.dist + zoom * 0.7, 3.4, 13);
@@ -180,6 +192,7 @@ export class WorldView {
     this.marks(b);
     this.herd(dt, figures);
     this.crowd(dt);
+    this.camps(b, dt);
     this.heroes.forEach((h) => h && (h.group.visible = false));
     this.wings.forEach((w) => (w.visible = false));
     figures.forEach((f, i) => f && this.figure(i, f, dt));
@@ -463,6 +476,7 @@ export class WorldView {
         if (!this.alive) return;
         const h = new HumanCharacter(assets, 1.72);
         h.setAccent(PLAYER_COLORS[i]);
+        h.arm();
         this.heroes[i] = h;
         this.scene.add(h.group);
         const cloth = new THREE.BufferGeometry();
@@ -494,6 +508,24 @@ export class WorldView {
     const hanging = mode === 'glide',
       climbing = mode === 'climb';
     hero.seated = riding;
+    // The sword is out while anyone is after you, and only then.
+    const left = f.swing % 10,
+      steel = !f.down && mode !== 'ride' && !climbing && !hanging && (left > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
+    hero.sheathed = !steel;
+    hero.duel(left, false, f.swing >= 30, steel);
+    if (f.roll > 0) {
+      // Head over heels, about the middle of the body.
+      const a = (1 - f.roll / ROLL) * Math.PI * 2;
+      g.rotation.x = a;
+      g.position.y += 0.62 * (1 - Math.cos(a));
+      g.position.x -= Math.sin(f.face) * 0.62 * Math.sin(a);
+      g.position.z -= Math.cos(f.face) * 0.62 * Math.sin(a);
+      g.rotation.y = f.face;
+    } else if (f.down) {
+      g.rotation.x = -1.45;
+      g.position.y += 0.2;
+      this.live.add('ring', 0xff6a5e, f.x, f.y + 0.08, f.z, 1.2 + 0.15 * Math.sin(this.t * 4));
+    }
     hero.update(dt, riding || hanging || climbing ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging, hanging, climbing);
     const wing = this.wings[i];
     wing.visible = hanging;
@@ -502,6 +534,95 @@ export class WorldView {
       wing.rotation.set(0.12, g.rotation.y, 0.06 * Math.sin(this.t * 2.2), 'YXZ');
     }
     if (f.layer) this.live.add('ring', SHEETS[f.layer], f.x, f.y + 0.06, f.z, 0.6);
+  }
+
+  /** Saṃśaya's camps: fires, banners, and whoever is still standing. */
+  private camps(b: Batch, dt: number): void {
+    const c = this.realm.camps,
+      me = this.me,
+      t = this.t;
+    CAMPS.forEach((p, n) => {
+      if (Math.hypot(p.x - me.x, p.z - me.z) > 190) return;
+      const y = ground(p.x, p.z),
+        won = c.cleared(n);
+      for (let i = 0; i < 6; i++) b.add('block', 0x4a3524, p.x + Math.cos(i * 1.05) * 0.5, y + 0.16, p.z + Math.sin(i * 1.05) * 0.5, 0.2, 0.2, 1, -i * 1.05);
+      for (let i = 0; i < 9; i++) {
+        const k = (t * (0.7 + (i % 3) * 0.2) + i / 9) % 1,
+          w = i * 2.4 + t;
+        b.add('ember', won ? 0xffd98a : i % 2 ? 0xff7a3a : 0xc86aff, p.x + Math.cos(w) * 0.35 * (1 - k), y + 0.3 + k * 1.7, p.z + Math.sin(w) * 0.35 * (1 - k), 0.2 * (1 - k), 0.42 * (1 - k), 0.2 * (1 - k));
+      }
+      for (let i = 0; i < 3; i++) {
+        const { a, solid } = TENTS[n * 3 + i],
+          { x, z } = solid,
+          g = ground(x, z);
+        // a round pavilion: walls, a flared roof, its peak, and a door toward the fire
+        const cloth = won ? 0xc9b38a : 0x6a3448,
+          trim = won ? 0x9a7a4a : 0x2e2436;
+        b.add('drum', cloth, x, g + 0.75, z, 1.75, 1.7, 1.75);
+        b.add('crown', trim, x, g + 2.05, z, 2.3, 0.95, 2.3);
+        b.add('crown', cloth, x, g + 2.95, z, 0.97, 0.9, 0.97);
+        b.add('crown', GOLD, x, g + 3.6, z, 0.16, 0.5, 0.16);
+        b.add('block', 0x14101a, x - Math.cos(a) * 1.6, g + 0.75, z - Math.sin(a) * 1.6, 0.4, 1.4, 0.9, -a);
+        b.add('drum', 0x4a3524, x + 2.6, g + 2.2, z, 0.07, 4.4, 0.07);
+        b.add('dash', won ? GOLD : 0x8a1f3a, x + 3.1, g + 3.6, z, 0.95, 1.3, 0.05, 0.12 * Math.sin(t * 2.4 + i));
+      }
+    });
+    for (const f of c.foes) {
+      const far = Math.hypot(f.x - me.x, f.z - me.z),
+        rig = this.foes[f.id],
+        gone = f.down > 2.6;
+      if (rig) rig.group.visible = far < 95 && !gone;
+      if (far > 80 || gone) continue;
+      if (!rig) {
+        if (this.loading.has('foe' + f.id)) continue;
+        this.loading.add('foe' + f.id);
+        void loadHumanAssets().then((assets) => {
+          if (!this.alive) return;
+          const r = buildWarrior(assets, f.kind, { 0: 0x6e1f22, 3: 0x1f4a52, 2: 0x2a1a2e }[f.kind]);
+          if (f.kind === 2) r.group.scale.setScalar(1.18);
+          r.group.position.set(f.x, ground(f.x, f.z), f.z);
+          this.foes[f.id] = r;
+          this.scene.add(r.group);
+        }).catch(() => {});
+        continue;
+      }
+      const y = ground(f.x, f.z),
+        ease = 1 - Math.exp(-16 * dt),
+        g = rig.group,
+        open = !f.down && c.open(f),
+        charge = c.charge(f);
+      g.position.set(g.position.x + (f.x - g.position.x) * ease, y, g.position.z + (f.z - g.position.z) * ease);
+      const turn = f.face - g.rotation.y;
+      g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+      rig.update({ charge, hit: f.hurt, t, speed: 0, seed: f.id, broken: open ? 1 : 0, down: f.down });
+      if (f.down) continue;
+      // What is coming, on the ground where it will land; and the glint that says: now.
+      if (charge) {
+        b.add('ring', charge > 0.8 ? 0xffffff : 0xff5a3a, f.x + Math.sin(f.face) * 1.5, y + 0.07, f.z + Math.cos(f.face) * 1.5, 0.3 + 1.1 * charge);
+        if (charge > 0.8) b.add('ember', 0xffffff, f.x, y + 2.3, f.z, 0.34, 0.5, 0.34, t * 9);
+      }
+      if (open) for (let i = 0; i < 4; i++) b.add('ember', GOLD, f.x + Math.cos(t * 4 + i * 1.57) * 0.55, y + 2.35, f.z + Math.sin(t * 4 + i * 1.57) * 0.55, 0.1);
+      const hp = c.hp(f),
+        most = STAMINA_OF[f.kind];
+      if (f.at < 0 && hp === most) continue;
+      const w = f.kind === 2 ? 1.5 : 1,
+        k = hp / most,
+        tall = y + (f.kind === 2 ? 2.95 : 2.6),
+        rx = Math.cos(this.yaw),
+        rz = -Math.sin(this.yaw);
+      b.add('dash', 0x14101a, f.x, tall, f.z, w + 0.06, 0.12, 0.02, this.yaw);
+      b.add('dash', open ? GOLD : 0xff5a4a, f.x - (rx * w * (1 - k)) / 2 + Math.sin(this.yaw) * 0.03, tall, f.z - (rz * w * (1 - k)) / 2 + Math.cos(this.yaw) * 0.03, w * k, 0.08, 0.02, this.yaw);
+    }
+  }
+  /** The nearest doubt that is after you. */
+  private rival(): Foe | null {
+    let best: Foe | null = null,
+      near = 11;
+    for (const f of this.realm.camps.foes) {
+      const d = Math.hypot(f.x - this.me.x, f.z - this.me.z);
+      if (!f.down && f.at === this.me.slot && d < near) (near = d), (best = f);
+    }
+    return best;
   }
 
   private dust(b: Batch, dt: number): void {
@@ -530,6 +651,17 @@ export class WorldView {
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
     const up = me.flip ? -1.3 : me.small ? 0.7 : ride ? 2.4 : 1.55;
     this.want.set(me.x, this.eased + up, me.z);
+    // In a fight the picture leans to hold you both, and stands back a little.
+    const foe = this.rival();
+    if (foe) {
+      this.want.x += (foe.x - me.x) * 0.22;
+      this.want.z += (foe.z - me.z) * 0.22;
+    }
+    this.fight = THREE.MathUtils.damp(this.fight, foe ? 1.22 : 1, 3, dt);
+    // Left alone at speed, it settles in behind you.
+    this.idleLook += dt;
+    const behind = Math.atan2(Math.sin(me.face + Math.PI - this.yaw), Math.cos(me.face + Math.PI - this.yaw));
+    if (!foe && !flat && this.idleLook > 1.4 && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-1.1 * dt));
     if (this.aim.distanceTo(this.want) > 12) this.aim.copy(this.want);
     else this.aim.lerp(this.want, k);
     if (flat) {
@@ -537,7 +669,7 @@ export class WorldView {
       this.yaw += Math.atan2(Math.sin(-this.yaw), Math.cos(-this.yaw)) * (1 - Math.exp(-4 * dt));
       this.pitch += (0.06 - this.pitch) * (1 - Math.exp(-4 * dt));
     }
-    const back = this.dist * (me.small ? 0.55 : flat ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
+    const back = this.dist * this.fight * (me.small ? 0.55 : flat ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
       sx = Math.sin(this.yaw) * Math.cos(this.pitch),
       sy = Math.sin(this.pitch),
       sz = Math.cos(this.yaw) * Math.cos(this.pitch),
@@ -582,6 +714,7 @@ export class WorldView {
     this.key.shadow.map?.dispose();
     this.heroes.forEach((h) => h?.dispose());
     this.folk.forEach((p) => p?.dispose());
+    this.foes.forEach((f) => f?.dispose());
     for (const w of this.wings) (w.geometry.dispose(), (w.material as THREE.Material).dispose());
     for (const g of [...this.steeds, ...this.goats.map((q) => q.g)]) g.traverse((o) => o instanceof THREE.Mesh && (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
   }

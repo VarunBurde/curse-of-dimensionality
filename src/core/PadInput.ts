@@ -13,7 +13,7 @@ const BUTTONS: Record<PadPlace, string[]> = {
   road: ['Space', 'Backspace', '', 'KeyE', 'KeyQ', 'KeyE', 'KeyR', 'KeyV', 'KeyH', 'Escape', '', ''],
   expedition: ['Space', 'ShiftLeft', 'KeyF', 'KeyT', 'KeyQ', 'KeyE', 'KeyR', 'KeyG', 'KeyC', 'Escape', '', ''],
   story: ['Space', 'ShiftLeft', 'KeyE', 'KeyE', 'KeyQ', 'KeyE', 'KeyQ', 'Space', 'KeyH', 'Escape', '', ''],
-  open: ['Space', 'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'ShiftLeft', 'ShiftLeft', 'KeyE', 'Tab', 'Escape', '', ''],
+  open: ['Space', 'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'ShiftLeft', 'ShiftLeft', 'KeyR', 'Tab', 'Escape', '', ''],
   // Sword fights: the shoulders strike and guard, as in the samurai games.
   temple: ['Space', 'ShiftLeft', 'KeyF', 'KeyQ', 'KeyG', 'Space', 'KeyE', 'KeyR', 'KeyH', 'Escape', 'KeyT', ''],
   duel: ['Space', 'ShiftLeft', 'KeyF', 'KeyT', 'KeyQ', 'KeyE', 'KeyR', 'KeyG', 'KeyZ', 'Escape', 'KeyV', 'KeyX'],

@@ -4,6 +4,7 @@ import {
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
+import { CAMPS, Camps, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from './Camps';
 
 /**
  * What every friend shares of the world: a clock, and a row of marks that only ever grow. (A lamp lit, a drum
@@ -17,8 +18,10 @@ const DRUM = 12,
   MOST = 5,
   SEED = SPOT + QUESTS.length * MOST;
 const HUM = SEED + SEEDS.length,
-  BREATH = HUM + 3;
-export const MARKS = BREATH + 1;
+  BREATH = HUM + 3,
+  // for each doubt: what each player has dealt it, and when it was last left open
+  FOE = BREATH + 1;
+export const MARKS = FOE + FOES.length * PER_FOE;
 /** Seconds before the wheel can be stilled again. */
 const STILL_REST = 7;
 
@@ -40,6 +43,7 @@ export class Realm {
   told: Told[] = [];
   /** 5D's own time: it stops while the wheel is stilled. */
   wheel = 0;
+  readonly camps = new Camps(this);
   private near_: Solid[] = [];
   private last: number[] = [...this.marks];
 
@@ -91,6 +95,23 @@ export class Realm {
   breathe(n: number): void {
     this.marks[BREATH] = Math.max(this.marks[BREATH], n);
   }
+  harm(foe: number): number {
+    const i = FOE + foe * PER_FOE;
+    return this.marks[i] + this.marks[i + 1] + this.marks[i + 2];
+  }
+  wound(foe: number, by: number, much: number): void {
+    this.marks[FOE + foe * PER_FOE + by] += much;
+  }
+  unguard(foe: number): void {
+    this.marks[FOE + foe * PER_FOE + 3] = this.now();
+  }
+  opened(foe: number): boolean {
+    const at = this.marks[FOE + foe * PER_FOE + 3];
+    return at > 0 && this.clock - at < OPEN_FOR;
+  }
+  floor(x: number, z: number): number {
+    return ground(x, z);
+  }
   turnBud(n: number): void {
     this.marks[BUD + n]++;
   }
@@ -140,7 +161,7 @@ export class Realm {
 
   /** What a save keeps: lights, finished quests and seeds. */
   save(): number[] {
-    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED, HUM)];
+    return [...this.marks.slice(0, 12), ...QUESTS.map((_, q) => +(this.questStage(q) === 3)), ...this.marks.slice(SEED, HUM), ...CAMPS.map((_, c) => +this.camps.cleared(c))];
   }
   load(v: unknown): void {
     if (!Array.isArray(v)) return;
@@ -152,6 +173,8 @@ export class Realm {
       quest.spots.forEach((_, i) => (this.marks[SPOT + q * MOST + i] = 1));
     });
     for (let i = 0; i < SEEDS.length; i++) this.marks[SEED + i] = yes(12 + QUESTS.length + i);
+    FOES.forEach((f, i) => yes(12 + QUESTS.length + SEEDS.length + f.camp) && (this.marks[FOE + i * PER_FOE] = STAMINA_OF[f.kind]));
+    this.camps.settle();
     this.last = [...this.marks];
   }
   /** Marks from a friend. */
@@ -215,6 +238,7 @@ export class Realm {
       else if (i < SPOT) {
         if ((i - QUEST) % 2 === 0) this.told.push({ kind: 'quest', quest: (i - QUEST) / 2, stage: m[i] });
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
+      else if (i >= FOE) continue; // the camps tell their own story
       else if (i >= HUM) this.told.push({ kind: i < BREATH ? 'hum' : 'breath' });
       else this.told.push({ kind: 'seed' });
     }
@@ -240,6 +264,7 @@ export class Realm {
     out.length = 0;
     for (const s of this.towns) if (Math.abs(s.x - x) < 24 && Math.abs(s.z - z) < 24) out.push(s);
     const a = this.ascentAt(x, z);
+    for (const t of TENTS) if (Math.abs(t.solid.x - x) < 6 && Math.abs(t.solid.z - z) < 6) out.push(t.solid);
     if (a) for (const s of a.solids) if (Math.abs(s.x - x) < s.hx + 4 && Math.abs(s.z - z) < s.hz + 4) out.push(s);
     for (const mine of this.stones) for (const s of mine) out.push(s);
     return out;

@@ -238,6 +238,9 @@ export class HumanCharacter {
     s.blade.visible = steel;
   }
 
+  /** Sword away: the arms go back to walking, climbing and hanging. */
+  sheathed = false;
+
   set seated(on: boolean) {
     if (this.pose) this.pose.seated = on;
   }
@@ -260,7 +263,7 @@ export class HumanCharacter {
     this.pose?.restore();
     this.mixer.update(dt);
     const turn = this.pose?.update(dt, speed, cast, airborne, hanging, climbing) ?? 0;
-    if (s) {
+    if (s && !this.sheathed) {
       const u = s.swing > 0 ? 1 - s.swing / s.total : 0;
       if (s.swing > 0 && u < 0.72) s.body.cut(CUTS[s.kind], 1 - (1 - Math.min(1, u * 2.4)) ** 2);
       else s.body.toward(s.guard ? GUARD : REST, s.guard ? 32 : 9, dt);

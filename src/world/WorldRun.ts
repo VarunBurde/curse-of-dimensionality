@@ -7,6 +7,8 @@ import { Explorer, MODES, still, type Did, type Friend, type Wish } from '../cor
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
 import { LORE, STONES, WITH } from '../core/world/Ascents';
 import { ASCENT_SITES, ground, terrainAt, townAt } from '../core/world/Land';
+import { CAMPS, type Target } from '../core/world/Camps';
+import { Fight, type Fought } from '../core/world/Fight';
 import { FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { el } from '../roads/RoadHUD';
@@ -26,19 +28,21 @@ interface Hooks {
 }
 const SAVE = 'cod.world';
 const empty = new Set<string>();
-const FIELDS = 11 + STONES * 3;
+const FIELDS = 14 + STONES * 3;
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** The open world: one land, twelve ascents, alone or with friends. */
 export class WorldRun {
   realm: Realm | null = null;
   me: Explorer | null = null;
+  fight: Fight | null = null;
   view?: WorldView;
   /** The ascent the journey sent you to, or −1 when you are simply out walking. */
   dim = -1;
   private serial = 0;
   private figures: (Figure | null)[] = [null, null, null];
   private messages: number[][] = [[], [], []];
+  private heard: number[][] = [[], [], []];
   private others: (Friend | null)[] = [null, null, null];
   /** Marks that arrive before this world has opened. */
   private early: number[] = [];
@@ -49,6 +53,11 @@ export class WorldRun {
   private saveT = 0;
   private stepT = 0;
   private place = '';
+  private targets: Target[] = [];
+  /** Alone, time itself takes the weight of a blow. */
+  private freeze = 0;
+  private slow = 0;
+  private held = false;
   private map?: HTMLCanvasElement;
   private big = false;
   private pick = -1;
@@ -128,6 +137,9 @@ export class WorldRun {
       kept = this.saved();
     r.load(kept.marks);
     r.merge(this.early);
+    r.camps.settle();
+    this.fight = new Fight(r, me);
+    this.freeze = this.slow = 0;
     this.early = [];
     me.taken = (i) => this.figures.some((f, k) => k !== this.slot && f?.steed === i);
     if (dim >= 0) {
@@ -170,7 +182,7 @@ export class WorldRun {
     this.view.dispose();
     this.view = undefined;
     this.realm = null;
-    this.me = null;
+    this.me = this.fight = null;
     if (document.pointerLockElement) document.exitPointerLock();
     el('world').classList.add('hidden');
     document.body.classList.remove('on-road');
@@ -194,11 +206,12 @@ export class WorldRun {
   // ── friends ────────────────────────────────────────────────────────────
   private report(): void {
     const m = this.me!,
-      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed },
+      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0 },
       stones = this.realm!.stones[this.slot],
       out = [this.serial, f.x, f.y, f.z, f.face, f.mode, f.speed, +f.small, +f.flip, f.layer, f.steed];
     this.figures[this.slot] = f;
     for (let i = 0; i < STONES; i++) out.push(stones[i]?.x ?? 0, stones[i]?.y0 ?? -999, stones[i]?.z ?? 0);
+    out.push(f.swing, f.roll, +f.down);
     this.messages[this.slot] = out;
   }
   private meet(dt: number): void {
@@ -227,12 +240,19 @@ export class WorldRun {
       // A beast stands where its rider got down.
       if (f.steed >= 0 && f.steed !== m[10]) Object.assign(me.steeds[f.steed], { x: f.x, z: f.z, face: f.face });
       f.steed = m[10];
+      const more = 11 + STONES * 3;
+      // (messages come fifteen times a second: between them, a swing and a roll run on by themselves)
+      if (m !== this.heard[i]) [f.swing, f.roll] = [m[more], m[more + 1]];
+      else [f.swing, f.roll] = [f.swing % 10 > dt ? f.swing - dt : 0, Math.max(0, f.roll - dt)];
+      this.heard[i] = m;
+      f.down = !!m[more + 2];
       if (f.steed >= 0 && f.steed === me.steed && i < this.slot) me.dismount();
       this.figures[i] = f;
       // Judged by where they said they are, not by where the picture has caught up to.
       const o = (this.others[i] ??= { x: 0, y: 0, z: 0, mode: 'walk', layer: 0, small: false, flip: false });
       [o.x, o.y, o.z, o.layer, o.small, o.flip] = [m[1], m[2], m[3], m[9], !!m[7], !!m[8]];
       o.mode = MODES[m[5]] ?? 'walk';
+      o.down = f.down;
       me.friends.push(o);
       const mine = r.stones[i],
         want = [0, 1, 2].filter((s) => m[12 + s * 3] > -900);
@@ -282,7 +302,15 @@ export class WorldRun {
         },
       })
     );
-    return [world, marks, ...players];
+    const foes: SharedField = {
+      key: 'worldFoes',
+      kind: 'host',
+      get: () => this.realm?.camps.report() ?? [],
+      set: (v) => {
+        if (this.slot && this.realm && Array.isArray(v)) this.realm.camps.hear(v as number[]);
+      },
+    };
+    return [world, marks, foes, ...players];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -301,6 +329,7 @@ export class WorldRun {
     w.ride = jp.has('KeyF');
     w.back = jp.has('KeyQ');
     w.power = jp.has('KeyE');
+    w.cut = !keys.has('Space');
     w.aim = this.view!.look;
     return w;
   }
@@ -309,8 +338,13 @@ export class WorldRun {
     if (!this.realm || !this.view || !this.me) return;
     const jp = input?.justPressed ?? empty,
       me = this.me,
-      r = this.realm;
+      r = this.realm,
+      fight = this.fight!;
     me.slot = this.slot;
+    if (!me.friends.length) {
+      if ((this.freeze -= dt) > 0) dt *= 0.06;
+      else if ((this.slow -= dt) > 0) dt *= 0.32;
+    }
     const mapping = this.big; // (the press that picks a light must not also jump there)
     if (jp.has('Tab')) this.bigMap(!this.big);
     else if (this.big) this.choose(jp);
@@ -325,8 +359,21 @@ export class WorldRun {
         this.talk(who);
       }
     }
+    const free = !!input && !mapping && !this.big;
+    // A captured mouse strikes; a finger on the glass only looks around.
+    fight.update(dt, { x: w.x, z: w.z, strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)), dodge: free && jp.has('KeyC') && me.mode === 'walk' });
+    this.held = document.pointerLockElement === this.canvas;
+    if (fight.down) Object.assign(w, still());
     me.update(dt, w);
     if (!this.realm) return;
+    this.targets.length = 0;
+    this.targets.push({ slot: this.slot, x: me.x, y: me.y, z: me.z, down: fight.down > 0 });
+    this.figures.forEach((f, i) => f && i !== this.slot && this.targets.push({ slot: i, x: f.x, y: f.y, z: f.z, down: f.down }));
+    r.camps.update(dt, this.targets, !this.slot);
+    for (const d of fight.did) this.fought(d);
+    fight.did.length = 0;
+    for (const t of r.camps.told) this.battle(t.kind, t.id);
+    r.camps.told.length = 0;
     for (const d of me.did) this.happened(d);
     me.did.length = 0;
     this.touch();
@@ -517,6 +564,59 @@ export class WorldRun {
     } else this.audio.playPulse({ still: 180, bud: 660, hum: 220 }[t.kind], 0.08, 'sine');
   }
 
+  private fought(d: Fought): void {
+    const me = this.me!,
+      v = this.view!,
+      a = this.audio,
+      f = this.fight!.struck,
+      at = f ?? me,
+      spark = (c: number, n: number, k: number) => v.burst(at.x, ground(at.x, at.z) + 1.2, at.z, c, n, k),
+      weigh = (freeze: number, shake: number, buzz: number) => {
+        this.freeze = freeze;
+        v.shake = Math.max(v.shake, shake);
+        rumble(buzz, 90 + 120 * buzz);
+      };
+    switch (d) {
+      case 'swing': a.playWhoosh(); break;
+      case 'hit': a.playImpact(0.45); spark(0xffb070, 12, 3); weigh(0.05, 0.4, 0.35); break;
+      case 'heavy': a.playImpact(0.95); spark(0xffe0a0, 28, 5); weigh(0.1, 1, 0.8); v.punch = 0.6; break;
+      case 'clang':
+        a.playClang(false);
+        spark(0xffffff, 14, 4);
+        weigh(0.04, 0.5, 0.4);
+        this.say(me.friends.length ? 'A captain guards whoever is in front. One of you hold its eye, the other go round.' : 'A captain guards its front. Dodge (C) through its blow and it is left open.', 4);
+        break;
+      case 'dodge': a.playWhoosh(); v.burst(me.x, me.y + 0.1, me.z, 0xd8c8a8, 8, 1.6); break;
+      case 'perfect':
+        a.playClang(true);
+        v.burst(me.x, me.y + 1, me.z, 0x8fe0ff, 30, 4);
+        this.slow = 0.55;
+        v.warp = 0.5;
+        this.say('Perfect dodge. It is open: strike!', 1.6);
+        break;
+      case 'hurt': case 'down':
+        a.playImpact(0.8);
+        weigh(0.08, 1.2, 0.9);
+        el('world-hurt').classList.add('on');
+        requestAnimationFrame(() => requestAnimationFrame(() => el('world-hurt').classList.remove('on')));
+        break;
+      case 'up': a.playLockChime(2); v.burst(me.x, me.y + 0.8, me.z, 0xc8ff8a, 24); this.say('Up again.', 2); break;
+      case 'wake': v.snap(); v.warp = 0.8; this.speak('Nārada: You lay down in the wrong place. I moved you. The doubts are still there, and so are you.');
+    }
+  }
+  private battle(kind: 'felled' | 'camp', id: number): void {
+    const v = this.view!,
+      p = kind === 'camp' ? CAMPS[id] : this.realm!.camps.foes[id];
+    v.burst(p.x, ground(p.x, p.z) + 1, p.z, kind === 'camp' ? 0xffd98a : 0xc86aff, kind === 'camp' ? 80 : 30, kind === 'camp' ? 7 : 3.5);
+    if (kind === 'felled') return;
+    this.fight!.hp = this.fight!.most;
+    this.audio.playBreakoutRiser(4);
+    this.slow = 0.7;
+    v.punch = 1;
+    this.say(`${CAMPS[id].name} is sent home. You carry one more heart.`, 6);
+    this.save();
+  }
+
   private happened(d: Did): void {
     const me = this.me!,
       v = this.view!,
@@ -582,6 +682,7 @@ export class WorldRun {
     this.text('world-lights', `✦ ${r.lights} of 12 lights · ${r.seeds} seeds`);
     // One thing to do: the ascent underfoot, else an errand, else the nearest open light.
     let goal = '';
+    const camp = CAMPS.findIndex((c, i) => Math.hypot(c.x - me.x, c.z - me.z) < 32 && !r.camps.cleared(i));
     const busy = QUESTS.findIndex((_, q) => r.questStage(q) === 2 || (r.questStage(q) === 1 && r.questLeft(q) > 0));
     if (busy >= 0) {
       const q = QUESTS[busy],
@@ -597,7 +698,8 @@ export class WorldRun {
           this.audio.playPulse(150 + 200 * (1 - d / 60), 0.06, 'sine');
         }
       }
-    } else if (a && !r.lit(a.dim) && r.open(a.dim)) goal = 'Reach the light at the top.';
+    } else if (camp >= 0) goal = `${CAMPS[camp].name}: ${r.camps.foes.filter((f) => f.camp === camp && !f.down).length} left`;
+    else if (a && !r.lit(a.dim) && r.open(a.dim)) goal = 'Reach the light at the top.';
     else {
       let best = -1,
         d0 = 1e9;
@@ -620,12 +722,23 @@ export class WorldRun {
     el('world-ride').parentElement!.classList.toggle('hidden', me.mode !== 'ride' && steed < 0);
     el('world-back').classList.toggle('hidden', !a || me.rest?.[0] !== a.dim);
     this.text('world-leap', me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
-    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide');
+    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && camp < 0);
+    this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : 'Dodge');
+    el('world-strike').classList.toggle('hidden', camp < 0);
+    const fight = this.fight!;
+    this.text('world-hearts', '♥'.repeat(fight.hp) + '♡'.repeat(Math.max(0, fight.most - fight.hp)));
+    el('world-hearts').classList.toggle('on', camp >= 0 || fight.hp < fight.most);
+    el('world-hurt').classList.toggle('low', fight.down > 0 || fight.hp === 1);
+    if (fight.down) this.say(me.friends.length ? (fight.lift ? `Your friend is lifting you up… ${Math.round(fight.lift * 100)}%` : 'You are down. A friend standing by you can lift you up.') : 'You are down.', 0.3);
+    else if (me.friends.some((f) => f.down)) this.say('A friend is down. Stand by them to lift them up.', 0.3);
+    const tense = fight.hunted;
+    if (tense !== this.tense) this.audio.setTensionModulation((this.tense = tense) ? 1 : 0);
     if ((this.mapT -= dt) <= 0) {
       this.mapT = 0.1;
       this.chart();
     }
   }
+  private tense = false;
   private shown = new Map<string, string>();
   private text(id: string, v: string): void {
     if (this.shown.get(id) === v) return;
@@ -709,6 +822,7 @@ export class WorldRun {
       if (stage === 0 || stage === 2) dot(FOLK[q.who].x, FOLK[q.who].z, stage ? '#8aff9a' : '#ffe08a', this.big ? 7 : 4, stage ? `Return: ${q.name}` : '', stage === 2);
       if (stage === 1 && !q.hidden && r.questLeft(n) > 0) q.spots.forEach((p, i) => !r.found(n, i) && dot(p.x, p.z, '#ff9a5a', this.big ? 6 : 4, '', true));
     });
+    CAMPS.forEach((c, i) => !r.camps.cleared(i) && dot(c.x, c.z, '#ff5a4a', this.big ? 8 : 5, c.name));
     me.steeds.forEach((s) => dot(s.x, s.z, '#c89a68', this.big ? 5 : 3));
     this.figures.forEach((f, i) => f && i !== this.slot && dot(f.x, f.z, PLAYER_COLORS[i], this.big ? 8 : 5, 'Friend', true));
     // you, pointing where you look

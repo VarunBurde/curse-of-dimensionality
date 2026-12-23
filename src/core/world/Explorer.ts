@@ -18,6 +18,8 @@ export interface Wish {
   /** Q, once: back to the last resting place. */
   back: boolean;
   aim: { x: number; y: number; z: number };
+  /** The jump button was let go: a short jump. */
+  cut?: boolean;
 }
 export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, power: false, ride: false, letGo: false, back: false, aim: { x: 0, y: 0, z: -1 } });
 
@@ -43,6 +45,7 @@ export interface Friend {
   layer: number;
   small: boolean;
   flip: boolean;
+  down?: boolean;
 }
 
 /** One traveller's body in the open world. */
@@ -75,7 +78,14 @@ export class Explorer {
   /** Everyone else in this world, and those of them on the same ascent as you. */
   friends: Friend[] = [];
   readonly mates: Friend[] = [];
+  /** Set by a fight: a top speed, and a burst that overrides the feet. */
+  pace = Infinity;
+  dash = { x: 0, z: 0, t: 0 };
   private coyote = 0;
+  /** A jump pressed a moment too soon, kept until the feet land. */
+  private early = 0;
+  private gap = 0;
+  private rising = false;
   private press = 0;
   private leapT = 0;
   private wall = { s: null as Solid | null, nx: 0, nz: 0 };
@@ -140,7 +150,7 @@ export class Explorer {
     if (this.tired && this.stamina > this.most * 0.35) this.tired = false;
   }
 
-  private spend(v: number): void {
+  spend(v: number): void {
     this.stamina -= v;
     if (this.stamina > 0) return;
     this.stamina = 0;
@@ -202,20 +212,32 @@ export class Explorer {
     } else if (this.mode === 'glide') top = 9.5;
     else if (this.grounded && !this.on && terrainAt(this.x, this.z) !== 'village') top *= 0.92;
     if (sprint && this.grounded && !riding) this.spend(dt * 1.1);
+    top = Math.min(top, this.pace);
     const k = 1 - Math.exp(-dt * (riding ? 3.2 : this.grounded ? 13 : this.mode === 'glide' ? 2.2 : this.throwT > 0 ? 0.6 : 5));
     this.vx += (w.x * top - this.vx) * k;
     this.vz += (w.z * top - this.vz) * k;
     this.throwT -= dt;
-    if (wish > 0.1) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
+    if (this.dash.t > 0) {
+      this.dash.t -= dt;
+      this.vx = this.dash.x;
+      this.vz = this.dash.z;
+    } else if (wish > 0.1 && this.pace > 3) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
 
     // up and down
+    this.early -= dt;
+    if (this.pace < 1) jump = false;
+    else if (jump && !this.grounded && !swimming && this.coyote <= 0 && this.mode === 'air' && this.vy * dir < 0 && this.gap < 1.1) {
+      this.early = 0.16;
+      jump = false;
+    } else if (this.early > 0 && this.grounded) jump = true;
     this.coyote = this.grounded ? 0.12 : this.coyote - dt;
     if (jump && (this.coyote > 0 || swimming)) {
       this.vy = dir * (this.small ? 4.2 : riding ? 9.4 : JUMP);
       if (this.on?.dy && dt) this.vy += Math.max(0, this.on.dy * 20);
       this.grounded = false;
       this.on = null;
-      this.coyote = 0;
+      this.coyote = this.early = 0;
+      this.rising = true;
       if (!riding) this.mode = 'air';
       this.did.push('jump');
     } else if (jump && !this.grounded && !riding && !this.flip && !this.small) {
@@ -228,7 +250,9 @@ export class Explorer {
     if (w.letGo && this.mode === 'glide') this.mode = 'air';
     const was = this.y;
     if (!this.grounded && !swimming) {
-      this.vy -= dir * GRAVITY * dt;
+      if (this.vy * dir <= 0 || this.mode === 'glide') this.rising = false;
+      // Let go early and the jump is a hop.
+      this.vy -= dir * GRAVITY * dt * (this.rising && w.cut && this.vy * dir > 2.5 ? 2.6 : 1);
       let lift = -Infinity;
       const a = this.realm.ascentAt(this.x, this.z);
       if (a && (this.mode === 'glide' || this.small)) for (const u of a.winds) if (!!u.small === this.small && this.carried(u) && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y > u.y0 - 1 && this.y < u.y1) lift = 6.5;
@@ -288,7 +312,7 @@ export class Explorer {
         if (s.y0 >= Math.max(was, this.y - this.vy * dt) - step && s.y0 < floor) (floor = s.y0), (under = s);
       } else if (s.y1 <= Math.max(was, this.y) + step && s.y1 > floor) (floor = s.y1), (under = s);
     }
-    const gap = (this.y - floor) * dir,
+    const gap = (this.gap = (this.y - floor) * dir),
       deep = !this.flip && floor < SEA - 0.9;
     if (deep && this.y < SEA - 0.7 && this.vy <= 0.01) {
       if (this.mode === 'ride') this.dismount();
