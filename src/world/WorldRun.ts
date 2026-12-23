@@ -398,6 +398,8 @@ export class WorldRun {
   /** Each friend by name: over their head, and under your goal with where they are and how they fare. */
   private roll(dt: number): void {
     const me = this.me!;
+    let ox = -999,
+      oy = 0; // where the friend before this one is named
     for (let i = 0; i < 3; i++) {
       const f = i === this.slot ? null : this.figures[i],
         w = this.words[i];
@@ -420,7 +422,11 @@ export class WorldRun {
         this.put(r.tag, this.words[i] ? `${name}: ${this.words[i]!.text}` : f.down ? `${name} down, ${left} s${off}` : name + off);
         r.tag.classList.toggle('off', over.off);
         if (over.off) r.tag.style.setProperty('--turn', `${over.turn.toFixed(2)}rad`);
-        r.tag.style.transform = `translate(-50%,-100%) translate(${over.x.toFixed(1)}px,${over.y.toFixed(1)}px)`;
+        // (two friends the same way: one name above the other, each with its arrow)
+        const y = Math.abs(over.x - ox) < 130 && Math.abs(over.y - oy) < 54 ? oy + 54 : over.y;
+        ox = over.x;
+        oy = y;
+        r.tag.style.transform = `translate(-50%,-100%) translate(${over.x.toFixed(1)}px,${y.toFixed(1)}px)`;
       }
     }
   }
@@ -2059,14 +2065,15 @@ export class WorldRun {
   }
   /** Of everything that can be pressed, at most four hints: what is at hand first, then what you have not used yet. */
   private tidy(own: boolean, dt: number): void {
-    const me = this.me!;
+    const me = this.me!,
+      down = this.fight!.down > 0; // nothing can be pressed but the call for help
     if (this.novice) {
       this.walked += me.mode === 'walk' ? me.speed * dt : 0;
       this.novice = this.walked < 9 || this.turnedBy < 260;
     }
-    el('world-walk').classList.toggle('hidden', !this.novice || this.touching || this.fight!.hunted);
+    el('world-walk').classList.toggle('hidden', !this.novice || this.touching || this.fight!.hunted || down);
     if (own && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
-    let left = this.touching ? 5 : 4;
+    let left = down ? 0 : this.touching ? 5 : 4;
     for (const [id, basic] of this.touching ? THUMB : HANDS) {
       const b = (this.keys[id] ??= document.querySelector<HTMLElement>(`#world .exp-keys ${id}`)!);
       // (a basic one goes once you know it; on a phone it stays, under More)

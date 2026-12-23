@@ -190,7 +190,7 @@ export class WorldView {
     for (const x of realm.ascents[4].solids) if (x.layer === undefined) this.piece(this.rock, x);
     this.rock.commit();
     for (const b of STEEDS) {
-      const g = beast(b.kind, b.name.includes('red') ? 0xa8603c : undefined);
+      const g = beast(b.kind, b.name.includes('red') ? 0xa8603c : b.kind === 'cow' ? 0xc4b596 : undefined);
       g.scale.setScalar(b.kind === 'deer' ? 1.5 : 1.2);
       this.steeds.push(g);
       this.scene.add(g);
