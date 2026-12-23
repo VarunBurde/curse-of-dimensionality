@@ -38,7 +38,7 @@ export const LORE: Lore[] = [
   { name: 'The Swelling Tower', power: 'Still the wheel', how: 'Each floor is a slice of a greater ball turning past you: it swells, shrinks and is gone. E holds them all still for a few breaths.', come: 'Nārada: The floor is not leaving you. It is only turning its face away.', lit: 'Nārada: You stood on a thing you could never see whole. That is most of life.' },
   { name: 'The Wish Tree', power: 'Turn the bud', how: 'At each bud E chooses which of two branches is real. One goes on up. The other only holds fruit.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
   { name: 'The Folded Isles', power: 'Fold the sky', how: 'Stand on a crease and look at another of the same colour. E folds the sky until the two touch. Drifting papers cross to the next colour.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
-  { name: 'The Glass Spire', power: 'Set down a stone', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
+  { name: 'The Glass Spire', power: 'Set down a stone', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you. A stone left on a plate makes a pale step solid.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
   { name: 'The Upward Falls', power: 'Turn the falling', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
   { name: 'The Lotus Well', power: 'Small, or great', how: 'E makes you small or great. Only the small are lifted by the breath of the lotus and fit its little doors. Only the great can jump the high steps.', come: 'Nārada: Smaller than a grain, greater than the sky, and in the same skin. Go in by the little door.', lit: 'Nārada: The heart of the flower is the size of a thumb. You could have lived there.' },
   { name: 'The Breath', power: '', how: 'No power is lent here. The pillars breathe in a wave. Step up as yours rises and the next one sinks to meet you.', come: 'Nārada: I have nothing left to lend you. Breathe out. Now breathe in.', lit: 'Nārada: …Oh. There you are. All of you.' },
@@ -304,19 +304,31 @@ function foldedIsles(): Ascent {
 export const STONES = 3;
 export const STONE = 0.8; // half a stone's width
 export const STONE_H = 1.25;
-export const LEDGE = 4.7;
+/** Each tier of black glass: half its width, and how far its top is above the last. Three stones and a jump reach 5.8 m. */
+const TIERS: [number, number][] = [[15.5, 4.7], [12, 6], [8.5, 6], [5, 6]];
+/** Plates that want a stone on them: which wall they lie before, and where about the middle. */
+const PLATES: [number, number, number][] = [
+  [1, -8, 13.75],
+  [2, -6, 10.25], [2, 7, 10.25],
+  [3, -6.75, 0], [3, 0, -6.75], [3, 6.75, 0],
+];
+/** Steps on the south walls, there only while their plate is weighed down: plate, x, and height above the tier. */
+export const STEPS: [number, number, number][] = [
+  [0, 0, 2.9], [0, 2.8, 4.45],
+  [1, 0, 2.9], [2, 2.8, 4.45],
+  [3, -2.8, 1.5], [4, 0, 3], [5, 2.8, 4.45],
+];
+const under = (tier: number): number => TIERS.slice(0, tier).reduce((y, t) => y + t[1], 1.2);
+export const plates = PLATES.map(([tier, dx, dz]) => ({ x: at(8).x + dx, y: under(tier), z: at(8).z + dz }));
 function glassSpire(): Ascent {
-  const { x, z } = at(8),
-    solids: Solid[] = [],
-    rests = [];
-  const tiers = 5;
-  // Five great steps of black glass, each one stack of stones above the last.
-  for (let t = 0; t < tiers; t++) {
-    const half = 15 - t * 2.9;
-    solids.push(box(8, t === tiers - 1 ? 'gold' : 'glass', x, 1.2 + (t + 1) * LEDGE, z, half, half, (t + 1) * LEDGE + 1, { slick: true }));
-    rests.push({ x, y: 1.2 + t * LEDGE, z: z + half + 1.6 });
+  const { x, z } = at(8);
+  const solids = TIERS.map(([half], t) => box(8, t === TIERS.length - 1 ? 'gold' : 'glass', x, under(t + 1), z, half, half, under(t + 1), { slick: true }));
+  const rests = TIERS.map(([half], t) => ({ x, y: under(t), z: z + half + 1.6 }));
+  for (const [p, dx, up] of STEPS) {
+    const tier = PLATES[p][0];
+    solids.push(box(8, 'light', x + dx, under(tier) + up, z + TIERS[tier][0] + 1.1, 1.1, 1.1, 0.3, { slick: true, off: true }));
   }
-  return { dim: 8, x, z, gate: { x, z: z + 19 }, solids, summit: { x, y: 1.2 + tiers * LEDGE, z }, rests, winds: [] };
+  return { dim: 8, x, z, gate: { x, z: z + 19 }, solids, summit: { x, y: under(TIERS.length), z }, rests, winds: [] };
 }
 
 // ── 9D ─────────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
 import { MARKS, Realm } from '../src/core/world/Realm';
-import { BUDS, CREASES, FALLS, FOLD_WAY, LORE, MURAL, PAPERS, TRUE_SIDE, isOpen, rung } from '../src/core/world/Ascents';
+import { BUDS, CREASES, FALLS, FOLD_WAY, LORE, MURAL, PAPERS, TRUE_SIDE, isOpen, plates, rung } from '../src/core/world/Ascents';
 import { ASCENT_SITES, MOUNTAIN, WORLD_R, ground } from '../src/core/world/Land';
 import { FOLK, HOUSES, QUESTS, SEEDS, STEEDS } from '../src/core/world/Towns';
 import { outside, type Solid } from '../src/core/world/Solid';
@@ -207,28 +207,64 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     b.e.on = b.solids[CREASES.length];
     expect(b.e.foldTo(look(b, 2))).toBe(-1);
   });
-  it('8D: on three stones, and not without them', () => {
-    const b = new Bot(8);
-    for (let t = 0; t < 5; t++) {
-      const wall = b.solids[t].z + b.solids[t].hz;
-      expect(b.walk(b.solids[t].x, wall + 1.75, 0.15)).toBe(true);
-      b.until(() => Math.abs(Math.sin(b.e.face)) < 0.1 && Math.cos(b.e.face) < 0 && b.e.speed < 0.3, () => ({ z: -0.02, x: 0 }), 1);
-      if (t === 0) {
-        b.until(() => false, () => ({ z: -1, jump: b.e.grounded }), 3);
-        expect(b.e.y).toBeLessThan(3);
-        b.walk(b.solids[t].x, wall + 1.75, 0.15);
+  /** Stand south of a spot, face it, and press E `n` times. */
+  const lay = (b: Bot, x: number, z: number, n = 1) => {
+    expect(b.walk(x, z + 1.5, 0.12), `to ${x}, ${z}`).toBe(true);
+    b.until(() => b.e.speed < 0.05, () => ({}), 1);
+    b.e.face = Math.PI;
+    for (let i = 0; i < n; i++) b.tick({ power: true });
+  };
+  const south = (b: Bot, t: number) => b.solids[t].z + b.solids[t].hz;
+  it('8D: three stones, first to stand on, then to weigh the plates down', () => {
+    const b = new Bot(8), c = b.realm.ascents[8], tiers = c.rests.length, steps = b.solids.slice(tiers), mine = b.realm.stones[0];
+    lay(b, c.x, south(b, 0) + 0.8, 3);
+    expect(b.until(() => b.e.grounded && b.e.on === mine[2], () => b.toward(mine[2].x, mine[2].z), 6)).toBe(true);
+    expect(b.until(() => b.e.grounded && b.e.on === b.solids[0], () => ({ z: -1, jump: b.e.grounded }), 4)).toBe(true);
+    // one plate, two plates and a stone to start from, three plates
+    const ways = [{ p: [0], s: [0, 1], stone: true }, { p: [1, 2], s: [2, 3], stone: true }, { p: [3, 4, 5], s: [4, 5, 6], stone: false }];
+    ways.forEach(({ p, s, stone }, i) => {
+      const t = i + 1, out = b.solids[t].hx + 1.75;
+      if (t === 3) b.walk(c.x - out, c.z + out);
+      for (const k of p) {
+        expect(steps[s[p.indexOf(k)]].off).toBe(true);
+        if (k === 4) b.walk(c.x - out, c.z - out + 1.5), b.walk(c.x - 2, c.z - out + 0.6);
+        if (k === 5) b.walk(c.x + out, c.z - out);
+        if (k === 4) {
+          b.walk(plates[k].x - 1.5, plates[k].z, 0.12);
+          b.until(() => b.e.speed < 0.05, () => ({}), 1);
+          b.e.face = Math.PI / 2;
+          b.tick({ power: true });
+          b.walk(c.x - 2, c.z - out - 1.1), b.walk(c.x + 2, c.z - out - 1.1);
+        } else if (k === 5) {
+          b.walk(plates[k].x, plates[k].z - 1.5, 0.12);
+          b.until(() => b.e.speed < 0.05, () => ({}), 1);
+          b.e.face = 0;
+          b.tick({ power: true });
+          b.walk(c.x + out + 1.1, c.z - 2), b.walk(c.x + out + 1.1, c.z + 2), b.walk(c.x + out, c.z + out);
+        } else lay(b, plates[k].x, plates[k].z);
+        b.tick();
+        expect(b.realm.weighed(k), `plate ${k}`).toBe(true);
       }
-      b.e.face = Math.PI;
-      // from beside the wall, three on one spot
-      for (let i = 0; i < 3; i++) b.tick({ power: true });
-      const mine = b.realm.stones[0];
-      expect(mine.length, `tier ${t}: ${b.did.slice(-4)}`).toBe(3);
-      expect(mine[2].y1 - mine[0].y0).toBeCloseTo(3.75, 1);
-      expect(b.until(() => b.e.grounded && b.e.on === mine[2], () => b.toward(mine[2].x, mine[2].z), 6), `stack ${t}`).toBe(true);
-      expect(b.until(() => b.e.grounded && b.e.on === b.solids[t], () => ({ z: -1, jump: b.e.grounded }), 4), `ledge ${t}`).toBe(true);
-    }
-    b.walk(b.realm.ascents[8].x, b.realm.ascents[8].z);
+      if (stone) {
+        lay(b, c.x - 2.2, south(b, t) + 0.8);
+        const last = mine[mine.length - 1];
+        expect(b.hop(last), `onto the stone, tier ${t}`).toBe(true);
+      }
+      for (const k of s) expect(b.hop(steps[k]), `step ${k}`).toBe(true);
+      expect(b.until(() => b.e.grounded && b.e.on === b.solids[t], () => ({ z: -1, jump: b.e.grounded }), 4), `tier ${t}`).toBe(true);
+    });
+    b.walk(c.x, c.z);
     expect(b.atTop).toBe(true);
+  });
+  it('8D: no jumping it without a stone, and past the first tier not on three either', () => {
+    const b = new Bot(8), c = b.realm.ascents[8], mine = b.realm.stones[0];
+    b.walk(c.x, south(b, 0) + 1.5);
+    b.until(() => false, () => ({ z: -1, jump: b.e.grounded }), 3);
+    expect(b.e.y).toBeLessThan(3);
+    b.e.put(c.x - 3, b.solids[0].y1, south(b, 1) + 2);
+    lay(b, c.x - 3, south(b, 1) + 0.8, 3);
+    expect(b.until(() => b.e.grounded && b.e.on === mine[2], () => b.toward(mine[2].x, mine[2].z), 6)).toBe(true);
+    expect(b.until(() => b.e.on === b.solids[1], () => ({ z: -1, jump: b.e.grounded }), 4)).toBe(false);
   });
   it('9D: by falling up and down again', () => {
     const b = new Bot(9), over = (a: Solid, c: Solid): [number, number] => [(a.x + c.x) / 2, (a.z + c.z) / 2];

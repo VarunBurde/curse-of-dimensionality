@@ -172,7 +172,7 @@ body.touch #roads #road-message:not(:empty) { top:2.5vh; bottom:auto; max-width:
 #duel-combo { position:absolute; left:6vw; top:30%; opacity:0; font:600 clamp(22px,2.4vw,38px) var(--display);
   color:#ffe39a; text-transform:uppercase; text-shadow:0 3px 0 #000; transform-origin:left center; }
 #duel-waiting { position:absolute; left:50%; top:45%; transform:translateX(-50%); background:#061423e6; padding:12px 24px; }
-.duel-quick { position:absolute; right:2.5vw; bottom:calc(4vh + 62px); display:flex; flex-direction:column; gap:5px; }
+.duel-quick { position:absolute; right:2.5vw; bottom:calc(4vh + 108px); display:flex; flex-direction:column; gap:5px; }
 #duel .duel-ult { border-color:#6fe8ff !important; color:#bff6ff !important; }
 #duel-spells button.dry { opacity:.55; }
 #duel-start { position:absolute; inset:0; pointer-events:auto; display:flex; flex-direction:column; align-items:center;

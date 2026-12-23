@@ -6,7 +6,7 @@ import { rumble } from '../core/PadInput';
 import { getBrowserStorage } from '../core/ProgressStore';
 import { Explorer, MODES, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
-import { LORE, STONES, WITH } from '../core/world/Ascents';
+import { LORE, STONES, WITH, plates } from '../core/world/Ascents';
 import { WONDERS, countryAt, crownOf } from '../core/world/Countries';
 import { ASCENT_SITES, TOWNS, WORLD_R, ground, terrainAt, townAt } from '../core/world/Land';
 import { CAMPS, STAMINA_OF, type Rank, type Target } from '../core/world/Camps';
@@ -1416,7 +1416,13 @@ export class WorldRun {
       case 'thrown': this.say('The shiver threw you off. Jump as the gold reaches you.', 4); a.playImpact(0.9); v.shake = 1; rumble(0.9, 200); break;
       case 'sheet': case 'paint': case 'fold': case 'flip': v.warp = 0.55; a.playPulse(d === 'fold' ? 330 : 440, 0.1, 'triangle'); puff(0xb8d8ff, 18); break;
       case 'small': case 'grown': a.playPulse(d === 'small' ? 880 : 300, 0.09, 'sine'); puff(0xffc8e0, 20); break;
-      case 'stone': a.playImpact(0.35); break;
+      case 'stone': {
+        a.playImpact(0.35);
+        const mine = this.realm!.stones[this.slot],
+          s = mine[mine.length - 1];
+        if (plates.some((p) => p.x === s.x && p.z === s.z && Math.abs(p.y - s.y0) < 0.2)) a.playLockChime(2);
+        break;
+      }
       case 'mount': a.playFootstep(foot, 1); break;
       case 'bike':
         a.playImpact(0.5);

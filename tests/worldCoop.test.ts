@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Realm } from '../src/core/world/Realm';
-import { MURAL, STONE_H } from '../src/core/world/Ascents';
+import { MURAL, STONE_H, plates } from '../src/core/world/Ascents';
 import { MOUNTAIN, ground } from '../src/core/world/Land';
 import { SharedWorld } from '../src/net/SharedWorld';
 import type { SharedField } from '../src/core/types';
@@ -49,6 +49,14 @@ describe('friends in one world', () => {
     e.grounded = false;
     for (let i = 0; i < 60; i++) e.update(1 / 60, still());
     expect(e.on).toBe(r.stones[0][0]);
+  });
+  it('8D: a plate is held down by anyone’s stone, for everyone', () => {
+    const r = new Realm(), step = r.ascents[8].solids[r.ascents[8].rests.length], p = plates[0];
+    r.update(1 / 60);
+    expect(step.off).toBe(true);
+    r.setStone(1, p.x, p.y, p.z);
+    r.update(1 / 60);
+    expect(step.off).toBe(false);
   });
   it('two cannot ride one beast', () => {
     const r = new Realm(), e = new Explorer(r, 1);

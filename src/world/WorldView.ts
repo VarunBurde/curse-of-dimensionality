@@ -4,7 +4,7 @@ import { CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
-import { COILS, CREASES, DRUMS, FALLS, MURAL, PAPERS, STILL_FOR, shivers } from '../core/world/Ascents';
+import { COILS, CREASES, DRUMS, FALLS, MURAL, PAPERS, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, deerAt } from '../core/world/Deeds';
@@ -168,7 +168,7 @@ export class WorldView {
     this.scene.fog = this.fog;
     this.scene.add(this.sky, this.key, this.key.target, this.hemi, this.art.group);
     // What never moves is laid down once.
-    for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!x.shared && !(a.dim === 6 && x.look === 'leaf' && x.r < 2) && !(a.dim === 7 && x.look === 'light')) this.piece(this.rock, x);
+    for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!x.shared && !(a.dim === 6 && x.look === 'leaf' && x.r < 2) && !(a.dim >= 7 && x.look === 'light')) this.piece(this.rock, x);
     for (const x of realm.ascents[0].solids.slice(0, DRUMS + 1)) this.piece(this.rock, x);
     for (const x of realm.ascents[4].solids) if (x.layer === undefined) this.piece(this.rock, x);
     this.rock.commit();
@@ -466,6 +466,16 @@ export class WorldView {
       const s = a[7].solids[aimed];
       for (let k = 0; k < 3; k++) b.add('ring', 0xffffff, s.x, s.y1 + 0.4 + ((t * 2 + k) % 3), s.z, 3.2);
     }
+    plates.forEach((p, i) => {
+      const held = r.weighed(i);
+      b.add('drum', held ? 0xe0b35a : 0x6f9cc4, p.x, p.y + 0.03, p.z, 1.25, 0.08, 1.25);
+      b.add('ring', held ? GOLD : 0x8fe0ff, p.x, p.y + 0.1, p.z, 1.2);
+      if (!held) b.add('ring', 0x8fe0ff, p.x, p.y + 0.1 + ((t * 0.7 + i * 0.3) % 1), p.z, 0.9);
+    });
+    STEPS.forEach((_, i) => {
+      const s = a[8].solids[a[8].solids.length - STEPS.length + i];
+      b.add(s.off ? 'glass' : 'block', s.off ? 0xbfe6ff : 0xe0b35a, s.x, s.y1 - 0.15, s.z, s.hx * 2, 0.3, s.hz * 2);
+    });
     for (const set of r.stones) for (const s of set) b.add('block', 0xc9a873, s.x, (s.y0 + s.y1) / 2, s.z, s.hx * 2, s.y1 - s.y0, s.hz * 2);
     if (this.me.grounded && r.ascentAt(this.me.x, this.me.z)?.dim === 8 && r.open(8)) {
       const p = this.me.stoneSpot();

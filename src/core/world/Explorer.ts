@@ -1,6 +1,6 @@
 import { MIST } from './Journey';
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
-import { BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, shivers, serpentAt } from './Ascents';
+import { BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, plates, shivers, serpentAt } from './Ascents';
 import { BIKE, RIDES } from './Towns';
 import { outside, type Solid } from './Solid';
 import type { Realm } from './Realm';
@@ -955,6 +955,7 @@ export class Explorer {
   stoneSpot(): { x: number; y: number; z: number } | null {
     let x = this.x + Math.sin(this.face) * 1.5,
       z = this.z + Math.cos(this.face) * 1.5;
+    for (const p of plates) if (Math.hypot(p.x - x, p.z - z) < 1.2 && Math.abs(p.y - this.y) < 0.5) (x = p.x), (z = p.z);
     const near = this.realm.near(this.x, this.z);
     for (const s of near) if (s.look === 'stone' && Math.hypot(s.x - x, s.z - z) < 1.1) (x = s.x), (z = s.z);
     let y = ground(x, z);
