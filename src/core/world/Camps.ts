@@ -19,15 +19,15 @@ export const TENTS: { camp: number; a: number; solid: Solid }[] = CAMPS.flatMap(
 export const STAMINA_OF: Record<Rank, number> = { 0: 6, 1: 4, 2: 12, 3: 6, 4: 34, 5: 12, 6: 4, 7: 5 };
 /** Wind-up you can read, the blow itself, and the breath after it, by rank. */
 const WIND: Record<Rank, number> = { 0: 0.7, 1: 1.1, 2: 1, 3: 0.85, 4: 0.95, 5: 1.25, 6: 0.6, 7: 1 };
-const REACH: Record<Rank, number> = { 0: 2.3, 1: 16, 2: 2.8, 3: 3.1, 4: 3.3, 5: 4.4, 6: 6.4, 7: 0 };
+export const REACH: Record<Rank, number> = { 0: 2.3, 1: 16, 2: 2.8, 3: 3.1, 4: 3.3, 5: 4.4, 6: 6.4, 7: 0 };
 /** How near each likes to stand while it waits its turn, and its breath after a blow. */
 const WAIT: Record<Rank, number> = { 0: 4.6, 1: 11, 2: 4.6, 3: 4.6, 4: 4.6, 5: 5.5, 6: 7, 7: 11 };
 const REST: Record<Rank, number> = { 0: 0.85, 1: 1.3, 2: 1.1, 3: 0.85, 4: 1.5, 5: 2, 6: 1.2, 7: 1 };
-/** The shapes a blow can have: before you; all round at once; a ring running outward; a leap along a line; an arrow. */
-export type Shape = 'cut' | 'slam' | 'wave' | 'leap' | 'arrow';
+/** The shapes a blow can have: before you; wide, from one side to the other; all round at once; a ring running outward; a leap along a line; an arrow. */
+export type Shape = 'cut' | 'sweep' | 'slam' | 'wave' | 'leap' | 'arrow';
 /** Seconds each lasts, and how fast it runs. */
-const LASTS: Record<Shape, number> = { cut: 0.22, slam: 0.22, wave: 0.6, leap: 0.36, arrow: 0.75 };
-export const RUNS: Record<Shape, number> = { cut: 5, slam: 5, wave: 13, leap: 20, arrow: 24 };
+const LASTS: Record<Shape, number> = { cut: 0.22, sweep: 0.22, slam: 0.22, wave: 0.6, leap: 0.36, arrow: 0.75 };
+export const RUNS: Record<Shape, number> = { cut: 5, sweep: 3.5, slam: 5, wave: 13, leap: 20, arrow: 24 };
 /** How far a murmurer's bell guards the others. */
 export const WARD = 10;
 /** How long a perfect dodge leaves one open. */
@@ -218,9 +218,13 @@ export class Camps {
           dz = p.z - f.z,
           // Only one comes at each of you at a time; the others circle and wait their turn.
           // (Bows have a turn of their own.)
-          turn = f.kind !== 7 && !this.foes.some((o) => o !== f && o.at === f.at && (o.kind === 1) === (f.kind === 1) && (o.state === 'wind' || o.state === 'strike')) && f.t > (f.kind === 1 ? 1.1 : 0.5) + (f.id % 3) * 0.35,
+          turn = f.kind !== 7 && !this.foes.some((o) => o !== f && o.at === f.at && (o.kind === 1) === (f.kind === 1) && (o.state === 'wind' || o.state === 'strike' || (o.state === 'after' && this.chains(o)))) && f.t > (f.kind === 1 ? 1.1 : 0.5) + (f.id % 3) * 0.35,
           keep = turn && f.kind !== 1 ? REACH[f.kind] * 0.72 : WAIT[f.kind];
-        if (turn && near < REACH[f.kind] * 0.9) return this.go(f, 'wind');
+        if (turn && near < REACH[f.kind] * 0.9) {
+          // (a pair that was broken off is not taken up at its quick second half)
+          if (f.kind !== 4 && this.chains(f)) f.blow++;
+          return this.go(f, 'wind');
+        }
         const s = f.id % 2 ? 1 : -1;
         if (near > keep + 0.4) this.walk(f, dx, dz, near > 8 ? 5.4 : 3.8, dt);
         else if (near < keep - 0.6) this.walk(f, -dx, -dz, f.kind === 7 ? 3.2 : 2.4, dt);
@@ -239,8 +243,8 @@ export class Camps {
         }
         return;
       case 'after':
-        // a champion's blows come in threes
-        if (f.kind === 4 && f.blow % 3 && f.t > 0.3) this.go(f, 'wind');
+        // one blow leads into the next, unless whoever it was meant for has gone
+        if (this.chains(f) && f.t > 0.3 && (f.kind === 4 || near < REACH[f.kind] * 1.7)) this.go(f, 'wind');
         else if (f.t > REST[f.kind]) this.go(f, 'chase');
         return;
       case 'reel':
@@ -307,10 +311,25 @@ export class Camps {
   slams(f: Foe): boolean {
     return this.shape(f) === 'slam';
   }
+  /** The number of the blow now coming, or landing. */
+  private nth(f: Foe): number {
+    return f.state === 'wind' ? f.blow + 1 : f.blow;
+  }
+  /** Whether another blow follows this one at once: a champion's come in threes; a sword's or a spear's second leads into its third. */
+  private chains(f: Foe): boolean {
+    return f.kind === 4 ? f.blow % 3 > 0 : (f.kind === 0 || f.kind === 3) && f.blow % 3 === 2;
+  }
+  /** How the blow now coming (or landing) is swung: 0 straight, down or forward; 1 across; 2 back again. */
+  style(f: Foe): 0 | 1 | 2 {
+    const n = this.nth(f) % 3;
+    if (f.kind === 0) return n === 2 ? 1 : n ? 0 : 2;
+    if (f.kind === 4) return n as 0 | 1 | 2;
+    return f.kind === 3 && !n ? 1 : f.kind === 2 && this.nth(f) % 2 === 0 ? 1 : 0;
+  }
   /** What the blow now coming (or landing) looks like. Every third of a champion's is its great one: three kinds of champion, three kinds of blow. */
   shape(f: Foe): Shape {
-    if (f.kind === 4) return (f.state === 'wind' ? f.blow + 1 : f.blow) % 3 ? 'cut' : GREAT[f.camp % 3];
-    return f.kind === 1 ? 'arrow' : f.kind === 5 ? 'wave' : f.kind === 6 ? 'leap' : 'cut';
+    if (f.kind === 4) return this.nth(f) % 3 ? 'cut' : GREAT[f.camp % 3];
+    return f.kind === 1 ? 'arrow' : f.kind === 5 ? 'wave' : f.kind === 6 ? 'leap' : this.style(f) ? 'sweep' : 'cut';
   }
   /** Whether it costs two hearts. */
   heavy(f: Foe): boolean {
@@ -334,7 +353,7 @@ export class Camps {
   }
   private windOf(f: Foe): number {
     // angrier at half its strength; quicker between linked blows
-    return WIND[f.kind] * (f.kind === 4 ? (this.hp(f) * 2 < STAMINA_OF[4] ? 0.72 : 1) * (f.blow % 3 && this.shape(f) === 'cut' ? 0.65 : 1) : 1);
+    return WIND[f.kind] * (f.kind === 4 ? (this.hp(f) * 2 < STAMINA_OF[4] ? 0.72 : 1) * (f.blow % 3 && this.shape(f) === 'cut' ? 0.65 : 1) : this.chains(f) ? 0.7 : 1);
   }
   /** 0 → 1 as a blow is wound up. */
   charge(f: Foe): number {
@@ -355,7 +374,7 @@ export class Camps {
       return shape === 'leap' ? d < 1.35 + more : side < 0.6 + more * 0.3 && Math.abs(along - run) < 1.2 + more && !this.hid(f, x, z);
     }
     if (shape === 'slam') return d < SLAM + more && Math.abs(y - ground(f.x, f.z)) < 1.2;
-    return d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > 0.45);
+    return d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > (shape === 'sweep' ? 0 : 0.45));
   }
   /** A captain's guard: only from behind, or once opened. A murmurer's: from every side, while it rings. */
   guarded(f: Foe, x: number, z: number): boolean {

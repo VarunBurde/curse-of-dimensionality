@@ -24,6 +24,8 @@ export interface FoePose {
   down?: number;
   /** Which way the last blow drove it, in the world: an angle like a facing. */
   push?: number;
+  /** How the blow is swung: 0 straight, 1 across, 2 back again. */
+  style?: 0 | 1 | 2;
 }
 export interface FoeRig {
   group: THREE.Group;

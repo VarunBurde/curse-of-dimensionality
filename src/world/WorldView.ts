@@ -1,6 +1,6 @@
 import { buildWarrior } from '../entities/Warrior';
 import type { FoeRig } from '../entities/FoeModels';
-import { CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
+import { REACH, CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
@@ -1053,7 +1053,7 @@ export class WorldView {
         const d = Math.hypot(f.x - o.x, f.z - o.z);
         if (d < near) (near = d), (from = o);
       }
-      rig.update({ charge, hit: f.hurt, t, speed: 0, seed: f.id, broken: open ? 1 : 0, down: f.down, push: Math.atan2(f.x - from.x, f.z - from.z) });
+      rig.update({ charge, hit: f.hurt, t, speed: 0, seed: f.id, broken: open ? 1 : 0, down: f.down, push: Math.atan2(f.x - from.x, f.z - from.z), style: c.style(f) });
       if (f.down) continue;
       // What is coming, on the ground where it will land; and the glint that says: now.
       const shape = c.shape(f),
@@ -1106,6 +1106,20 @@ export class WorldView {
       }
       if (charge && shape === 'slam') for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xff5a3a, f.x, y + 0.07, f.z, 4.8 * Math.max(0.1, charge - i * 0.12));
       if (f.state === 'strike' && shape === 'slam' && f.t < 0.05) this.burst(f.x, y + 0.2, f.z, 0xffb070, 40, 8);
+      if (charge && shape === 'sweep') {
+        // an arc on the ground, drawn from the side it will come from: stepping aside is not enough
+        const from = c.style(f) === 1 ? -1 : 1,
+          // as far as it reaches, and the step it takes into it
+          wide = REACH[f.kind] + 0.5,
+          n = 13;
+        for (let i = 0; i < n * Math.min(1, charge * 1.35); i++) {
+          const a = f.face + from * (1.45 - (i / (n - 1)) * 2.9),
+            px = f.x + Math.sin(a) * wide,
+            pz = f.z + Math.cos(a) * wide;
+          b.add('dash', charge > 0.8 ? 0xffffff : 0xff5a3a, px, ground(px, pz) + 0.09, pz, wide * 0.2, 0.03, 0.22, a);
+        }
+        if (charge > 0.8) b.add('ember', 0xffffff, f.x, y + 2.3, f.z, 0.34, 0.5, 0.34, t * 9);
+      }
       if (charge && shape === 'cut') {
         b.add('ring', charge > 0.8 ? 0xffffff : 0xff5a3a, f.x + Math.sin(f.face) * 1.5, y + 0.07, f.z + Math.cos(f.face) * 1.5, 0.3 + 1.1 * charge);
         if (charge > 0.8) b.add('ember', 0xffffff, f.x, y + 2.3, f.z, 0.34, 0.5, 0.34, t * 9);

@@ -137,6 +137,33 @@ describe('camps in the land', () => {
     it.each([[1, 9, 1], [5, 3, 2], [6, 5, 1]])('kind %i hurts whoever stands still, by %3$i', (kind, near, much) => {
       expect(4 - duel(kind, near, stand).p.fight.hp).toBe(much);
     });
+    it('a sword’s second blow is a wide one and leads into a third; walk off, and it does not come', () => {
+      const run = (leave: boolean) => {
+        const r = new Realm(), c = r.camps, f = c.foes.find((q) => q.kind === 0 && q.camp < CAMPS.length)!;
+        for (const o of c.foes) if (o.camp === f.camp && o !== f) r.wound(o.id, 1, 99);
+        const who: Target = { slot: 0, x: f.x + 2, y: ground(f.x + 2, f.z), z: f.z, down: false },
+          blows: { shape: string; at: number; aside: boolean }[] = [];
+        let was = '';
+        for (let i = 0; i < 1500 && blows.length < 4; i++) {
+          r.update(DT);
+          c.update(DT, [who], true);
+          // someone two metres off, squarely to one side of it
+          if (f.state === 'strike' && was !== 'strike') blows.push({ shape: c.shape(f), at: i * DT, aside: c.lands(f, f.x + Math.cos(f.face + 0.1) * 2, ground(f.x, f.z), f.z - Math.sin(f.face + 0.1) * 2) || c.lands(f, f.x + Math.cos(f.face - 0.1) * 2, ground(f.x, f.z), f.z - Math.sin(f.face - 0.1) * 2) });
+          if (leave && blows.length === 2) who.x = f.x + 7;
+          was = f.state;
+        }
+        return blows;
+      };
+      const [one, two, three, four] = run(false);
+      expect([one, two, three, four].map((b) => b.shape)).toEqual(['cut', 'sweep', 'sweep', 'cut']);
+      expect([one, two, three, four].map((b) => b.aside)).toEqual([false, true, true, false]);
+      // time enough to see each of them coming
+      expect(three.at - two.at).toBeGreaterThan(0.9);
+      expect(three.at - two.at).toBeLessThan(four.at - three.at);
+      // out of reach, the pair is broken off, and begins again with a straight one
+      const alone = run(true);
+      expect(alone[2]?.shape ?? 'cut').toBe('cut');
+    });
     it('an arrow is stepped aside from, or sent back by a swing', () => {
       const aside = duel(1, 9, (p, f) => p.move(f.state === 'strike' ? { z: 1 } : {}));
       expect(aside.p.fight.hp).toBe(4);

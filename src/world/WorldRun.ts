@@ -1592,6 +1592,10 @@ export class WorldRun {
       this.say(MEET[f.kind]!, 6);
       break;
     }
+    if (!this.seen.has('sweep') && r.camps.foes.some((f) => f.at === me.slot && f.state === 'wind' && r.camps.shape(f) === 'sweep')) {
+      this.seen.add('sweep');
+      this.say('An arc on the ground is a wide cut. A step aside is not enough: step back, or dodge (C) through it.', 6);
+    }
     const boss = r.camps.foes.find((f) => f.kind === 4 && !f.down && Math.hypot(f.x - me.x, f.z - me.z) < 45);
     el('world-boss').classList.toggle('hidden', !boss);
     if (boss) {

@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { FoePose, FoeRig } from './FoeModels';
 import type { HumanAssets } from './HumanCharacter';
 import { STAND, type Step } from './Footwork';
-import { BladeTrail, BOW, CHOP, CHOP_FEET, forgeSword, disposeMeshes, GUARD, LOW, REST, SPRAWL, SwordBody, THRUST, THRUST_FEET, type Stance } from './Swordplay';
+import { ACROSS, ACROSS_FEET, BACK, BACK_FEET, BladeTrail, BOW, CHOP, CHOP_FEET, forgeSword, disposeMeshes, GUARD, LOW, REST, SPRAWL, SwordBody, THRUST, THRUST_FEET, type Stance } from './Swordplay';
 
 /** Armoured foes on the same skeleton as the hero's motion. Armour is built in centimetres and
  * hung on the bones, one merged mesh per bone. */
@@ -187,8 +187,8 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
     walk = act('walk'),
     run = act('run');
   idle.time = Math.random() * 2;
-  const keys = kind === 3 ? THRUST : CHOP,
-    steps = kind === 3 ? THRUST_FEET : CHOP_FEET,
+  const swings = [kind === 3 ? THRUST : CHOP, ACROSS, BACK],
+    paces = [kind === 3 ? THRUST_FEET : CHOP_FEET, ACROSS_FEET, BACK_FEET],
     ready: Stance = kind === 1 ? BOW : kind === 3 ? THRUST[0] : kind === 2 || kind === 7 ? GUARD : REST;
   let last = 0,
     px = NaN,
@@ -201,11 +201,12 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
     reel = 0,
     kick = 0,
     dx = 0,
-    dz = -1;
+    dz = -1,
+    now = 0;
 
   return {
     group,
-    update({ charge, hit, t, broken = 0, down = 0, push }: FoePose) {
+    update({ charge, hit, t, broken = 0, down = 0, push, style = 0 }: FoePose) {
       const dt = Math.min(0.05, Math.max(0, t - last));
       last = t;
       // Feet follow the ground really covered, so nobody slides.
@@ -224,7 +225,10 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       mixer.update(down ? 0 : dt);
 
       if (wound > 0.75 && charge === 0 && !broken && !down) blow = 1;
+      if (charge) now = style;
       wound = charge;
+      const keys = swings[now],
+        steps = paces[now];
       blow = Math.max(0, blow - dt / 0.42);
       if (hit > hurt + 0.02) {
         const a = push === undefined ? Math.PI : push - group.rotation.y;
@@ -246,10 +250,10 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       else if (broken) sword.toward(LOW, 12, dt, STAND);
       else if (kind === 1) sword.toward(charge ? BOW : REST, RATE, dt);
       else if (blow) sword.cut(keys, Math.min(1, (1 - blow) * 3), dt, steps);
-      else sword.toward(charge ? keys[0] : ready, charge ? 7 : RATE, dt, charge ? steps[0] : STAND);
+      else sword.toward(charge ? keys[0] : ready, charge ? 9 : RATE, dt, charge ? steps[0] : STAND);
       group.updateWorldMatrix(true, true);
       sword.apply();
-      trail?.update(dt, blow > 0.62, kind === 3);
+      trail?.update(dt, blow > 0.62, kind === 3 && !now);
 
       // Weight: sink into a wind-up, reel from a blow, drop when the guard is gone, then fall.
       // It goes over the way it was struck, faster as it goes, and lies still.
