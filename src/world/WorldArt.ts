@@ -73,6 +73,9 @@ function tint(x: number, z: number, y: number, ny: number, c: THREE.Color): void
   if (road < 3 && ny > 0.8) c.lerp(DIRT, (1 - snow * 0.6) * Math.min(1, (3 - road) / 1.4));
 }
 
+/** Paved ground: town, how far out from its middle, and how it is laid (1 in straight courses, 2 in rings, 3 worn and broken). */
+const PAVED = [[1, 15, 2], [2, 9, 2], [3, 50, 1], [5, 45, 2], [6, 38, 1], [7, 40, 3]]
+  .map(([t, r, how]) => `lay(vec3(${TOWNS[t].x.toFixed(1)},${TOWNS[t].z.toFixed(1)},${r.toFixed(1)}),${how}.,laid,stone,crack);`).join('');
 /** World-space speckle and a warm-cool drift, so the ground never looks like flat paint. */
 function earthSkin(m: THREE.MeshStandardMaterial): void {
   m.onBeforeCompile = (sh) => {
@@ -83,7 +86,18 @@ function earthSkin(m: THREE.MeshStandardMaterial): void {
         `#include <common>
         varying vec3 vAt;
         float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-        float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }`
+        float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
+        // one town's paving: how much of it is here, this stone's own shade, and the gaps between stones
+        void lay(vec3 town,float how,inout float laid,inout float stone,inout float crack){
+          vec2 p=vAt.xz-town.xy; float d=length(p); if(d>town.z) return;
+          float far=fwidth(d)+.0001, across=p.x, along=p.y;
+          if(how==2.){ along=d; float n=max(6.,floor(floor(d/.9)*.9*6.2832/1.5)); across=(atan(p.y,p.x)/6.2832+.5)*n*1.5; }
+          float row=floor(along/.9); across=across/1.5+(how==2.?0.:h2(vec2(row,3.))); vec2 id=vec2(floor(across),row);
+          vec2 e=(.5-abs(fract(vec2(across,along/.9))-.5))*vec2(1.5,.9);
+          float gap=min(e.x,e.y)+.03*(n2(vAt.xz*5.)-.5), wide=how==3.?.045:.016;
+          crack=(1.-smoothstep(wide,wide+.02+far,gap))*(1.-smoothstep(.12,.5,far)); stone=h2(id+town.xy);
+          laid=1.-smoothstep(town.z-5.,town.z,d+3.*n2(vAt.xz*.5)); if(how==3.) laid*=step(.22,h2(id+7.));
+        }`
       )
       .replace(
         '#include <color_fragment>',
@@ -91,7 +105,9 @@ function earthSkin(m: THREE.MeshStandardMaterial): void {
         { vec3 w=abs(normalize(cross(dFdx(vAt),dFdy(vAt)))); // on a cliff the pattern runs across the face, not down it
           float wall=smoothstep(.45,.75,1.-w.y); vec2 q=mix(vAt.xz,vec2(w.x>w.z?vAt.z:vAt.x,vAt.y*2.2),step(.5,wall)); float near=1.-smoothstep(20.,90.,length(cameraPosition-vAt));
           float g=n2(q*.11)*.5+n2(q*.6)*.3+n2(q*3.7)*.2*near+.1*(1.-near);
-          diffuseColor.rgb*=.72+.56*g; float bed=n2(vec2(vAt.y*.55+n2(vAt.xz*.12)*3.,1.)); diffuseColor.rgb*=1.-wall*.5*smoothstep(.45,.75,bed); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.34,.29),wall*.25); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.,.86),n2(q*.03)); }`
+          diffuseColor.rgb*=.72+.56*g; float bed=n2(vec2(vAt.y*.55+n2(vAt.xz*.12)*3.,1.)); diffuseColor.rgb*=1.-wall*.5*smoothstep(.45,.75,bed); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.34,.29),wall*.25); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.,.86),n2(q*.03));
+          float laid=0.,stone=.5,crack=0.; ${PAVED} laid*=(1.-wall)*smoothstep(-.6,-.1,vAt.y);
+          diffuseColor.rgb*=mix(1.,(.84+.3*stone)*(1.-.5*crack),laid); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.07,.98,.88),laid*step(.7,stone)); }`
       );
   };
 }

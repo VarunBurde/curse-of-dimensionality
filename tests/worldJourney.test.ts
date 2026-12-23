@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPS, CAMP_R } from '../src/core/world/Camps';
-import { DECK, HOUSES } from '../src/core/world/Cities';
+import { DECK, HOUSES, PLANTER, PLANTERS } from '../src/core/world/Cities';
 import { Explorer, still, type Friend, type Wish } from '../src/core/world/Explorer';
 import { converse, denies } from '../src/core/world/Film';
 import { Fight } from '../src/core/world/Fight';
 import { BANDS, BEATS, CHAPTERS, JourneyRun, MIST, NEEDS, NOT_YET, REVEAL, RINGS, STIRS, WOKEN, arrival, quarryAt } from '../src/core/world/Journey';
 import { ASCENT_SITES, SEA, TOWNS, WORLD_R, coast, ground, steep } from '../src/core/world/Land';
 import { Realm, folkNear } from '../src/core/world/Realm';
-import { FOLK } from '../src/core/world/Towns';
+import { FOLK, SEEDS, STEEDS } from '../src/core/world/Towns';
 
 const DT = 1 / 60;
 class One {
@@ -38,6 +38,18 @@ const until = (r: Realm, act: string) => {
 const friend = (x: number, z: number): Friend => ({ x, y: ground(x, z), z, mode: 'walk', layer: 0, small: false, flip: false });
 
 describe('the wider land', () => {
+  it('has houses that face the middle of their town, and planters that are in nobody’s way', () => {
+    for (const b of HOUSES.filter((h) => ['sky', 'wind'].includes(h.kind))) {
+      const t = TOWNS[b.town],
+        a = (b.turn * Math.PI) / 2;
+      expect(Math.sin(a) * (t.x - b.x) + Math.cos(a) * (t.z - b.z), `${b.kind} ${b.x},${b.z}`).toBeGreaterThan(0);
+    }
+    expect(PLANTERS.length).toBeGreaterThan(10);
+    for (const p of PLANTERS) {
+      expect(ground(p.x, p.z)).toBeGreaterThan(0);
+      for (const o of [...FOLK, ...SEEDS, ...STEEDS]) expect(Math.hypot(o.x - p.x, o.z - p.z), `${p.x},${p.z}`).toBeGreaterThan(PLANTER + 1);
+    }
+  });
   it('has eight towns, dry, level, apart, and clear of every ascent', () => {
     expect(TOWNS.length).toBe(8);
     TOWNS.forEach((a, i) => {

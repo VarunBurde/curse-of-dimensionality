@@ -18,7 +18,7 @@ const h = (town: number, kind: Build, x: number, z: number, hx: number, hz: numb
 const ring = (town: number, kind: Build, r: number, n: number, from: number, half: number, tall: number, vary = 0): House[] =>
   Array.from({ length: n }, (_, i) => {
     const a = from + (i / n) * Math.PI * 2;
-    return h(town, kind, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r), half, half, tall + vary * ((i * 7) % 3), (5 - Math.round(a / (Math.PI / 2))) % 4);
+    return h(town, kind, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r), half, half, tall + vary * ((i * 7) % 3), (7 - Math.round(a / (Math.PI / 2))) % 4);
   });
 const village = (t: number): House[] => [
   h(t, 'temple', 0, -30, 5, 6, 13), h(t, 'tower', 24, -26, 2.2, 2.2, 17),
@@ -115,5 +115,13 @@ const squares = (): Solid[] =>
     const y = ground(s.x, s.z);
     return [drum(-1, 'house', s.x, y + 0.5, s.z, s.r, 1.5), drum(-1, 'house', s.x, y + 4.5, s.z, s.town === 2 ? 1.4 : 0.6, 4.5)];
   });
+/** Round stone planters along the ways of the three newer cities, wherever nothing else stands. */
+export const PLANTER = 0.95;
+export const PLANTERS = [
+  ...[-1, 1].flatMap((s) => [8, -10].map((z) => ({ town: 3, x: s * 6.6, z }))),
+  ...[5, 6].flatMap((town) => Array.from({ length: 10 }, (_, i) => ({ town, x: Math.cos(i * 0.628 + 0.514) * 26, z: Math.sin(i * 0.628 + 0.514) * 26 }))),
+]
+  .map((p) => ({ ...p, x: TOWNS[p.town].x + p.x, z: TOWNS[p.town].z + p.z }))
+  .filter((p) => !HOUSES.some((b) => Math.abs(b.x - p.x) < b.hx + 2.4 && Math.abs(b.z - p.z) < b.hz + 2.4) && !dial().some((d) => d.r && Math.hypot(d.x - p.x, d.z - p.z) < d.r + 2.4));
 /** Everything built that is not a house. The nine trees come first. */
-export const WORKS: Solid[] = [...wood(), ...bridges(), ...dial(), ...wall(), ...squares()];
+export const WORKS: Solid[] = [...wood(), ...bridges(), ...dial(), ...wall(), ...squares(), ...PLANTERS.map((p) => drum(-1, 'house', p.x, ground(p.x, p.z) + 0.6, p.z, PLANTER, 1.6))];

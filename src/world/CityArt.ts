@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CANAL, SEA, TOWNS, ground } from '../core/world/Land';
-import { HOUSES, SQUARES, WORKS, type House } from '../core/world/Cities';
+import { HOUSES, PLANTER, PLANTERS, SQUARES, WORKS, type House } from '../core/world/Cities';
 import { stoneSkin } from '../render/ArenaWorld';
 
 const arch = (): THREE.BufferGeometry => {
@@ -10,9 +10,28 @@ const arch = (): THREE.BufferGeometry => {
   s.moveTo(-0.5, -0.5).lineTo(-0.5, 0.12).quadraticCurveTo(-0.46, 0.36, 0, 0.5).quadraticCurveTo(0.46, 0.36, 0.5, 0.12).lineTo(0.5, -0.5);
   return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 4 }).translate(0, 0, -0.5);
 };
+/** A clump of loose leaves, one across: each a bent diamond, seen from both sides. */
+const bush = (): THREE.BufferGeometry => {
+  const at: number[] = [],
+    o = new THREE.Object3D(),
+    v = new THREE.Vector3();
+  for (let i = 0; i < 30; i++) {
+    const y = 1 - (i / 29) * 1.7,
+      r = Math.sqrt(1 - y * y),
+      a = i * 2.4;
+    o.position.set(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(0.36);
+    o.rotation.set(Math.sin(i * 5.1) * 0.9 + 0.5, -a + 1.57, Math.sin(i * 3.7) * 0.8, 'YXZ');
+    o.updateMatrix();
+    const [foot, left, tip, right] = [[0, -0.2, 0], [-0.13, 0, 0.03], [0, 0.22, -0.05], [0.13, 0, 0.03]].map(([x, y2, z]) => v.set(x, y2, z).applyMatrix4(o.matrix).toArray());
+    at.push(...foot, ...tip, ...left, ...foot, ...right, ...tip, ...foot, ...left, ...tip, ...foot, ...tip, ...right);
+  }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.computeVertexNormals();
+  return g;
+};
 const shapes = () => ({
   box: new THREE.BoxGeometry(), drum: new THREE.CylinderGeometry(0.5, 0.5, 1, 20), taper: new THREE.CylinderGeometry(0.36, 0.5, 1, 14), cone: new THREE.ConeGeometry(0.5, 1, 14),
-  dome: new THREE.SphereGeometry(0.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1).translate(0, -0.5, 0), hoop: new THREE.TorusGeometry(0.5, 0.022, 6, 32), arch: arch(),
+  dome: new THREE.SphereGeometry(0.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1).translate(0, -0.5, 0), hoop: new THREE.TorusGeometry(0.5, 0.022, 6, 32), arch: arch(), bush: bush(),
 });
 type Shape = keyof ReturnType<typeof shapes>;
 
@@ -50,8 +69,8 @@ export class Kit {
     (glow ? this.shine : this.solid).push(g);
     return this;
   }
-  /** The same window on all four walls of a box this wide and deep. */
-  windows(hue: number, trim: number, W: number, D: number, y: number, n: number, w: number, h: number, lit: (i: number) => boolean): void {
+  /** The same window, barred and with a sill, on all four walls of a box this wide and deep. */
+  windows(hue: number, trim: number, W: number, D: number, y: number, n: number, w: number, h: number, lit: (i: number) => boolean, shutter = 0): void {
     for (let side = 0; side < 4; side++) {
       const ry = (side * Math.PI) / 2,
         wide = side % 2 ? D : W,
@@ -62,6 +81,8 @@ export class Kit {
           z = -Math.sin(ry) * u + Math.cos(ry) * out;
         this.add('arch', trim, x, y, z, w * 1.35, h * 1.16, 0.12, ry);
         this.add('arch', hue, x, y - 0.02, z, w, h, 0.18, ry, 0, 0, lit(side * n + i));
+        this.add('box', trim, x, y, z, 0.05, h * 0.94, 0.22, ry).add('box', trim, x, y - h * 0.06, z, w, 0.05, 0.22, ry).add('box', trim, x, y - h * 0.6, z, w * 1.7, 0.1, 0.4, ry);
+        if (shutter) for (const s of [-1, 1]) this.add('box', shutter, x + Math.cos(ry) * s * w * 1.02, y - h * 0.12, z - Math.sin(ry) * s * w * 1.02, w * 0.56, h * 0.76, 0.16, ry);
       }
     }
   }
@@ -92,6 +113,58 @@ const CANAL_HUES = [0xd98a5a, 0xc9606a, 0xe6c07a, 0x6fa8a0, 0x7f8fc4, 0xe8dcc8, 
   SKY_HUES = [0x4b6fb8, 0x7fa4d8, 0xe9e6dc, 0x35528f],
   LIT = 0xffc070,
   DARK = 0x2a2630;
+const SHUTTERS = [0x3f6f6a, 0xe0c070, 0x5a3f6a, 0x8a3a34],
+  DOORS = [0x2f6f78, 0x8a3a2c, 0x6a4428, 0x3f5f3a, 0xb0702c],
+  FRUIT = [0xf0a83a, 0xd8482f, 0x7fa040, 0x8a4fa0];
+/** A door on the side that faces the street, with two steps up to it and a lantern over it. */
+function door(k: Kit, b: House, i: number, trim: number, s = 1): void {
+  const y = 0.5 + 1.25 * s,
+    z = b.hz * 0.95;
+  k.move(b.x, ground(b.x, b.z), b.z, (b.turn * Math.PI) / 2);
+  k.add('box', 0xb0a594, 0, 0.12, b.hz + 0.35, 2.7 * s, 0.24, 1.1).add('box', 0xb0a594, 0, 0.25, b.hz + 0.1, 2.1 * s, 0.5, 0.7);
+  k.add('arch', trim, 0, y, z, 1.7 * s, 2.55 * s, 0.4).add('arch', DOORS[i % DOORS.length], 0, y - 0.05, z, 1.3 * s, 2.3 * s, 0.5);
+  k.add('box', DARK, 0, y - 0.15 * s, z + 0.24, 0.04, 2 * s, 0.05);
+  for (const h of [-0.7, 0.2]) k.add('box', 0xc08a3a, 0, y + h * s, z + 0.25, 1.2 * s, 0.07, 0.04);
+  for (const e of [-1, 1]) k.add('drum', 0xd9a441, e * 0.16 * s, y - 0.25, z + 0.28, 0.13, 0.06, 0.13, 0, Math.PI / 2);
+  const top = y + 1.6 * s;
+  k.add('box', 0x3a3230, 0, top + 0.3, z + 0.3, 0.06, 0.06, 0.7).add('box', LIT, 0, top, z + 0.55, 0.22, 0.32, 0.22, 0.78, 0, 0, true).add('cone', 0x3a3230, 0, top + 0.24, z + 0.55, 0.42, 0.18, 0.42);
+}
+/** A door, and what the people inside have put out: a stall under an awning, pots, a bench, crates, or a creeper up the wall. */
+function front(k: Kit, b: House, i: number, trim: number): void {
+  door(k, b, i, trim);
+  const s = i % 2 ? 1 : -1,
+    at = b.hx * 0.62,
+    z = b.hz,
+    kind = i % 4;
+  if (i % 3 !== 2) {
+    const hue = [0xc8452f, 0x2f7f8c, 0xd99a2b, 0x7a4fa0][kind];
+    for (let n = 0; n < 6; n++) k.add('box', n % 2 ? 0xf4ead2 : hue, s * at + (n - 2.5) * 0.36, 3.02, z + 0.5, 0.36, 0.05, 1.45, 0, 0.36).add('box', n % 2 ? 0xf4ead2 : hue, s * at + (n - 2.5) * 0.36, 2.66, z + 1.18, 0.36, 0.24, 0.04);
+    k.add('box', 0x7a5636, s * at, 0.4, z + 0.45, 1.9, 0.8, 0.7).add('box', 0xa87c50, s * at, 0.82, z + 0.45, 2.05, 0.07, 0.85);
+    for (let n = 0; n < 3; n++) {
+      const x = s * at + (n - 1) * 0.62;
+      if (kind === 1) for (let q = 0; q < 3; q++) k.add('drum', GAY[(n + q + i) % 5], x, 0.95 + (q === 2 ? 0.17 : 0), z + 0.45 + (q === 2 ? 0 : q - 0.5) * 0.24, 0.2, 0.55, 0.2, 0, 0, Math.PI / 2); // rolled cloth
+      else if (kind === 3) k.add('dome', 0xb9603a, x, 1.03, z + 0.45, 0.36, 0.36, 0.36).add('drum', 0xa04f30, x, 0.95, z + 0.45, 0.3, 0.2, 0.3).add('drum', 0xb9603a, x, 1.22, z + 0.45, 0.18, 0.1, 0.18);
+      else {
+        k.add('drum', 0x8a6238, x, 0.93, z + 0.45, 0.52, 0.16, 0.52);
+        for (let q = 0; q < 5; q++) k.add('dome', FRUIT[(n + i) % 4], x + (q ? Math.cos(q * 1.571) * 0.13 : 0), q ? 1.05 : 1.12, z + 0.45 + (q ? Math.sin(q * 1.571) * 0.13 : 0), 0.19, 0.12, 0.19);
+      }
+    }
+  }
+  if (kind === 0) k.add('box', 0x8a6238, -s * at, 0.46, z + 0.3, 1.7, 0.08, 0.5).add('box', 0x6d4a2c, -s * at - 0.65, 0.22, z + 0.3, 0.1, 0.44, 0.44).add('box', 0x6d4a2c, -s * at + 0.65, 0.22, z + 0.3, 0.1, 0.44, 0.44);
+  else if (kind === 2) k.add('box', 0x9a7044, -s * at, 0.35, z + 0.4, 0.75, 0.7, 0.7, 0.1).add('box', 0x86603a, -s * at + 0.8, 0.28, z + 0.36, 0.6, 0.56, 0.6, -0.2).add('box', 0xa87c50, -s * at + 0.06, 0.95, z + 0.4, 0.55, 0.5, 0.55, 0.5);
+  else for (let n = 0; n < 3; n++) {
+    const x = -s * at + (n - 1) * 0.66,
+      tall = 0.42 + ((n + i) % 3) * 0.12;
+    k.add('taper', 0xb0583a, x, tall / 2, z + 0.32, 0.5, tall, 0.5, 0, Math.PI).add('drum', 0x5a4030, x, tall - 0.02, z + 0.32, 0.44, 0.06, 0.44).add('bush', 0x5f9a48, x, tall + 0.2, z + 0.32, 0.74, 0.7, 0.74, n).add('bush', 0x3f7034, x, tall + 0.14, z + 0.32, 0.56, 0.5, 0.56, n + 2);
+    for (let q = 0; q < 4; q++) k.add('dome', [0xe04f7a, 0xf4ead2, 0xf0a83a][(n + i) % 3], x + Math.cos(q * 1.6 + n) * 0.22, tall + 0.42, z + 0.32 + Math.sin(q * 1.6 + n) * 0.22, 0.12, 0.1, 0.12);
+  }
+  // a creeper in flower, up the corner
+  if (kind === 1) for (let n = 0; n < 16; n++) {
+    const up = n / 15,
+      x = -s * (b.hx * 0.86 - Math.abs(Math.sin(n * 2.4)) * (0.3 + 1.1 * up));
+    k.add('bush', n % 3 ? 0x5f9a48 : 0xe0508a, x, 0.5 + up * Math.min(4.4, b.h - 1.6), z * 0.95 + 0.1, 1.05 - 0.25 * up, 0.95, 0.55, 0, 0, n);
+  }
+}
 export const DRAWN = ['canal', 'bell', 'sky', 'observatory', 'mill', 'wind'];
 
 /** One of the newer cities' buildings. Its roof is flat and exactly where feet meet it; anything above is only trimming. */
@@ -109,7 +182,7 @@ export function raise(k: Kit, b: House, i: number): void {
       face = (b.turn * Math.PI) / 2;
     k.add('box', hue, 0, H / 2, 0, W * 0.95, H - 0.3, D * 0.95);
     for (let f = 0; f < floors; f++) {
-      k.windows(LIT, 0xf3ead6, W * 0.95, D * 0.95, 0.75 + step * (f + 0.55), 3, 0.62, step * 0.56, (n) => some(n + f * 5));
+      k.windows(LIT, 0xf3ead6, W * 0.95, D * 0.95, 0.75 + step * (f + 0.55), 3, 0.62, step * 0.56, (n) => some(n + f * 5), f ? SHUTTERS[i % SHUTTERS.length] : 0);
       k.add('box', 0xf3ead6, 0, 0.7 + step * f, 0, W, 0.14, D);
     }
     // a hanging balcony over the water, and four little cupolas
@@ -118,7 +191,7 @@ export function raise(k: Kit, b: House, i: number): void {
     k.add('box', 0xf3ead6, bx, 0.75 + step, bz, 2.4, 0.16, 1, face).add('box', 0x8a5a3c, bx, 1.2 + step, bz, 2.3, 0.7, 0.9, face).add('box', 0xf3ead6, bx, 2.9 + step, bz, 2.5, 0.14, 1.1, face);
     k.add('box', 0xf3ead6, 0, H - 0.1, 0, W, 0.2, D).add('box', 0xb8643f, 0, H, 0, W - 0.8, 0.04, D - 0.8);
     // roof gardens, washing lines and awnings
-    for (let n = 0; n < 5; n++) if (some(n)) k.add('box', 0x9a5a3a, -W / 2 + 0.7 + n * 1.3, H + 0.2, -D / 2 + 0.6, 0.6, 0.4, 0.6).add('dome', 0x4f8a3f, -W / 2 + 0.7 + n * 1.3, H + 0.75, -D / 2 + 0.6, 0.9, 0.8, 0.9);
+    for (let n = 0; n < 5; n++) if (some(n)) k.add('box', 0x9a5a3a, -W / 2 + 0.7 + n * 1.3, H + 0.2, -D / 2 + 0.6, 0.6, 0.4, 0.6).add('bush', 0x5f9a48, -W / 2 + 0.7 + n * 1.3, H + 0.65, -D / 2 + 0.6, 1.1, 1, 1.1, n);
     if (i % 3 === 0) {
       for (const x of [-1, 1]) k.add('drum', 0x6d4a2c, x * 1.7, H + 1.1, 1.8, 0.1, 2.2, 0.1);
       k.add('box', [0x3f6fc0, 0xf0c040, 0xd8542f][i % 7 % 3], 0, H + 2.2, 1, 3.6, 0.06, 2.2, 0, 0.25);
@@ -127,13 +200,15 @@ export function raise(k: Kit, b: House, i: number): void {
       for (const x of [-1, 1]) k.add('drum', 0x6d4a2c, x * W * 0.4, H + 0.9, 0.6, 0.08, 1.8, 0.08);
       for (let n = 0; n < 5; n++) k.add('box', [0xf0ece2, 0xd8542f, 0x3f8a8a, 0xf0c040, 0xc9606a][(n + i) % 5], (n - 2) * 1.05, H + 1.35, 0.6, 0.8, 0.9, 0.04);
     }
-    if (i % 2) for (const s of [-1, 1]) k.add('drum', 0xf3ead6, s * (W / 2 - 0.5), H + 0.5, W / 2 - 0.5, 0.75, 1, 0.75).add('dome', 0xd9a441, s * (W / 2 - 0.5), H + 1.35, W / 2 - 0.5, 1.1, 0.7, 1.1);
+    if (i % 2) for (const s of [-1, 1]) k.add('drum', 0xf3ead6, s * (W / 2 - 0.5), H + 0.5, W / 2 - 0.5, 0.75, 1, 0.75).add('drum', 0xf3ead6, s * (W / 2 - 0.5), H + 1.02, W / 2 - 0.5, 1.2, 0.1, 1.2).add('dome', 0xd9a441, s * (W / 2 - 0.5), H + 1.35, W / 2 - 0.5, 1.1, 0.7, 1.1);
+    front(k, b, i, 0xf3ead6);
   } else if (b.kind === 'bell') {
     k.add('box', 0xe8dcc8, 0, (H - 5) / 2, 0, W * 0.94, H - 5, D * 0.94);
-    for (let y = 3; y < H - 5; y += 3.6) k.add('box', 0xc9606a, 0, y, 0, W, 0.35, D).windows(LIT, 0xc9606a, W * 0.94, D * 0.94, y + 1.8, 1, 0.8, 1.9, () => true);
+    for (let y = 3; y < H - 7; y += 3.6) k.add('box', 0xc9606a, 0, y, 0, W, 0.35, D).windows(LIT, 0xc9606a, W * 0.94, D * 0.94, y + 1.8, 1, 0.8, 1.9, () => true);
     for (const x of [-1, 1]) for (const z of [-1, 1]) k.add('box', 0xe8dcc8, x * (W / 2 - 0.4), H - 2.9, z * (D / 2 - 0.4), 0.8, 4.6, 0.8).add('cone', 0xd9a441, x * (W / 2 - 0.4), H + 0.7, z * (D / 2 - 0.4), 0.7, 1.4);
     k.add('box', 0xc9606a, 0, H - 5, 0, W, 0.4, D).add('box', 0xc9606a, 0, H - 0.3, 0, W, 0.6, D);
     k.add('taper', 0xd9a441, 0, H - 2.6, 0, 2.3, 2.4, 2.3).add('drum', 0xd9a441, 0, H - 3.8, 0, 2.6, 0.3, 2.6);
+    door(k, b, i, 0xc9606a);
   } else if (b.kind === 'sky') {
     const hue = SKY_HUES[i % SKY_HUES.length],
       trim = i % SKY_HUES.length === 2 ? 0x4b6fb8 : 0xf0ece0;
@@ -143,22 +218,26 @@ export function raise(k: Kit, b: House, i: number): void {
     k.add('box', trim, 0, H - 0.12, 0, W, 0.24, D).add('box', 0x9fb4d8, 0, H, 0, W - 0.7, 0.04, D - 0.7);
     // a brass half-globe with a slit for looking out
     if (i % 3 === 0) k.add('dome', 0xc08a3a, -W / 4, H + 0.75, -D / 4, 2.4, 1.5, 2.4).add('box', DARK, -W / 4, H + 1, -D / 4 + 0.9, 0.3, 1, 0.9);
+    front(k, b, i, trim);
   } else if (b.kind === 'observatory') {
     for (let f = 0; f < 3; f++) {
       const y = (H / 3) * f;
       k.add('box', [0xb9604a, 0xc87058, 0xd48a6c][f], 0, y + H / 6, 0, W * 0.95, H / 3, D * 0.95).add('box', 0xf0e2c8, 0, y + H / 3 - 0.2, 0, W, 0.4, D);
-      k.windows(LIT, 0xf0e2c8, W * 0.95, D * 0.95, y + H / 6 - 0.1, 4 + f, 1.3 - f * 0.2, 3.9 - f * 0.5, some);
+      k.windows(LIT, 0xf0e2c8, W * 0.95, D * 0.95, y + H / 6 - 0.1, 5 + f, 1.3 - f * 0.2, 3.9 - f * 0.5, some);
     }
     k.add('drum', 0xf0e2c8, -W / 4, H + 0.3, -D / 4, 5, 0.6, 5).add('dome', 0x35528f, -W / 4, H + 1.9, -D / 4, 4.8, 2.6, 4.8).add('drum', 0xc08a3a, -W / 4 + 1.6, H + 2.6, -D / 4 + 1.6, 0.6, 4.4, 0.6, Math.PI / 4, 0.95);
+    door(k, b, i, 0xf0e2c8, 1.4);
   } else if (b.kind === 'mill') {
     k.add('box', 0xf0ece2, 0, H / 2, 0, W * 0.94, H - 0.3, D * 0.94).add('box', 0x7a2f2a, 0, H - 0.9, 0, W * 0.98, 1.4, D * 0.98).add('box', 0xd9a441, 0, H - 0.1, 0, W, 0.2, D);
     for (let y = 2; y < H - 3; y += 3.4) k.windows(LIT, DARK, W * 0.94, D * 0.94, y, 1, 0.8, 1.3, some);
+    front(k, b, i, 0xd9a441);
   } else {
     k.add('box', 0x9a8d7c, 0, 1, 0, W * 0.98, 2.4, D * 0.98).add('box', 0xf0ece2, 0, H / 2 + 0.6, 0, W * 0.93, H - 1.3, D * 0.93).add('box', 0x7a2f2a, 0, H - 0.55, 0, W * 0.96, 0.8, D * 0.96).add('box', 0xe0c890, 0, H - 0.08, 0, W, 0.16, D);
-    k.windows(LIT, DARK, W * 0.95, D * 0.95, H * 0.52, 2, 0.7, 1.2, some);
+    k.windows(LIT, DARK, W * 0.95, D * 0.95, Math.max(H * 0.52, 3.02), 2, 0.7, 1.2, some); // (clear of the stone foot)
     // strings of flags from a pole on the roof
     k.add('drum', 0x6d4a2c, 0, H + 1.4, 0, 0.12, 2.8, 0.12);
     for (let a = 0; a < 4; a++) for (let j = 1; j < 6; j++) k.add('box', [0x3f6fc0, 0xf0ece2, 0xc8402f, 0x4f9a50, 0xe8c040][j - 1], Math.cos(a * 1.57 + 0.78) * j * 0.6, H + 2.7 - j * 0.45, Math.sin(a * 1.57 + 0.78) * j * 0.6, 0.42, 0.34, 0.03, -a * 1.57 - 0.78);
+    front(k, b, i, 0xe0c890);
   }
 }
 
@@ -214,6 +293,13 @@ export function dress(k: Kit, town: number): void {
       }
     }
   }
+  PLANTERS.filter((p) => p.town === town).forEach((p, i) => {
+    const d = PLANTER * 2;
+    k.move(p.x, ground(p.x, p.z), p.z, i).add('drum', 0xc8b8a0, 0, 0.1, 0, d, 1, d).add('drum', 0xe0d2ba, 0, 0.56, 0, d * 1.08, 0.12, d * 1.08).add('drum', 0x5a4030, 0, 0.6, 0, d * 0.86, 0.06, d * 0.86);
+    if (i % 2) k.add('taper', 0x6d4f38, 0, 1.6, 0, 0.2, 2.2, 0.2);
+    if (i % 2) for (let q = 0; q < 7; q++) k.add('bush', [0x4a7f3a, 0x5f9a48, 0x3f7034][q % 3], q ? Math.cos(q * 1.047) * 0.55 : 0, 2.9 + (q ? 0.2 * Math.sin(q * 2.1) : 0.4), q ? Math.sin(q * 1.047) * 0.55 : 0, 1.5, 1.2, 1.5, q);
+    for (let q = 0; q < 9; q++) k.add('bush', q % 3 ? 0x5f9a48 : 0x3f7034, Math.cos(q * 0.698) * 0.52, 0.76, Math.sin(q * 0.698) * 0.52, 0.72, 0.6, 0.72, q).add('dome', GAY[(q + i) % 5], Math.cos(q * 0.698 + 0.2) * 0.6, 1, Math.sin(q * 0.698 + 0.2) * 0.6, 0.14, 0.1, 0.14);
+  });
   square(k, town);
   if (town === 3) {
     for (const x of [-1, 1]) for (const z of [-1, 1]) lamp(c.x + x * 9.6, c.z + z * 9.6);
