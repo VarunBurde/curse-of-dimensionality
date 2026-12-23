@@ -84,6 +84,8 @@ export class Explorer {
   readonly mates: Friend[] = [];
   /** Set by a fight: a top speed, and a burst that overrides the feet. */
   pace = Infinity;
+  /** Aiming: the way to keep facing, whichever way the feet go. */
+  gaze: number | null = null;
   dash = { x: 0, z: 0, t: 0 };
   /** Seconds left of lasting gifts: on another sheet, great, falling upward; and of a drum's rhythm in the legs. */
   ghost = 0;
@@ -254,7 +256,8 @@ export class Explorer {
       this.dash.t -= dt;
       this.vx = this.dash.x;
       this.vz = this.dash.z;
-    } else if (wish > 0.1 && this.pace > 3 && !bike) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
+    } else if (this.gaze !== null && !riding) this.turn(this.gaze, dt, 18);
+    else if (wish > 0.1 && this.pace > 3 && !bike) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
 
     // up and down
     this.early -= dt;

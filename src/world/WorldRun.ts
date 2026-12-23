@@ -241,6 +241,7 @@ export class WorldRun {
   }
   close(): void {
     if (!this.view) return;
+    el('world-cross').classList.add('hidden');
     this.voices.hush();
     this.save();
     this.view.dispose();
@@ -291,7 +292,7 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0);
+    return (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0);
   }
   private meet(dt: number): void {
     const r = this.realm!,
@@ -445,18 +446,17 @@ export class WorldRun {
     if ((this.bag || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
     if (jp.has('Tab') && !this.bag && this.offer < 0) this.bigMap(!this.big);
     else if (this.big) this.choose(jp);
-    if (input && !this.bag && this.offer < 0) this.view.turn(input.mouseDelta.x, input.mouseDelta.y, input.wheelDelta ?? 0);
+    if (input && !this.bag && this.offer < 0) this.view.turn(input.mouseDelta.x, input.mouseDelta.y, +jp.has('Minus') - +jp.has('Equal'));
     this.meet(dt);
     r.update(dt);
     const able = !!input && !mapping && !this.big && !bagged && !this.bag && this.offer < 0,
       w = able ? this.wish(input!.keys, jp) : still(),
       gifts = this.gifts!,
-      right = able && jp.has('MouseRight'),
       out = !!gifts.spirit,
       free = able && !out;
     if (out) {
       // Out of the body: the keys move the light, and the body sits.
-      if (w.power || right) gifts.wake();
+      if (w.power) gifts.wake();
       else gifts.drift(dt, w);
       Object.assign(w, still());
     }
@@ -465,8 +465,6 @@ export class WorldRun {
       if (who >= 0 && !fight.down) this.talk(who);
       if (who >= 0 || this.storied() || this.quested() || this.gifted()) w.power = false;
     }
-    // E sees to whatever is at hand first; the right button is always the power
-    if (free && right && !this.gifted()) w.power = true;
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
     if (free && (jp.has('KeyX') || jp.has('KeyZ')) && gifts.ready >= 0) {
       gifts.turn(jp.has('KeyX') ? 1 : -1);
@@ -474,9 +472,20 @@ export class WorldRun {
       this.say(`${GIFTS[gifts.picked].name}. ${GIFTS[gifts.picked].how}`, 3);
     }
     if (free) for (let i = 0; i < BELT; i++) if (jp.has('Digit' + (i + 1))) this.unsheathe(i);
+    // shortcut: one notch at a time, so a trackpad's long glide steps slowly; count pixels if that annoys
+    this.notch -= dt;
+    if (free && input!.wheelDelta && this.notch <= 0) {
+      this.notch = 0.16;
+      if (fight.belt.length > 1) this.unsheathe(fight.after(Math.sign(input!.wheelDelta)));
+      else this.say('This is the only weapon you carry. Win more, and carry four (T).', 3);
+    }
     this.play(dt, free && jp.has('KeyG'), w);
     // A captured mouse strikes; a finger on the glass only looks around.
-    fight.update(dt, { x: w.x, z: w.z, strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)), dodge: free && jp.has('KeyC') && me.mode === 'walk', aim: this.view.look });
+    fight.update(dt, { x: w.x, z: w.z, strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)), dodge: free && jp.has('KeyC') && me.mode === 'walk', aim: this.view.look, eye: free && input!.keys.has('MouseRight') ? this.view.cam.position : null });
+    this.view.locked = fight.locked;
+    this.view.sighting = fight.aiming && !!fight.with.flies;
+    el('world-cross').classList.toggle('hidden', !this.view.sighting);
+    el('world-cross').classList.toggle('on', !!fight.locked);
     this.held = document.pointerLockElement === this.canvas;
     if (fight.down) Object.assign(w, still());
     me.update(dt, w);
@@ -818,6 +827,8 @@ export class WorldRun {
     this.openBag(true); // (its labels say what is carried where)
     this.save();
   }
+  /** Seconds before the wheel may change weapon again. */
+  private notch = 0;
   /** Draw the weapon carried in this place. */
   private unsheathe(i: number): void {
     const f = this.fight!,
@@ -1118,7 +1129,7 @@ export class WorldRun {
       this.speak(LORE[t.dim].lit);
       this.gifts!.picked = t.dim;
       const n = this.realm!.lights;
-      this.say(n === 12 ? 'All twelve lights burn. The land is awake.' : `${LORE[t.dim].name} is lit. ${n} of 12. You keep its power: ${GIFTS[t.dim].name} (E or right click, outside the ascents).`, 8);
+      this.say(n === 12 ? 'All twelve lights burn. The land is awake.' : `${LORE[t.dim].name} is lit. ${n} of 12. You keep its power: ${GIFTS[t.dim].name} (E, outside the ascents).`, 8);
       this.owed = t.dim;
       this.offering = 3;
       this.save();
@@ -1411,7 +1422,6 @@ export class WorldRun {
       stone = this.deed!.near(),
       lent = lore ? (me.mates.length && WITH[a!.dim]?.power) || lore.power : '',
       power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
-    this.text('world-power-key', who < 0 && power && (out || (spot < 0 && stone < 0)) ? 'E / Right click' : 'E');
     this.text('world-power', who >= 0 ? `Talk to ${FOLK[who].name}` : power);
     el('world-power').parentElement!.classList.toggle('hidden', who < 0 && !power);
     el('world-next').classList.toggle('hidden', ready < 0 || !!out);
@@ -1425,6 +1435,8 @@ export class WorldRun {
     this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : 'Dodge');
     el('world-strike').classList.toggle('hidden', camp < 0 && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash);
     const fight = this.fight!;
+    el('world-aim').classList.toggle('hidden', !!out || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
+    el('world-wheel').classList.toggle('hidden', fight.belt.length < 2);
     for (let i = 0; i < BELT; i++) {
       const b = (el('world-belt').children[i] ?? el('world-belt').appendChild(this.strap(i))) as HTMLButtonElement,
         arm = fight.belt[i],

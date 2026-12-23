@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAMPS, CAMP_R, FOES, STAMINA_OF, TENTS, type Foe, type Target } from '../src/core/world/Camps';
+import { ARMS, BOW } from '../src/core/world/Arms';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Fight, type Fought } from '../src/core/world/Fight';
 import { ASCENT_SITES, TOWNS, ground, steep } from '../src/core/world/Land';
@@ -292,5 +293,54 @@ describe('jumping feels as pressed', () => {
     for (let i = 0; i < 12; i++) e.update(DT, still());
     expect(e.did).toContain('jump');
     expect(e.did).not.toContain('glide');
+  });
+});
+
+describe('holding the aim', () => {
+  const from = (p: Player) => ({ x: p.me.x, y: p.me.y + 1.6, z: p.me.z }),
+    setup = () => {
+      const p = new Player(new Realm()), foes = p.realm.camps.foes.filter((f) => f.camp === 0), a = foes[0];
+      p.at(a.x + 8, a.z);
+      return { p, foes, a, look: { x: -1, y: 0, z: 0 } };
+    };
+  it('a blade keeps to the one looked at, though another comes nearer, and faces it while stepping aside', () => {
+    const { p, foes, a, look } = setup(), b = foes[1];
+    const hold = (strike = false) => {
+      p.fight.update(DT, { x: 0, z: 1, strike, dodge: false, aim: look, eye: from(p) });
+      p.me.update(DT, { ...still(), z: 1 });
+    };
+    hold();
+    const first = p.fight.locked!;
+    expect(first.camp).toBe(a.camp);
+    const other = first === b ? a : b;
+    [other.x, other.z] = [p.me.x + 1.5, p.me.z + 1];
+    for (let i = 0; i < 40; i++) hold(i === 20);
+    expect(p.fight.locked).toBe(first);
+    expect(Math.abs(Math.sin((p.me.face - Math.atan2(first.x - p.me.x, first.z - p.me.z)) / 2))).toBeLessThan(0.1);
+    p.fight.update(DT, { x: 0, z: 0, strike: false, dodge: false, aim: look, eye: null });
+    expect(p.fight.locked).toBeNull();
+    expect(p.me.gaze).toBeNull();
+  });
+  it('a bow shoots where the view points: at whom it is on, or past everyone', () => {
+    const { p, a } = setup();
+    p.fight.take(ARMS.findIndex((w) => w.family === BOW));
+    const shoot = (dx: number, dy: number, dz: number) => {
+      p.fight.shots.length = 0;
+      for (let i = 0; i < 120 && !p.fight.shots.length; i++) p.fight.update(DT, { x: 0, z: 0, strike: true, dodge: false, aim: { x: dx, y: dy, z: dz }, eye: from(p) });
+      for (let i = 0; i < 60; i++) p.fight.update(DT / 60, { x: 0, z: 0, strike: false, dodge: false });
+      return p.fight.shots[0];
+    };
+    const e = from(p), hit = shoot(a.x - e.x, ground(a.x, a.z) + 1.2 - e.y, a.z - e.z);
+    expect(Math.atan2(hit.vx, hit.vz)).toBeCloseTo(Math.atan2(a.x - p.me.x, a.z - p.me.z), 1);
+    p.at(a.x + 8, a.z);
+    const up = shoot(0.6, 0.8, 0);
+    expect(up.vy).toBeGreaterThan(25);
+    expect(up.vx).toBeGreaterThan(15);
+  });
+  it('the wheel goes round the weapons carried', () => {
+    const { p } = setup(), f = p.fight;
+    f.belt = [0, 5, 9];
+    f.arm = 9;
+    expect([f.after(1), f.after(-1)]).toEqual([0, 1]);
   });
 });

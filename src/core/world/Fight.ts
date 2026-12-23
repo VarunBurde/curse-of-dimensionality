@@ -13,6 +13,8 @@ const ALONE = 2.4;
 const HELPED = 12;
 export const LIFT = 1.4;
 
+/** How far away a held blade can pick someone out. */
+const LOCK = 16;
 /** One traveller's sword, dodge and hearts. Only you decide whether you were hit, on your own screen. */
 export class Fight {
   hp = 4;
@@ -66,7 +68,7 @@ export class Fight {
   }
 
   /** Before the body moves. `x`/`z`: where the player is steering. */
-  update(dt: number, w: { x: number; z: number; strike: boolean; dodge: boolean; aim?: { x: number; y: number; z: number } }): void {
+  update(dt: number, w: { x: number; z: number; strike: boolean; dodge: boolean; aim?: { x: number; y: number; z: number }; eye?: { x: number; y: number; z: number } | null }): void {
     const m = this.me;
     m.chased = this.hunted;
     this.roused = Math.max(0, this.roused - dt);
@@ -80,6 +82,7 @@ export class Fight {
       if (!e.f.down) this.realm.wound(e.f.id, m.slot, e.much);
     }
     if (w.aim) this.aim = w.aim;
+    this.focus(w.eye ?? null);
     this.flights(dt);
     this.safe = Math.max(0, this.safe - dt);
     if (this.down) return this.lie(dt);
@@ -100,12 +103,47 @@ export class Fight {
       this.biting = false;
       if ((this.linger -= dt) < 0) this.combo = 0;
     }
-    m.pace = this.swing ? this.with.pace : Infinity;
+    m.pace = this.swing ? this.with.pace : this.aiming && this.with.flies ? 4.4 : Infinity;
     this.ram();
     this.suffer();
   }
 
-  private aim: { x: number; z: number } | null = null;
+  private aim: { x: number; y?: number; z: number } | null = null;
+  private eye: { x: number; y: number; z: number } | null = null;
+  /** While the aim is held (`eye` is where you look from): whom it is on. A blade keeps to one, a bow goes wherever the middle of the view does. */
+  aiming = false;
+  locked: Foe | null = null;
+  private focus(eye: { x: number; y: number; z: number } | null): void {
+    const m = this.me,
+      a = this.aim;
+    this.aiming = !!eye && !!a && !this.down && this.able;
+    this.eye = eye;
+    m.gaze = null;
+    if (!this.aiming) return void (this.locked = null);
+    const was = this.locked;
+    if (this.with.flies) this.locked = this.onLine();
+    else if (!was || was.down || Math.hypot(was.x - m.x, was.z - m.z) > LOCK + 6) this.locked = this.sighted(LOCK);
+    const f = this.with.flies ? null : this.locked;
+    m.gaze = f ? Math.atan2(f.x - m.x, f.z - m.z) : Math.atan2(a!.x, a!.z);
+  }
+  /** Whoever the middle of the view is on. */
+  private onLine(): Foe | null {
+    const a = this.aim!,
+      e = this.eye!,
+      l = Math.hypot(a.x, a.y ?? 0, a.z) || 1;
+    let best: Foe | null = null,
+      off = 1.1;
+    for (const f of this.realm.camps.foes) {
+      if (f.down || Math.hypot(f.x - this.me.x, f.z - this.me.z) > this.reach) continue;
+      const dx = f.x - e.x,
+        dy = this.realm.floor(f.x, f.z) + 1.2 - e.y,
+        dz = f.z - e.z,
+        on = (dx * a.x + dy * (a.y ?? 0) + dz * a.z) / l,
+        d = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - on * on));
+      if (on > 0 && d < off) (off = d), (best = f);
+    }
+    return best;
+  }
   get with(): Family {
     return FAMILIES[ARMS[this.arm].family];
   }
@@ -124,10 +162,17 @@ export class Fight {
     this.swing = this.combo = 0;
     this.queued = false;
   }
+  /** The next weapon carried, or the one before. */
+  after(by: number): number {
+    const n = this.belt.length;
+    return (((this.belt.indexOf(this.arm) + by) % n) + n) % n;
+  }
   private cut(): void {
     const m = this.me,
       far = this.with.flies,
-      f = far ? this.sighted() : this.nearest(this.reach + (this.trait === 7 ? 7 : 2.1));
+      span = this.reach + (this.trait === 7 ? 7 : 2.1),
+      held = this.locked,
+      f = far ? (this.aiming ? held : this.sighted()) : held ? (Math.hypot(held.x - m.x, held.z - m.z) < span ? held : null) : this.nearest(span);
     this.combo = (this.combo % 3) + 1;
     this.swing = this.with.swing[this.combo - 1];
     this.bitten = this.queued = false;
@@ -140,7 +185,7 @@ export class Fight {
     this.did.push('swing');
   }
   /** Whoever is nearest the middle of your view, in range. */
-  private sighted(): Foe | null {
+  private sighted(within = this.reach): Foe | null {
     const m = this.me,
       a = this.aim ?? { x: Math.sin(m.face), z: Math.cos(m.face) },
       l = Math.hypot(a.x, a.z) || 1;
@@ -151,7 +196,7 @@ export class Fight {
         dz = f.z - m.z,
         d = Math.hypot(dx, dz) || 1,
         dot = (dx * a.x + dz * a.z) / (d * l);
-      if (!f.down && d < this.reach && dot > most) (most = dot), (best = f);
+      if (!f.down && d < within && dot > most) (most = dot), (best = f);
     }
     return best ?? this.nearest(6);
   }
@@ -181,7 +226,7 @@ export class Fight {
       arm = this.with,
       heavy = this.combo === 3 && !arm.flies;
     if (arm.flies) {
-      const f = this.sighted(),
+      const f = this.aiming ? this.locked : this.sighted(),
         x = m.x + Math.sin(m.face) * 0.5,
         z = m.z + Math.cos(m.face) * 0.5,
         y = m.y + 1.3;
@@ -192,6 +237,14 @@ export class Fight {
         const d = Math.hypot(f.x - x, f.z - z) || 1;
         [dx, dy, dz] = [(f.x - x) / d, (this.realm.floor(f.x, f.z) + 1.2 - y) / d, (f.z - z) / d];
         m.face = Math.atan2(dx, dz);
+      } else if (this.aiming) {
+        // to where the middle of the view meets the far distance, not beside it
+        const a = this.aim!,
+          e = this.eye!,
+          l = Math.hypot(a.x, a.y ?? 0, a.z) || 1,
+          to = [e.x + (a.x / l) * 45 - x, e.y + ((a.y ?? 0) / l) * 45 - y, e.z + (a.z / l) * 45 - z],
+          d = Math.hypot(...to);
+        [dx, dy, dz] = [to[0] / d, to[1] / d, to[2] / d];
       }
       this.shots.push(loose(ARMS[this.arm].family, this.trait, x, y, z, dx, dy, dz));
       return;

@@ -475,6 +475,10 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world #world-choices button { display:flex; flex-direction:column; justify-content:flex-start; padding:14px; border:1px solid #ffffff22; border-top:4px solid var(--hue); background:#0c1a2a; text-align:left; font-size:13px; line-height:1.4; text-shadow:none; }
 #world-choices strong { display:block; font:500 19px/1.2 var(--display); } #world-choices small { display:block; margin-bottom:8px; color:var(--gold); font-size:12px; } #world-choices i { display:block; margin-top:8px; font-style:normal; opacity:.75; }
 #world #world-choices button.at { outline:2px solid var(--ivory); outline-offset:2px; background:#14283c; } #world-choices button:disabled { opacity:.45; }
+#world-cross { position:absolute; left:50%; top:50%; width:26px; height:26px; margin:-13px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0008; pointer-events:none; }
+#world-cross::after { content:''; position:absolute; inset:9px; border-radius:50%; background:#fff; } #world-cross.on { border-color:#ff5a3a; transform:scale(.8); } #world-cross.on::after { background:#ff5a3a; }
+@media (pointer:coarse) { #world-wheel { display:none; } }
+#world #world-wheel { padding:4px 0; opacity:.85; text-shadow:0 1px 5px #000; } #world #world-wheel.hidden { display:none; }
 #world-belt { position:absolute; right:2.4vw; top:3vh; display:grid; gap:4px; width:190px; }
 #world #world-belt button { display:flex; gap:8px; align-items:center; min-height:30px; padding:4px 9px; border-left:3px solid var(--hue,#555); background:#05101e9c; text-align:left; font-size:12px; line-height:1.2; }
 #world #world-belt button[hidden] { display:none; } #world #world-belt button.held { background:#3a2c10e0; outline:1px solid var(--gold); } #world-belt button:disabled { opacity:.45; }

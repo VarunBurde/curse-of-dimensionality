@@ -203,7 +203,8 @@ time, drawn with 1–4, the D-pad or a tap; the rest wait in the satchel.
 of light, sees hidden quest pieces from afar, and leaves doubts it passes through off guard for a friend to strike. A blow
 to the body calls it back.
 
-Right click always uses the selected power (E sees to people and quests first); Z and X step through the powers held.
+Hold right click to aim: a blade, spear, mace or axe keeps to one enemy, a bow or chakra shoots where the crosshair points.
+The wheel changes weapon (− and = zoom). E uses the selected power, after people and quests; Z and X step through the powers held.
 
 ## The forgotten city (the open world's own story)
 

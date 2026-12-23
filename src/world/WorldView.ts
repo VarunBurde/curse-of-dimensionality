@@ -52,7 +52,7 @@ export interface Figure {
   /** The astral body, while it is out of the other. */
   spirit?: { x: number; y: number; z: number; face: number } | null;
 }
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -136,6 +136,10 @@ export class WorldView {
   bound: { x: number; y: number; z: number } | null = null;
   spot: { x: number; y: number; z: number } | null = null;
   private eased = 0;
+  /** Whom the player's aim is on, and whether it is a bow's: over the shoulder. */
+  locked: Foe | null = null;
+  sighting = false;
+  private shoulder = 0;
   private fight = 1;
   /** Which way the camera looks, for folds. */
   readonly look = new THREE.Vector3(0, 0, -1);
@@ -270,6 +274,12 @@ export class WorldView {
     figures.forEach((f, i) => f?.spirit && this.astral(b, i, f, f.spirit, dt));
     for (const s of this.shine) b.add('dash', 0xffffff, s.x, (s.y ?? ground(s.x, s.z)) + 25, s.z, 0.09, 50, 0.09, this.t);
     this.pointer(b, figures[slot]!);
+    if (this.locked) {
+      const f = this.locked,
+        y = this.realm.floor(f.x, f.z);
+      b.add('ring', 0xff5a3a, f.x, y + 0.08, f.z, 1.05 + 0.06 * Math.sin(this.t * 7));
+      for (let i = 0; i < 4; i++) b.add('ember', 0xff5a3a, f.x + Math.cos(this.t * 1.5 + i * 1.571) * 1.05, y + 0.12, f.z + Math.sin(this.t * 1.5 + i * 1.571) * 1.05, 0.09, 0.22, 0.09);
+    }
     this.dust(b, dt);
     b.commit();
     this.camera(dt, figures[slot]!);
@@ -638,10 +648,10 @@ export class WorldView {
     hero.lotus = out;
     if (out) g.position.y -= 0.74;
     // The sword is out while anyone is after you, and only then.
-    this.out[i] = f.swing ? 4 : this.out[i] - dt;
+    this.out[i] = f.swing || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
       steel = !f.down && !out && mode !== 'ride' && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
-    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1));
+    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim));
     if (f.tune >= 0) {
       const beat = this.realm.clock / BEAT;
       hero.perform(f.tune, beat, noteAt(f.tune, Math.floor(beat)) > 0);
@@ -718,7 +728,7 @@ export class WorldView {
   private pointer(b: Batch, body: Figure): void {
     const to = this.bound,
       f = body.spirit ? { ...body, ...body.spirit } : body;
-    if (!to || MODES[f.mode] === 'flat') return;
+    if (!to || this.sighting || MODES[f.mode] === 'flat') return;
     const dx = to.x - f.x,
       dy = to.y - f.y,
       dz = to.z - f.z,
@@ -1066,7 +1076,17 @@ export class WorldView {
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
     else this.want.set(me.x, this.eased + up, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.
-    const foe = out ? null : this.rival();
+    const foe = out || this.sighting ? null : (this.locked ?? this.rival());
+    this.shoulder = THREE.MathUtils.damp(this.shoulder, +this.sighting, 12, dt);
+    if (this.shoulder > 0.01) {
+      this.want.x += Math.cos(this.yaw) * 0.85 * this.shoulder;
+      this.want.z -= Math.sin(this.yaw) * 0.85 * this.shoulder;
+    }
+    if (this.locked && foe) {
+      // the camera comes round behind you, so both stay in the picture
+      const d = Math.atan2(me.x - foe.x, me.z - foe.z) - this.yaw;
+      this.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-6 * dt));
+    }
     if (foe) {
       this.want.x += (foe.x - me.x) * 0.22;
       this.want.z += (foe.z - me.z) * 0.22;
@@ -1084,7 +1104,7 @@ export class WorldView {
       this.yaw += Math.atan2(Math.sin(-this.yaw), Math.cos(-this.yaw)) * (1 - Math.exp(-4 * dt));
       this.pitch += (0.06 - this.pitch) * (1 - Math.exp(-4 * dt));
     }
-    const back = this.dist * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
+    const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
       sx = Math.sin(this.yaw) * Math.cos(this.pitch),
       sy = Math.sin(this.pitch),
       sz = Math.cos(this.yaw) * Math.cos(this.pitch),
@@ -1110,7 +1130,7 @@ export class WorldView {
     }
     this.cam.lookAt(this.aim);
     this.cam.getWorldDirection(this.look);
-    const fov = 56 + (me.speed > 8.5 ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
+    const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
     if (Math.abs(fov - this.cam.fov) > 0.05) {
       this.cam.fov += (fov - this.cam.fov) * (1 - Math.exp(-4 * dt));
       this.cam.updateProjectionMatrix();

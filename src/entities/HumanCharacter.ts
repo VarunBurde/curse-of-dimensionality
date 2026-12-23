@@ -195,7 +195,7 @@ export class HumanCharacter {
   private costume?: THREE.SkinnedMesh;
   private sword?: { body: SwordBody; blade: THREE.Group; arc: SlashArc; last: number; total: number; count: number; kind: number; swing: number; guard: boolean };
   /** In the open world: any of the arms, made when first taken up. */
-  private wield?: { arm: number; family: number; body: SwordBody; arc: SlashArc; swing: number; blow: number; drawn: boolean; raised: boolean; full: number };
+  private wield?: { arm: number; family: number; body: SwordBody; arc: SlashArc; swing: number; blow: number; drawn: boolean; raised: boolean; ready: boolean; full: number };
   private racks = new Map<number, NonNullable<HumanCharacter['wield']>>();
   private spine: THREE.Object3D | null = null;
   private band?: Band;
@@ -254,7 +254,7 @@ export class HumanCharacter {
   }
 
   /** Take up one of the open world's arms. `drawn`: in hand, else on the back. `swing` is what is left of blow 1–3. */
-  carry(arm: number, drawn: boolean, blow: number, swing: number, raised: boolean, hidden = false): void {
+  carry(arm: number, drawn: boolean, blow: number, swing: number, raised: boolean, hidden = false, ready = false): void {
     if (this.wield?.arm !== arm) {
       this.wield?.body.restore();
       if (this.wield) {
@@ -264,7 +264,7 @@ export class HumanCharacter {
       let w = this.racks.get(arm);
       if (!w) {
         const { family, dim } = ARMS[arm];
-        w = { arm, family, body: new SwordBody(this.group, this.model, forge(arm), WAYS[family].hold), arc: new SlashArc(this.group, lightOf(dim)), swing: 0, blow: 1, drawn: false, raised: false, full: 1 };
+        w = { arm, family, body: new SwordBody(this.group, this.model, forge(arm), WAYS[family].hold), arc: new SlashArc(this.group, lightOf(dim)), swing: 0, blow: 1, drawn: false, raised: false, ready: false, full: 1 };
         this.racks.set(arm, w);
       }
       this.wield = w;
@@ -275,6 +275,7 @@ export class HumanCharacter {
     w.blow = blow || w.blow;
     w.drawn = drawn;
     w.raised = raised;
+    w.ready = ready && !swing && !!FAMILIES[w.family].flies;
     w.body.weapon.visible = !hidden;
   }
   private wieldNow(dt: number): void {
@@ -291,13 +292,14 @@ export class HumanCharacter {
       if (w.family === 4) item.rotateZ(Math.PI);
       return;
     }
-    const u = w.swing > 0 ? 1 - w.swing / w.full : 0,
-      i = Math.max(0, Math.min(2, w.blow - 1)),
+    const i = Math.max(0, Math.min(2, w.blow - 1)),
       keys = way.blows[i],
-      hit = way.lands;
+      hit = way.lands,
+      // (aiming holds the moment before it is let go)
+      u = w.swing > 0 ? 1 - w.swing / w.full : w.ready ? hit * (w.family === 4 ? 0.9 : 0.6) : 0;
     let draw = 0;
     if (w.raised) w.body.toward(LIFT, 9, dt);
-    else if (!w.swing) w.body.toward(way.rest, 9, dt);
+    else if (!w.swing && !w.ready) w.body.toward(way.rest, 9, dt);
     else if (w.family === 0) {
       if (u < 0.72) w.body.cut(keys, 1 - (1 - Math.min(1, u * 2.4)) ** 2);
       else w.body.toward(way.rest, 9, dt);
