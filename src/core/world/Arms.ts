@@ -117,8 +117,10 @@ export interface Shot {
   back: boolean;
   hit: Set<number>;
 }
+/** How much further a dimension's thrown weapons go: 1D is one long line, 7D folds the ground. */
+export const stretch = (dim: number): number => (dim === 1 ? 1.35 : dim === 7 ? 1.5 : 1);
 export function loose(family: number, dim: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): Shot {
-  const v = family === BOW ? 38 : 19;
+  const v = (family === BOW ? 38 : 20) * stretch(dim);
   return { family, dim, x, y, z, vx: dx * v, vy: dy * v, vz: dz * v, t: 0, back: false, hit: new Set() };
 }
 /** Moves it on; false once it is spent or caught. */

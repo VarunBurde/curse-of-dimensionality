@@ -311,7 +311,7 @@ export class CoopSession {
       if (!this.accepts(peerId)) return;
       const peer = this.players.get(peerId)!;
       this.trackPresence(peer, data);
-      if (!isHost) this.syncTeammate(data.teammate ?? null);
+      if (!isHost) this.syncTeammate(data?.teammate ?? null);
     });
 
     world.onMessage((data, { peerId }) => {
@@ -441,6 +441,7 @@ export class CoopSession {
   }
 
   private trackPresence(p: CoopPlayer, data: Presence): void {
+    if (!data || !Number.isInteger(data.stage) || data.stage < 0 || data.stage > 11) return;
     const now = performance.now();
     if (p.stage !== data.stage || p.form !== data.form || !data.pos) p.track.length = 0;
     p.stage = data.stage;

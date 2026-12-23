@@ -353,17 +353,20 @@
           <div id="world-goal"></div>
           <div id="world-story"></div>
           <div id="world-lights"></div>
+          <ul id="world-friends" aria-label="Friends"></ul>
           <div id="world-hearts" role="img" aria-label="Hearts"></div>
         </div>
         <div id="world-hurt" aria-hidden="true"></div>
+        <div id="world-names" aria-hidden="true"></div>
         <div id="world-place" role="status"></div>
         <div id="world-cross" class="hidden" aria-hidden="true"></div>
-        <div id="world-boss" class="hidden"><span id="world-boss-name"></span><div><i id="world-boss-left"></i></div></div>
+        <div id="world-boss" class="hidden"><span id="world-boss-name"></span><div><i id="world-boss-left" role="img"></i></div></div>
         <div id="world-message" role="status"></div>
+        <div id="world-dial"><span id="world-dial-word"></span><span class="dial-speed"><b id="world-speed">0</b> km/h</span><div class="dial-bar"><i id="world-rush"></i></div></div>
         <div id="world-breath" role="img" aria-label="Breath"><i></i></div>
         <div id="world-sub" role="status"></div>
         <button data-press="Space" id="world-on"><kbd>Space</kbd> Next</button>
-        <div id="world-bag" class="hidden" role="dialog" aria-label="Satchel">
+        <div id="world-bag" class="hidden" role="dialog" aria-modal="true" aria-label="Satchel">
           <header><h2>Satchel</h2><button data-press="KeyT"><kbd>T</kbd> Close</button></header>
           <div id="world-bag-rows"></div>
           <footer>
@@ -371,7 +374,7 @@
             <div class="bag-keys"><span class="keys-only"><kbd>Arrows</kbd> choose <kbd>Space</kbd> take or follow its quest</span> <span>Carry it in place</span> <div id="world-bag-belt"></div></div>
           </footer>
         </div>
-        <div id="world-choose" class="hidden" role="dialog" aria-labelledby="world-choose-title">
+        <div id="world-choose" class="hidden" role="dialog" aria-modal="true" aria-labelledby="world-choose-title">
           <h2 id="world-choose-title"></h2>
           <p>Which will you go after first? The arrow over your head will show the way. <span id="world-choose-trait"></span></p>
           <div id="world-choices"></div>
@@ -379,8 +382,16 @@
         </div>
         <div id="world-belt" role="group" aria-label="Weapons carried"></div>
         <canvas id="world-chart" width="200" height="200" aria-label="Map"></canvas>
-        <ul id="world-legend" aria-label="What the marks mean"></ul>
-        <div class="world-hint"><span id="world-tip" role="status"></span> <button data-press="Tab"><kbd>Tab</kbd> Close the map</button></div>
+        <div id="world-atlas" role="dialog" aria-modal="true" aria-labelledby="world-atlas-title">
+          <header><h2 id="world-atlas-title">Travel</h2> <button data-press="Tab"><kbd>Tab</kbd> Close</button></header>
+          <p id="world-tip" role="status"></p>
+          <div id="world-stops"></div>
+          <ul id="world-legend" aria-label="What the marks mean"></ul>
+        </div>
+        <div id="world-zoom">
+          <button id="world-nearer" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button id="world-wider" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        </div>
         <button id="world-carry" class="gold-action hidden">Carry on the journey</button>
         <div id="world-stick" class="touch-stick" aria-label="Move: push to walk, all the way to run"><div class="touch-knob"></div></div>
         <button data-press="KeyE" id="world-ask" class="hidden"><kbd>E</kbd> <span id="world-ask-word"></span></button>
@@ -397,10 +408,12 @@
           <button data-press="KeyC" id="world-drop"><kbd>C</kbd> <span id="world-drop-word">Let go</span></button>
           <button data-press="ShiftLeft"><kbd>Shift</kbd> Sprint</button>
           <button data-press="KeyB"><kbd>B</kbd> <span id="world-bike">Motorbike</span></button>
+          <button data-press="KeyV" id="world-auto" class="hidden"><kbd>V</kbd> <span id="world-auto-word">Ride there</span></button>
           <button data-press="KeyH" id="world-horn"><kbd>H</kbd> Horn</button>
           <button data-press="KeyG"><kbd>G</kbd> <span id="world-tune">Play</span></button>
           <button data-press="KeyQ" id="world-back"><kbd>Q</kbd> Last resting place</button>
           <span class="world-keep">
+            <button data-press="KeyY" id="world-call" class="hidden"><kbd>Y</kbd> Call</button>
             <button data-press="KeyT"><kbd>T</kbd> Satchel</button>
             <button data-press="Tab"><kbd>Tab</kbd> Map</button>
             <button id="world-menu"><kbd>Esc</kbd> Menu</button>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TravellerPose } from './TravellerPose';
-import { dressTraveller, dyedWardrobe } from './Traveller';
+import { dressFriend, dressTraveller, dyedWardrobe } from './Traveller';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { WindSash } from './WindSash';
 import { Band } from './Band';
@@ -33,6 +33,8 @@ export interface HumanAssets {
 }
 
 let assetsPromise: Promise<HumanAssets> | null = null;
+/** Milliseconds before a download that failed is tried again. */
+export const RETRY = 5000;
 
 const HIPS = 'mixamorigHips';
 /** Michelle's bind hips height ÷ Xbot's (both in the rigs' centimetre units). */
@@ -113,7 +115,7 @@ function retargetXbotClip(
   return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }
 
-/** Loads (once) and retargets the human assets. Safe to call repeatedly. */
+/** Loads (once) and retargets the human assets. Safe to call repeatedly: a failure is forgotten after a pause. */
 export function loadHumanAssets(): Promise<HumanAssets> {
   if (!assetsPromise) {
     assetsPromise = (async () => {
@@ -176,6 +178,10 @@ export function loadHumanAssets(): Promise<HumanAssets> {
         },
       };
     })();
+    assetsPromise.catch((e) => {
+      console.warn('The characters did not load; they can be asked for again shortly.', e);
+      setTimeout(() => (assetsPromise = null), RETRY);
+    });
   }
   return assetsPromise;
 }
@@ -431,6 +437,11 @@ export class HumanCharacter {
     this.sash?.update(dt, speed, turn);
   }
 
+  /** In the open world each player is somebody else, not the same traveller in another dye. */
+  become(slot: number): void {
+    this.setAccent(PLAYER_COLORS[slot]);
+    if (this.costume) dressFriend(this.costume, slot);
+  }
   setAccent(colour: string): void {
     this.sash?.setAccent(colour);
     // Each co-op player's colour also dyes the costume, so friends are told apart by more than a sash.

@@ -221,7 +221,7 @@ export const DEEDS: Quest48[] = PLAN.flatMap((four, dim) =>
         }
       } else if (kind !== 'riddle' && kind !== 'targets') ({ x, z } = settle(x, z));
       const y = Math.max(SEA, ground(x, z));
-      spots.push({ x, y: y + { song: 0, relics: 0.9, targets: 2 + (k % 3) * 1.6 + (dim === 9 ? 3 : 0), champion: 0, chase: 0, rings: 1.6 + (dim > 2 ? 2.2 * (1 - Math.cos(k * 0.9)) : 0), riddle: 0 }[kind], z });
+      spots.push({ x, y: y + { song: 0, relics: 0.9, targets: 2 + (k % 3) * 0.75,  champion: 0, chase: 0, rings: 1.6 + (dim > 2 ? 2.2 * (1 - Math.cos(k * 0.9)) : 0), riddle: 0 }[kind], z });
     }
     return { kind, dim, name, ask, ...p, spots, limit: kind === 'rings' ? 60 : kind === 'targets' ? 40 : 0 };
   })

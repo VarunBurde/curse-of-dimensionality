@@ -942,9 +942,9 @@ body,
 .cc-quote {
   margin: 8px 0 8px;
   padding: 8px 12px;
-  border-left: 2px solid rgba(245, 196, 81, 0.6);
+  border: 1px solid rgba(245, 196, 81, 0.3);
   background: rgba(245, 196, 81, 0.05);
-  border-radius: 0 10px 10px 0;
+  border-radius: 10px;
 }
 
 .cc-q-orig {
@@ -1252,7 +1252,7 @@ body,
 .coop-label {
   display: block;
   text-align: left;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--ui);
   font-size: 11px;
   letter-spacing: 0.2em;
   color: var(--text-dim);
@@ -1299,14 +1299,14 @@ body,
 }
 
 .coop-code-label {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--ui);
   font-size: 11px;
   letter-spacing: 0.24em;
   color: var(--text-dim);
 }
 
 .coop-code-big {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--ui);
   font-size: 34px;
   font-weight: 600;
   letter-spacing: 0.14em;
@@ -1760,7 +1760,7 @@ body.coop-guest #btn-chapters-title {
 .book-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 10px; }
 .book-tab {
   padding: 7px 7px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.04);
-  color: #cbd5e1; font: 600 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.04em; cursor: pointer;
+  color: #cbd5e1; font: 600 11.5px var(--ui); letter-spacing: 0.04em; cursor: pointer;
 }
 .book-tab.active { background: var(--card-accent, #f5c451); color: #0b0f1c; border-color: transparent; }
 .book-body { overflow-y: auto; padding-right: 6px; }
@@ -1779,36 +1779,36 @@ body.coop-guest #btn-chapters-title {
 .book-emblem { color: #e2e8f0; }
 .book-emblem.gold, .book-name.gold { color: #f5c451; }
 .book-name { font: 700 21px 'Cinzel', serif; letter-spacing: 0.05em; }
-.book-adds { font: 500 13px 'JetBrains Mono', monospace; color: #94a3b8; margin-top: 3px; }
+.book-adds { font: 500 13px var(--ui); color: #94a3b8; margin-top: 3px; }
 .book-what { font-size: 17px !important; color: #f8fafc; }
-.book-sub { margin: 16px 0 4px; font: 700 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.1em; color: var(--card-accent, #f5c451); }
+.book-sub { margin: 16px 0 4px; font: 700 11.5px var(--ui); letter-spacing: 0.1em; color: var(--card-accent, #f5c451); }
 .book-sub.book-can { color: #4ade80; }
 .book-sub.book-cannot { color: #f87171; }
 .book-examples li, .book-cols li { margin: 5px 0; line-height: 1.5; }
 .book-human { color: #fde68a; }
 .book-science { color: #bae6fd; }
 .book-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.book-goal { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 196, 81, 0.08); border-left: 4px solid #f5c451; }
+.book-goal { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 196, 81, 0.08); border: 1px solid rgba(245, 196, 81, 0.4); }
 .book-goal-how { margin-top: 4px; font-size: 13.5px; color: #cbd5e1; }
 .book-ladder { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
 .book-ladder li {
   display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03); border-left: 4px solid color-mix(in srgb, var(--rung) 40%, transparent); opacity: 0.75;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid color-mix(in srgb, var(--rung) 30%, transparent); opacity: 0.88;
 }
-.book-ladder li.done { opacity: 0.92; }
-.book-ladder li.here { opacity: 1; background: color-mix(in srgb, var(--rung) 16%, transparent); border-left-color: var(--rung); }
+.book-ladder li.done { opacity: 0.94; }
+.book-ladder li.here { opacity: 1; background: color-mix(in srgb, var(--rung) 16%, transparent); border-color: var(--rung); }
 .rung-dim { min-width: 46px; font: 700 17px 'Cinzel', serif; color: var(--rung); }
 .rung-body { font-size: 14px; line-height: 1.4; }
-.rung-body small { color: #94a3b8; font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.rung-body small { color: #94a3b8; font-family: var(--ui); font-size: 11px; }
 .book-power { display: flex; gap: 14px; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
 .book-power-emblem { color: #f5c451; }
-.book-power-title { font: 700 14px 'JetBrains Mono', monospace; color: #f8fafc; }
+.book-power-title { font: 700 14px var(--ui); color: #f8fafc; }
 .book-power-what { margin-top: 4px; font-size: 14.5px; }
 .book-power-why { margin-top: 4px; font-size: 13px; color: #94a3b8; }
 .book-siddhis { margin: 6px 0 0; padding-left: 0; list-style: none; columns: 2; column-gap: 18px; font-size: 13px; color: #cbd5e1; }
 .book-siddhis li { break-inside: avoid; margin: 0 0 6px; }
 .book-siddhis small { color: #94a3b8; }
-.book-log-dim { margin: 14px 0 4px; font: 700 12px 'JetBrains Mono', monospace; color: var(--card-accent, #f5c451); letter-spacing: 0.06em; }
+.book-log-dim { margin: 14px 0 4px; font: 700 12px var(--ui); color: var(--card-accent, #f5c451); letter-spacing: 0.06em; }
 .book-log-line { padding-left: 12px; border-left: 2px solid rgba(255, 255, 255, 0.12); color: #e2e8f0; }
 .hud-btn-book { border-color: rgba(245, 196, 81, 0.6) !important; color: #fde68a !important; }
 .guide-portrait .emblem, .guide-chip .emblem { color: #f5c451; }
@@ -1864,7 +1864,7 @@ body.touch .guide-chip { left: 50%; transform: translateX(-50%); bottom: 12px; p
 }
 .touch-btn.down { background: rgba(245, 196, 81, 0.45); border-color: #f5c451; transform: scale(0.95); }
 .touch-btn-big { grid-column: span 2; width: auto; height: 70px; border-color: rgba(245, 196, 81, 0.6); }
-.touch-key { font: 700 17px 'JetBrains Mono', monospace; }
+.touch-key { font: 700 17px var(--ui); }
 .touch-label { font: 500 9.5px 'Space Grotesk', sans-serif; color: #cbd5e1; max-width: 72px; text-align: center; line-height: 1.1; }
 .touch-btn-big .touch-label { max-width: none; }
 @media (max-width: 760px) {
@@ -1940,7 +1940,7 @@ body.touch .guide-chip { left: 50%; transform: translateX(-50%); bottom: 12px; p
 }
 .narration-voice {
   margin-left: auto; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(245, 196, 81, 0.4);
-  background: transparent; color: #fde68a; font: 600 9.5px 'JetBrains Mono', monospace; cursor: pointer;
+  background: transparent; color: #fde68a; font: 600 9.5px var(--ui); cursor: pointer;
 }
 .narration-voice.on { background: rgba(245, 196, 81, 0.2); border-color: #f5c451; }
 .narration-voice + .narration-book { margin-left: 8px; }
@@ -1949,8 +1949,8 @@ body.touch .guide-chip { left: 50%; transform: translateX(-50%); bottom: 12px; p
 .book-diagram { display: block; width: 200px; height: 140px; }
 .book-figure figcaption { padding: 4px 8px 6px; font: 500 11px 'Space Grotesk', sans-serif; color: #cbd5e1; text-align: center; }
 @media (max-width: 640px), (max-height: 560px) { .book-figure { flex-basis: 140px; } .book-diagram { width: 140px; height: 98px; } }
-.book-try { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: rgba(74, 222, 128, 0.08); border-left: 4px solid #4ade80; font-size: 14.5px; line-height: 1.5; }
-.book-try-tag { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: #4ade80; color: #052e16; font: 700 10.5px 'JetBrains Mono', monospace; }
+.book-try { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: rgba(74, 222, 128, 0.08); border: 1px solid rgba(74, 222, 128, 0.4); font-size: 14.5px; line-height: 1.5; }
+.book-try-tag { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: #4ade80; color: #052e16; font: 700 10.5px var(--ui); }
 /* Co-op quick messages */
 .emote-bar { position: absolute; right: 22px; bottom: 96px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: auto; }
 body.touch .emote-bar { right: 16px; bottom: auto; top: 108px; flex-direction: row; }
@@ -1961,7 +1961,7 @@ body.touch .em-t { display: none; }
   color: #f1f5f9; font: 500 12px 'Space Grotesk', sans-serif; cursor: pointer;
 }
 .emote-bar button:hover { border-color: #f5c451; }
-.emote-bar kbd { font: 700 10px 'JetBrains Mono', monospace; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); margin-right: 3px; }
+.emote-bar kbd { font: 700 10px var(--ui); padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); margin-right: 3px; }
 body.touch .emote-bar kbd { display: none; }
 @media (max-height: 680px) {
   .coop-chip { display: none; }
@@ -1978,12 +1978,12 @@ body.touch .emote-bar kbd { display: none; }
 @media (min-height: 561px) and (max-width: 980px) {
   body.touch .guide-chip { bottom: 90px; }
 }
-.complete-learned-head { margin: 18px 0 6px; font: 700 11.5px 'JetBrains Mono', monospace; letter-spacing: 0.1em; color: #f5c451; }
+.complete-learned-head { margin: 18px 0 6px; font: 700 11.5px var(--ui); letter-spacing: 0.1em; color: #f5c451; }
 .complete-learned { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; text-align: left; }
 .complete-learned li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font: 400 12.5px/1.35 'Space Grotesk', sans-serif; color: #cbd5e1; }
 .complete-learned li span { flex: 1 1 200px; }
 .complete-learned b { min-width: 30px; font: 700 13px 'Cinzel', serif; color: var(--rung); }
-.complete-learned em { flex-basis: 100%; margin-left: 38px; font: 600 9.5px 'JetBrains Mono', monospace; font-style: normal; color: #fde68a; }
+.complete-learned em { flex-basis: 100%; margin-left: 38px; font: 600 9.5px var(--ui); font-style: normal; color: #fde68a; }
 .complete-learned em::before { content: 'POWER · '; color: #94a3b8; }
 @media (max-width: 760px) { .complete-learned { grid-template-columns: 1fr; } }
 
@@ -2023,6 +2023,10 @@ body.touch .emote-bar kbd { display: none; }
 .btn-link:hover { color: #f5c451; }
 
 /* Bigger text */
+/* (whole menus grow together, and still fit the screen) */
+body.large-text :is(.settings-card, .coop-card, .pause-sheet) { zoom: 1.15; }
+body.large-text :is(.settings-card, .coop-card) { max-height: calc((100vh - 48px) / 1.15); overflow-y: auto; }
+body.touch .settings-slider input { height: 44px; margin-top: 0; }
 body.large-text .goal-text { font-size: 16px; }
 body.large-text .goal-how { font-size: 15px; }
 body.large-text .narration-text { font-size: 17.5px; }

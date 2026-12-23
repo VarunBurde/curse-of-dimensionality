@@ -8,6 +8,7 @@ import { drawBow, forge } from '../src/entities/Smithy';
 import { BladeTrail } from '../src/entities/Swordplay';
 import { ARMS } from '../src/core/world/Arms';
 import { buildWarrior } from '../src/entities/Warrior';
+import { DOUBT } from '../src/entities/DoubtArmour';
 import type { HumanAssets } from '../src/entities/HumanCharacter';
 import { GESTURES, GESTURE_FOR } from '../src/entities/Gestures';
 import { WindSash } from '../src/entities/WindSash';
@@ -205,6 +206,18 @@ describe('arms and footwork', () => {
     expect(age.getX(0)).toBe(0);
     for (let i = 0; i < 20; i++) trail.update(1 / 60, false);
     expect(trail.mesh.visible).toBe(false);
+  });
+
+  it('dresses every kind of forgetter on bones the fighter really has', () => {
+    const { model } = rig();
+    for (let kind = 0; kind < 8; kind++) {
+      if (kind === 4) continue; // (a champion wears one of the others)
+      for (const [bone, g] of DOUBT.suit(kind, 0x6e1f22)) {
+        expect(model.getObjectByName('mixamorig' + bone), bone).toBeTruthy();
+        expect([...g.attributes.position.array].every(Number.isFinite), `${kind} ${bone}`).toBe(true);
+        expect(g.attributes.color.itemSize).toBe(4);
+      }
+    }
   });
 
   it('throws an enemy the way it was struck, and lays it down on that side', () => {

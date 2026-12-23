@@ -1,4 +1,4 @@
-/** 0 a sword, 1 a bow, 2 a captain, 3 a spear, 4 a champion, 5 a hammer, 6 a shade that leaps, 7 a murmurer whose bell guards the rest. */
+/** 0 a sword, 1 a bow, 2 a captain, 3 a spear, 4 a champion, 5 a great mace, 6 a shade that leaps, 7 a murmurer whose bell guards the rest. */
 export type Rank = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 /** Where Saṃśaya's doubts have set up camp, and who stands there. Each camp asks something
  * else of you. (Old saves remember blows by place: never put someone stronger where a weaker one stood.) */

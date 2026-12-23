@@ -768,7 +768,8 @@ export function dressPerson(body: THREE.Object3D, p: Look): Face | undefined {
   };
 }
 
-let wardrobe: THREE.BufferGeometry | undefined;
+let wardrobe: THREE.BufferGeometry | undefined,
+  bare: THREE.BufferGeometry | undefined;
 
 /** Cloth dyes per co-op player (midnight, indigo, teal); the first is the traveller's own. Same cut,
  * so friends read as different people at a glance without new art. */
@@ -815,6 +816,7 @@ const woven = new THREE.MeshStandardMaterial({
 export function dressTraveller(body: THREE.Object3D): THREE.SkinnedMesh | undefined {
   const mesh = body.getObjectByName('Ch03') as THREE.SkinnedMesh | undefined;
   if (!mesh?.isSkinnedMesh) return;
+  bare ??= mesh.geometry;
   if (!wardrobe) {
     const b = new Tailor(mesh.skeleton);
     b.hands(mesh.geometry);
@@ -828,4 +830,37 @@ export function dressTraveller(body: THREE.Object3D): THREE.SkinnedMesh | undefi
   mesh.material = woven;
   mesh.updateMorphTargets();
   return mesh;
+}
+
+/** Who the second and third players are: known by their outline from afar, and by face, hair and dye close by. */
+const PLAIN: Look = { skin, hair, style: 'knot', cloth: 0, beard: '', wide: 1, long: 1, nose: 1, eyes: 1, old: false, girth: 1, coat: [0, 0, 0], wear: 'kurta', print: 'plain', has: '' };
+const FRIENDS: Look[] = [
+  { ...PLAIN, skin: 0x8a4a2c, hair: 0x17110f, style: 'straw', beard: 'short', cloth: 0xdcb566, wide: 1.05 },
+  { ...PLAIN, skin: 0xd08a5a, hair: 0x4a2416, style: 'curls', cloth: 0xe8dcc0, eyes: 1.06, wide: 0.97 },
+];
+const friends: THREE.BufferGeometry[] = [];
+/** Dress player `slot` (0 is Ajita, who stays as they are). Call after dressTraveller. */
+export function dressFriend(mesh: THREE.SkinnedMesh, slot: number): void {
+  const p = FRIENDS[slot - 1];
+  if (!p || !bare) return;
+  if (!friends[slot]) {
+    const b = new Tailor(mesh.skeleton);
+    b.hands(bare);
+    dress(b);
+    limbs(b, -1);
+    limbs(b, 1);
+    DYES[0].forEach((from, i) => b.redye(from, DYES[slot][i]));
+    b.redye(skin, p.skin);
+    visage(b, p);
+    if (slot === 2) {
+      // a short cape over the shoulders, and a band to hold the curls
+      const over: Skin = (_, y) => blend('Spine2', 'Neck', (y - 129) / 8);
+      b.form([[112, 24, 15.5, 0, -1], [118, 22.5, 14.8, 0, -1], [125, 18.5, 12.6, 0, -1], [130, 11.5, 9.6, 0, -1], [134, 7.4, 7.2, 0, -1]], DYES[2][2], over, 0, 0.03);
+      b.form([[111.4, 24.5, 15.9, 0, -1], [113.4, 24.1, 15.7, 0, -1]], gold, over, 0, 0.03);
+      b.form([[150.2, 10.9, 11.1, 0, -0.6], [152.6, 10.7, 10.9, 0, -0.8]], DYES[2][1], 'Head');
+    }
+    friends[slot] = b.finish();
+  }
+  mesh.geometry = friends[slot];
+  mesh.updateMorphTargets();
 }

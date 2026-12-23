@@ -549,6 +549,9 @@ class CurseOfDimensionalityApp {
       slot: () => this.coop ? Math.max(0, PLAYER_COLORS.indexOf(this.coop.me.color)) : 0,
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
         p.stage === this.director.getCurrentStageIndex()) ?? false,
+      name: (i) => this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.name ?? 'Your friend',
+      quiet: (i) => (performance.now() - (this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.lastSeen ?? 0)) / 1000,
+      call: (i) => this.sendEmote(i),
     }, this.post.renderer.domElement);
     this.hud = new GameHUD({
       journal: this.roads.journal,
@@ -607,7 +610,7 @@ class CurseOfDimensionalityApp {
           // Mid-game: carry on right here. Friends who join are brought to this dimension with
           // everything you have already solved (they follow the host), so nothing restarts.
           const meta = STAGE_CATALOG[this.director.getCurrentStageIndex()];
-          this.hud.showHintBanner(`Friends who join come straight to you, here in ${meta.dimTag}, with your progress.`, 4);
+          this.announce(`Friends who join come straight to you, here in ${this.world.active ? 'the open world' : meta.dimTag}, with your progress.`, 5);
           return;
         }
         this.startNewRun(0);
@@ -740,7 +743,8 @@ class CurseOfDimensionalityApp {
     this.joinTimer = window.setTimeout(() => {
       if (this.coop === session && !session.host) {
         this.lobby.setStatus(
-          `Still looking for room ${session.roomCode}… Check the code, and make sure your friend still has the room open on their screen.`
+          `Still looking for room ${session.roomCode}… Check the code, and make sure your friend still has the room open on their screen.`,
+          true
         );
       }
     }, 20000);
@@ -788,7 +792,7 @@ class CurseOfDimensionalityApp {
     } else if (session.host) {
       window.clearTimeout(this.joinTimer);
       this.lobby.setStatus(session.host.running
-        ? `Playing with ${session.host.name} in ${session.host.stage}D.`
+        ? `Playing with ${session.host.name} in ${this.world.active ? 'the open world' : session.host.stage + 'D'}.`
         : `Connected to ${session.host.name}’s room. Waiting for them to start…`);
     } else {
       this.lobby.setStatus('Connecting to the host…');
@@ -798,7 +802,14 @@ class CurseOfDimensionalityApp {
   private wireCoop(session: CoopSession): void {
     document.body.classList.toggle('coop-guest', !session.isHost);
     document.getElementById('emote-bar')?.classList.remove('hidden');
+    let here = new Map<string, string>();
     session.onPlayersChanged = () => {
+      const now = new Map(session.friends.map((f) => [f.id, f.name]));
+      if (this.world.active) {
+        for (const [id, name] of now) if (!here.has(id)) this.world.tell(`${name} is in the room.`);
+        for (const [id, name] of here) if (!now.has(id)) this.world.tell(`${name} has left.`);
+      }
+      here = now;
       this.renderRoster();
       this.updateRoomStatus(session);
     };
@@ -816,8 +827,9 @@ class CurseOfDimensionalityApp {
       const text = EMOTES[e] ?? '👋';
       const shown = this.companions.showEmote(peerId, text, friend?.color ?? '#ffffff');
       // Off in another world (or not drawn yet): say it on the banner instead
-      if (!shown || friend?.stage !== this.director.getCurrentStageIndex()) {
-        this.hud.showHintBanner(`${friend?.name ?? 'A friend'}: ${text}`, 3);
+      if (this.world.active || !shown || friend?.stage !== this.director.getCurrentStageIndex()) {
+        if (this.world.active) this.world.hear(PLAYER_COLORS.indexOf(friend?.color ?? ''), text.replace(/^\S+ /, ''));
+        else this.hud.showHintBanner(`${friend?.name ?? 'A friend'}: ${text}`, 3);
       }
       this.audio.playPulse(990, 0.08, 'sine');
     };
@@ -828,16 +840,21 @@ class CurseOfDimensionalityApp {
     session.onConnectFailed = (message) => {
       if (this.coop !== session) return;
       this.lobby.setStatus(message, true);
-      if (this.director.isRunActive()) this.hud.showHintBanner(message, 8);
+      if (this.director.isRunActive()) this.announce(message, 8);
     };
     session.onHostLeft = () => {
       this.leaveRoom('The host disconnected. You can join another room or keep playing solo.');
-      if (this.director.isRunActive()) this.hud.showHintBanner('The host disconnected. You can keep playing solo.', 6);
+      if (this.director.isRunActive()) this.announce('The host has left. You can keep playing here alone.', 8);
       else this.lobby.open();
     };
   }
 
   private lastEmoteAt = 0;
+  /** News of the room, wherever it can be read just now. */
+  private announce(text: string, seconds: number): void {
+    if (this.world.active) this.world.tell(text, seconds);
+    else this.hud.showHintBanner(text, seconds);
+  }
 
   /** A quick message for your friends (shown over your head on their screens). */
   private sendEmote(i: number): void {
@@ -846,7 +863,8 @@ class CurseOfDimensionalityApp {
     if (now - this.lastEmoteAt < 600) return; // no spamming
     this.lastEmoteAt = now;
     this.coop.emote(i);
-    this.hud.showToast(`YOU: ${EMOTES[i]}`, 1.4);
+    if (this.world.active) this.world.tell(`You: ${EMOTES[i].replace(/^\S+ /, '')}`, 1.6);
+    else this.hud.showToast(`YOU: ${EMOTES[i]}`, 1.4);
   }
 
   private publishSnapshot(session: CoopSession, target?: string): void {
@@ -883,7 +901,7 @@ class CurseOfDimensionalityApp {
     const hostName = this.coop.host?.name ?? 'the host';
     if (this.director.isRunActive()) {
       this.hud.closeChapterModal();
-      this.hud.showHintBanner(`In a room, only ${hostName} changes the dimension, so the whole team stays together.`, 4.5);
+      this.announce(`In a room, only ${hostName} changes the dimension, so the whole team stays together.`, 4.5);
     } else {
       this.lobby.open();
       this.lobby.setStatus(`${hostName} chooses where the team goes. Waiting for them…`);
@@ -1194,7 +1212,7 @@ class CurseOfDimensionalityApp {
     button('btn-world').onclick = () => this.playWorld();
     button('btn-coop-world').onclick = () => {
       this.lobby.close();
-      this.playWorld();
+      if (!this.world.active) this.playWorld(); // (else friends come to you: nothing starts again)
     };
     button('btn-sadhana').onclick = () => this.sadhanaPanel.open();
     button('btn-expedition').onclick = () => this.playExpedition();
@@ -1294,6 +1312,7 @@ class CurseOfDimensionalityApp {
       const { goal, how } = this.world.status();
       document.getElementById('pause-goal')!.textContent = [goal, how].filter(Boolean).join(' ') || 'Light the twelve ascents, in any order that opens to you.';
       if (!this.coop) document.getElementById('pause-note')!.textContent = 'Lights, errands and seeds save as you find them.';
+      else if (!this.coop.isHost) document.getElementById('pause-note')!.textContent = 'What you win here is added to your own world. Returning to the main menu leaves the room.';
       this.menu.querySelector('[data-target="btn-reset-lock"]')!.classList.add('hidden');
     }
     if (this.story.active) {
@@ -2287,7 +2306,8 @@ class CurseOfDimensionalityApp {
           this.duel.suspend();
           this.expedition.suspend();
           this.story.suspend();
-          this.world.suspend();
+          // the world goes on without you: a friend may be in the middle of a fight, and the host moves the doubts
+          if (this.world.active) this.world.update(dt, null, this.post.renderer, this.settings.prefs.calm || this.reducedMotion.matches);
           this.sendWorldChanges(now);
         }
         const stage = this.director.getCurrentStageIndex();

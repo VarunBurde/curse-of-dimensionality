@@ -21,6 +21,8 @@ export const REBINDABLE: { code: string; label: string; world: string }[] = [
   { code: 'KeyX', label: 'Grow large', world: 'Next power' },
   { code: 'KeyT', label: 'Rewind · tune', world: 'Satchel' },
   { code: 'KeyH', label: 'Hint · show the way', world: 'Horn' },
+  { code: 'KeyY', label: 'Call to friends', world: 'Call to friends' },
+  { code: 'KeyV', label: 'Not used in chapters', world: 'Motorbike rides to your goal' },
 ];
 
 /** Keys that can never be bound: menus and the browser need them. */
@@ -41,6 +43,13 @@ export function cleanBindings(raw: unknown): Bindings {
 
 export function canBind(key: string): boolean {
   return !!key && !RESERVED.has(key);
+}
+
+/** Put `code` on `key`. A control that had that key takes the old one in exchange, so none is ever left without. */
+export function rebind(bindings: Bindings, code: string, key: string): Bindings {
+  const at = (c: string) => bindings[c] ?? c,
+    other = REBINDABLE.find((r) => r.code !== code && at(r.code) === key)?.code;
+  return cleanBindings({ ...bindings, ...(other && { [other]: at(code) }), [code]: key });
 }
 
 /** Physical key → the game key it presses. Last binding wins if two controls share a key. */

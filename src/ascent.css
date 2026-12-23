@@ -81,11 +81,12 @@ button { touch-action: manipulation; }
 @keyframes curtain { from { opacity: 1; } }
 #curtain.cover { z-index: 40; animation: curtain-cover .18s ease-in both; }
 @keyframes curtain-cover { to { opacity: 1; } }
+body.touch kbd { display: none; }
 /* Control hints you have used a few times step back (never on touch, where they are the controls). */
 @media (hover: hover) and (pointer: fine) {
   [data-press] { transition: opacity .6s; }
   [data-press].learned { opacity: .45; }
-  [data-press].learned:hover, [data-press].learned:focus-visible { opacity: 1; }
+  [data-press].learned:hover, [data-press].learned:focus-visible, #world-atlas .learned { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .front-nav button { animation: none; } #curtain.cover { animation: none; opacity: 1; } }
 .front-nav small {
@@ -325,7 +326,7 @@ body:has(#hud[data-stage="0"][data-form=being]) .touch-buttons { direction: ltr;
   .front-nav:has(#btn-continue:not(.hidden),#btn-earth:not(.hidden)) button { min-height: max(28px,8.4vh); }
   .wordmark span { font-size: min(1.45vw,3.1vh); }
   .front-foot { justify-content: flex-end; bottom: 2vh; font-size: 10px; gap: 22px; left: auto; }
-  .key-guide, body.touch kbd, body.touch #hud .keycap { display: none; }
+  .key-guide, body.touch #hud .keycap { display: none; }
   body:has(#title-screen:not(.hidden)) #btn-music { width: 34px; height: 34px; }
   #map-preview, .chapter-intro { padding: 2.4vh 0; width: 55vw; }
   .map-header { min-height: max(39px,12vh); }

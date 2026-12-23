@@ -29,12 +29,14 @@ export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, powe
 
 export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat'] as const;
 export type Mode = (typeof MODES)[number];
-export type Did = 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind';
+export type Did = 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
 const GRAVITY = 22;
 const JUMP = 8.7;
+/** A hop on the motorbike is 0.85 s on the flat; this much needs a hillside or a roof. */
+const LONG = 1.1;
 const ACT_FOR = 0.75;
 const STEP = 0.55;
 export const TALL = 1.7;
@@ -51,6 +53,8 @@ export interface Friend {
   small: boolean;
   flip: boolean;
   down?: boolean;
+  /** In a menu, or gone from the screen: nothing may wait for them. */
+  away?: boolean;
   slot?: number;
 }
 
@@ -108,6 +112,13 @@ export class Explorer {
   /** Seconds this slide has lasted, and seconds left of the rush it earned. */
   skid = 0;
   rush = 0;
+  /** Seconds off the ground without flying: a long jump lands in a rush. */
+  private aloft = 0;
+  /** Where the motorbike is taking you by itself, until you steer. */
+  auto: { x: number; z: number } | null = null;
+  private way = 0;
+  private nearest = Infinity;
+  private lost = 0;
   /** Sitting behind a friend on their motorbike. It moves by itself: this is read every frame. */
   pillion: { x: number; y: number; z: number; face: number; steed: number } | null = null;
   /** Up here by motorbike: an unlit ascent will not be entered this way. */
@@ -175,6 +186,7 @@ export class Explorer {
       this.z += this.on.dz ?? 0;
     }
     if (this.pillion) return this.carriedBehind(dt, w);
+    if (this.auto) this.pilot(dt, w);
     if (w.back) this.goBack();
     if (w.ride) this.mountUp();
     this.acting = Math.max(0, this.acting - dt);
@@ -388,7 +400,12 @@ export class Explorer {
       if (!this.grounded) {
         this.did.push(Math.abs(this.vy) > 17 ? 'thud' : 'land');
         if (Math.abs(this.vy) > 24) this.spend(3);
+        if (bike && this.aloft > LONG && !this.barred() && Math.hypot(this.vx, this.vz) > 8) {
+          this.rush = Math.max(this.rush, 1);
+          this.did.push('rush');
+        }
       }
+      this.aloft = 0;
       this.y = floor;
       this.vy = 0;
       this.grounded = true;
@@ -398,6 +415,9 @@ export class Explorer {
       if (this.mode !== 'ride') this.mode = 'walk';
     } else {
       if (this.grounded) this.vy = 0;
+      this.aloft += dt;
+      // (leaping at a steep slope, the feet go up along it, not into it)
+      if (gap < 0 && !under && !this.flip && !swimming) this.y = floor;
       this.grounded = false;
       this.on = null;
       if (this.mode === 'walk' || this.mode === 'swim') this.mode = 'air';
@@ -444,7 +464,9 @@ export class Explorer {
         this.skid = 0;
       }
       this.rush = own ? 0 : Math.max(0, this.rush - dt);
-      const top = own ? RUN : this.rush ? 38 : w.sprint ? 30 : 21;
+      const full = own ? RUN : this.rush ? 38 : w.sprint ? 30 : 21,
+        // (taking you somewhere, it slows as it comes in)
+        top = this.auto ? Math.min(full, 5 + Math.hypot(this.auto.x - this.x, this.auto.z - this.z) * 0.8) : full;
       if (wish > 0.1) {
         const to = Math.atan2(w.x, w.z) - this.face,
           d = Math.atan2(Math.sin(to), Math.cos(to));
@@ -452,13 +474,65 @@ export class Explorer {
         else {
           const most = dt * (4.6 - 2.5 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1);
           this.face += Math.max(-most, Math.min(most, d));
-          v += (top * Math.max(0.3, Math.cos(d)) - v) * (1 - Math.exp(-(v > top ? 2.5 : this.rush ? 4 : 1.15) * dt));
+          v += (top * Math.max(0.3, Math.cos(d)) - v) * (1 - Math.exp(-(v > top ? 2.5 : this.rush ? 4 : 1.15 + 0.9 * Math.max(0, 1 - Math.abs(v) / 20)) * dt)); // (it pulls hardest from a stand)
         }
       } else v *= Math.exp(-0.9 * dt);
       slide *= Math.exp(-(sliding ? 1.8 : terrainAt(this.x, this.z) === 'snow' ? 2.6 : 7) * dt);
     }
     this.vx = v * sx + slide * sz;
     this.vz = v * sz - slide * sx;
+  }
+
+  /** To there, by itself (nothing: stop). */
+  rideTo(to: { x: number; z: number } | null): void {
+    this.auto = to && { x: to.x, z: to.z };
+    this.way = this.lost = 0;
+    this.nearest = Infinity;
+  }
+  private pilot(dt: number, w: Wish): void {
+    const to = this.auto!,
+      dx = to.x - this.x,
+      dz = to.z - this.z,
+      d = Math.hypot(dx, dz),
+      hill = this.realm.ascentAt(to.x, to.z);
+    if (this.mode !== 'ride' || this.steed < BIKE || this.pace < 1 || Math.hypot(w.x, w.z) > 0.1) return this.rideTo(null);
+    if (d < (hill && Math.hypot(to.x - ASCENT_SITES[hill.dim].x, to.z - ASCENT_SITES[hill.dim].z) < ASCENT_SITES[hill.dim].r ? ASCENT_SITES[hill.dim].r + 8 : 7)) {
+      this.did.push('there');
+      return this.rideTo(null);
+    }
+    if (d < this.nearest - 2) (this.nearest = d), (this.lost = 0);
+    else if ((this.lost += dt) > 14) {
+      this.did.push('stuck');
+      return this.rideTo(null);
+    }
+    // Straight there, or by the least turn that is clear; the side once chosen is kept to while it will do.
+    const ahead = Math.atan2(dx, dz),
+      side = Math.sign(this.way) || 1;
+    let turn = side * 2.6;
+    for (const t of [0, 0.3, -0.3, 0.6, -0.6, 0.95, -0.95, 1.35, -1.35, 1.8, -1.8, 2.2]) if (this.clear(ahead + t * side, Math.min(26, d - 4))) {
+      turn = t * side;
+      break;
+    }
+    this.way = turn;
+    w.x = Math.sin(ahead + turn);
+    w.z = Math.cos(ahead + turn);
+    w.aim.x = w.x;
+    w.aim.y = 0;
+    w.aim.z = w.z;
+  }
+  /** Nothing to ride into that way: no wall, no hill of a light, no mist. */
+  private clear(face: number, far: number): boolean {
+    const sx = Math.sin(face),
+      sz = Math.cos(face);
+    for (let d = 3; d <= far; d += 2.5) {
+      const x = this.x + sx * d,
+        z = this.z + sz * d;
+      if (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r + 4) return false;
+      for (const c of ASCENT_SITES) if (Math.hypot(x - c.x, z - c.z) < c.r + 3 && Math.hypot(x - c.x, z - c.z) < Math.hypot(this.x - c.x, this.z - c.z)) return false;
+      const y = Math.max(SEA, ground(x, z), this.fly ? this.y : -99);
+      for (const s of this.realm.near(x, z)) if (s.a < 0 && this.solid(s) && s.y1 > y + STEP && s.y0 < y + TALL && outside(s, x, z, this.n) < 1) return false;
+    }
+    return true;
   }
 
   /** Up behind a friend who is riding. */
@@ -558,6 +632,7 @@ export class Explorer {
     let floor = Math.max(SEA, ground(this.x, this.z)),
       under: Solid | null = null;
     for (const s of near) if (this.solid(s) && s.y1 <= was + 0.3 && s.y1 > floor && outside(s, this.x, this.z, this.n) < 0.2) (floor = s.y1), (under = s);
+    this.aloft = 0;
     if (this.y > floor) return;
     this.y = floor;
     this.vy = Math.max(0, this.vy);

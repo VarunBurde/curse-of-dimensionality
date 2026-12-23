@@ -1,8 +1,9 @@
 import { BEATS, CHAPTERS } from './Journey';
 import type { Explorer } from './Explorer';
 import type { Realm } from './Realm';
-import { CAMPS, type Foe } from './Camps';
-import { ARMS, BOW, FAMILIES, fly, loose, type Family, type Shot, BELT } from './Arms';
+import { outside } from './Solid';
+import type { Foe } from './Camps';
+import { ARMS, stretch, BOW, FAMILIES, fly, loose, type Family, type Shot, BELT } from './Arms';
 import { BIKE } from './Towns';
 
 export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned';
@@ -18,6 +19,9 @@ const LOCK = 16;
 /** How long the motorbike takes to spin round. */
 export const WHIRL = 0.6;
 /** One traveller's sword, dodge and hearts. Only you decide whether you were hit, on your own screen. */
+/** From how near a friend can be lifted. */
+export const helps = (riding: boolean): number => (riding ? 4.5 : 2.6);
+
 export class Fight {
   hp = 4;
   /** Seconds left of a swing or a roll. */
@@ -102,8 +106,15 @@ export class Fight {
     }
     if (this.whirl > 0 && m.mode === 'ride') this.sweep();
     if (w.dodge && this.able && m.grounded && !this.roll && !m.tired) this.tumble(w.x, w.z);
-    if (this.roll) this.rolling(dt);
-    else if (w.strike && this.able) {
+    if (this.roll) {
+      // a blow asked for in a roll comes as you rise; after a perfect one, at once
+      this.queued ||= w.strike;
+      this.rolling(dt);
+      if (this.queued && (!this.roll || this.clever)) {
+        this.roll = m.dash.t = 0;
+        this.cut();
+      }
+    } else if (w.strike && this.able) {
       if (!this.swing) this.cut();
       else if (this.swing < 0.3) this.queued = true;
     }
@@ -162,7 +173,7 @@ export class Fight {
     return ARMS[this.arm].dim;
   }
   get reach(): number {
-    return this.with.reach * (this.trait === 1 ? 1.35 : this.trait === 7 && this.with.flies ? 1.5 : 1);
+    return this.with.reach * (this.trait === 1 || this.with.flies ? stretch(this.trait) : 1);
   }
   /** Take up another: whatever was under way is let go. One not yet carried goes into a free place, or `place`, or that of the one in hand. */
   take(arm: number, place = this.belt.length < BELT ? this.belt.length : this.belt.indexOf(this.arm)): void {
@@ -263,15 +274,15 @@ export class Fight {
         dz = f.z - m.z,
         d = Math.hypot(dx, dz);
       if (f.down || d > this.reach + (m.pillion ? 0.8 : 0) + (heavy ? 0.4 : 0) + (m.great ? 0.9 : 0) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2 || (d > 0.8 && !m.pillion && (dx * Math.sin(m.face) + dz * Math.cos(m.face)) / d < (heavy ? 0.1 : arm.wide))) continue;
-      if (heavy && arm.breaks && camps.guarded(f, m.x, m.z)) this.realm.unguard(f.id);
+      if (heavy && arm.breaks && camps.guarded(f, m.x, m.z) && camps.opens(f)) this.realm.unguard(f.id);
       this.harm(f, arm.harm[this.combo - 1], heavy, m.x, m.z);
     }
   }
   /** One blow on one doubt, coming from x, z. */
-  private harm(f: Foe, much: number, heavy: boolean, x: number, z: number): void {
+  private harm(f: Foe, much: number, heavy: boolean, x: number, z: number, trait = this.trait): void {
     const camps = this.realm.camps;
     this.struck = f;
-    const { trait, combo, me } = this;
+    const { combo, me } = this;
     if (trait !== 2 && camps.guarded(f, x, z)) return void this.did.push('clang');
     if (trait === 3) much++;
     if ((trait === 6 && combo === 2) || (trait === 9 && !me.grounded) || (trait === 10 && combo === 3)) much *= 2;
@@ -279,11 +290,12 @@ export class Fight {
     this.realm.wound(f.id, me.slot, much);
     if (trait === 0) this.echoes.push({ f, t: 0.45, much: Math.ceil(much / 2) });
     if (trait === 4) me.ghost = Math.max(me.ghost, 0.45);
-    if (trait === 5 && combo === 3) this.realm.unguard(f.id);
+    if (trait === 5 && combo === 3 && camps.opens(f)) this.realm.unguard(f.id);
     if (trait === 8) for (const o of camps.foes) if (o !== f && !o.down && Math.hypot(o.x - f.x, o.z - f.z) < 3.2) this.realm.wound(o.id, me.slot, 1);
     if (trait === 11 && camps.hp(f) <= 0) this.hp = Math.min(this.most, this.hp + 1);
     this.did.push(heavy ? 'heavy' : 'hit');
   }
+  private n = { nx: 0, nz: 0 };
   /** What has left the hand. */
   private flights(dt: number): void {
     for (let i = this.shots.length - 1; i >= 0; i--) {
@@ -299,13 +311,14 @@ export class Fight {
           y = this.realm.floor(f.x, f.z);
         if (Math.hypot(x + dx * u - f.x, z + dz * u - f.z) > 0.85 || s.y < y - 0.2 || s.y > y + 2.6) continue;
         s.hit.add(f.id);
-        this.harm(f, FAMILIES[s.family].harm[0], false, x - s.vx, z - s.vz);
+        this.harm(f, FAMILIES[s.family].harm[0], false, x - s.vx, z - s.vz, s.dim);
         if (s.family === BOW && s.dim !== 1) {
           live = false;
           break;
         }
       }
       if (s.family === BOW && s.y < this.realm.floor(s.x, s.z)) live = false;
+      if (this.realm.near(s.x, s.z).some((w) => w.a < 0 && !w.off && s.y > w.y0 && s.y < w.y1 && outside(w, s.x, s.z, this.n) < 0)) live = false;
       if (!live) this.shots.splice(i, 1);
     }
   }
@@ -328,7 +341,10 @@ export class Fight {
     for (const f of this.realm.camps.foes) {
       if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > 1.7 || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 1.5 || now - (this.rammed.get(f.id) ?? -9) < 1.2) continue;
       this.rammed.set(f.id, now);
-      this.harm(f, m.rush ? 4 : 2, true, m.x - m.vx, m.z - m.vz);
+      // the faster, the harder; a rush goes through a guard, and what is light is thrown out of the way
+      if (m.rush && this.realm.camps.opens(f)) this.realm.unguard(f.id);
+      this.harm(f, 2 + Math.floor((m.speed - 11) / 8) + (m.rush ? 2 : 0), true, m.x - m.vx, m.z - m.vz);
+      this.realm.camps.shove(f, m.vx, m.vz);
     }
   }
   private rammed = new Map<number, number>();
@@ -360,7 +376,7 @@ export class Fight {
     m.dash = { x: Math.sin(m.face) * 9, z: Math.cos(m.face) * 9, t: ROLL };
     this.roll = ROLL;
     this.swing = 0;
-    this.queued = false;
+    this.queued = this.clever = false;
     return true;
   }
   private rolling(dt: number): void {
@@ -415,23 +431,23 @@ export class Fight {
       return;
     }
   }
+  /** Seconds before one who lies here wakes elsewhere: longer while somebody could still come. */
+  get left(): number {
+    const m = this.me;
+    return Math.max(0, (m.friends.some((f) => !f.down && !f.away && Math.hypot(f.x - m.x, f.z - m.z) < 150) ? HELPED : ALONE) - this.down);
+  }
   private lie(dt: number): void {
     const m = this.me;
     this.down += dt;
     m.pace = 0;
-    let near = false;
-    for (const f of m.friends) near ||= !f.down && Math.hypot(f.x - m.x, f.y - m.y, f.z - m.z) < 2.6;
-    this.lift = Math.max(0, Math.min(1, this.lift + (near ? dt / LIFT : -dt)));
+    // A friend standing by lifts you; one on a motorbike has you up behind them in a third of the time, from further off.
+    let near = 0;
+    for (const f of m.friends) if (!f.down && Math.hypot(f.x - m.x, f.y - m.y, f.z - m.z) < helps(f.mode === 'ride')) near = Math.max(near, f.mode === 'ride' ? 3 : 1);
+    this.lift = Math.max(0, Math.min(1, this.lift + (near ? (dt * near) / LIFT : -dt)));
     if (this.lift >= 1) return this.rise(2, 'up');
-    if (this.down < (m.friends.some((f) => !f.down) ? HELPED : ALONE)) return;
-    // The nearest foot of an ascent, out of sight of whatever did it; else the village.
-    let x = 3,
-      z = 12,
-      least = Math.hypot(x - m.x, z - m.z);
-    for (const { gate } of this.realm.ascents) {
-      const d = Math.hypot(gate.x - m.x, gate.z - m.z);
-      if (d < least && d > 32 && CAMPS.every((c) => Math.hypot(c.x - gate.x, c.z - gate.z) > 32)) [x, z, least] = [gate.x, gate.z, d];
-    }
+    if (this.left > 0) return;
+    // Somewhere you know, out of sight of whatever did it.
+    const { x, z } = this.realm.haven(m.x, m.z, 32);
     m.put(x, this.realm.floor(x, z), z);
     this.rise(this.most, 'wake');
   }

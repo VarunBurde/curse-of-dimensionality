@@ -7,7 +7,7 @@ import { outside } from '../core/world/Solid';
 import type { Explorer } from '../core/world/Explorer';
 import type { Realm } from '../core/world/Realm';
 import { FOLK, QUESTS } from '../core/world/Towns';
-import { loadHumanAssets } from '../entities/HumanCharacter';
+import { RETRY, loadHumanAssets } from '../entities/HumanCharacter';
 import { PACE } from '../entities/Manner';
 import { RiggedPerson } from '../earth/EarthHumans';
 import { Motorbike } from '../render/Motorbike';
@@ -219,11 +219,11 @@ export class StoryView {
         if (!w.who && w.town === town) {
           const i = this.walkers.indexOf(w);
           void loadHumanAssets().then((assets) => {
-            if (!this.alive) return;
+            if (!this.alive || w.who) return;
             const who = passerby(i);
             w.who = new RiggedPerson(assets, { height: who.old ? 1.5 + (i % 3) * 0.05 : 1.25 + ((i * 5) % 6) * 0.09, dye: 1 + (i % 7), who }, i * 2); // (the short ones are children)
             this.scene.add(w.who.group);
-          }).catch(() => {});
+          }).catch(() => setTimeout(() => (w.town = -1), RETRY)); // (moves in again, and is asked for again)
         }
       }
       const g = w.who?.group;
@@ -475,6 +475,8 @@ export class StoryView {
     this.banks.geometry.dispose();
     this.banks.material.dispose();
     this.banks.dispose();
+    for (const w of this.walkers) w.who?.dispose();
+    this.rider?.dispose();
   }
 }
 const WHITE = new THREE.Color(1, 1, 1);

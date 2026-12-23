@@ -27,6 +27,11 @@ export class DeedRun {
     if (!this.me.grounded || this.realm.deed >= 0) return -1;
     return DEEDS.findIndex((d, i) => !this.realm.deedDone(i) && this.realm.open(d.dim) && Math.hypot(d.x - this.me.x, d.z - this.me.z) < 3);
   }
+  /** The quest whose stone I stand at while another is under way, or −1. */
+  waits(): number {
+    const now = this.realm.deed;
+    return now < 0 ? -1 : DEEDS.findIndex((d, i) => i !== now && !this.realm.deedDone(i) && this.realm.open(d.dim) && Math.hypot(d.x - this.me.x, d.z - this.me.z) < 3);
+  }
   /** The next place that matters: a ring or a question goes in order; otherwise the nearest not yet found. */
   next(): number {
     const d = DEEDS[this.realm.deed];
@@ -105,14 +110,17 @@ export class DeedRun {
       t = truth(id, n);
     return { ask, answers: [0, 1, 2].map((i) => a[(i - t + 3) % 3]) };
   }
+  /** Which of a riddle's lamps I stand by, or −1. */
+  lamp(): number {
+    const d = DEEDS[this.realm.deed];
+    return d?.kind !== 'riddle' || this.wrong || this.next() < 0 ? -1 : d.spots.findIndex((s) => Math.hypot(s.x - this.me.x, s.z - this.me.z) < 2.6);
+  }
   /** Say an answer at the lamp you stand by: 1 right, 0 wrong, −1 not at a lamp. */
   answer(): number {
     const id = this.realm.deed,
-      d = DEEDS[id];
-    if (d?.kind !== 'riddle') return -1;
-    const i = d.spots.findIndex((s) => Math.hypot(s.x - this.me.x, s.z - this.me.z) < 2.6),
+      i = this.lamp(),
       n = this.next();
-    if (i < 0 || n < 0 || this.wrong) return -1;
+    if (i < 0) return -1;
     if (i !== truth(id, n)) {
       this.wrong = 2.5;
       return 0;

@@ -216,6 +216,50 @@ const FINE = [
 const dip = (x: number, z: number): number =>
   Math.hypot(x - FINE[0].x, z - FINE[0].z) < FINE[0].r - 5 || Math.max(Math.abs(x - FINE[1].x), Math.abs(z - FINE[1].z)) < FINE[1].r - 5 ? 9 : 0;
 
+/** Grass is sown in squares this wide, this many of them out from the traveller. */
+const CELL = 0.92,
+  LAWN = 36;
+/** One tuft: its place, its two lots (0-1), whose colours it wears, and whether flowers stand in it. */
+export interface Tuft {
+  x: number;
+  y: number;
+  z: number;
+  h: number;
+  h2: number;
+  tall: number;
+  /** Into BLADES and PETALS. */
+  at: number;
+  blooms: number;
+}
+/** What grows in a cell of the lawn: always the same. Null where nothing does. */
+export function tuft(gx: number, gz: number): Tuft | null {
+  const h = Math.abs(Math.sin(gx * 127.1 + gz * 311.7) * 43758.5453) % 1,
+    h2 = (h * 57.31) % 1,
+    x = (gx + h - 0.5) * CELL,
+    z = (gz + h2 - 0.5) * CELL,
+    y = ground(x, z);
+  if (y < SEA + 0.6 || y > 26 || !GREEN.includes(terrainAt(x, z)) || TOWNS.some((s) => LANDS[s.terrain] && Math.hypot(x - s.x, z - s.z) < s.r - 2) || roadNear(x, z) < 2.4 || steep(x, z).ny < 0.8) return null;
+  const { land, much } = countryAt(x, z),
+    // (at a border the two grow among each other)
+    own = land && much > h2 ? land : HOME,
+    // flowers come in drifts
+    h3 = (h2 * 91.7) % 1,
+    drift = h3 < own.bloom * (0.55 + 0.9 * Math.sin(x * 0.13 + 2 * Math.sin(z * 0.05)) * Math.sin(z * 0.11 + 1));
+  return { x, y, z, h, h2, tall: own.tall, at: own === HOME ? COUNTRIES.length : COUNTRIES.indexOf(land!), blooms: !drift ? 0 : own.bloom > 0.3 ? 3 : 1 };
+}
+/** `tuft`, remembered for the cells round the traveller: a new one takes the place of the one a lawn's width behind it. */
+export function lawn(): typeof tuft {
+  const wide = LAWN * 2 + 1,
+    kept: { gx: number; gz: number; is: Tuft | null }[] = [],
+    wrap = (g: number) => ((g % wide) + wide) % wide;
+  return (gx, gz) => {
+    const i = wrap(gx) * wide + wrap(gz);
+    let k = kept[i];
+    if (k?.gx !== gx || k.gz !== gz) k = kept[i] = { gx, gz, is: tuft(gx, gz) };
+    return k.is;
+  };
+}
+
 /** Everything that never moves: the ground, sea, towns, woods and the painted wall. */
 export class WorldArt {
   readonly group = new THREE.Group();
@@ -224,6 +268,7 @@ export class WorldArt {
   private grass: THREE.InstancedMesh;
   private blooms: THREE.InstancedMesh;
   private grassAt = new THREE.Vector2(1e9, 0);
+  private sown = lawn();
   /** Every stand of trees, as drawn near and far. */
   private stands: { mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
   /** Small leaves that fill out the crowns of the trees close by; far ones make do with a few large leaves. */
@@ -329,6 +374,10 @@ export class WorldArt {
       const city = fuse(crowd);
       this.group.add(city);
       this.cities.push(city);
+      city.traverse((o) => {
+        if (o instanceof THREE.Mesh) this.owned.push(o.geometry);
+        if (o instanceof THREE.InstancedMesh) this.owned.push(o);
+      });
       if (t === 7) city.traverse((o) => o instanceof THREE.Mesh && this.colours.set(o, o.material as THREE.Material));
     }
     kit.dispose();
@@ -586,47 +635,35 @@ export class WorldArt {
       for (const m of at) if (Math.hypot(m.elements[12] - x, m.elements[14] - z) < 60 * Math.max(1, m.elements[5] / 1.35)) mesh.setMatrixAt(mesh.count++, m);
       mesh.instanceMatrix.needsUpdate = true;
     }
-    const cell = 0.92,
-      n = 36,
+    const n = LAWN,
       o = this.dummy,
-      cx = Math.round(x / cell),
-      cz = Math.round(z / cell);
+      cx = Math.round(x / CELL),
+      cz = Math.round(z / CELL);
     let count = 0,
       buds = 0;
     for (let i = -n; i <= n; i++)
       for (let k = -n; k <= n; k++) {
         if (i * i + k * k > n * n || count >= 5200) continue;
-        const gx = cx + i,
-          gz = cz + k,
-          h = Math.abs(Math.sin(gx * 127.1 + gz * 311.7) * 43758.5453) % 1,
-          h2 = (h * 57.31) % 1,
-          px = (gx + h - 0.5) * cell,
-          pz = (gz + h2 - 0.5) * cell,
-          y = ground(px, pz);
-        if (y < SEA + 0.6 || y > 26 || !GREEN.includes(terrainAt(px, pz)) || TOWNS.some((s) => LANDS[s.terrain] && Math.hypot(px - s.x, pz - s.z) < s.r - 2) || roadNear(px, pz) < 2.4 || steep(px, pz).ny < 0.8) continue;
-        o.position.set(px, y - 0.02, pz);
-        o.rotation.set(0, h * 6.3, 0);
-        // shrink to nothing at the edge, so none pops in
-        const edge = Math.min(1, (1 - Math.hypot(i, k) / n) * 4),
+        const is = this.sown(cx + i, cz + k);
+        if (!is) continue;
+        const { h, h2, tall } = is,
+          // shrink to nothing at the edge, so none pops in
+          edge = Math.min(1, (1 - Math.hypot(i, k) / n) * 4),
           size = (0.7 + h2 * 0.9) * edge,
-          { land, much } = countryAt(px, pz),
-          // (at a border the two grow among each other)
-          own = land && much > h2 ? land : HOME,
-          at = own === HOME ? COUNTRIES.length : COUNTRIES.indexOf(land!),
-          [low, high] = BLADES[at];
-        o.scale.set(size, size * own.tall, size);
+          [low, high] = BLADES[is.at];
+        o.position.set(is.x, is.y - 0.02, is.z);
+        o.rotation.set(0, h * 6.3, 0);
+        o.scale.set(size, size * tall, size);
         o.updateMatrix();
         this.grass.setMatrixAt(count, o.matrix);
         this.grass.setColorAt(count++, this.shade.copy(low).lerp(high, h).multiplyScalar(0.75 + 0.5 * h2));
-        // flowers come in drifts
-        const h3 = (h2 * 91.7) % 1;
-        for (let f = 0; f < (own.bloom > 0.3 ? 3 : 1); f++) if (buds < 4800 && h3 < own.bloom * (0.55 + 0.9 * Math.sin(px * 0.13 + 2 * Math.sin(pz * 0.05)) * Math.sin(pz * 0.11 + 1))) {
-          o.position.set(px + 0.2 + 0.4 * Math.sin(f * 2.1), y + 0.3 * size * Math.min(1.4, own.tall) + 0.04, pz + 0.15 + 0.4 * Math.sin(f * 4.3));
+        for (let f = 0; f < is.blooms && buds < 4800; f++) {
+          o.position.set(is.x + 0.2 + 0.4 * Math.sin(f * 2.1), is.y + 0.3 * size * Math.min(1.4, tall) + 0.04, is.z + 0.15 + 0.4 * Math.sin(f * 4.3));
           o.rotation.set(0.5 * (h - 0.5), h * 6.3, 0.5 * (h2 - 0.5));
           o.scale.setScalar(edge * (1 + 0.6 * h));
           o.updateMatrix();
           this.blooms.setMatrixAt(buds, o.matrix);
-          this.blooms.setColorAt(buds++, PETALS[at][(Math.floor(h * 99) + f) % PETALS[at].length]);
+          this.blooms.setColorAt(buds++, PETALS[is.at][(Math.floor(h * 99) + f) % PETALS[is.at].length]);
         }
       }
     this.blooms.count = buds;
@@ -643,7 +680,7 @@ export class WorldArt {
   }
 }
 /** A small painted map of the whole land, for the HUD. It fills in a few rows each time `more` is called. */
-export function paintMap(size: number): { canvas: HTMLCanvasElement; more: () => void } {
+export function paintMap(size: number): { canvas: HTMLCanvasElement; more: () => boolean } {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const g = canvas.getContext('2d')!,
@@ -651,8 +688,9 @@ export function paintMap(size: number): { canvas: HTMLCanvasElement; more: () =>
     col = new THREE.Color(),
     shoal = new THREE.Color(0x2f8296);
   let j0 = 0;
-  const more = (): void => {
-    if (j0 >= size) return;
+  /** False once it is all there. */
+  const more = (): boolean => {
+    if (j0 >= size) return false;
     for (let j = 0; j < 8; j++)
       for (let i = 0; i < size; i++) {
         const x = ((i + 0.5) / size - 0.5) * mapSpan,
@@ -673,6 +711,7 @@ export function paintMap(size: number): { canvas: HTMLCanvasElement; more: () =>
       }
     g.putImageData(img, 0, j0);
     j0 += 8;
+    return true;
   };
   return { canvas, more };
 }

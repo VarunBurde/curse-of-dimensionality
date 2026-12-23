@@ -2,7 +2,7 @@ import { SEA, TOWNS, ground } from './Land';
 import { DECK, HOUSES, MILLS } from './Cities';
 import type { Rank } from './Sites';
 import type { Realm } from './Realm';
-import type { Explorer } from './Explorer';
+import type { Explorer, Friend } from './Explorer';
 import { FOLK } from './Towns';
 
 /**
@@ -228,6 +228,7 @@ export function quarryAt(t: number, ahead = 0): { x: number; z: number; face: nu
   return { ...a, face: Math.atan2(b.x - a.x, b.z - a.z) };
 }
 
+const TOGETHER = 150;
 /** What one player does in the story. */
 export class JourneyRun {
   constructor(
@@ -246,8 +247,16 @@ export class JourneyRun {
   private by(p: Spot, reach: number): boolean {
     return Math.hypot(p.x - this.me.x, p.z - this.me.z) < reach && Math.abs(p.y - this.me.y) < 3;
   }
+  /** Friends near enough to share this with (no part of it is wider than 100 m). Nothing waits for the others. */
+  get company(): Friend[] {
+    return this.me.friends.filter((f) => this.beside(f));
+  }
+  private beside(f: Friend): boolean {
+    return !f.away && Math.hypot(f.x - this.me.x, f.z - this.me.z) < TOGETHER;
+  }
   private get many(): number {
-    return +(this.me.friends.length > 0);
+    for (const f of this.me.friends) if (this.beside(f)) return 1;
+    return 0;
   }
   /** Which place E would act on now, or −1. */
   get near(): number {
@@ -265,7 +274,7 @@ export class JourneyRun {
       far = Infinity;
     b.spots.forEach((_, i) => {
       if (this.realm.hasBit(i) && ['gather', 'order', 'catch', 'listen'].includes(b.act)) return;
-      if (b.act === 'hold' && this.turning(i)) return;
+      if ((b.act === 'hold' && this.turning(i)) || (b.act === 'align' && i === 3)) return;
       const p = this.place(i);
       const d = Math.hypot(p.x - this.me.x, p.z - this.me.z);
       if (d < far) (far = d), (best = i);
@@ -292,13 +301,18 @@ export class JourneyRun {
     if (b.act === 'talk') return FOLK[b.who!];
     if (b.act === 'listen') return Math.hypot(TOWNS[4].x - this.me.x, TOWNS[4].z - this.me.z) > TOWNS[4].r ? TOWNS[4] : null;
     if (b.act === 'walk') return this.elder();
+    // (the next bird must be heard, not pointed at)
+    if (b.act === 'order' && b.spots.some((p) => Math.hypot(p.x - this.me.x, p.z - this.me.z) < 30)) return null;
+    // the picture first, then the rings that make it
+    if (b.act === 'align') return this.realm.lasts(3, SIGHT) && this.next !== 3 ? this.place(this.next) : b.spots[3];
     return this.next < 0 ? null : this.place(this.next);
   }
   /** The hidden singer you can hear: how far off, and whether above you. With friends each hears only some: tell them. */
   get heard(): { far: number; above: boolean } | null {
     const b = this.beat;
     if (b?.act !== 'listen') return null;
-    const { x, y, z, slot, friends } = this.me,
+    const { x, y, z, slot } = this.me,
+      friends = this.company,
       rank = friends.filter((f) => (f.slot ?? 9) < slot).length;
     let best: { far: number; above: boolean } | null = null;
     b.spots.forEach((p, i) => {
@@ -310,7 +324,7 @@ export class JourneyRun {
   /** With friends, nobody can catch more than their share of the words. */
   get full(): boolean {
     const b = this.beat;
-    return b?.act === 'catch' && b.spots.filter((_, i) => this.realm.hasBit(i) && this.realm.teller(i) === this.me.slot).length >= Math.ceil(b.spots.length / (this.me.friends.length + 1));
+    return b?.act === 'catch' && b.spots.filter((_, i) => this.realm.hasBit(i) && this.realm.teller(i) === this.me.slot).length >= Math.ceil(b.spots.length / (this.company.length + 1));
   }
   /** The old man out walking: he goes from place to place, and stands at each until someone comes. Worked out from shared
    * marks, so friends see him in the same spot. */
@@ -372,7 +386,7 @@ export class JourneyRun {
       case 'walk': {
         const e = this.elder()!,
           n = this.next,
-          all = [this.me, ...this.me.friends],
+          all = [this.me, ...this.company],
           by = (p: Spot, reach: number) => all.filter((o) => Math.hypot(p.x - o.x, p.z - o.z) < reach && Math.abs(p.y - o.y) < 3),
           beside = by(e, 3.2);
         if (e.going || !beside.length) return;

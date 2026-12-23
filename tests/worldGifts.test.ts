@@ -8,6 +8,8 @@ import { Fight } from '../src/core/world/Fight';
 import { GIFTS, Gifts, REACHES } from '../src/core/world/Gifts';
 import { ASCENT_SITES, SEA, ground } from '../src/core/world/Land';
 import { Realm } from '../src/core/world/Realm';
+import { BEATS } from '../src/core/world/Journey';
+import { QUESTS } from '../src/core/world/Towns';
 import { BIKE, HOUSES } from '../src/core/world/Towns';
 
 const DT = 1 / 60;
@@ -362,6 +364,62 @@ describe('the motorbike', () => {
     p.me.callBike();
     expect([p.me.steed, p.me.pillion]).toEqual([BIKE, null]);
   });
+  it('takes you across the land by itself, round whatever stands in the way, until you steer', () => {
+    const sites = [...CAMPS, ...ASCENT_SITES.map((s) => ({ x: s.x, z: s.z + s.r + 5 }))];
+    const stuck: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      const from = sites[(i * 5) % sites.length],
+        to = sites[(i * 7 + 3) % sites.length],
+        p = call(new One().at(from.x, from.z));
+      p.me.rideTo(to);
+      for (let t = 0; t < 90 && p.me.auto; t++) p.run(1, {}, false, false);
+      if (!p.me.did.includes('there')) stuck.push(`${i}: ${Math.round(Math.hypot(p.me.x - to.x, p.me.z - to.z))} m short`);
+    }
+    expect(stuck).toEqual([]);
+    const p = call(new One().at(60, 5));
+    p.me.rideTo({ x: 300, z: 5 });
+    p.run(1, {}, false, false);
+    expect(p.me.auto).not.toBe(null);
+    p.run(DT, { z: 1 }, false, false);
+    expect(p.me.auto).toBe(null);
+  });
+  it('lands a long jump in a rush, and a hop in none', () => {
+    const land = (up: number) => {
+      const p = call(new One().at(60, 5));
+      p.me.face = Math.PI / 2;
+      p.run(1.5, { x: 1 }, false, false);
+      p.me.y += up;
+      p.me.grounded = false;
+      p.me.did.length = 0;
+      p.run(1.6, { x: 1 }, false, false);
+      return p.me.did.includes('rush');
+    };
+    expect([land(16), land(3)]).toEqual([true, false]);
+  });
+  it('hits harder the faster it goes', () => {
+    const hurt = (speed: number, rush = 0) => {
+      const p = call(new One().at(60, 5)),
+        f = p.r.camps.foes[0];
+      f.x = p.me.x + 1;
+      f.z = p.me.z;
+      Object.assign(p.me, { vx: speed, vz: 0, rush });
+      p.fight.update(DT, { x: 0, z: 0, strike: false, dodge: false });
+      return p.r.harm(f.id);
+    };
+    expect([hurt(8), hurt(12), hurt(21), hurt(30), hurt(30, 1)]).toEqual([0, 2, 3, 4, 12]); // (opened by the rush: twice as much)
+  });
+  it('has a fallen friend up in a third of the time', () => {
+    const secs = (mode: 'walk' | 'ride') => {
+      const p = new One().at(60, 5);
+      p.me.friends.push({ x: 61, y: p.me.y, z: 5, mode, layer: 0, small: false, flip: false });
+      p.fight.hp = 0;
+      p.fight.down = 0.01;
+      let t = 0;
+      for (; t < 20 && p.fight.down; t += DT) p.run(DT, {}, false, false);
+      return t;
+    };
+    expect(secs('walk') / secs('ride')).toBeCloseTo(3, 0);
+  });
   it('rides up a wall and onto the roof', () => {
     const h = new Realm().towns.filter((s) => s.y1 - ground(s.x, s.z) > 3.2 && !HOUSES.some((o) => Math.hypot(o.x - s.x, o.z - s.z) > 1 && Math.hypot(o.x - s.x - 6, o.z - s.z) < 6))[0],
       p = call(new One().at(h.x + (h.r || h.hx) + 3, h.z));
@@ -389,5 +447,66 @@ describe('the motorbike', () => {
       };
     expect(go(false)).toBeGreaterThan(s.r + 13);
     expect(go(true)).toBeLessThan(s.r);
+  });
+});
+
+describe('fair play', () => {
+  it('every hanging lamp can be put out with the first sword and a jump', () => {
+    for (const [id, d] of DEEDS.entries()) if (d.kind === 'targets') d.spots.forEach((s, k) => {
+      const hits = [0.1, 0.25, 0.4, 0.55].some((lead) => {
+        const p = new One();
+        p.r.beginDeed(id);
+        p.at(s.x + 1.2, s.z).run(0.2, {}, false, false);
+        p.run(DT, { jump: true }, false, false).run(lead, {}, false, false).run(DT, {}, true, false).run(0.4, {}, false, false);
+        return p.r.hasPiece(k);
+      });
+      expect(hits, `${d.name} ${k}`).toBe(true);
+    });
+  });
+  it('a strike asked for in a roll is given as you rise', () => {
+    const p = new One().at(60, 5).run(0.2, {}, false, false);
+    p.fight.update(DT, { x: 1, z: 0, strike: false, dodge: true });
+    p.run(0.1, {}, false, false).run(DT, {}, true, false);
+    expect(p.fight.swing).toBe(0);
+    p.run(0.6, {}, false, false);
+    expect(p.fight.did.filter((d) => d === 'swing').length).toBe(1);
+  });
+  it('doubts shot from beyond their camp come after you, and walk home again', () => {
+    const c = CAMPS[0],
+      p = new One().at(c.x + 31, c.z),
+      f = p.r.camps.foes[0];
+    p.run(0.2);
+    expect(f.at).toBe(-1);
+    p.r.wound(f.id, 0, 1);
+    p.run(3);
+    expect(f.at).toBe(0);
+    expect(Math.hypot(f.x - c.x, f.z - c.z)).toBeGreaterThan(14);
+    p.at(c.x + 150, c.z).run(25);
+    expect(Math.hypot(f.x - f.hx, f.z - f.hz)).toBeLessThan(1);
+  });
+  it('keeps what is half done, and nothing that does not belong', () => {
+    const a = new Realm(),
+      free = QUESTS.findIndex((q) => !q.limit && q.spots.length > 1),
+      timed = QUESTS.findIndex((q) => q.limit);
+    while (BEATS[a.beat].act !== 'gather') a.nextBeat();
+    a.giveBit(1, 0);
+    a.update(1);
+    a.beginQuest(free);
+    a.find(free, 1);
+    a.beginQuest(timed);
+    const b = new Realm();
+    b.load(a.save());
+    b.resume(JSON.parse(JSON.stringify(a.halfway())));
+    expect([b.hasBit(0), b.hasBit(1), b.questStage(free), b.found(free, 0), b.found(free, 1), b.questStage(timed)]).toEqual([false, true, 1, false, true, 0]);
+    b.update(1);
+    expect(b.told).toEqual([]);
+    for (const junk of [null, 5, { beat: 0, bits: 'x', errands: [[99], 3, [free, 7]] }]) new Realm().resume(junk);
+  });
+  it('wakes you in the nearest town you have been to', () => {
+    const r = new Realm(),
+      far = () => Math.hypot(r.haven(-300, -300).x + 300, r.haven(-300, -300).z + 300),
+      was = far();
+    for (let t = 1; t < 8; t++) r.visit(t);
+    expect(far()).toBeLessThan(was);
   });
 });

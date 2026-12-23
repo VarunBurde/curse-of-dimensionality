@@ -42,6 +42,32 @@ describe('friends in one world', () => {
     expect([a.questStage(1), b.questStage(1)]).toEqual([2, 2]);
     expect(a.marks).toEqual(b.marks);
   });
+  it('a guest keeps what they had and gains only what was won while they were there', () => {
+    const mine = new Realm(), host = new Realm();
+    for (const d of [0, 1, 2]) mine.light(d);
+    for (let i = 0; i < 4; i++) mine.nextBeat();
+    for (const d of [0, 3, 4]) host.light(d);
+    for (let i = 0; i < 2; i++) host.nextBeat();
+    const base = host.save();
+    host.light(5);
+    host.takeSeed(1);
+    for (let i = 0; i < 4; i++) host.nextBeat();
+    const after = new Realm();
+    after.load(host.gained(mine.save(), base));
+    expect([0, 1, 2, 3, 4, 5].map((d) => after.lit(d))).toEqual([true, true, true, false, false, true]);
+    expect([after.seed(1), after.beat]).toEqual([true, 6]);
+    // a story the guest had not come to yet is left for them to play
+    const early = new Realm();
+    early.load(host.gained(undefined, base));
+    expect([early.beat, early.lit(0), early.lit(5)]).toEqual([0, false, true]);
+  });
+  it('does not believe marks that cannot be', () => {
+    const r = new Realm(), wild = r.marks.map(() => 1e8), more = r.marks.map(() => 1e12);
+    r.merge(more);
+    expect(r.marks.every((m) => !m)).toBe(true);
+    r.merge(wild);
+    expect([r.beat, r.lights, r.seeds, r.answer]).toEqual([0, 0, 0, 0]);
+  });
   it('one can stand on the stones another sets down', () => {
     const r = new Realm(), e = new Explorer(r, 1), s = r.ascents[8], z = s.gate.z;
     r.setStone(0, s.x, 1.2, z);

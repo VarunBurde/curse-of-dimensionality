@@ -26,7 +26,7 @@ const REST: Record<Rank, number> = { 0: 0.85, 1: 1.3, 2: 1.1, 3: 0.85, 4: 1.5, 5
 /** The shapes a blow can have: before you; wide, from one side to the other; all round at once; a ring running outward; a leap along a line; an arrow. */
 export type Shape = 'cut' | 'sweep' | 'slam' | 'wave' | 'leap' | 'arrow';
 /** Seconds each lasts, and how fast it runs. */
-const LASTS: Record<Shape, number> = { cut: 0.22, sweep: 0.22, slam: 0.22, wave: 0.6, leap: 0.36, arrow: 0.75 };
+export const LASTS: Record<Shape, number> = { cut: 0.22, sweep: 0.22, slam: 0.22, wave: 0.6, leap: 0.36, arrow: 0.75 };
 export const RUNS: Record<Shape, number> = { cut: 5, sweep: 3.5, slam: 5, wave: 13, leap: 20, arrow: 24 };
 /** How far a murmurer's bell guards the others. */
 export const WARD = 10;
@@ -59,6 +59,8 @@ export interface Foe {
   /** Seconds before a blow can stagger it again: nobody is beaten by hammering one button. */
   steady: number;
   seen: number;
+  /** Seconds it still goes after whoever shot it, away from its fire. */
+  fury: number;
 }
 export interface Target {
   slot: number;
@@ -85,6 +87,8 @@ CHAMPIONS.forEach((c, i) => FOES.push({ camp: CAMPS.length + i, kind: 4, x: c.x,
 export const BAND = CAMPS.length + CHAMPIONS.length;
 BANDS.forEach((b, i) => b.who.forEach((kind, k) => FOES.push({ camp: BAND + i, kind, x: b.x + Math.cos(k * 1.3) * (b.who.length > 1 ? 4.5 : 0), z: b.z + Math.sin(k * 1.3) * (b.who.length > 1 ? 4.5 : 0) })));
 const home = (camp: number): { x: number; z: number } => CAMPS[camp] ?? CHAMPIONS[camp - CAMPS.length] ?? BANDS[camp - BAND];
+/** How far from its fire a doubt goes after an archer. */
+const HUNT = 40;
 /** Every third blow of a champion's falls all round it. */
 const SLAM = 4.8,
   GREAT: Shape[] = ['slam', 'leap', 'wave'];
@@ -94,7 +98,7 @@ const SLAM = 4.8,
  * striking together always count. Where they walk is decided by one player, the host, and told to the rest.
  */
 export class Camps {
-  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0 }));
+  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0, fury: 0 }));
   told: { kind: 'felled' | 'camp'; id: number }[] = [];
 
   /** A sound left behind, which they take for you. */
@@ -158,7 +162,10 @@ export class Camps {
           f.steady = 1.6;
         }
         if (f.state === 'camp') this.go(f, 'chase');
+        // shot from where none of them would look: they all come
+        if (f.at < 0) for (const o of this.foes) if (o.camp === f.camp) o.fury = 7;
       }
+      f.fury -= dt;
       if (this.hp(f) <= 0) {
         const fell = !f.down;
         f.down += dt;
@@ -182,10 +189,10 @@ export class Camps {
     if (spell) return void (f.t > spell && this.go(f, f.state === 'lifted' ? 'reel' : 'chase'));
     if (this.open(f)) return void (f.state !== 'reel' && this.go(f, 'reel'));
     let best: Target | null = null,
-      near = f.state === 'camp' ? 15 : 24;
+      near = f.fury > 0 ? 60 : f.state === 'camp' ? 15 : 24;
     for (const p of who) {
       const d = Math.hypot(p.x - f.x, p.z - f.z);
-      if (p.down || p.hidden || (p.small && d > 4) || Math.hypot(p.x - camp.x, p.z - camp.z) > CAMP_R + 6 || Math.abs(p.y - ground(f.x, f.z)) > 5) continue;
+      if (p.down || p.hidden || (p.small && d > 4) || Math.hypot(p.x - camp.x, p.z - camp.z) > (f.fury > 0 ? HUNT + 14 : CAMP_R + 6) || Math.abs(p.y - ground(f.x, f.z)) > 5) continue;
       if (d < near) (near = d), (best = p);
     }
     if (this.echo && Math.hypot(this.echo.x - f.x, this.echo.z - f.z) < 24) (best = this.echo), (near = Math.hypot(best.x - f.x, best.z - f.z));
@@ -274,7 +281,7 @@ export class Camps {
         z += this.n.nz * (0.6 - d);
       }
     }
-    if (f.camp >= BAND) for (const s of this.realm.towns) {
+    if (f.camp >= BAND || f.fury > 0) for (const s of this.realm.towns) {
       if (Math.abs(s.x - x) > 9 || Math.abs(s.z - z) > 9) continue;
       const d = outside(s, x, z, this.n);
       if (d < 0.7) (x += this.n.nx * (0.7 - d)), (z += this.n.nz * (0.7 - d));
@@ -289,11 +296,23 @@ export class Camps {
       }
     const c = home(f.camp),
       out = Math.hypot(x - c.x, z - c.z),
-      k = out > CAMP_R ? CAMP_R / out : 1;
+      // (one that ran out after an archer walks home again)
+      far = f.fury > 0 ? HUNT : Math.max(CAMP_R, Math.hypot(f.x - c.x, f.z - c.z)),
+      k = out > far ? far / out : 1;
+    if (out > CAMP_R && ground(x, z) < -0.6) return;
     f.x = c.x + (x - c.x) * k;
     f.z = c.z + (z - c.z) * k;
   }
 
+  /** Whether a weapon can open it again: a champion learns, and only a perfect dodge does so twice running. */
+  opens(f: Foe): boolean {
+    return f.kind !== 4 || this.realm.sinceOpen(f.id) > OPEN_FOR + 6;
+  }
+  /** Knocked aside by a motorbike: the light ones only.
+   * shortcut: a guest's shove is undone by the host's next word, send it if that looks wrong. */
+  shove(f: Foe, vx: number, vz: number): void {
+    if (f.kind !== 2 && f.kind !== 4 && f.kind !== 5) this.walk(f, vx, vz, 24, 0.1);
+  }
   /** A lasting gift was used here. Only the host says what it does to the doubts. */
   cast(power: number, x: number, z: number, reach: number): void {
     const to = ({ 0: 'reel', 1: 'calm', 5: 'held', 9: 'lifted', 19: 'reel' } as Record<number, State>)[power];
@@ -374,7 +393,7 @@ export class Camps {
       return shape === 'leap' ? d < 1.35 + more : side < 0.6 + more * 0.3 && Math.abs(along - run) < 1.2 + more && !this.hid(f, x, z);
     }
     if (shape === 'slam') return d < SLAM + more && Math.abs(y - ground(f.x, f.z)) < 1.2;
-    return d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > (shape === 'sweep' ? 0 : 0.45));
+    return d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > (shape === 'sweep' ? 0 : 0.6));
   }
   /** A captain's guard: only from behind, or once opened. A murmurer's: from every side, while it rings. */
   guarded(f: Foe, x: number, z: number): boolean {

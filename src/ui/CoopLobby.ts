@@ -80,10 +80,12 @@ export class CoopLobby {
     const code = normaliseRoomCode(this.codeInput.value);
     if (!code) {
       this.setStatus('Paste the invite link or enter the room code, like LOTUS-4821.', true);
+      this.codeInput.setAttribute('aria-invalid', 'true');
       this.codeInput.focus();
       return;
     }
     this.codeInput.value = code;
+    this.codeInput.removeAttribute('aria-invalid');
     this.handlers.onJoin(code, this.name());
   }
 
@@ -118,6 +120,8 @@ export class CoopLobby {
     this.whatsapp.href = `https://wa.me/?text=${encodeURIComponent(`Come climb the dimensions with me! ${link}`)}`;
     this.beginBtn.classList.toggle('hidden', !isHost);
     document.getElementById('btn-coop-world')?.classList.toggle('hidden', !isHost);
+    // (the button that was pressed is gone now)
+    document.getElementById('btn-coop-copy')?.focus();
     this.setStatus(isHost ? 'Waiting for friends… you can also start now and they can join any time.' : 'Connecting to the room…');
   }
 

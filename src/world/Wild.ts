@@ -200,5 +200,6 @@ export class Wild {
   dispose(): void {
     for (const m of [this.bodies, this.wings]) (m.geometry.dispose(), m.dispose());
     this.feathers.dispose();
+    for (const { g } of this.herd) g.traverse((o) => o instanceof THREE.Mesh && (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
   }
 }

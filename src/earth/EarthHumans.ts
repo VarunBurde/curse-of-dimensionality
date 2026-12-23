@@ -160,6 +160,7 @@ export class RiggedPerson {
   dispose(): void {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
+    this.group.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
     for (const m of this.materials) m.dispose();
     this.sash?.dispose();
   }

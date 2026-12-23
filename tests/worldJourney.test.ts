@@ -35,6 +35,8 @@ class One {
 const until = (r: Realm, act: string) => {
   while (BEATS[r.beat].act !== act) r.nextBeat();
 };
+/** A friend who keeps 60 m off, wherever `me` goes. */
+const nearby = (me: Explorer, slot?: number): Friend => ({ ...friend(0, 0), slot, get x() { return me.x + 60; }, get z() { return me.z; } });
 const friend = (x: number, z: number): Friend => ({ x, y: ground(x, z), z, mode: 'walk', layer: 0, small: false, flip: false });
 
 describe('the wider land', () => {
@@ -278,7 +280,7 @@ describe('the long story', () => {
     expect(p.r.beat).toBe(i + 1);
     const q = new One();
     until(q.r, 'hold');
-    q.me.friends.push(friend(0, 0));
+    q.me.friends.push(nearby(q.me));
     q.at(a).go(0.1).at({ x: a.x, z: a.z - 12 }).go(3).at(b).go(0.1);
     expect(q.r.beat).toBe(i);
     q.r.touchBit(0);
@@ -295,7 +297,7 @@ describe('the long story', () => {
       const q = new One().at(s).go(0.4);
       expect([q.me.grounded, Math.abs(q.me.y - s.y) < 0.6], `${s.x},${s.y},${s.z}`).toEqual([true, true]);
     }
-    p.me.friends.push({ ...friend(0, 0), slot: 1 });
+    p.me.friends.push(nearby(p.me, 1));
     p.at(spots[0]).go(0.05).at(spots[1]).go(0.05);
     expect([p.r.hasBit(0), p.r.hasBit(1), p.run.turns]).toEqual([true, false, true]);
     p.r.giveBit(1, 1);
@@ -319,7 +321,7 @@ describe('the long story', () => {
     for (const slots of [[0, 1], [0, 2], [1, 2], [0, 1, 2]]) {
       const heard = slots.map((slot) => {
         const o = new One(p.r, slot).at(arrival(4));
-        for (const s of slots) if (s !== slot) o.me.friends.push({ ...friend(0, 0), slot: s });
+        for (const s of slots) if (s !== slot) o.me.friends.push(nearby(o.me, s));
         return o.run.heard?.far;
       });
       expect(new Set(heard).size, `${slots}`).toBe(slots.length);
@@ -338,7 +340,7 @@ describe('the long story', () => {
       expect(ground(a.x, a.z), `${i} ${t}`).toBeGreaterThan(SEA + 0.5);
       for (const s of p.r.near(a.x, a.z)) if (a.y > s.y0 && a.y < s.y1) expect(s.r ? Math.hypot(a.x - s.x, a.z - s.z) > s.r : Math.abs(a.x - s.x) > s.hx || Math.abs(a.z - s.z) > s.hz, `${i} ${t}`).toBe(true);
     }
-    p.me.friends.push({ ...friend(0, 0), slot: 1 });
+    p.me.friends.push(nearby(p.me, 1));
     for (let i = 0; i < 3; i++) p.at(p.run.place(i)).go(0.05);
     expect([p.r.hasBit(0), p.r.hasBit(1), p.r.hasBit(2), p.run.full]).toEqual([true, true, false, true]);
     // the friend goes home: nothing is stuck
@@ -402,7 +404,7 @@ describe('the long story', () => {
   it('friends take turns with the birds, and share whatever either finds', () => {
     const a = new One(),
       b = new One(new Realm(), 1);
-    for (const p of [a, b]) p.me.friends.push(friend(0, 0));
+    for (const p of [a, b]) p.me.friends.push(nearby(p.me));
     until(a.r, 'order');
     b.r.merge(a.r.marks);
     const s = BEATS[a.r.beat].spots;
@@ -425,7 +427,7 @@ describe('the long story', () => {
     const s = BEATS[p.r.beat].spots;
     p.at(s[3]).go(0.1).at(s[0]).go(1);
     expect(p.run.sight).toBe(true);
-    p.me.friends.push(friend(0, 0));
+    p.me.friends.push(nearby(p.me));
     expect(p.run.sight).toBe(false);
     p.at(s[3]);
     expect(p.run.sight).toBe(true);

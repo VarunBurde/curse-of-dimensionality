@@ -39,6 +39,13 @@ export class ArenaPost {
     this.composer.addPass(new OutputPass());
   }
 
+  /** Sends every shader of the scene off to be compiled together: drawn cold, each is waited for in its turn. */
+  warm(scene: THREE.Scene, camera: THREE.Camera): void {
+    this.renderer.setRenderTarget(this.composer.renderTarget2); // (a shader made for the screen itself is another one)
+    this.renderer.compile(scene, camera);
+    this.renderer.setRenderTarget(null);
+  }
+
   render(dt: number, calm: boolean): void {
     // Buffer size, not CSS size: dynamic resolution changes the pixel ratio alone.
     const s = this.renderer.getDrawingBufferSize(this.next);
@@ -60,6 +67,7 @@ export class ArenaPost {
   }
 
   dispose(): void {
+    for (const p of this.composer.passes) p.dispose(); // (the composer frees only its own two buffers)
     this.composer.dispose();
   }
 }

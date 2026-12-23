@@ -126,7 +126,11 @@ export class StoryBook {
     const meta = stageMeta(stage);
     this.root.style.setProperty('--card-accent', meta.accentHex);
     (this.root.querySelector('.book-title') as HTMLElement).textContent = `${meta.dimTag} · ${meta.title}`;
-    this.tabsEl.querySelectorAll('.book-tab').forEach((el) => el.classList.toggle('active', (el as HTMLElement).dataset.tab === this.tab));
+    this.tabsEl.querySelectorAll('.book-tab').forEach((el) => {
+      const on = (el as HTMLElement).dataset.tab === this.tab;
+      el.classList.toggle('active', on);
+      el.setAttribute('aria-pressed', String(on));
+    });
     this.diagram?.stop();
     this.diagram = null;
     this.body.replaceChildren(this.renderTab(stage));

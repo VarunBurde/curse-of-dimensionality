@@ -64,10 +64,11 @@ const SKY = /* glsl */ `
     return c;
   }`;
 
+let stone: ReturnType<typeof loadPBRSet> | undefined;
 /** Weathered stone over any mesh, instanced or not: world-space colour, relief and wear.
  * `edges` (unit boxes only): worn, lighter arrises and a contact shadow at each face's foot. */
 export function stoneSkin(material: THREE.MeshStandardMaterial, floor?: number, edges = false): void {
-  const set = loadPBRSet('concrete_wall_008', 1);
+  const set = (stone ??= loadPBRSet('concrete_wall_008', 1));
   material.onBeforeCompile = (s) => {
     s.uniforms.tDiff = { value: set.map };
     s.uniforms.tNor = { value: set.normalMap };

@@ -1,4 +1,4 @@
-import { REBINDABLE, canBind, cleanBindings, keyName, type Bindings } from '../core/Bindings';
+import { REBINDABLE, canBind, cleanBindings, keyName, type Bindings, rebind } from '../core/Bindings';
 
 /**
  * Settings (⚙), remembered in the browser.
@@ -168,12 +168,7 @@ export class Settings {
     const code = this.listening;
     this.listening = null;
     if (e.code !== 'Escape' && canBind(e.code)) {
-      const keys = { ...this.prefs.keys };
-      // A key does one job: take it off any other control first.
-      for (const [c, k] of Object.entries(keys)) if (k === e.code) delete keys[c];
-      if (e.code === code) delete keys[code];
-      else keys[code] = e.code;
-      this.set('keys', keys);
+      this.set('keys', rebind(this.prefs.keys, code, e.code));
     } else this.render();
   };
 

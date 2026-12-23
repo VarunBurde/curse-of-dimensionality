@@ -1,5 +1,5 @@
 /** What the map is drawn with: a shape for each kind of place, so that colour never has to say it alone. */
-export type Mark = 'disc' | 'gem' | 'home' | 'tent' | 'star' | 'spike' | 'hoof';
+export type Mark = 'disc' | 'gem' | 'home' | 'tent' | 'star' | 'spike' | 'hoof' | 'flag';
 const CORNERS: Record<Exclude<Mark, 'disc'>, [number, number][]> = {
   gem: [[0, -1.25], [1.1, 0], [0, 1.25], [-1.1, 0]],
   home: [[0, -1.2], [1, -0.3], [1, 1], [-1, 1], [-1, -0.3]],
@@ -7,6 +7,7 @@ const CORNERS: Record<Exclude<Mark, 'disc'>, [number, number][]> = {
   star: [[0, -1.5], [0.38, -0.38], [1.5, 0], [0.38, 0.38], [0, 1.5], [-0.38, 0.38], [-1.5, 0], [-0.38, -0.38]],
   spike: [[0, -1.7], [0.7, 0], [0, 1.7], [-0.7, 0]],
   hoof: [[-1.1, -0.8], [1.1, -0.8], [0, 1.1]],
+  flag: [[-0.8, 1.6], [-0.8, -1.6], [1.4, -0.75], [-0.35, 0.1], [-0.35, 1.6]],
 };
 export function trace(g: CanvasRenderingContext2D, mark: Mark, x: number, y: number, r: number): void {
   g.beginPath();

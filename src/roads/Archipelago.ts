@@ -57,6 +57,8 @@ const shapes = () => ({
   block: new THREE.BoxGeometry(),
   drum: new THREE.CylinderGeometry(1, 1, 1, 48),
   ball: new THREE.SphereGeometry(1, 28, 18),
+  /** A ball too far off to be seen closely, or to throw its shadow anywhere near. */
+  bead: new THREE.SphereGeometry(1, 16, 10),
   crown: new THREE.CylinderGeometry(0.42, 1, 1, 8),
   leaf: new THREE.DodecahedronGeometry(1),
   spray: new THREE.PlaneGeometry(1, 1.5, 1, 1).rotateZ(0.78),
@@ -116,6 +118,7 @@ export class Batch {
       mesh = new THREE.InstancedMesh(this.parts[key], material, key === 'spray' ? 65536 : key === 'block' ? 4096 : 2048);
       mesh.frustumCulled = false;
       mesh.receiveShadow = mesh.castShadow = material === this.lit || material === this.edged || material === this.canopy;
+      if (key === 'bead') mesh.castShadow = false;
       mesh.count = 0;
       this.scene.add(mesh);
       this.meshes.set(key, mesh);

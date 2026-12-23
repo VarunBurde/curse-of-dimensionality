@@ -1,6 +1,6 @@
 import { WONDERS, wonderSolids } from './Countries';
 import { ASCENT_SITES, TOWNS, ground } from './Land';
-import { BEATS, REVEAL, WOKEN } from './Journey';
+import { BEATS, REVEAL, WOKEN, arrival } from './Journey';
 import {
   BALLS, BLOW, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
@@ -47,6 +47,11 @@ const BEAT = DONE + DEEDS.length,
 // …and the lamps of the wonders.
 const LAMP = VISIT + TOWNS.length;
 export const MARKS = LAMP + WONDERS.length;
+/** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
+ * would be saved, and read back as none. */
+const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
+  i < DRUM || (i >= SEED && i < HUM) || (i >= DONE && i < BEAT) || i >= VISIT ? 1 : i >= QUEST && i < SPOT && (i - QUEST) % 2 === 0 ? 3 : i === BEAT ? BEATS.length : i === ANSWERED ? 2 : 1e9
+);
 /** What the first saves held of each list. Anything since is kept after them, so old saves still read. */
 const OLD = { quests: 6, seeds: 21, camps: 6 };
 /** Seconds before the wheel can be stilled again. */
@@ -172,6 +177,10 @@ export class Realm {
   unguard(foe: number, more = 0): void {
     const i = FOE + foe * PER_FOE + 3;
     this.marks[i] = Math.max(this.marks[i], this.now() + more);
+  }
+  sinceOpen(foe: number): number {
+    const at = this.marks[FOE + foe * PER_FOE + 3];
+    return at > 0 ? this.clock - at : 99;
   }
   opened(foe: number): boolean {
     const at = this.marks[FOE + foe * PER_FOE + 3];
@@ -341,6 +350,45 @@ export class Realm {
       ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, this.beat, ...this.marks.slice(LAMP),
     ];
   }
+  /** What is begun and not finished: the story's part, and errands (a timed one only once all of it is found). */
+  halfway(): { beat: number; bits: boolean[]; errands: number[][] } {
+    const errands = QUESTS.flatMap((q, n) => (this.questStage(n) === 2 || (this.questStage(n) === 1 && !q.limit) ? [[n, ...q.spots.map((_, i) => +this.found(n, i))]] : []));
+    return { beat: this.beat, bits: Array.from({ length: 8 }, (_, i) => this.hasBit(i)), errands };
+  }
+  /** After load(). What does not fit the story as it stands is left out. */
+  resume(v: unknown): void {
+    const h = v as Partial<ReturnType<Realm['halfway']>> | null | undefined;
+    if (h?.beat === this.beat && Array.isArray(h.bits)) h.bits.forEach((on, i) => on === true && i < (BEATS[this.beat]?.spots.length ?? 0) && this.giveBit(i, 0));
+    for (const e of Array.isArray(h?.errands) ? h.errands : []) {
+      const q = Array.isArray(e) ? QUESTS[e[0]] : undefined;
+      if (!q || this.questStage(e[0]) || (q.limit && !q.spots.every((_, i) => e[i + 1] === 1))) continue;
+      this.marks[QUEST + e[0] * 2] = 1;
+      this.marks[QUEST + e[0] * 2 + 1] = Math.max(0.1, this.now()); // (nothing found carries a zero)
+      q.spots.forEach((_, i) => e[i + 1] === 1 && this.find(e[0], i));
+    }
+    this.last = [...this.marks];
+  }
+  /** The nearest safe place you know: the village, a town you have been to, or the foot of an ascent. */
+  haven(x: number, z: number, clear = 0): { x: number; z: number } {
+    let best = { x: 3, z: 12 },
+      least = Math.hypot(x - 3, z - 12);
+    for (const p of [...this.ascents.map((a) => a.gate), ...TOWNS.flatMap((_, t) => (t && this.visited(t) ? [arrival(t)] : []))]) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < least && d >= clear && CAMPS.every((c) => Math.hypot(c.x - p.x, c.z - p.z) > 32)) (best = p), (least = d);
+    }
+    return best;
+  }
+  /** What a guest's own save becomes: what it was, and what was won while they were here. `base` is how the friend's
+   * world stood when they came in. */
+  gained(mine: unknown, base: number[]): number[] {
+    const own = new Realm();
+    own.load(mine);
+    const was = own.save(),
+      now = this.save(),
+      beat = now.length - WONDERS.length - 1,
+      told = was[beat] >= base[beat]; // (a story further on than theirs is not theirs yet)
+    return now.map((v, i) => (i === beat ? (told ? Math.max(was[i], v) : was[i]) : i === beat - 1 ? was[i] || (told ? v : 0) : was[i] || (v > base[i] ? v : 0)));
+  }
   load(v: unknown): void {
     if (!Array.isArray(v)) return;
     const yes = (i: number) => +(v[i] === 1);
@@ -373,7 +421,7 @@ export class Realm {
   }
   /** Marks from a friend. */
   merge(v: number[]): void {
-    for (let i = 0; i < MARKS; i++) if (Number.isFinite(v[i]) && v[i] > this.marks[i]) this.marks[i] = v[i];
+    for (let i = 0; i < MARKS; i++) if (Number.isFinite(v[i]) && v[i] > this.marks[i] && v[i] <= HIGHEST[i]) this.marks[i] = v[i];
   }
 
   // ── the moving parts ───────────────────────────────────────────────────

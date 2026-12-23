@@ -8,9 +8,9 @@ import { Explorer, MODES, still, type Did, type Friend, type Wish } from '../cor
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
 import { BLOW, PER_DRUM, RHYTHM, LORE, STONES, WITH, plates } from '../core/world/Ascents';
 import { WONDERS, countryAt, crownOf } from '../core/world/Countries';
-import { ASCENT_SITES, TOWNS, WORLD_R, ground, terrainAt, townAt } from '../core/world/Land';
+import { ASCENT_SITES, TOWNS, WORLD_R, coast, ground, terrainAt, townAt } from '../core/world/Land';
 import { CAMPS, STAMINA_OF, type Rank, type Target } from '../core/world/Camps';
-import { Fight, type Fought } from '../core/world/Fight';
+import { helps, Fight, type Fought } from '../core/world/Fight';
 import { BIKE, FOLK, QUESTS, RIDES, SEEDS } from '../core/world/Towns';
 import { outside } from '../core/world/Solid';
 import { ARMS, BEAT, BELT, FAMILIES, FEEL, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
@@ -44,6 +44,11 @@ interface Hooks {
   voice: () => number;
   slot: () => number;
   here: (slot: number) => boolean;
+  name: (slot: number) => string;
+  /** Seconds since anything was heard from them. */
+  quiet: (slot: number) => number;
+  /** Say one of the quick messages to friends. */
+  call: (word: number) => void;
 }
 const SAVE = 'cod.world';
 const empty = new Set<string>(),
@@ -54,9 +59,12 @@ const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(
 
 /** The open world: one land, twelve ascents, alone or with friends. */
 const CROWNS = WONDERS.map(crownOf);
+const RING = 'The ring on the ground is where the blow will fall. When it turns white, dodge (C), or be outside it.';
 const MEET: Partial<Record<Rank, string>> = {
+  0: RING,
+  3: RING,
   1: 'An archer. Step off the pink line, or swing as the arrow arrives and send it back.',
-  5: 'A hammer. It cannot be hurried and does not flinch. Jump the ring of fire, then strike while it rests.',
+  5: 'A great mace. It cannot be hurried and does not flinch. Jump the ring of fire, then strike while it rests.',
   6: 'A shade. It leaps along the violet line. Step aside, and it lands with its back to you.',
   7: 'A murmurer. Its bell guards all the others. Go for the bell first.',
 };
@@ -65,7 +73,7 @@ const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }
 
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
-const HANDS: [string, boolean][] = [['[data-press="KeyE"]', false], ['[data-press="KeyF"]', false], ['#world-strike', false], ['#world-drop', false], ['#world-aim', false], ['[data-press="Space"]', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-back', false], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]],
+const HANDS: [string, boolean][] = [['[data-press="KeyE"]', false], ['#world-auto', false], ['[data-press="KeyF"]', false], ['#world-strike', false], ['#world-drop', false], ['#world-aim', false], ['[data-press="Space"]', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-back', false], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]],
   THUMB: [string, boolean][] = [['[data-press="Space"]', false], ['#world-strike', false], ['#world-drop', false], ['[data-press="KeyE"]', false], ['[data-press="KeyF"]', false], ['#world-aim', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-back', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]];
 
 /** How many lights the kept world has, for the title. */
@@ -77,7 +85,9 @@ export function lightsLit(): number {
     return 0;
   }
 }
-const LEGEND: [Mark, string, string][] = [['gem', '#6fdcff', 'A light, ready'], ['gem', '#ffc65c', 'A light that burns'], ['gem', '#5a6474', 'A light asleep'], ['home', '#fff6df', 'City'], ['star', '#ffe2a0', 'Wonder'], ['disc', '#ffffff', 'Your story'], ['disc', '#ffe08a', 'Someone who needs help'], ['spike', '#c89aff', 'Weapon or power quest'], ['tent', '#ff5a4a', 'Camp'], ['hoof', '#c89a68', 'Animal to ride']];
+/** Friends come after every place in the list of where one can go. */
+const PLACES = 12 + TOWNS.length + WONDERS.length;
+const LEGEND: [Mark, string, string][] = [['gem', '#6fdcff', 'A light, ready'], ['gem', '#ffc65c', 'A light that burns'], ['gem', '#5a6474', 'A light asleep'], ['home', '#fff6df', 'City'], ['star', '#ffe2a0', 'Wonder'], ['disc', '#ffffff', 'Your story'], ['disc', '#ffe08a', 'Someone who needs help'], ['spike', '#c89aff', 'Weapon or power quest'], ['tent', '#ff5a4a', 'Camp'], ['hoof', '#c89a68', 'Animal to ride'], ['flag', '#ff9ad5', 'Your marker']];
 
 export class WorldRun {
   realm: Realm | null = null;
@@ -94,6 +104,8 @@ export class WorldRun {
   private later = '';
   /** Who beat you, for when you wake. */
   private beaten = '';
+  /** Until then no place says its name: you have just woken. */
+  private hush = 0;
   /** Walking and looking still to be shown: metres walked, and how far the eye has turned. */
   private novice = false;
   private walked = 0;
@@ -125,6 +137,7 @@ export class WorldRun {
   private messages: number[][] = [[], [], []];
   private heard: number[][] = [[], [], []];
   private others: (Friend | null)[] = [null, null, null];
+  private stood: ({ x: number; y: number; z: number; layer: number } | null)[] = [null, null, null];
   /** Marks that arrive before this world has opened. */
   private early: number[] = [];
   private store = getBrowserStorage();
@@ -160,14 +173,19 @@ export class WorldRun {
     this.canvas = canvas;
     el('world-menu').onclick = hooks.onMenu;
     el('world-carry').onclick = () => this.hooks.onChain();
-    el('world-chart').onclick = (e) => (this.big ? this.travel(e as MouseEvent) : this.active && !this.bag && this.offer < 0 && this.bigMap(true));
-    el('world-chart').onpointermove = (e) => this.hovered(e);
+    this.handleMap(el('world-chart'));
     // Space and Enter reach the satchel through the game's own keys; the button under them must not press as well.
     for (const kind of ['keydown', 'keyup'] as const) for (const id of ['world-bag', 'world-choose']) el(id).addEventListener(kind, (e) => ['Space', 'Enter'].includes(e.code) && e.preventDefault());
     el('world-more').onclick = () => el('world-more').setAttribute('aria-expanded', String(el('world').classList.toggle('more')));
     joystick(el('world-stick'), (code, on) => (on ? input.press(code) : input.release(code)), true);
     for (const b of document.querySelectorAll<HTMLButtonElement>('#world [data-press]')) {
       const code = b.dataset.press!;
+      // (a screen reader or a switch only clicks: no pointer comes first)
+      b.onclick = (e) => {
+        if (e.detail) return;
+        input.press(code);
+        setTimeout(() => input.release(code), 80);
+      };
       b.onpointerdown = (e) => {
         e.preventDefault();
         b.setPointerCapture(e.pointerId);
@@ -190,18 +208,25 @@ export class WorldRun {
   }
 
   // ── what is kept ───────────────────────────────────────────────────────
-  private saved(): { marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown; owed?: unknown } {
+  private saved(): { half?: unknown; marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown; owed?: unknown } {
     try {
-      const v = JSON.parse(this.store?.getItem(SAVE) ?? '{}') as { marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown; owed?: unknown };
+      const v = JSON.parse(this.store?.getItem(SAVE) ?? '{}') as { half?: unknown; marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown; owed?: unknown };
       return v && typeof v === 'object' ? v : {};
     } catch {
       return {};
     }
   }
+  /** In a friend's world: my own save as it was, and how theirs stood when I came in. */
+  private guest: { kept: ReturnType<WorldRun['saved']>; base?: number[] } | null = null;
   private save(): void {
     if (!this.realm || !this.me) return;
     try {
-      this.store?.setItem(SAVE, JSON.stringify({ marks: this.realm.save(), at: [Math.round(this.me.x), Math.round(this.me.z)], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], track: this.track, owed: this.offering > 0 ? this.owed : -1 }));
+      if (this.guest) {
+        const { kept, base } = this.guest;
+        if (base) this.store?.setItem(SAVE, JSON.stringify({ ...kept, marks: this.realm.gained(kept.marks, base) }));
+        return;
+      }
+      this.store?.setItem(SAVE, JSON.stringify({ marks: this.realm.save(), at: [Math.round(this.me.x), Math.round(this.me.z)], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], track: this.track, owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() }));
     } catch {
       /* private mode: progress lasts the session */
     }
@@ -212,6 +237,16 @@ export class WorldRun {
     return Array.isArray(m) && m[dim] === 1;
   }
 
+  /** What was carried, as far as this world has given it. */
+  private outfit(bag: unknown): void {
+    const r = this.realm!,
+      [arm, tune, gift, ...belt] = Array.isArray(bag) ? (bag as number[]) : [],
+      mine = [...new Set(belt)].filter((i) => ARMS[i] && hasArm(r, i)).slice(0, BELT);
+    if (mine.length) this.fight!.belt = mine;
+    this.fight!.take(ARMS[arm] && hasArm(r, arm) ? arm : this.fight!.belt[0]);
+    this.tune = TUNES[tune] && hasTune(r, tune) ? tune : 0;
+    this.gifts!.picked = GIFTS[gift] && this.gifts!.has(gift) ? gift : GIFTS.findIndex((_, i) => this.gifts!.has(i));
+  }
   /** Step into the world: at the foot of `dim`'s ascent for the journey, or where you last stood. */
   open(dim = -1, serial = Date.now()): void {
     this.hooks.onEnter();
@@ -224,9 +259,11 @@ export class WorldRun {
     const r = (this.realm = new Realm()),
       me = (this.me = new Explorer(r, this.slot)),
       kept = this.saved();
-    r.load(kept.marks);
-    r.merge(this.early);
-    r.camps.settle();
+    this.guest = this.slot ? { kept } : null;
+    if (!this.guest) {
+      r.load(kept.marks);
+      r.resume(kept.half);
+    }
     this.fight = new Fight(r, me);
     this.gifts = new Gifts(r, me, this.fight);
     this.deed = new DeedRun(r, me, this.fight);
@@ -234,12 +271,7 @@ export class WorldRun {
     this.card = false;
     this.film = null;
     this.waited = 0;
-    const [arm, tune, gift, ...belt] = Array.isArray(kept.bag) ? (kept.bag as number[]) : [],
-      mine = [...new Set(belt)].filter((i) => ARMS[i] && hasArm(r, i)).slice(0, BELT);
-    if (mine.length) this.fight.belt = mine;
-    this.fight.take(ARMS[arm] && hasArm(r, arm) ? arm : this.fight.belt[0]);
-    this.tune = TUNES[tune] && hasTune(r, tune) ? tune : 0;
-    this.gifts.picked = GIFTS[gift] && this.gifts.has(gift) ? gift : GIFTS.findIndex((_, i) => this.gifts!.has(i));
+    this.outfit(kept.bag);
     this.playing = false;
     this.raised = 0;
     const chosen = DEEDS[kept.track as number];
@@ -250,20 +282,27 @@ export class WorldRun {
     this.bound = null;
     this.choosing(-1);
     this.freeze = this.slow = 0;
-    this.early = [];
     me.taken = (i) => this.figures.some((f, k) => k !== this.slot && f?.steed === i);
     if (dim >= 0) {
       // The journey takes you there whatever is lit: those before it are behind you already.
       for (let d = 0; d < dim; d++) if (!r.lit(d)) r.light(d);
       this.goTo(dim);
     } else if (Array.isArray(kept.at) && kept.at.every(Number.isFinite) && Math.hypot(...kept.at) < WORLD_R - 40 && !(r.veiled && Math.hypot(kept.at[0] - MIST.x, kept.at[1] - MIST.z) < MIST.r) && ground(...kept.at) > -1 && !r.near(...kept.at).some((s) => outside(s, kept.at![0], kept.at![1], { nx: 0, nz: 0 }) < 0.5 && s.y1 > ground(...kept.at!) + 0.1)) me.put(kept.at[0], ground(...kept.at), kept.at[1]);
+    else if (Array.isArray(kept.at) && kept.at.every(Number.isFinite)) {
+      // on a height or against a wall when it was kept: the nearest place that is known
+      const { x, z } = r.haven(kept.at[0], kept.at[1]);
+      me.put(x, ground(x, z), z);
+    }
     r.update(1e-4);
     r.told.length = 0;
     this.view = new WorldView(r, me, this.journey);
     if (dim >= 0) this.face(dim);
+    if (this.early.length) this.welcome(this.early);
+    this.early = [];
     this.subs = [];
     this.subT = this.note = this.saveT = 0;
-    this.place = this.later = this.beaten = this.announced = '';
+    this.hush = 0;
+    this.place = this.later = this.beaten = this.announced = this.warned = '';
     this.titleT = this.walked = this.turnedBy = 0;
     this.novice = !Array.isArray(kept.at);
     this.touching = matchMedia('(pointer:coarse)').matches;
@@ -280,6 +319,7 @@ export class WorldRun {
       this.finish(); // lit on an earlier walk: nothing left to wait for
       this.say(`${LORE[dim].name} already burns. Climb it again, or carry on the journey.`, 6);
     } else if (dim >= 0) this.say(`${LORE[dim].name} stands before you.`, 5);
+    else if (this.guest) this.say(`You are in ${this.hooks.name(0)}’s world. What you win here is added to your own.`, 7);
     else if (r.beat && r.beat < BEATS.length) this.speak(`Nārada: ${CHAPTERS[BEATS[r.beat].chapter].before}`);
     else if (!r.lit(0) && !r.beat) {
       this.speak('Nārada: All of it is yours to walk, little spark. No road, no walls. Only things worth climbing.');
@@ -328,6 +368,76 @@ export class WorldRun {
   }
 
   // ── friends ────────────────────────────────────────────────────────────
+  /** The first marks of a friend's world: how it stood before me, with none of it told as if I had just done it. */
+  private welcome(marks: number[]): void {
+    const r = this.realm!;
+    r.merge(marks);
+    r.camps.settle();
+    r.update(1e-4);
+    r.told.length = r.camps.told.length = 0;
+    this.guest!.base = r.save();
+    this.outfit(this.guest!.kept.bag);
+  }
+  /** Something about the room, said where it can be seen. */
+  tell(text: string, seconds = 5): void {
+    this.say(text, seconds);
+    this.bulletin = seconds;
+  }
+  private bulletin = 0;
+  /** A quick message from a friend. */
+  hear(slot: number, text: string): void {
+    this.words[slot] = { text, t: 5 };
+    el('world-said').textContent = `${this.hooks.name(slot)}: ${text}`;
+  }
+  private words: ({ text: string; t: number } | undefined)[] = [];
+  /** Seconds each friend has left on the ground. */
+  private lying = [0, 0, 0];
+  private rows: { name: HTMLElement; row: HTMLElement; at: HTMLElement; tag: HTMLElement }[] = [];
+  /** Each friend by name: over their head, and under your goal with where they are and how they fare. */
+  private roll(dt: number): void {
+    const me = this.me!;
+    for (let i = 0; i < 3; i++) {
+      const f = i === this.slot ? null : this.figures[i],
+        w = this.words[i];
+      if (w && (w.t -= dt) <= 0) this.words[i] = undefined;
+      if (!f && !this.rows[i]) continue;
+      const r = (this.rows[i] ??= this.friendRow(i));
+      r.row.hidden = !f;
+      const over = f && !this.film && !this.big && !this.bag ? this.view!.toward(f.x, f.y + (f.small ? 0.5 : 2.15), f.z) : null,
+        far = f ? Math.hypot(f.x - me.x, f.z - me.z) : 0;
+      r.tag.hidden = !over;
+      if (!f) continue;
+      const name = this.hooks.name(i),
+        left = Math.ceil(this.lying[i]),
+        where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${this.compass(f.x - me.x, f.z - me.z)}`;
+      this.put(r.name, name);
+      this.put(r.at, f.down ? `down, ${left} s left, ${where}` : this.words[i] ? `“${this.words[i]!.text}” ${where}` : this.gone(i) ? 'away' : where);
+      r.row.classList.toggle('fallen', f.down);
+      if (over && !r.tag.hidden) {
+        const off = far > 30 ? ` ${Math.round(far / 5) * 5} m` : '';
+        this.put(r.tag, this.words[i] ? `${name}: ${this.words[i]!.text}` : f.down ? `${name} down, ${left} s${off}` : name + off);
+        r.tag.classList.toggle('off', over.off);
+        if (over.off) r.tag.style.setProperty('--turn', `${over.turn.toFixed(2)}rad`);
+        r.tag.style.transform = `translate(-50%,-100%) translate(${over.x.toFixed(1)}px,${over.y.toFixed(1)}px)`;
+      }
+    }
+  }
+  private put(e: HTMLElement, v: string): void {
+    if (e.textContent !== v) e.textContent = v;
+  }
+  private friendRow(i: number): (typeof this.rows)[number] {
+    const make = (tag: string, into: HTMLElement) => into.appendChild(document.createElement(tag)),
+      row = make('li', el('world-friends')),
+      name = make('b', row),
+      at = make('span', row),
+      tag = make('span', el('world-names'));
+    for (const e of [row, tag]) e.style.setProperty('--hue', PLAYER_COLORS[i]);
+    return { row, name, at, tag };
+  }
+  /** In a menu, on another tab, or cut off. */
+  private gone(i: number): boolean {
+    return this.lying[i] < 0 || this.hooks.quiet(i) > 2.5;
+  }
   private report(): void {
     const m = this.me!,
       f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pillion ? m.pillion.steed - BIKE : m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit },
@@ -335,7 +445,8 @@ export class WorldRun {
       out = [this.serial, f.x, f.y, f.z, f.face, f.mode, f.speed, +f.small, +f.flip, f.layer, f.steed];
     this.figures[this.slot] = f;
     for (let i = 0; i < STONES; i++) out.push(stones[i]?.x ?? 0, stones[i]?.y0 ?? -999, stones[i]?.z ?? 0);
-    out.push(f.swing, f.roll, +f.down, f.arm, f.tune, f.aura, f.pitch, f.spin, +f.fly, f.spirit?.x ?? 0, f.spirit?.y ?? 0, f.spirit?.z ?? 0, f.spirit?.face ?? 0);
+    // (seconds left on the ground, or −1 while in a menu)
+    out.push(f.swing, f.roll, f.down ? 0.1 + this.fight!.left : -this.aside, f.arm, f.tune, f.aura, f.pitch, f.spin, +f.fly, f.spirit?.x ?? 0, f.spirit?.y ?? 0, f.spirit?.z ?? 0, f.spirit?.face ?? 0);
     this.messages[this.slot] = out;
   }
   /** Hidden things still to be found, which only the astral body sees from afar. */
@@ -351,6 +462,25 @@ export class WorldRun {
     return (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0);
   }
   private horn = 0;
+  /** The errand that runs against the clock just now, or −1. */
+  private hurry(): number {
+    const r = this.realm!;
+    return QUESTS.findIndex((q, i) => q.limit && r.questStage(i) === 1 && r.questLeft(i) > 0);
+  }
+  /** A place marked on the map by hand, and where the line at the top leads, fighting or not. */
+  private flag: { x: number; z: number } | null = null;
+  private goal: { x: number; z: number } | null = null;
+  private rideThere(): void {
+    const me = this.me!,
+      to = this.goal;
+    if (me.auto) return me.rideTo(null);
+    if (!to) return this.say('Nowhere to ride to. Click the map (Tab) to set a marker.', 4);
+    if (Math.hypot(to.x - me.x, to.z - me.z) < 20) return this.say('You are there already.', 3);
+    if (me.mode !== 'ride' || me.steed !== BIKE + me.slot) me.callBike();
+    if (me.mode !== 'ride') return;
+    me.rideTo(to);
+    this.say('The motorbike knows the way. Shift hurries it. Steer, and it is yours again.', 5);
+  }
   /** What a struck drum has still to sound: −1 the skin itself, then its stones. */
   private notes: { at: number; i: number; x: number; y: number; z: number }[] = [];
   private sound(): void {
@@ -384,7 +514,7 @@ export class WorldRun {
       const m = this.messages[i],
         old = this.figures[i];
       if (!this.hooks.here(i) || m[0] !== this.serial) {
-        this.figures[i] = null;
+        this.figures[i] = this.stood[i] = null;
         r.stones[i].length = 0;
         continue;
       }
@@ -401,12 +531,15 @@ export class WorldRun {
       // A beast stands where its rider got down.
       if (f.steed >= 0 && f.steed !== m[10]) Object.assign(me.steeds[f.steed], { x: f.x, z: f.z, face: f.face });
       f.steed = m[10];
+      // where they last stood firmly: whoever travels to them arrives there
+      if ((f.mode === 0 || MODES[f.mode] === 'ride') && !f.flip && !f.small && (Math.abs(m[2] - f.y) < 0.04 || !this.stood[i])) this.stood[i] = { x: m[1], y: m[2], z: m[3], layer: m[9] };
       const more = 11 + STONES * 3;
       // (messages come fifteen times a second: between them, a swing and a roll run on by themselves)
       if (m !== this.heard[i]) [f.swing, f.roll] = [m[more], m[more + 1]];
       else [f.swing, f.roll] = [f.swing % 10 > dt ? f.swing - dt : 0, Math.max(0, f.roll - dt)];
       this.heard[i] = m;
-      f.down = !!m[more + 2];
+      this.lying[i] = m[more + 2];
+      f.down = this.lying[i] > 0;
       if (m[more + 5] & AURA.horn && !(f.aura & AURA.horn)) this.honk(f.x, f.z);
       [f.arm, f.tune, f.aura, f.pitch, f.spin] = [m[more + 3], m[more + 4], m[more + 5], m[more + 6], m[more + 7]];
       f.fly = !!m[more + 8];
@@ -425,6 +558,7 @@ export class WorldRun {
       [o.x, o.y, o.z, o.layer, o.small, o.flip] = [m[1], m[2], m[3], m[9], !!m[7], !!m[8]];
       o.mode = MODES[m[5]] ?? 'walk';
       o.down = f.down;
+      o.away = this.gone(i);
       o.slot = i;
       me.friends.push(o);
       const mine = r.stones[i],
@@ -456,11 +590,14 @@ export class WorldRun {
     const marks: SharedField = {
       key: 'worldMarks',
       kind: 'max',
-      get: () => this.realm?.marks.slice() ?? this.early,
+      // (nothing, until theirs have come: even an empty world must arrive once, to count from)
+      get: () => (this.realm && (!this.slot || this.guest?.base) ? this.realm.marks.slice() : this.early),
       set: (v) => {
         if (!Array.isArray(v) || v.length > MARKS || !v.every(Number.isFinite)) return;
-        if (this.realm) this.realm.merge(v as number[]);
-        else if (this.slot) this.early = v as number[];
+        if (!this.slot) this.realm?.merge(v as number[]);
+        else if (!this.realm || !this.guest) this.early = v as number[];
+        else if (this.guest.base) this.realm.merge(v as number[]);
+        else this.welcome(v as number[]);
       },
     };
     const players = [0, 1, 2].map(
@@ -530,6 +667,12 @@ export class WorldRun {
       this.vista = !this.film && (this.subs.length > 0 || this.subT > 0);
     }
     me.slot = this.slot;
+    // half a minute without a key or a look round is as good as gone: nobody's puzzle waits for them
+    const { yaw, pitch } = this.view!;
+    this.idle = jp.size || input?.keys.size || yaw !== this.faced[0] || pitch !== this.faced[1] || !me.friends.length ? 0 : this.idle + dt;
+    this.faced[0] = yaw;
+    this.faced[1] = pitch;
+    this.aside = +(!input || this.idle > 30);
     if (!me.friends.length) {
       if ((this.freeze -= dt) > 0) dt *= 0.06;
       else if ((this.slow -= dt) > 0) dt *= 0.32;
@@ -539,6 +682,7 @@ export class WorldRun {
     if (this.offer >= 0) this.weigh(jp, dt);
     else if (this.offering > 0 && !this.bag && !this.big && !this.film && !this.vista && this.settled() && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
     else if (jp.has('KeyT') && !this.big) this.openBag(!this.bag);
+    else if (jp.has('KeyY') && me.friends.length) this.hooks.call(fight.down ? 2 : me.friends.some((f) => Math.hypot(f.x - me.x, f.z - me.z) < 8) ? 0 : 1);
     else if (this.bag) this.browse(jp);
     if ((this.bag || this.big || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
     if (jp.has('Tab') && !this.bag && this.offer < 0) this.bigMap(!this.big);
@@ -564,6 +708,7 @@ export class WorldRun {
       if (who >= 0 || this.storied() || this.quested() || this.gifted()) w.power = false;
     }
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
+    if (free && jp.has('KeyV') && !fight.down) this.rideThere();
     this.horn -= dt;
     this.sound();
     if (free && jp.has('KeyH') && me.mode === 'ride' && me.steed >= BIKE && this.horn <= 0) {
@@ -624,7 +769,8 @@ export class WorldRun {
     this.targets.length = 0;
     this.targets.push({ slot: this.slot, x: me.x, y: me.y, z: me.z, down: fight.down > 0, hidden: me.mode === 'flat' || me.veil > 0, small: me.small });
     this.figures.forEach((f, i) => f && i !== this.slot && this.targets.push({ slot: i, x: f.x, y: f.y, z: f.z, down: f.down, hidden: MODES[f.mode] === 'flat' || !!(f.aura & AURA.veil), small: f.small }));
-    r.camps.update(dt, this.targets, !this.slot);
+    // (while the host is out of reach, somebody must still move them)
+    r.camps.update(dt, this.targets, !this.slot || !this.hooks.here(0));
     for (const d of fight.did) this.fought(d);
     fight.did.length = 0;
     for (const t of r.camps.told) this.battle(t.kind, t.id);
@@ -643,6 +789,7 @@ export class WorldRun {
     if (this.titleT > 0 && (this.titleT -= dt) <= 0) el('world-place').classList.remove('on');
     if (this.later && this.note <= 0 && !this.subs.length && this.subT <= 0 && this.voices.left <= 0) {
       this.say(this.later, 9);
+      this.seen.add(this.later);
       this.later = '';
     }
     if ((this.saveT += dt) > 10) {
@@ -684,6 +831,8 @@ export class WorldRun {
     this.lastWord = done.tells?.[last] ?? this.lastWord;
     this.subs.length = this.subT = this.voices.left = 0;
     for (const line of [...(this.lastWord ? [this.lastWord] : []), ...done.say, ...(next?.open ?? [])]) this.subs.push(line);
+    // the arrow goes to the first light before it goes where Tārā asked
+    if (n === 1 && !r.lights) this.subs.push('Nārada: Her hole will still be there tomorrow. First the drum hill, north-east, under the blue light. You will want what it gives you.');
     if (done.act === 'choose') this.subs.push(ANSWER[r.answer - 1] ?? ANSWER[0]);
     this.lastWord = '';
     const who = done.act === 'talk' || done.act === 'walk' ? done.who! : -1,
@@ -712,9 +861,10 @@ export class WorldRun {
     const more = this.journey!.waiting;
     this.say('A chapter told. You carry one more heart.' + (more ? ` The next waits for ${more} more ${more > 1 ? 'lights' : 'light'}.` : ''), 7);
   }
-  private title(over: string, name: string): void {
+  /** A place's name, and below it what it is. */
+  private title(under: string, name: string): void {
     const card = el('world-place');
-    card.replaceChildren(Object.assign(document.createElement('small'), { textContent: over }), Object.assign(document.createElement('strong'), { textContent: name }));
+    card.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: under }));
     card.classList.remove('on');
     void card.offsetWidth;
     card.classList.add('on');
@@ -731,7 +881,7 @@ export class WorldRun {
     if (!b) return '';
     if (b.act === 'align') {
       const at = Math.hypot(b.spots[3].x - me.x, b.spots[3].z - me.z);
-      if (at < 30) return b.goal + (me.friends.length ? ' Only whoever stands on it can see: say it aloud.' : j.sight ? ' You still see it, in blue.' : ` It stays with you for ${SIGHT} seconds.`);
+      if (at < 30) return b.goal + (j.company.length ? ' Only whoever stands on it can see: say it aloud.' : j.sight ? ' You still see it, in blue.' : ` It stays with you for ${SIGHT} seconds.`);
     }
     const p = j.mark,
       d = p ? Math.hypot(p.x - eye.x, p.z - eye.z) : 0,
@@ -739,7 +889,7 @@ export class WorldRun {
       many = ['gather', 'order', 'pursue', 'catch', 'listen'].includes(b.act) ? ` ${n} of ${b.spots.length}.` : '',
       ear = j.heard,
       on = j.going,
-      team = me.friends.length > 0,
+      team = j.company.length > 0,
       extra = on ? ` ${on.n} of ${b.spots.length}, for ${on.secs} more second${on.secs > 1 ? 's' : ''}.` : b.act === 'listen' && !p ? (ear ? ` You hear it ${ear.far > 40 ? 'far off' : ear.far > 20 ? 'faintly' : ear.far > 9 ? 'clearly' : 'very close'}${ear.above ? ', above you' : ''}.` : ' Quiet.') + (team ? ' Each of you hears a different one.' : '') : j.full ? ' Your hands are full: a friend must catch the rest.' : j.turns ? ' It slips past you: a friend must catch it next.' : b.act === 'walk' && team ? ' One stays beside him, one waits with the lamp at the next ring.' : '';
     return b.goal + many + extra + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(p!.x - eye.x, p!.z - eye.z)}.` : '');
   }
@@ -953,7 +1103,7 @@ export class WorldRun {
     const c = this.cells(this.at[1])[this.at[0]],
       d = DEEDS[c.deed],
       dim = this.at[1] - 1;
-    el('world-bag-about').textContent = c.has || (dim < 0 && !d) ? c.about : `${c.about} ${!d ? `Yours when ${LORE[dim].name} is lit.` : this.realm!.open(d.dim) ? `Won by the quest “${d.name}”. Choose it to be shown the way.` : this.sealed(d.dim)}`;
+    el('world-bag-about').textContent = c.has || (dim < 0 && !d) ? c.about : `${c.about} ${!d ? `Yours when ${LORE[dim].name} is lit.` : this.realm!.open(d.dim) ? `Won by the quest “${d.name}”. ${c.deed === this.track ? 'The arrow leads there now. Choose it again to stop.' : 'Choose it to be shown the way.'}` : this.sealed(d.dim)}`;
     el('world-bag-name').textContent = c.name;
     (rows[this.at[1]].children[this.at[0] + 1] as HTMLElement).focus(); // (and scrolls to it, and is read aloud)
   }
@@ -1080,6 +1230,12 @@ export class WorldRun {
       return this.say(gone ? `${c.name}, carried in place of ${gone.name}. ${c.about}` : `${c.name}. ${c.about}`, 5);
     }
     const d = DEEDS[c.deed];
+    if (d && c.deed === this.track) {
+      this.track = -1;
+      this.save();
+      this.openBag(false);
+      return this.say(`The arrow leads to “${d.name}” no longer.`, 4);
+    }
     if (!d || !this.realm!.open(d.dim)) return this.audio.playErrorThud();
     this.openBag(false);
     this.follow(c.deed, c.name);
@@ -1091,6 +1247,8 @@ export class WorldRun {
       me = this.me!;
     if (!d) return;
     if (stage === 'begun') {
+      // (a friend's, far off, does not talk over what you are doing)
+      if (Math.hypot(d.x - me.x, d.z - me.z) > 190) return this.say(`A friend has begun “${d.name}”.`, 5);
       this.subs.length = this.subT = this.voices.left = 0;
       this.speak(d.ask);
       this.say(`${d.name}. ${howTo(d.kind)}`, 7);
@@ -1298,7 +1456,7 @@ export class WorldRun {
     if (!at(me, 2.8)) return;
     if (!r.open(a.dim)) return void (this.note <= 0 && this.say(this.sealed(a.dim)));
     // Whoever is on this ascent with you lights it with you.
-    const slow = this.figures.some((f, i) => i !== this.slot && f && Math.hypot(f.x - a.x, f.z - a.z) < ASCENT_SITES[a.dim].r + 14 && !at(f, 6));
+    const slow = this.figures.some((f, i) => i !== this.slot && f && !this.gone(i) && Math.hypot(f.x - a.x, f.z - a.z) < ASCENT_SITES[a.dim].r + 14 && !at(f, 6));
     if (slow) {
       const wait = 'The light waits for everyone. Help your friend up.';
       if (this.note <= 0 || el('world-message').textContent !== wait) this.say(wait, 2);
@@ -1322,6 +1480,7 @@ export class WorldRun {
 
   /** Coming to a town or an ascent: its name, and how it is climbed. */
   private arrive(): void {
+    if (this.realm!.clock < this.hush) return;
     const me = this.me!,
       r = this.realm!,
       a = r.ascentAt(me.x, me.z),
@@ -1341,7 +1500,7 @@ export class WorldRun {
       if (wonder >= 0 && !r.shines(wonder)) this.say('Climb to its lamp and light it.', 5);
       return;
     }
-    this.title(a ? `${a.dim}D · ascent` : 'You have come to', name);
+    this.title(a ? `The ${a.dim}D climb` : '', name);
     if (!a) {
       const t = TOWNS.indexOf(town!);
       if (r.visited(t)) return;
@@ -1355,8 +1514,7 @@ export class WorldRun {
       this.seen.add('come' + a.dim);
       this.speak(LORE[a.dim].come);
     }
-    if (r.lit(a.dim) || this.seen.has('how' + a.dim)) return;
-    this.seen.add('how' + a.dim);
+    if (r.lit(a.dim) || this.seen.has(LORE[a.dim].how)) return;
     this.later = LORE[a.dim].how; // (after Nārada: never two things to read at once)
   }
 
@@ -1366,6 +1524,7 @@ export class WorldRun {
       p = b && this.journey!.place(n);
     if (!b || !p) return;
     this.view!.burst(p.x, p.y + 1, p.z, 0xfff0d0, 26, 3);
+    this.save();
     if (b.act === 'order') this.audio.playTwoTones(NOTES[n], NOTES[n] * 1.5, 1.6, 0.1);
     else this.audio.playLockChime(1 + (n % 4));
     if (b.tells && !b.spots.every((_, i) => this.realm!.hasBit(i))) {
@@ -1406,19 +1565,20 @@ export class WorldRun {
       }
     } else if (t.kind === 'quest') {
       const q = QUESTS[t.quest];
+      this.save();
       if (t.stage === 1) this.say(`New errand: ${q.name}`, 5);
       if (t.stage === 2) this.say(`All found. Go back to ${FOLK[q.who].name}.`, 5);
       if (t.stage === 3) {
         this.say(`Errand done: ${q.name}`, 5);
         this.audio.playLockChime(3);
-        this.save();
       }
     } else if (t.kind === 'late') {
       this.say(`Too late for “${QUESTS[t.quest].name}”. Ask ${FOLK[QUESTS[t.quest].who].name} to try again.`, 6);
       this.audio.playErrorThud();
     } else if (t.kind === 'spot') {
       const q = QUESTS[t.quest];
-      this.say(`${q.thing[0].toUpperCase()}${q.thing.slice(1)}: ${q.spots.filter((_, i) => this.realm!.found(t.quest, i)).length} of ${q.spots.length}`);
+      this.save();
+      if (this.realm!.questStage(t.quest) < 2) this.say(`${q.thing[0].toUpperCase()}${q.thing.slice(1)}: ${q.spots.filter((_, i) => this.realm!.found(t.quest, i)).length} of ${q.spots.length}`);
       if (q.look === 'bell') this.audio.playTwoTones(392, 588, 2.2, 0.09);
       else this.audio.playLockChime(1);
     } else if (t.kind === 'seed') {
@@ -1489,14 +1649,38 @@ export class WorldRun {
         }
         a.playImpact(0.8);
         weigh(0.08, 1.2, 0.9);
+        this.from(-me.dash.x, -me.dash.z);
         el('world-hurt').classList.add('on');
         requestAnimationFrame(() => requestAnimationFrame(() => el('world-hurt').classList.remove('on')));
         break;
       case 'returned': a.playClang(true); spark(0xff76ce, 26, 5); weigh(0.06, 0.6, 0.6); v.punch = 0.5; this.say('Struck back!', 1.4); break;
       case 'turned': a.playClang(true); v.burst(me.x, me.y + 1, me.z, 0xc07aff, 24, 4); break;
       case 'up': a.playLockChime(2); v.burst(me.x, me.y + 0.8, me.z, 0xc8ff8a, 24); this.say('Up again.', 2); break;
-      case 'wake': v.snap(); v.warp = 0.8; this.speak('Nārada: You lay down in the wrong place. I moved you. The doubts are still there, and so are you.'); this.say(`${this.beaten || 'The doubts'} beat you this time. You wake at a safe place, with every heart.`, 6);
+      case 'wake': this.hush = this.realm!.clock + 6; v.snap(); v.warp = 0.8; this.speak('Nārada: You lay down in the wrong place. I moved you. The doubts are still there, and so are you.'); this.say(`${this.beaten || 'The doubts'} beat you this time. You wake at a safe place, with every heart.`, 6);
     }
+  }
+  /** Which side of the screen a blow comes from: that edge reddens most. True when it is out of sight. */
+  private from(x: number, z: number): boolean {
+    const yaw = this.view!.yaw,
+      l = Math.hypot(x, z) || 1,
+      ahead = (-x * Math.sin(yaw) - z * Math.cos(yaw)) / l,
+      right = (x * Math.cos(yaw) - z * Math.sin(yaw)) / l,
+      e = el('world-hurt');
+    e.style.setProperty('--hx', `${Math.round(50 + 50 * right)}%`);
+    e.style.setProperty('--hy', `${Math.round(50 - 50 * ahead)}%`);
+    return ahead < 0.45;
+  }
+  private warned = '';
+  /** A blow being wound up behind you is heard, and shows at that edge. */
+  private heed(): void {
+    const me = this.me!,
+      c = this.realm!.camps,
+      f = c.foes.find((o) => !o.down && o.at === me.slot && o.state === 'wind' && Math.hypot(o.x - me.x, o.z - me.z) < 20),
+      hidden = !!f && this.from(f.x - me.x, f.z - me.z);
+    el('world-hurt').classList.toggle('near', hidden);
+    if (!f || !hidden || this.warned === `${f.id} ${f.blow}`) return;
+    this.warned = `${f.id} ${f.blow}`;
+    this.audio.playPulse(196, 0.12, 'triangle');
   }
   private battle(kind: 'felled' | 'camp', id: number): void {
     const v = this.view!,
@@ -1555,6 +1739,8 @@ export class WorldRun {
       case 'behind': a.playFootstep(foot, 1); this.say('Your hands are free: strike or shoot. Jump or F to get off.', 5); break;
       case 'fly': this.lesson('fly', 'You go where you look. Space rises, C comes down.', 'You go where you look. Rise climbs, Come down sinks.'); a.playWhoosh(); puff(0x9ad8ff, 24, 4); v.punch = 0.5; break;
       case 'wheel': a.playFootstep('stone', 1); break;
+      case 'there': this.say('Here you are.', 3); a.playPulse(660, 0.12, 'sine'); break;
+      case 'stuck': this.say('The motorbike finds no way on from here. Steer it yourself.', 5); break;
       case 'mist':
         if (this.note <= 0) {
           this.say('You walked straight on. You are walking out again.', 4);
@@ -1629,6 +1815,7 @@ export class WorldRun {
       bar = el('world-breath');
     bar.classList.toggle('on', low);
     bar.classList.toggle('tired', me.tired);
+    this.label('world-breath', me.tired ? 'Out of breath' : `Breath, ${Math.round((4 * me.stamina) / me.most) * 25}%`);
     (bar.firstElementChild as HTMLElement).style.width = `${(100 * me.stamina) / me.most}%`;
     bar.style.width = `${90 + (me.most - 8) * 9}px`;
     this.text('world-lights', `✦ ${r.lights} of 12 lights · ${r.seeds} ${r.seeds === 1 ? 'seed' : 'seeds'}`);
@@ -1636,14 +1823,20 @@ export class WorldRun {
     const waiting = this.journey!.waiting;
     if (!waiting && this.waited) this.speak(STIRS[BEATS[r.beat].chapter]);
     this.waited = waiting;
-    // One thing to do: the ascent underfoot, else an errand, else the nearest open light.
+    // One thing to do: the quest under way, what runs against the clock, the ascent underfoot, the quest you chose, an errand, the story.
     let goal = '',
       beside = '',
       to: { x: number; z: number; y?: number } | null = null;
     const deed = DEEDS[r.deed];
     const camp = CAMPS.findIndex((c, i) => Math.hypot(c.x - me.x, c.z - me.z) < 32 && !r.camps.cleared(i));
-    const busy = QUESTS.findIndex((_, q) => r.questStage(q) === 2 || (r.questStage(q) === 1 && r.questLeft(q) > 0));
-    if (deed) {
+    // (one against the clock first)
+    const hurry = this.hurry(),
+      busy = hurry >= 0 ? hurry : QUESTS.findIndex((_, q) => r.questStage(q) === 2 || (r.questStage(q) === 1 && r.questLeft(q) > 0)),
+      task = busy < 0 ? '' : r.questStage(busy) === 2 ? `Return to ${FOLK[QUESTS[busy].who].name}.` : `${QUESTS[busy].name}: ${QUESTS[busy].spots.filter((_, i) => r.found(busy, i)).length} of ${QUESTS[busy].spots.length}`,
+      far = deed ? Math.hypot(deed.x - me.x, deed.z - me.z) : 0;
+    // walked off, everyone: let it go
+    if (deed && far > 190 && me.friends.every((f) => Math.hypot(deed.x - f.x, deed.z - f.z) > 190)) r.dropDeed();
+    if (deed && far < 190) {
       const got = deed.spots.filter((_, i) => r.hasPiece(i)).length;
       goal = deed.kind === 'champion' || deed.kind === 'chase' ? deed.name : `${deed.name}: ${got} of ${deed.spots.length}`;
       // (a hidden thing is found by listening, and a riddle by thinking: for those only the place of the quest)
@@ -1662,19 +1855,25 @@ export class WorldRun {
         }
       }
       const q = this.deed!.question();
+      if (q) goal += ' · press E at the lamp of the true answer';
       if (q && Math.hypot(deed.x - me.x, deed.z - me.z) < 16 && !this.deed!.sulking) this.say(`${q.ask}  Red: ${q.answers[0]}.  Blue: ${q.answers[1]}.  Gold: ${q.answers[2]}.`, 0.3);
-      // walked off: let it go
-      if (Math.hypot(deed.x - me.x, deed.z - me.z) > 190 && !me.friends.length) r.dropDeed();
-    } else if (this.track >= 0 && !r.deedDone(this.track)) {
+      if (this.deed!.waits() >= 0 && this.note <= 0) this.say(`One quest at a time. “${deed.name}” is still under way: finish it, or leave it 200 m behind.`);
+    } else if (hurry < 0 && a && !r.lit(a.dim) && r.open(a.dim)) {
+      // the way up goes by the resting places
+      to = a.summit;
+      for (const q of a.rests) if (q.y > me.y + 0.3 && q.y < (to.y ?? 0)) to = q;
+      goal = 'Reach the light at the top.';
+    } else if (hurry < 0 && this.track >= 0 && !r.deedDone(this.track)) {
       const d = DEEDS[this.track];
       to = d;
+      beside = task;
       goal = `“${d.name}”, ${Math.round(Math.hypot(d.x - eye.x, d.z - eye.z) / 5) * 5} m ${this.compass(d.x - eye.x, d.z - eye.z)}`;
     } else if (busy >= 0) {
       const q = QUESTS[busy],
         left = r.questLeft(busy),
         rest = q.spots.filter((_, i) => !r.found(busy, i)).sort((p, o) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(o.x - me.x, o.z - me.z));
       to = r.questStage(busy) === 2 ? FOLK[q.who] : q.hidden ? null : rest[0];
-      goal = r.questStage(busy) === 2 ? `Return to ${FOLK[q.who].name}.` : `${q.name}: ${q.spots.filter((_, i) => r.found(busy, i)).length} of ${q.spots.length}`;
+      goal = task;
       if (left < 1e6 && r.questStage(busy) === 1) goal += ` · ${clock(left)}`;
       if (q.hidden && r.questStage(busy) === 1) {
         const d = Math.min(...q.spots.map((p, i) => (r.found(busy, i) ? 1e9 : Math.hypot(p.x - me.x, p.z - me.z))));
@@ -1686,12 +1885,6 @@ export class WorldRun {
         }
       }
     } else if (camp >= 0) (to = CAMPS[camp]), (goal = `${CAMPS[camp].name}: ${r.camps.foes.filter((f) => f.camp === camp && !f.down).length} left`);
-    else if (a && !r.lit(a.dim) && r.open(a.dim)) {
-      // the way up goes by the resting places
-      to = a.summit;
-      for (const q of a.rests) if (q.y > me.y + 0.3 && q.y < (to.y ?? 0)) to = q;
-      goal = 'Reach the light at the top.';
-    }
     else {
       let best = -1,
         d0 = 1e9;
@@ -1699,19 +1892,30 @@ export class WorldRun {
         const far = Math.hypot(ASCENT_SITES[d].x - eye.x, ASCENT_SITES[d].z - eye.z);
         if (!r.lit(d) && r.open(d) && far < d0) (best = d), (d0 = far);
       }
-      const part = this.journey!.beat;
+      const beat = this.journey!.beat;
       // First whoever wants a word; then the first light; from there the story leads. The other is named below it.
-      const led = !!part && (!r.beat || r.lights > 0 || best < 0),
+      const led = !!beat && (!r.beat || r.lights > 0 || best < 0),
         light = best < 0 ? '' : `${LORE[best].name}, ${Math.round(d0 / 5) * 5} m ${this.compass(ASCENT_SITES[best].x - eye.x, ASCENT_SITES[best].z - eye.z)}`;
       to = !led ? (ASCENT_SITES[best] ?? null) : this.journey!.mark;
       goal = led ? this.thread() : light || 'Every light burns. Wander where you like.';
       beside = led ? (light && `Nearest light: ${light}`) || ' ' : '';
     }
+    // A marker set by hand comes before all of it.
+    if (this.flag && Math.hypot(this.flag.x - eye.x, this.flag.z - eye.z) < 12) {
+      this.flag = null;
+      if (this.note <= 0) this.say('You are at your marker.', 3);
+    } else if (this.flag) {
+      to = this.flag;
+      goal = `Your marker, ${Math.round(Math.hypot(to.x - eye.x, to.z - eye.z) / 5) * 5} m ${this.compass(to.x - eye.x, to.z - eye.z)}`;
+    }
+    this.goal = to;
     // The first of each kind to come after you, once: what it does, and what to do.
-    if (this.note <= 0) for (const f of r.camps.foes) {
-      if (f.down || f.at !== me.slot || !MEET[f.kind] || this.seen.has('foe' + f.kind)) continue;
-      this.seen.add('foe' + f.kind);
-      this.say(MEET[f.kind]!, 6);
+    // (how to live through a blow does not wait for other news)
+    if (this.note <= 0 || !this.seen.has(RING)) for (const f of r.camps.foes) {
+      const tip = MEET[f.kind];
+      if (f.down || f.at !== me.slot || !tip || this.seen.has(tip) || (this.note > 0 && tip !== RING)) continue;
+      this.seen.add(tip);
+      this.say(tip, 6);
       break;
     }
     if (!this.seen.has('sweep') && r.camps.foes.some((f) => f.at === me.slot && f.state === 'wind' && r.camps.shape(f) === 'sweep')) {
@@ -1722,6 +1926,7 @@ export class WorldRun {
     el('world-boss').classList.toggle('hidden', !boss);
     if (boss) {
       this.text('world-boss-name', deed?.kind === 'champion' ? deed.name : this.clash ? this.journey!.beat!.goal.replace('.', '') : 'Saṃśaya’s champion');
+      this.label('world-boss-left', `${Math.round((10 * r.camps.hp(boss)) / STAMINA_OF[4]) * 10}% left`);
       el('world-boss-left').style.width = `${(100 * r.camps.hp(boss)) / STAMINA_OF[4]}%`;
     }
     // In a fight nothing hangs over your head or asks for you elsewhere.
@@ -1743,8 +1948,9 @@ export class WorldRun {
       lore = a && r.open(a.dim) ? LORE[a.dim] : null,
       ready = this.gifts!.ready,
       stone = this.deed!.near(),
+      reply = this.deed!.lamp(),
       lent = lore && me.lent(this.view!.look) ? (me.mates.length && WITH[a!.dim]?.power) || lore.power : '',
-      power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
+      power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : reply >= 0 ? `Answer ${['red', 'blue', 'gold'][reply]}` : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
     // Who can be spoken to says so over their own head.
     const p = FOLK[who],
       over = p && !this.film ? this.view!.onGlass(p.x, ground(p.x, p.z) + (p.tall ?? 1.66) + 0.5, p.z) : null,
@@ -1762,16 +1968,20 @@ export class WorldRun {
     const own = me.mode === 'ride' && me.steed >= BIKE,
       lift = this.lift() >= 0;
     el('world-horn').classList.toggle('hidden', !own);
+    el('world-auto').classList.toggle('hidden', !own || (!to && !me.auto));
+    this.text('world-auto-word', me.auto ? 'Take over' : 'Ride there');
+    this.dial(own);
     this.text('world-ride', me.mode === 'ride' ? 'Get down' : lift ? 'Ride behind your friend' : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
     el('world-ride').parentElement!.classList.toggle('hidden', me.mode !== 'ride' && steed < 0 && !lift);
     el('world-back').classList.toggle('hidden', !a || me.rest?.[0] !== a.dim);
     this.text('world-leap', me.fly || out ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
     el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !own && !out && camp < 0 && deed?.kind !== 'champion' && !this.clash);
     this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : own ? (me.hold ? 'Let go' : 'Slide') : me.pillion ? 'Get off' : 'Dodge');
-    el('world-strike').classList.toggle('hidden', camp < 0 && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own);
+    this.heed();
+    el('world-strike').classList.toggle('hidden', (me.mode === 'ride' && !own && !me.pillion) || (camp < 0 && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
     this.text('world-strike-word', own ? 'Spin' : 'Strike');
     const fight = this.fight!;
-    el('world-aim').classList.toggle('hidden', !!out || own || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
+    el('world-aim').classList.toggle('hidden', !!out || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
     el('world-wheel').classList.toggle('hidden', fight.belt.length < 2);
     for (let i = 0; i < BELT; i++) {
       const b = (el('world-belt').children[i] ?? el('world-belt').appendChild(this.strap(i))) as HTMLButtonElement,
@@ -1787,18 +1997,41 @@ export class WorldRun {
       b.classList.toggle('held', arm === fight.arm);
     }
     this.text('world-hearts', '♥'.repeat(fight.hp) + '♡'.repeat(Math.max(0, fight.most - fight.hp)));
+    this.label('world-hearts', `${fight.hp} of ${fight.most} hearts`);
     el('world-hearts').classList.toggle('on', camp >= 0 || this.clash || deed?.kind === 'champion' || fight.hp < fight.most);
     el('world-hurt').classList.toggle('low', fight.down > 0 || fight.hp === 1);
-    if (fight.down) this.say(me.friends.length ? (fight.lift ? `Your friend is lifting you up… ${Math.round(fight.lift * 100)}%` : 'You are down. A friend standing by you can lift you up.') : 'You are down.', 0.3);
-    else if (me.friends.some((f) => f.down)) this.say('A friend is down. Stand by them to lift them up.', 0.3);
+    const hurt = me.friends.find((f) => f.down);
+    if (fight.down) this.say(fight.lift ? `Your friend is lifting you up… ${Math.round(fight.lift * 100)}%` : `You are down. ${fight.left > 3 ? 'A friend standing by you can lift you up. If nobody comes, you' : 'You'} wake at a resting place in ${Math.ceil(fight.left)} s.`, 0.3);
+    else if (hurt && this.bulletin <= 0) {
+      const far = Math.hypot(hurt.x - me.x, hurt.z - me.z),
+        name = this.hooks.name(hurt.slot!);
+      this.say(far < helps(me.mode === 'ride') ? `Lifting ${name} up. Stay close.` : `${name} is down, ${Math.round(far)} m ${this.compass(hurt.x - me.x, hurt.z - me.z)}. Stand by them to lift them up: ${Math.ceil(this.lying[hurt.slot!])} s.`, 0.3);
+    }
+    this.bulletin -= dt;
+    this.roll(dt);
+    el('world-call').classList.toggle('hidden', !me.friends.length);
     this.tidy(own, dt);
     const tense = fight.hunted;
     if (tense !== this.tense) this.audio.setTensionModulation((this.tense = tense) ? 1 : 0);
     this.map?.more();
+    // the finer sheet is painted while it is looked at
+    if (this.big) for (const till = performance.now() + 5; performance.now() < till && (this.sheet ??= paintMap(1600)).more(); );
     if ((this.mapT -= dt) <= 0) {
       this.mapT = 0.1;
       this.chart();
     }
+  }
+  /** On the motorbike: how fast, and how much of a rush the slide has earned. */
+  private dial(own: boolean): void {
+    const me = this.me!,
+      box = el('world-dial');
+    box.classList.toggle('on', own);
+    if (!own) return;
+    this.text('world-speed', String(Math.round(Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0) * 3.6)));
+    box.classList.toggle('ready', me.skid > 0.6);
+    box.classList.toggle('rush', me.rush > 0);
+    el('world-rush').style.transform = `scaleX(${(me.rush > 0 ? me.rush / 1.8 : Math.min(1, me.skid / 2)).toFixed(2)})`;
+    this.text('world-dial-word', me.rush > 0 ? 'Rush' : me.skid > 0.6 ? 'Let go for a rush' : me.auto ? 'Rides by itself' : me.fly ? 'Flying' : '');
   }
   /** Of everything that can be pressed, at most four hints: what is at hand first, then what you have not used yet. */
   private tidy(own: boolean, dt: number): void {
@@ -1838,6 +2071,10 @@ export class WorldRun {
     return b;
   }
   private tense = false;
+  /** 1 while a menu is open over the world. */
+  private aside = 0;
+  private idle = 0;
+  private readonly faced = [0, 0];
   private waited = 0;
   private shown = new Map<string, string>();
   private text(id: string, v: string): void {
@@ -1845,70 +2082,228 @@ export class WorldRun {
     this.shown.set(id, v);
     el(id).textContent = this.touching ? forTouch(v) : v;
   }
+  /** What a screen reader calls it. */
+  private label(id: string, v: string): void {
+    if (this.shown.get(id + ' label') === v) return;
+    this.shown.set(id + ' label', v);
+    el(id).setAttribute('aria-label', v);
+  }
   private compass(dx: number, dz: number): string {
     return ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][(Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) + 8) % 8];
   }
 
+  /** The middle of the open map, and how close it is looked at. */
+  private pane = { x: 0, z: 0, zoom: 1 };
+  private sheet?: ReturnType<typeof paintMap>;
   private bigMap(on: boolean): void {
     this.big = on;
     this.pick = -1;
     this.hover = -1;
-    this.text('world-tip', this.touching ? 'Tap a golden light, a city you have seen or a wonder you have lit to travel there.' : 'Click a golden light, a city you have seen or a wonder you have lit to travel there. Or choose with the arrow keys.');
-    if (on) this.legend();
+    this.listed = '';
+    this.pane = { x: 0, z: 0, zoom: 1 };
+    this.fingers.clear();
+    if (on) this.legend(), this.guide();
     el('world').classList.toggle('mapping', on);
     this.mapT = 0;
     if (on && document.pointerLockElement) document.exitPointerLock();
+  }
+  private guide(): void {
+    this.text('world-tip', this.touching ? 'Tap a player or a place you know to travel there. Drag to move, pinch to zoom.' : 'Click a player or a place you know to travel there, or anywhere else to set a marker. Drag to move, scroll to zoom. Arrow keys and Space work too.');
+  }
+  private fingers = new Map<number, { x: number; y: number }>();
+  private dragged = 0;
+  private handleMap(c: HTMLElement): void {
+    c.onclick = (e) => {
+      if (!this.big) return void (this.active && !this.bag && this.offer < 0 && this.bigMap(true));
+      if (this.dragged >= 8) return;
+      const i = this.under(e);
+      if (i >= 0) this.travelTo(i);
+      else this.plant(this.over(e));
+    };
+    c.onpointerdown = (e) => {
+      if (!this.fingers.size) this.dragged = 0;
+      if (!this.big) return;
+      c.setPointerCapture(e.pointerId);
+      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    };
+    c.onpointermove = (e) => {
+      if (!this.big) return;
+      const was = this.fingers.get(e.pointerId);
+      if (!was) return this.hovered(e);
+      const other = [...this.fingers].find(([id]) => id !== e.pointerId)?.[1],
+        k = this.scale(c.getBoundingClientRect());
+      this.dragged += Math.hypot(e.clientX - was.x, e.clientY - was.y);
+      if (other) this.zoom(Math.hypot(e.clientX - other.x, e.clientY - other.y) / (Math.hypot(was.x - other.x, was.y - other.y) || 1), other.x, other.y);
+      else if (this.dragged >= 8) this.gaze(this.pane.x - (e.clientX - was.x) / k, this.pane.z - (e.clientY - was.y) / k);
+      [was.x, was.y] = [e.clientX, e.clientY];
+    };
+    c.onlostpointercapture = (e) => void this.fingers.delete(e.pointerId);
+    c.addEventListener('wheel', (e) => {
+      if (!this.big) return;
+      e.preventDefault();
+      this.zoom(Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.002), e.clientX, e.clientY);
+    }, { passive: false });
+    el('world-nearer').onclick = () => this.zoom(1.5);
+    el('world-wider').onclick = () => this.zoom(1 / 1.5);
+  }
+  /** Set the marker here, or take it up again. */
+  private plant(at: { x: number; z: number }): void {
+    const near = this.flag && Math.hypot(this.flag.x - at.x, this.flag.z - at.z) * this.scale(el('world-chart').getBoundingClientRect()) < 22;
+    if (!near && Math.hypot(at.x, at.z) > coast(at.x, at.z)) return this.text('world-tip', 'That is out at sea. Set your marker on land.');
+    this.flag = near ? null : at;
+    this.text('world-tip', near ? 'Marker taken away.' : 'Marker set. Close the map and press V: the motorbike takes you there. Click the marker to take it away.');
+    this.mapT = 0;
+  }
+  /** The place in the world under the pointer. */
+  private over(e: MouseEvent): { x: number; z: number } {
+    const box = el('world-chart').getBoundingClientRect(),
+      k = this.scale(box);
+    return { x: (e.clientX - box.left - box.width / 2) / k + this.pane.x, z: (e.clientY - box.top - box.height / 2) / k + this.pane.z };
+  }
+  /** Screen pixels to a metre of the open map. */
+  private scale(box: { width: number; height: number }): number {
+    return (Math.min(box.width, box.height) / mapSpan) * this.pane.zoom;
+  }
+  private gaze(x: number, z: number): void {
+    const most = (mapSpan / 2) * (1 - 0.6 / this.pane.zoom);
+    this.pane.x = Math.max(-most, Math.min(most, x));
+    this.pane.z = Math.max(-most, Math.min(most, z));
+    this.mapT = 0;
+  }
+  /** Closer or wider; what is under this point of the screen stays under it. */
+  private zoom(by: number, sx?: number, sy?: number): void {
+    const box = el('world-chart').getBoundingClientRect(),
+      dx = (sx ?? box.left + box.width / 2) - box.left - box.width / 2,
+      dy = (sy ?? box.top + box.height / 2) - box.top - box.height / 2,
+      was = this.scale(box);
+    this.pane.zoom = Math.max(1, Math.min(6, this.pane.zoom * by));
+    const now = this.scale(box);
+    this.gaze(this.pane.x + dx / was - dx / now, this.pane.z + dy / was - dy / now);
+  }
+  private listed = '';
+  private far: { i: number; e: HTMLElement }[] = [];
+  /** Beside the map: everyone and everywhere one can go, by name. */
+  private stops(): void {
+    const box = el('world-stops'),
+      know = Array.from({ length: PLACES + 3 }, (_, i) => i).filter((i) => this.stop(i).known),
+      key = know.map((i) => i + this.stop(i).name).join();
+    if (key !== this.listed) {
+      this.listed = key;
+      this.far.length = 0;
+      box.textContent = '';
+      const wonders = 12 + TOWNS.length;
+      for (const [title, from, to] of [['Players', PLACES, PLACES + 3], ['Lights', 0, 12], ['Cities', 12, wonders], ['Wonders', wonders, PLACES]] as const) {
+        const here = know.filter((i) => i >= from && i < to);
+        if (!here.length) continue;
+        const head = document.createElement('h3'),
+          list = document.createElement('ul');
+        head.textContent = title;
+        for (const i of here) {
+          const b = document.createElement('button'),
+            name = document.createElement('span'),
+            e = document.createElement('small');
+          name.textContent = this.stop(i).name;
+          b.dataset.stop = String(i);
+          b.append(this.mark(...this.sign(i)), name, e);
+          b.onclick = () => this.big && this.travelTo(i);
+          b.onpointerenter = b.onfocus = () => this.seek(i);
+          list.appendChild(document.createElement('li')).append(b);
+          this.far.push({ i, e });
+        }
+        box.append(head, list);
+      }
+      if (!know.some((i) => i < PLACES)) box.appendChild(document.createElement('p')).textContent = 'Light a hill or walk into a city, and you can travel back to it from here.';
+    }
+    for (const { i, e } of this.far) {
+      const s = this.stop(i),
+        d = Math.hypot(s.x - this.me!.x, s.z - this.me!.z);
+      this.put(e, i >= PLACES && this.figures[i - PLACES]?.down ? 'down' : d < 25 ? 'here' : `${Math.round(d / 10) * 10} m`);
+      e.parentElement!.classList.toggle('at', i === this.pick || i === this.hover);
+    }
+  }
+  /** Something in the list is looked at: ring it on the map, and bring it into view. */
+  private seek(i: number): void {
+    const s = this.stop(i),
+      box = el('world-chart').getBoundingClientRect(),
+      k = this.scale(box);
+    this.pick = i;
+    this.mapT = 0;
+    if (Math.abs(s.x - this.pane.x) * k > box.width / 2 - 30 || Math.abs(s.z - this.pane.z) * k > box.height / 2 - 30) this.gaze(s.x, s.z);
+  }
+  /** The shape and colour that stand for a stop. */
+  private sign(i: number): [Mark, string, string?] {
+    return i >= PLACES ? ['disc', PLAYER_COLORS[i - PLACES], this.stop(i).name] : i < 12 ? ['gem', '#ffc65c'] : i < 12 + TOWNS.length ? ['home', '#fff6df'] : ['star', '#ffe2a0'];
+  }
+  private mark(shape: Mark, hue: string, name = ''): HTMLCanvasElement {
+    const c = document.createElement('canvas'),
+      g = c.getContext('2d')!;
+    c.width = c.height = 44;
+    trace(g, shape, 22, 22, name ? 18 : 11);
+    g.fillStyle = hue;
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = '#08131f';
+    g.stroke();
+    if (name) this.initial(g, name, 22, 22, 24);
+    return c;
+  }
+  private initial(g: CanvasRenderingContext2D, name: string, x: number, y: number, tall: number): void {
+    g.font = `700 ${tall}px ${(this.type ||= getComputedStyle(el('world-chart')).fontFamily)}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#08131f';
+    g.fillText([...name][0]?.toUpperCase() ?? '', x, y + tall * 0.06);
   }
   /** What each shape on the map is. Drawn once, by the same hand as the map. */
   private legend(): void {
     const box = el('world-legend');
     if (box.childElementCount) return;
     for (const [mark, hue, says] of LEGEND) {
-      const row = document.createElement('li'),
-        c = document.createElement('canvas'),
-        g = c.getContext('2d')!;
-      c.width = c.height = 44;
-      trace(g, mark, 22, 22, 11);
-      g.fillStyle = hue;
-      g.fill();
-      g.lineWidth = 3;
-      g.strokeStyle = '#08131f';
-      g.stroke();
-      row.append(c, says);
+      const row = document.createElement('li');
+      row.append(this.mark(mark, hue), says);
       box.append(row);
     }
   }
   private hover = -1;
   private chart(): void {
     const c = el('world-chart') as HTMLCanvasElement,
-      size = this.big ? 900 : 200,
+      // drawn at the size it is shown, in the screen's own pixels: `u` of them to one of the page
+      u = Math.min(2, devicePixelRatio || 1),
+      wide = Math.round(c.clientWidth * u) || 200,
+      high = Math.round(c.clientHeight * u) || 200,
       me = this.me!,
       // out of the body, the map goes with the light
       at = this.gifts!.spirit ?? me,
       r = this.realm!;
-    if (c.width !== size) c.width = c.height = size;
+    if (c.width !== wide || c.height !== high) (c.width = wide), (c.height = high);
     const g = c.getContext('2d')!,
       // the small one is 170 m across and follows you; the big one is everything
-      k = size / (this.big ? mapSpan : 170),
-      ox = this.big ? 0 : at.x,
-      oz = this.big ? 0 : at.z,
-      X = (x: number) => size / 2 + (x - ox) * k,
-      Z = (z: number) => size / 2 + (z - oz) * k,
-      edge = size / 2 - 9,
+      k = this.big ? this.scale({ width: wide, height: high }) : wide / 170,
+      ox = this.big ? this.pane.x : at.x,
+      oz = this.big ? this.pane.z : at.z,
+      X = (x: number) => wide / 2 + (x - ox) * k,
+      Z = (z: number) => high / 2 + (z - oz) * k,
+      edge = wide / 2 - 9 * u,
       names: Label[] = [],
-      // on a phone the same map is shown small: everything on it is drawn larger to match
-      zoom = this.big ? Math.max(1, Math.min(2.2, (13 / 15) * (size / (c.clientWidth || size)))) : 1,
-      tall = 15 * zoom;
-    if (this.big) g.font = `600 ${tall}px ${(this.type ||= getComputedStyle(c).fontFamily)}`;
+      tall = (document.body.classList.contains('large-text') ? 17 : 14) * u,
+      font = `600 ${tall}px ${(this.type ||= getComputedStyle(c).fontFamily)}`,
+      // the small map is round
+      round = () => {
+        g.beginPath();
+        if (this.big) g.rect(0, 0, wide, high);
+        else g.arc(wide / 2, high / 2, wide / 2 - 1, 0, 7);
+        g.clip();
+      };
+    if (this.big) this.stops();
+    g.font = font;
     this.map ??= paintMap(640);
-    g.clearRect(0, 0, size, size);
+    g.clearRect(0, 0, wide, high);
     g.save();
-    g.beginPath();
-    g.arc(size / 2, size / 2, size / 2 - 1, 0, 7);
-    g.clip();
-    g.fillStyle = '#0c2b3a';
-    g.fillRect(0, 0, size, size);
+    round();
+    g.fillStyle = '#3f7c95'; // (the painted sea)
+    g.fillRect(0, 0, wide, high);
     g.drawImage(this.map.canvas, X(-mapSpan / 2), Z(-mapSpan / 2), mapSpan * k, mapSpan * k);
+    if (this.big && this.sheet) g.drawImage(this.sheet.canvas, X(-mapSpan / 2), Z(-mapSpan / 2), mapSpan * k, mapSpan * k);
     g.restore();
     const over = r.beat >= BEATS.length;
     if (r.veiled || over) {
@@ -1921,30 +2316,32 @@ export class WorldRun {
       blot.addColorStop(0, '#efe6d2');
       blot.addColorStop(1, '#efe6d200');
       g.save();
-      g.beginPath();
-      g.arc(size / 2, size / 2, size / 2 - 1, 0, 7);
-      g.clip();
+      round();
       g.fillStyle = blot;
       g.fillRect(x - rad, z - rad, rad * 2, rad * 2);
       g.restore();
     }
     const dot = (x: number, z: number, hue: string, rad: number, label = '', stay = false, mark: Mark = 'disc', rank = 3) => {
-      rad *= Math.sqrt(zoom);
-      let px = X(x) - size / 2,
-        pz = Z(z) - size / 2;
-      const d = Math.hypot(px, pz);
-      if (d > edge) {
-        if (!stay) return;
-        px *= edge / d;
-        pz *= edge / d;
+      rad *= u;
+      let px = X(x) - wide / 2,
+        pz = Z(z) - high / 2;
+      // past the edge of a round map, or of a square one
+      const out = this.big ? Math.max(Math.abs(px) / (wide / 2 - 16 * u), Math.abs(pz) / (high / 2 - 16 * u)) : Math.hypot(px, pz) / edge;
+      if (out > 1) {
+        if (!stay) return null;
+        px /= out;
+        pz /= out;
       }
-      trace(g, mark, size / 2 + px, size / 2 + pz, rad);
+      px += wide / 2;
+      pz += high / 2;
+      trace(g, mark, px, pz, rad);
       g.fillStyle = hue;
       g.fill();
-      g.lineWidth = 1.5;
+      g.lineWidth = 1.5 * u;
       g.strokeStyle = '#08131f';
       g.stroke();
-      if (label && this.big) names.push({ text: label, x: size / 2 + px, y: size / 2 + pz, gap: rad + 4, wide: g.measureText(label).width, rank });
+      if (label && this.big) names.push({ text: label, x: px, y: pz, gap: rad + 4 * u, wide: g.measureText(label).width, rank });
+      return { x: px, y: pz };
     };
     const asked = (i: number, or: number) => (i === this.pick || i === this.hover ? 0 : or);
     for (let d = 0; d < 12; d++) {
@@ -1959,16 +2356,16 @@ export class WorldRun {
       const p = this.journey!.mark ?? TOWNS[CHAPTERS[b.chapter].town];
       dot(p.x, p.z, '#ffffff', this.big ? 7 : 5, 'Your story', true, 'disc', 1);
       g.beginPath();
-      if (this.big) g.arc(X(p.x), Z(p.z), 14, 0, 7);
-      g.lineWidth = 2;
+      if (this.big) g.arc(X(p.x), Z(p.z), 14 * u, 0, 7);
+      g.lineWidth = 2 * u;
       g.strokeStyle = '#ffffff';
       g.stroke();
     }
     if (this.big && this.pick >= 0) {
       const s = this.stop(this.pick);
       g.beginPath();
-      g.arc(X(s.x), Z(s.z), 18, 0, 7);
-      g.lineWidth = 4;
+      g.arc(X(s.x), Z(s.z), 18 * u, 0, 7);
+      g.lineWidth = 3 * u;
       g.strokeStyle = '#fff6df';
       g.stroke();
     }
@@ -1981,17 +2378,25 @@ export class WorldRun {
     DEEDS.forEach((d, i) => !r.deedDone(i) && r.open(d.dim) && (i === this.track || i === r.deed || this.big) && dot(d.x, d.z, i === this.track || i === r.deed ? '#ffffff' : '#c89aff', this.big ? (i === this.track ? 9 : 4) : 6, i === this.track || i === r.deed ? d.name : '', i === this.track || i === r.deed, 'spike', 1));
     if (r.deed >= 0) DEEDS[r.deed].spots.forEach((s, i) => !r.hasPiece(i) && DEEDS[r.deed].kind !== 'relics' && dot(s.x, s.z, i === this.deed!.next() ? '#ffffff' : '#c89aff', this.big ? 5 : 4));
     me.steeds.forEach((s) => dot(s.x, s.z, '#c89a68', this.big ? 5 : 3, '', false, 'hoof'));
-    this.figures.forEach((f, i) => f && i !== this.slot && dot(f.x, f.z, PLAYER_COLORS[i], this.big ? 8 : 5, 'Friend', true, 'disc', 1));
     this.figures.forEach((f, i) => f?.spirit && i !== this.slot && dot(f.spirit.x, f.spirit.z, '#ffffff', this.big ? 6 : 4));
+    if (this.flag) dot(this.flag.x, this.flag.z, '#ff9ad5', this.big ? 9 : 6, 'Your marker', true, 'flag', 1);
+    // friends last, over everything, and at the edge when they are past it
+    this.figures.forEach((f, i) => {
+      if (!f || i === this.slot) return;
+      const name = this.hooks.name(i),
+        p = dot(f.x, f.z, PLAYER_COLORS[i], this.big ? 11 : 8, name, true, 'disc', 0)!;
+      this.initial(g, name, p.x, p.y, (this.big ? 14 : 11) * u);
+      g.font = font;
+    });
     if (at !== me) dot(me.x, me.z, PLAYER_COLORS[this.slot] ?? '#fff', this.big ? 8 : 5, 'Your body', true, 'disc', 1);
     if (this.big) {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.lineJoin = 'round';
-      g.lineWidth = 4 * zoom;
+      g.lineWidth = 4 * u;
       g.strokeStyle = '#08131fe0';
       g.fillStyle = '#fff6df';
-      for (const n of placeLabels(names, tall * 1.15, size)) {
+      for (const n of placeLabels(names, tall * 1.15, wide)) {
         g.strokeText(n.text, n.x, n.y);
         g.fillText(n.text, n.x, n.y);
       }
@@ -2001,42 +2406,48 @@ export class WorldRun {
     g.translate(X(at.x), Z(at.z));
     g.rotate(-this.view!.yaw);
     g.beginPath();
-    const u = this.big ? 11 : 7;
-    g.moveTo(0, -u);
-    g.lineTo(u * 0.7, u * 0.8);
-    g.lineTo(0, u * 0.35);
-    g.lineTo(-u * 0.7, u * 0.8);
+    const s = (this.big ? 12 : 7) * u;
+    g.moveTo(0, -s);
+    g.lineTo(s * 0.7, s * 0.8);
+    g.lineTo(0, s * 0.35);
+    g.lineTo(-s * 0.7, s * 0.8);
     g.fillStyle = PLAYER_COLORS[this.slot] ?? '#fff';
     g.fill();
     g.strokeStyle = '#08131f';
     g.stroke();
     g.restore();
   }
-  /** On the big map, a lit light is a way back to it. */
-  private travel(e: MouseEvent): void {
-    const i = this.under(e);
-    if (i >= 0) this.travelTo(i);
-  }
   /** Pointing at a place says its name. */
   private hovered(e: MouseEvent): void {
     const i = this.under(e);
     if (i === this.hover) return;
     this.hover = i;
+    el('world-chart').classList.toggle('on-stop', i >= 0 && this.stop(i).known);
     this.mapT = 0;
   }
   private type = '';
-  /** The place on the big map under the pointer, or −1. */
+  /** The friend or place on the big map under the pointer, or −1. */
   private under(e: MouseEvent): number {
     if (!this.big || !this.realm) return -1;
-    const box = el('world-chart').getBoundingClientRect(),
-      x = ((e.clientX - box.left) / box.width - 0.5) * mapSpan,
-      z = ((e.clientY - box.top) / box.height - 0.5) * mapSpan,
-      far = (i: number) => Math.hypot(this.stop(i).x - x, this.stop(i).z - z),
-      d = Array.from({ length: 12 + TOWNS.length + WONDERS.length }, (_, i) => i).filter((i) => i !== 19 || !this.realm!.veiled).sort((a, b) => far(a) - far(b))[0];
-    return far(d) < 32 ? d : -1;
+    const k = this.scale(el('world-chart').getBoundingClientRect()),
+      { x, z } = this.over(e);
+    let best = -1,
+      least = 22; // (pixels: a thumb's width across)
+    for (let i = 0; i < PLACES + 3; i++) {
+      if ((i === 19 && this.realm.veiled) || (i >= PLACES && !this.stop(i).known)) continue;
+      const s = this.stop(i),
+        // a friend stands on top of the place they are in
+        d = Math.hypot(s.x - x, s.z - z) * k - (i >= PLACES ? 8 : 0);
+      if (d < least) (least = d), (best = i);
+    }
+    return best;
   }
-  /** Where one can travel: 0–11 the ascents, then the towns. */
+  /** Where one can travel: 0–11 the ascents, then the towns, the wonders, and the friends by slot. */
   private stop(i: number): { x: number; z: number; name: string; known: boolean } {
+    if (i >= PLACES) {
+      const f = i - PLACES === this.slot ? null : this.figures[i - PLACES];
+      return { x: f?.x ?? 0, z: f?.z ?? 0, name: f ? this.hooks.name(i - PLACES) : '', known: !!f };
+    }
     const t = TOWNS[i - 12],
       w = WONDERS[i - 12 - TOWNS.length];
     if (w) return { x: w.x, z: w.z, name: w.name, known: this.realm!.shines(i - 12 - TOWNS.length) };
@@ -2046,19 +2457,31 @@ export class WorldRun {
   private choose(jp: Set<string>): void {
     const dx = +(jp.has('KeyD') || jp.has('ArrowRight')) - +(jp.has('KeyA') || jp.has('ArrowLeft')),
       dz = +(jp.has('KeyS') || jp.has('ArrowDown')) - +(jp.has('KeyW') || jp.has('ArrowUp')),
-      lit = Array.from({ length: 12 + TOWNS.length + WONDERS.length }, (_, i) => i).filter((i) => this.stop(i).known);
+      lit = Array.from({ length: PLACES + 3 }, (_, i) => i).filter((i) => this.stop(i).known);
     const n = dx || dz ? towards(lit.map((i) => this.stop(i)), this.pick < 0 ? this.me! : this.stop(this.pick), dx, dz) : -1;
     if (n >= 0) {
-      this.pick = lit[n];
+      this.seek(lit[n]);
       this.text('world-tip', `Travel to ${this.stop(this.pick).name}? Space goes.`);
-      this.mapT = 0;
     }
     if (this.pick >= 0 && (jp.has('Space') || jp.has('Enter'))) this.travelTo(this.pick);
   }
   private travelTo(d: number): void {
-    const to = this.stop(d);
+    const to = this.stop(d),
+      beside = d >= PLACES ? this.stood[d - PLACES] : null;
+    if (this.fight!.down) return this.text('world-tip', 'You cannot travel while you are down.');
+    const hurry = this.hurry();
+    if (!beside && hurry >= 0) return this.text('world-tip', `“${QUESTS[hurry].name}” is a race: go there yourself. The motorbike is quick.`);
+    if (d >= PLACES && !beside) return this.text('world-tip', 'There is no firm ground by your friend yet. Try again in a moment.');
     if (!to.known) return this.text('world-tip', d < 12 ? `${to.name} must be lit before you can travel there.` : `Go to ${to.name} once, and you can travel there afterwards.`);
-    if (d < 12) {
+    if (beside) {
+      const me = this.me!;
+      if (me.mode === 'ride') me.dismount();
+      // next to them where there is room, else right where they stand
+      const side = [1.5, -1.5].map((d) => ({ x: beside.x + d, z: beside.z })).find((p) => Math.abs(ground(p.x, p.z) - beside.y) < 0.4 && !this.realm!.near(p.x, p.z).some((s) => s.y1 > beside.y + 0.3 && s.y0 < beside.y + 1.8 && Math.hypot(s.x - p.x, s.z - p.z) < Math.max(s.hx, s.hz, s.r) + 0.5));
+      me.put(side?.x ?? beside.x, side ? ground(side.x, side.z) : beside.y, side?.z ?? beside.z);
+      me.layer = beside.layer;
+      this.view!.snap(me.face);
+    } else if (d < 12) {
       this.goTo(d);
       this.face(d);
     } else {

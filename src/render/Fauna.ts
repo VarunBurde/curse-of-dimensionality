@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Procedural animals built from smooth, shaded parts: a body, tapering legs with hooves or paws, a neck,
@@ -46,9 +47,23 @@ function limbTo(g: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, r0: numbe
   o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
 }
 
+/** No part of an animal moves by itself, so each material needs only one mesh. */
+function joined(g: THREE.Group): THREE.Group {
+  const by = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  g.updateMatrixWorld(true);
+  g.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const part = o.geometry.applyMatrix4(o.matrixWorld);
+    by.get(o.material)?.push(part) ?? by.set(o.material, [part]);
+  });
+  g.clear();
+  for (const [m, parts] of by) put(g, mergeGeometries(parts)!, m, 0, 0, 0);
+  return g;
+}
+
 export function beast(kind: Beast, coat?: number): THREE.Group {
   const g = new THREE.Group();
-  if (kind === 'bird') return bird(g, coat ?? 0x3a7fd0);
+  if (kind === 'bird') return joined(bird(g, coat ?? 0x3a7fd0));
   const p = PLANS[kind],
     fur = mat(coat ?? p.coat, kind === 'yak' || kind === 'snowgoat' ? 1 : 0.75),
     pale = mat(p.belly),
@@ -132,7 +147,7 @@ export function beast(kind: Beast, coat?: number): THREE.Group {
     tailTip = tailRoot.clone().add(kind === 'dog' ? new THREE.Vector3(-0.15, 0.25, 0) : new THREE.Vector3(-0.08, -p.leg * (kind === 'deer' || kind === 'goat' || kind === 'snowgoat' ? 0.15 : 0.7), 0));
   limbTo(g, tailRoot, tailTip, p.girth * 0.12, p.girth * 0.06, fur);
   if (kind !== 'dog' && kind !== 'deer') put(g, new THREE.SphereGeometry(p.girth * 0.16, 8, 6), kind === 'cow' ? dark : fur, tailTip.x, tailTip.y, 0).scale.set(0.8, 1.6, 0.8);
-  return g;
+  return joined(g);
 }
 
 /** A little bird: a plump body, folded wings, a fanned tail, a beak and bright eyes. Feet at y = 0. */

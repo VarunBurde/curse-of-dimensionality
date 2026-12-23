@@ -9,7 +9,17 @@ import { ACROSS, ACROSS_FEET, BACK, BACK_FEET, BladeTrail, BOW, CHOP, CHOP_FEET,
 /** Armoured foes on the same skeleton as the hero's motion. Armour is built in centimetres and
  * hung on the bones, one merged mesh per bone. */
 
-type Plate = [geometry: THREE.BufferGeometry, colour: number, at: [number, number, number], turn?: [number, number, number], size?: [number, number, number]];
+export type Plate = [geometry: THREE.BufferGeometry, colour: number, at: [number, number, number], turn?: [number, number, number], size?: [number, number, number]];
+/** Added to a plate's colour: cloth, not metal. */
+export const SOFT = 0x1000000;
+/** Another set of clothes and weapons for the same fighters. */
+export interface Outfit {
+  suit(kind: number, tint: number): Map<string, THREE.BufferGeometry>;
+  /** Nothing: the usual one. */
+  weapon(kind: number): THREE.Group | undefined;
+  /** The body under it, in the colours of what is worn there: at a bend some of it always shows. */
+  skin(body: THREE.SkinnedMesh, tint: number): THREE.Material;
+}
 const BRASS = 0xc08a3a,
   IRON = 0x3c3a44;
 
@@ -73,7 +83,15 @@ function forge(kind: number, tint: number): Map<string, THREE.BufferGeometry> {
     on(side + 'Leg', [new THREE.CylinderGeometry(6.6, 5.2, 28, 10, 1, true), IRON, [0, -20, 1]], [new THREE.SphereGeometry(6.8, 10, 7), tint, [0, -2, 3.2], undefined, [1, 1.15, 0.8]]);
     on(side + 'UpLeg', [new THREE.CylinderGeometry(11, 9.2, 30, 10, 1, true), 0x1b1820, [0, -18, 0]]);
   }
-  const out = new Map<string, THREE.BufferGeometry>();
+  const out = cast(suit);
+  merged.set(id, out);
+  return out;
+}
+
+/** One coloured mesh for each bone. `mixed`: some of it is cloth, and says so in the colour's fourth number. */
+export function cast(suit: Record<string, Plate[]>, mixed = false): Map<string, THREE.BufferGeometry> {
+  const out = new Map<string, THREE.BufferGeometry>(),
+    k = mixed ? 4 : 3;
   const m = new THREE.Matrix4(),
     e = new THREE.Euler(),
     q = new THREE.Quaternion(),
@@ -84,15 +102,17 @@ function forge(kind: number, tint: number): Map<string, THREE.BufferGeometry> {
       flat.applyMatrix4(m.compose(new THREE.Vector3(...at), q.setFromEuler(e.set(...turn)), new THREE.Vector3(...size)));
       c.setHex(colour);
       const n = flat.attributes.position.count,
-        rgb = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) c.toArray(rgb, i * 3);
-      flat.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+        rgb = new Float32Array(n * k);
+      for (let i = 0; i < n; i++) {
+        c.toArray(rgb, i * k);
+        if (mixed) rgb[i * 4 + 3] = colour < SOFT ? 1 : 0;
+      }
+      flat.setAttribute('color', new THREE.BufferAttribute(rgb, k));
       return flat;
     });
     out.set(bone, mergeGeometries(parts)!);
     parts.forEach((p) => p.dispose());
   }
-  merged.set(id, out);
   return out;
 }
 
@@ -143,7 +163,7 @@ function forgeBow(): THREE.Group {
 const RATE = 9;
 /** Knees going from under it. */
 const BUCKLE: Step = [0, 0.42, -0.05, 0.16, 0.1, -0.16, -0.12];
-export function buildWarrior(assets: HumanAssets, kind: number, tint: number): FoeRig {
+export function buildWarrior(assets: HumanAssets, kind: number, tint: number, outfit?: Outfit): FoeRig {
   const group = new THREE.Group(),
     body = SkeletonUtils.clone(assets.fighter.scene);
   const cloth = new THREE.MeshStandardMaterial({ color: 0x211d28, roughness: 0.88 }),
@@ -151,30 +171,40 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
     glare = ({ 1: 0xff76ce, 2: 0xffc860, 5: 0xff9a3a, 6: 0xb06aff, 7: 0xffe9b0 } as Record<number, number>)[kind] ?? 0xff4a2a,
     eye = new THREE.MeshBasicMaterial({ color: glare, toneMapped: false }),
     slit = new THREE.BoxGeometry(3.4, 0.9, 1);
-  const bones: Record<string, THREE.Object3D> = {};
+  if (outfit) {
+    plate.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.92,roughnessFactor,vColor.a);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=vColor.a;');
+    };
+    plate.customProgramCacheKey = () => 'cloth-and-plate';
+  }
+  const under = [cloth],
+    bones: Record<string, THREE.Object3D> = {};
   body.traverse((o) => {
     if ((o as THREE.Bone).isBone) bones[o.name.replace('mixamorig', '')] = o;
     if (o instanceof THREE.SkinnedMesh) {
-      o.material = cloth;
+      if (outfit) under.push((o.material = outfit.skin(o, tint) as THREE.MeshStandardMaterial));
+      else o.material = cloth;
       o.castShadow = o.receiveShadow = true;
       o.frustumCulled = false;
     }
   });
-  for (const [bone, geometry] of forge(kind, tint)) {
+  for (const [bone, geometry] of (outfit ? outfit.suit(kind, tint) : forge(kind, tint))) {
     const m = new THREE.Mesh(geometry, plate);
     m.castShadow = m.receiveShadow = true;
     bones[bone]?.add(m);
   }
   for (const s of [-1, 1]) {
     const m = new THREE.Mesh(slit, eye);
-    m.position.set(s * 3.7, 6, 12.6);
+    m.position.set(s * 3.7, 6, outfit ? 13.6 : 12.6);
     m.rotation.z = s * 0.3;
     bones.Head.add(m);
   }
   group.add(body);
   body.scale.multiplyScalar(1.12);
 
-  const weapon = kind === 1 ? forgeBow() : kind === 3 ? forgeSpear() : kind === 5 ? forgeHammer() : kind === 7 ? forgeBell() : forgeSword(kind === 2 ? 1.7 : kind === 6 ? 0.85 : 1.25, kind === 2 ? 0.16 : 0.08);
+  const weapon = outfit?.weapon(kind) ?? (kind === 1 ? forgeBow() : kind === 3 ? forgeSpear() : kind === 5 ? forgeHammer() : kind === 7 ? forgeBell() : forgeSword(kind === 2 ? 1.7 : kind === 6 ? 0.85 : 1.25, kind === 2 ? 0.16 : 0.08));
   const sword = new SwordBody(group, body, weapon, kind === 1 ? { loose: true } : { off: kind === 3 || kind === 7 ? 0.55 : kind === 5 ? 0.3 : -0.13 });
   const trail = kind === 1 ? null : new BladeTrail(group, weapon, kind === 2 || kind === 5 ? 0xffb14a : kind === 6 ? 0xb06aff : 0xff7a5a, ({ 2: [0.7, 1.75], 3: [1.5, 2.15], 5: [1.1, 1.9], 6: [0.35, 0.9], 7: [1.2, 1.95] } as Record<number, [number, number]>)[kind] ?? [0.5, 1.3]);
   const mixer = new THREE.AnimationMixer(body);
@@ -264,14 +294,14 @@ export function buildWarrior(assets: HumanAssets, kind: number, tint: number): F
       body.position.set(dx * Math.max(0, reel) * 0.5, -charge * 0.07 - (broken ? 0.1 : 0) + fall * 0.16 - Math.max(0, down - 1.1) * 0.9, dz * Math.max(0, reel) * 0.5 + (blow > 0.5 ? (1 - blow) * 0.7 : blow * 0.7));
       const glow = Math.min(1, hit * 6) ** 3 * 0.7;
       plate.emissive.setRGB(glow, glow * 0.8, glow * 0.6);
-      cloth.emissive.copy(plate.emissive).multiplyScalar(0.6);
+      for (const m of under) m.emissive.copy(plate.emissive).multiplyScalar(0.6);
       eye.color.setHex(down ? 0x000000 : glare);
     },
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(body);
       body.traverse((o) => o instanceof THREE.SkinnedMesh && o.skeleton.dispose());
-      cloth.dispose();
+      for (const m of under) m.dispose();
       plate.dispose();
       eye.dispose();
       slit.dispose();
