@@ -1867,7 +1867,7 @@ export class WorldRun {
     if (deed && far > 190 && me.friends.every((f) => Math.hypot(deed.x - f.x, deed.z - f.z) > 190)) r.dropDeed();
     if (deed && far < 190) {
       const got = deed.spots.filter((_, i) => r.hasPiece(i)).length;
-      goal = deed.kind === 'champion' ? 'Beat the champion.' : deed.kind === 'chase' ? deed.name : `${deed.name}: ${got} of ${deed.spots.length}`;
+      goal = deed.kind === 'champion' ? 'Beat the champion.' : deed.kind === 'chase' ? 'Catch the golden deer.' : `${deed.name}: ${got} of ${deed.spots.length}`;
       // (a hidden thing is found by listening, and a riddle by thinking: for those only the place of the quest)
       const vein = deed.kind === 'chase' ? deerAt(deed, r.deedTime) : deed.spots[this.deed!.next()];
       to = deed.kind === 'relics' || deed.kind === 'riddle' || !vein ? deed : vein;
