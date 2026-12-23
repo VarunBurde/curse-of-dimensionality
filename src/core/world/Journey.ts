@@ -75,7 +75,7 @@ export const MIST = { x: TOWNS[7].x, z: TOWNS[7].z, r: TOWNS[7].r + 24 };
 export const BEATS: Beat[] = [
   // I
   {
-    act: 'talk', chapter: 0, who: 0, spots: [], goal: 'Tārā has a question about her map.',
+    act: 'talk', chapter: 0, who: 0, spots: [], goal: 'Talk to Tārā. She has a question about her map.',
     say: ['Tārā: I am making a map of everything. See? Only there is a hole in it, there, in the south-east. The crayon slides off.', 'Tārā: I asked everybody what goes there. They get a look. Then they talk about goats.', 'Tārā: You go everywhere. Will you go and look? Take the loud horse.'],
   },
   {
@@ -100,7 +100,7 @@ export const BEATS: Beat[] = [
   },
   // III
   {
-    act: 'follow', chapter: 2, who: 11, goal: 'Take the feather to Vanapuri, the city in the trees. There the wind wants it back: follow it up.',
+    act: 'follow', chapter: 2, who: 11, goal: 'Take the feather to Vanapuri, and follow it up into the trees.',
     // (past Āraṇyā, up the winding stair, and over a plank to the deck beside the biggest bird’s)
     spots: [at(4, 7, 12), at(4, 16.1, 22.9, 0.85), at(4, 12, 13.7, 4.25), at(4, 18.2, 14, DECK), at(4, 17, 8.5, DECK), at(4, 17, -3, DECK)],
     say: ['Āraṇyā: You climb like someone who has been here before. That feather is one of ours. Our birds say only what they have heard, and they say it exactly.', 'Āraṇyā: Four of them learned one song, all on the same night, and will not sing it for me. They sit up on the decks.', 'Āraṇyā: Wake them as they learned it. The biggest has the lowest voice, and it comes first. The smallest comes last.'],
@@ -116,7 +116,7 @@ export const BEATS: Beat[] = [
   },
   // IV
   {
-    act: 'reach', chapter: 3, who: 13, spots: [at(5, 0, -17.8, 12)], goal: 'Which night was it? The book of nights is in Jyotirnagar, on the star hill, at the top of the great stair.',
+    act: 'reach', chapter: 3, who: 13, spots: [at(5, 0, -17.8, 12)], goal: 'Find the book of nights in Jyotirnagar, at the top of the great stair.',
     film: [at(5, 0, -22, 19), at(5, 0, 21, 1)],
     say: ['Vidyā the star-counter: You have found the book! Every night since the first stair was laid is in there. One page has been torn out. Neatly. With a ruler.', 'Vidyā the star-counter: But the three rings in the square still remember it. Set them as they stood that night, and they will point.', 'Vidyā the star-counter: Stand on the sighting stone and you will see how they stood. It fades when you step off. Be quick, or bring a friend to read it out.'],
   },
@@ -125,13 +125,13 @@ export const BEATS: Beat[] = [
     say: ['Vidyā the star-counter: South-east! It points at nothing. It is pointing at it very firmly.', 'Vidyā the star-counter: My chart! That man, in the coat, on the… He has a loud horse too! Stop him!'],
   },
   {
-    act: 'pursue', chapter: 3, spots: [at(5, 88, 0), at(5, 88, 0), at(5, 88, 0)], goal: 'Catch the rider in the grey coat. Motorbike (B), sprint, and slide in the bends (C) for a rush.',
+    act: 'pursue', chapter: 3, spots: [at(5, 88, 0), at(5, 88, 0), at(5, 88, 0)], goal: 'Catch the rider in the grey coat. Take the motorbike (B), and slide in the bends (C).',
     tells: ['Nārada: A sleeve! You have the whole sleeve. There was no arm in it.', 'Nārada: The other one! He has not slowed down. He has not turned his head. He… has he got a head?', 'Nārada: The collar! Hold on!'],
     say: ['Nārada: Got you! Now then, my friend, who sent…', 'Nārada: There is nobody in here. It is only a coat. It was riding along by itself.', 'Nārada: And in its pocket, a map. Every city crossed out, one each night. One is left. Vāyugaḍh, the city of mills. Tonight.'],
   },
   // V
   {
-    act: 'catch', chapter: 4, who: 15, spots: [at(6, 0, 10), at(6, 0, -10), at(6, 49, 0), at(6, -49, 0)], goal: 'Vāyugaḍh, the city of mills, in the north-west: its words are blowing away. Run them down.',
+    act: 'catch', chapter: 4, who: 15, spots: [at(6, 0, 10), at(6, 0, -10), at(6, 49, 0), at(6, -49, 0)], goal: 'Run down the words blowing away in Vāyugaḍh, the city of mills.',
     tells: ['Dorje the mill-keeper: “Welcome”! That was the one. I have been standing here with my mouth open.', 'Dorje the mill-keeper: “Wife”! I had one this morning. I have two cups out.', 'Dorje the mill-keeper: “Fog”. They came with the fog. When one of them walks past, you lose a word.', 'Dorje the mill-keeper: “Please”. Oh, I am glad to have that one back.'],
     say: ['Dorje the mill-keeper: Welcome to… welcome to… No. That one is still gone. It was painted on the gate. Someone has painted over it.', 'Dorje the mill-keeper: They are camped east of here. Please. While I still have the word for please.'],
   },

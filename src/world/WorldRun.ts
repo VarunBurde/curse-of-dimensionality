@@ -2064,7 +2064,7 @@ export class WorldRun {
       this.walked += me.mode === 'walk' ? me.speed * dt : 0;
       this.novice = this.walked < 9 || this.turnedBy < 260;
     }
-    el('world-walk').classList.toggle('hidden', !this.novice || this.touching);
+    el('world-walk').classList.toggle('hidden', !this.novice || this.touching || this.fight!.hunted);
     if (own && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
     let left = this.touching ? 5 : 4;
     for (const [id, basic] of this.touching ? THUMB : HANDS) {
