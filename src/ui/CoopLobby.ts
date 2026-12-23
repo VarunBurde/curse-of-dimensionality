@@ -53,7 +53,7 @@ export class CoopLobby {
 
   open(prefillCode?: string): void {
     if (prefillCode) this.codeInput.value = prefillCode;
-    this.beginBtn.textContent = 'START THE JOURNEY';
+    this.setBeginLabel(false);
     this.root.classList.remove('hidden');
     this.root.scrollTop = 0;
   }
@@ -91,9 +91,13 @@ export class CoopLobby {
     this.root.classList.add('hidden');
   }
 
-  /** "START THE JOURNEY" from the title, "PLAY THIS DIMENSION TOGETHER" mid-game. */
-  setBeginLabel(text: string): void {
-    this.beginBtn.textContent = text;
+  /** One golden button: the open world from the title, this very dimension in the middle of a journey. */
+  setBeginLabel(playing: boolean): void {
+    this.beginBtn.textContent = playing ? 'Play this dimension together' : 'Start the Journey';
+    for (const [b, first] of [[this.beginBtn, playing], [document.getElementById('btn-coop-world')!, !playing]] as const) {
+      b.classList.toggle('btn-primary', first);
+      b.classList.toggle('btn-ghost', !first);
+    }
   }
 
   isOpen(): boolean {

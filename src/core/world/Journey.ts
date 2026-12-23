@@ -79,7 +79,7 @@ export const BEATS: Beat[] = [
     say: ['Tārā: I am making a map of everything. See? Only there is a hole in it, there, in the south-east. The crayon slides off.', 'Tārā: I asked everybody what goes there. They get a look. Then they talk about goats.', 'Tārā: You go everywhere. Will you go and look? Take the loud horse.'],
   },
   {
-    act: 'reach', chapter: 0, spots: [land(262, 222)], goal: 'Follow the road south-east, to where it stops.',
+    act: 'reach', chapter: 0, spots: [land(262, 222)], goal: 'Follow the road to where it stops.',
     say: ['Nārada: A good road, and it stops in the middle of a field. Nobody builds a road to a field.', 'Nārada: There was a name on this milestone. Scratched off. The dust is still warm, little spark.'],
   },
   {
@@ -135,7 +135,7 @@ export const BEATS: Beat[] = [
     tells: ['Dorje the mill-keeper: “Welcome”! That was the one. I have been standing here with my mouth open.', 'Dorje the mill-keeper: “Wife”! I had one this morning. I have two cups out.', 'Dorje the mill-keeper: “Fog”. They came with the fog. When one of them walks past, you lose a word.', 'Dorje the mill-keeper: “Please”. Oh, I am glad to have that one back.'],
     say: ['Dorje the mill-keeper: Welcome to… welcome to… No. That one is still gone. It was painted on the gate. Someone has painted over it.', 'Dorje the mill-keeper: They are camped east of here. Please. While I still have the word for please.'],
   },
-  { act: 'fight', chapter: 4, spots: [land(-250, -345)], goal: 'Drive off the forgetters, east of the mills.', say: ['Nārada: That is the last of them. Listen. The mills are starting again.', 'Dorje the mill-keeper: They tore down our names and threw them on the wind! The mills have caught them. Up at the very top.'] },
+  { act: 'fight', chapter: 4, spots: [land(-250, -345)], goal: 'Drive off the forgetters by the mills.', say: ['Nārada: That is the last of them. Listen. The mills are starting again.', 'Dorje the mill-keeper: They tore down our names and threw them on the wind! The mills have caught them. Up at the very top.'] },
   {
     act: 'gather', chapter: 4, spots: MILLS.map(top), goal: 'Bring down the name-flags from the tops of the five mills.',
     tells: ['The flag says: Pasang, who sharpens knives.', 'The flag says: Nyima, aged four.', 'The flag says: Lhamo.', 'The flag says: Vāyugaḍh.', 'The flag says: Sonam, who never forgets.'],

@@ -67,7 +67,7 @@ button { touch-action: manipulation; }
 }
 .front-nav button.chosen { padding-left: 16%; color: #ffe3a4; text-shadow: 0 0 16px #ffb93370; }
 .front-nav button.chosen::before, .front-nav button.chosen::after { opacity: 1; transform: none; }
-.front-nav button:focus-visible { outline: 1px solid #efc7796e; outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 /* Two levels: the top list, or one group (Journey / Battle) with its Back entry. */
 .front-nav:not([data-sub]) button[data-group],
 .front-nav[data-sub="journey"] button:not([data-group~="journey"]),
@@ -90,7 +90,7 @@ button { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) { .front-nav button { animation: none; } #curtain.cover { animation: none; opacity: 1; } }
 .front-nav small {
   color: var(--gold); border-bottom: 1px solid var(--gold-line); padding-bottom: 2px;
-  font: 500 .54em var(--ui); letter-spacing: .14em;
+  font: 500 max(12px,.54em) var(--ui); letter-spacing: .06em; white-space: nowrap;
 }
 .front-foot {
   position: absolute; left: 4.5vw; right: 4.5vw; bottom: 4.3vh; display: flex; align-items: center;
@@ -592,6 +592,24 @@ body:not(.large-text) #hud .goal-new .goal-how { overflow: hidden; animation: go
 body:has(.talking) #objectives { opacity: 0; }
 @media (pointer: fine) { #hud .hud-top-right > :not(#btn-pause,#btn-hint,#btn-pov,#btn-cartesian) { order: -1 !important; } }
 #sadhana-modal { z-index: 62; }
-.gold-action:focus-visible { outline: none; filter: drop-shadow(0 0 12px #ffd98a); }
+.gold-action:focus-visible { filter: drop-shadow(0 0 12px #ffd98a); }
 @media (max-width: 1140px) { #hud .narration { max-width: min(760px, calc(100vw - 350px)); } }
 @media (max-height: 430px) { #road-list em { display: none; } }
+
+/* Lists that scroll, in the game's own colours */
+.book-body, .title-credits ul { scrollbar-width: thin; scrollbar-color: #f6bc5766 transparent; }
+.title-credits a { color: var(--gold); }
+.turn-note { display: none; }
+body.touch :is(.front-foot button, .front-foot summary, .settings-close, .book-close, .book-tab, .coop-close, #coop-modal button, .settings-reset, #pause-menu button) { min-height: 44px; }
+body.touch .front-foot summary { display: flex; align-items: center; }
+body.touch:has(#title-screen:not(.hidden)) #btn-music { width: 44px; height: 44px; }
+@media (max-height: 590px) and (orientation: landscape) { .front-foot { font-size: 12px; } }
+@media (orientation: portrait) {
+  .front-nav button:has(small) { display: grid; justify-content: start; align-content: center; gap: 1px; }
+  .front-nav small { justify-self: start; border: 0; padding: 0; }
+  body.touch .front-nav { --row: 52px; } body.touch .front-nav button { min-height: 52px; }
+  body.touch .turn-note { display: block; position: absolute; left: 0; right: 0; bottom: calc(3vh + 50px); margin: 0; text-align: center; font: 500 14px var(--ui); color: #f9e5bb; }
+}
+.settings-rows { padding-left: 5px; }
+.settings-close, .book-close, .coop-close, .settings-reset { font: 500 13px var(--ui); letter-spacing: 0; }
+.front-nav button { white-space: nowrap; }

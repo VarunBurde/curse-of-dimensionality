@@ -4,6 +4,7 @@ import { REACH, CAMPS, RUNS, STAMINA_OF, TENTS, type Foe } from '../core/world/C
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { ground } from '../core/world/Land';
+import { lightAt } from '../core/world/Sun';
 import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
@@ -66,6 +67,7 @@ const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: num
   { at: 0.95, top: 0x46609c, horizon: 0xf2b894, sun: 0xffc890, ridge: 0x80708c, stars: 0.2, key: 0xffcaa0, power: 2.2, fill: 1.1 },
 ];
 export const DAY = 720;
+const CLOTH = new Set(TENTS.map((t) => t.solid));
 /** Colours of 4D's sheets and 7D's creases. */
 export const SHEETS = [0xff8a6a, 0x6fd8ff, 0xc89aff];
 const FOLDS = [0xff6a5a, 0x5ad0ff, 0xffd25a, 0xd88aff];
@@ -161,6 +163,8 @@ export class WorldView {
     this.story = new StoryView(this.scene, realm, me);
     this.wild = new Wild(this.scene);
     this.sky = paintedSky(HOURS[0], 900);
+    this.sky.material.uniforms.uDir.value = new THREE.Vector3(); // (its own: the arenas share theirs)
+    this.live.seeThrough(this.art.focus);
     this.sky.material.uniforms.uFoot.value = 1; // (the far sea is pure haze)
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
@@ -214,7 +218,7 @@ export class WorldView {
     for (let i = 0; i < n && this.puffs.length < 260; i++) {
       const a = Math.random() * 6.3,
         u = Math.random();
-      this.puffs.push({ x, y, z, vx: Math.cos(a) * k * u, vy: k * (0.4 + Math.random()), vz: Math.sin(a) * k * u, life: 0.9, max: 0.9, c, k: 0.05 + 0.06 * Math.random() });
+      this.puffs.push({ x, y, z, vx: Math.cos(a) * k * u, vy: k * (0.4 + Math.random()), vz: Math.sin(a) * k * u, life: 0.9, max: 0.9, c, k: 0.022 + 0.03 * Math.random() });
     }
   }
 
@@ -275,6 +279,7 @@ export class WorldView {
     this.crowd(dt);
     this.camps(b, dt);
     this.deeds(b);
+    b.eye = this.yaw;
     this.story.draw(b, dt, this.t, this.journey, this.fog.color);
     this.ridden(dt, figures);
     this.headlight(figures[slot]!);
@@ -295,7 +300,7 @@ export class WorldView {
     }
     this.dust(b, dt);
     b.commit();
-    this.camera(dt, figures[slot]!);
+    this.camera(dt, figures[slot]!, calm);
     if (this.take) this.film(this.take, calm ? 0 : dt);
     const size = renderer.getSize(new THREE.Vector2()),
       aspect = size.x / Math.max(1, size.y);
@@ -317,7 +322,8 @@ export class WorldView {
       if (far > 420) return;
       const lit = this.realm.shines(i),
         y = c.y + 0.9 + 0.1 * Math.sin(this.t * 1.6 + i);
-      b.add(lit ? 'ember' : 'jewel', lit ? 0xffe2a0 : 0xa8b4c0, c.x, y, c.z, 0.3, 0.48, 0.3, this.t * 0.7);
+      if (lit) b.star(0xffe2a0, c.x, y, c.z, 0.6);
+      else b.add('jewel', 0xa8b4c0, c.x, y, c.z, 0.3, 0.48, 0.3, this.t * 0.7);
       if (far < 90) for (let k = 0; k < 2; k++) b.add('ring', lit ? GOLD : 0xdfe8f0, c.x, y, c.z, 0.55 + k * 0.16, 1, 0.55 + k * 0.16, this.t * (k ? -0.8 : 0.6), k ? 1.1 : 0.4);
       if (lit) b.add('dash', 0xffe2a0, c.x, y + 11, c.z, 0.07, 22, 0.07, this.t);
     });
@@ -345,7 +351,9 @@ export class WorldView {
     this.hemi.color.copy(u.uTop.value as THREE.Color).lerp(this.ca.setHex(0xffffff), 0.45);
     this.hemi.groundColor.copy(this.fog.color).multiplyScalar(0.4);
     this.hemi.intensity = a.fill + (b.fill - a.fill) * k;
-    const dir = u.uDir.value as THREE.Vector3;
+    const dir = u.uDir.value as THREE.Vector3,
+      full = this.key.intensity;
+    this.key.intensity *= lightAt(h, dir);
     this.key.target.position.set(me.x, me.y, me.z);
     this.key.position.set(me.x + dir.x * 80, me.y + Math.max(0.35, dir.y) * 80, me.z + dir.z * 80);
     this.sky.position.copy(this.cam.position);
@@ -357,7 +365,7 @@ export class WorldView {
       pmrem.dispose();
       this.scene.environment = this.env.texture;
     }
-    this.scene.environmentIntensity = 0.18 + 0.14 * this.key.intensity;
+    this.scene.environmentIntensity = 0.18 + 0.14 * full;
   }
 
   /** The parts of the ascents that move, come and go, or glow. */
@@ -583,7 +591,7 @@ export class WorldView {
         open = r.open(a.dim),
         c = lit ? GOLD : open ? 0x8fe0ff : 0x596070;
       b.add('drum', 0x8d8172, s.x, s.y + 0.25, s.z, 0.6, 0.5, 0.6);
-      b.add('jewel', c, s.x, s.y + 3.3 + 0.15 * Math.sin(t * 1.7), s.z, 0.4, 0.62, 0.4, t);
+      b.star(c, s.x, s.y + 3.3 + 0.15 * Math.sin(t * 1.7), s.z, 0.8);
       // wide enough to steer by from across the land, a thread when you stand under it
       const eye = this.take ? this.take.from : this.me,
         beam = (lit ? 0.7 : 0.22) * THREE.MathUtils.clamp((Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) - 4) / 60, 0.05, 1);
@@ -606,7 +614,7 @@ export class WorldView {
       const who = FOLK[q.who],
         stage = r.questStage(n),
         y = ground(who.x, who.z);
-      if (stage !== 3 && (stage !== 1 || r.questLeft(n) < 0)) b.add('jewel', stage === 2 ? 0x8aff9a : GOLD, who.x, y + 2.6 + 0.1 * Math.sin(t * 3), who.z, 0.16, 0.34, 0.16, t * 2);
+      if (stage !== 3 && (stage !== 1 || r.questLeft(n) < 0)) b.star(stage === 2 ? 0x8aff9a : GOLD, who.x, y + 2.5 + 0.06 * Math.sin(t * 2), who.z, 0.3);
       q.spots.forEach((p, i) => {
         const got = r.found(n, i),
           on = stage === 1 && r.questLeft(n) > 0 && !got;
@@ -909,19 +917,21 @@ export class WorldView {
           c = (v * p + u * q) / l;
         this.tip.set(f.x + a * cos - c * flat * sin, over + c * lean, f.z - a * sin - c * flat * cos);
       },
-      bar = (p0: number, q0: number, p1: number, q1: number, c: number): void => {
+      bar = (p0: number, q0: number, p1: number, q1: number, c: number, k: number): void => {
         at(p0, q0);
         const { x, y, z } = this.tip;
         at(p1, q1);
         const ex = this.tip.x - x,
           ey = this.tip.y - y,
           ez = this.tip.z - z;
-        b.add('dash', c, x + ex / 2, y + ey / 2, z + ez / 2, 0.085, 0.085, Math.hypot(ex, ey, ez) + 0.06, Math.atan2(ex, ez), 0, -Math.atan2(ey, Math.hypot(ex, ez)));
+        b.add('dash', c, x + ex / 2, y + ey / 2, z + ez / 2, 0.07 * k, 0.07 * k, Math.hypot(ex, ey, ez) + 0.04 * k, Math.atan2(ex, ez), 0, -Math.atan2(ey, Math.hypot(ex, ez)));
       },
-      c = here ? 0xffffff : GOLD;
-    bar(-0.3, 0, 0.3, 0, c);
-    bar(0.3, 0, 0.06, 0.23, c);
-    bar(0.3, 0, 0.06, -0.23, c);
+      c = here ? 0xffffff : GOLD,
+      // a small open arrowhead, smaller still while you are already going that way
+      k = here ? 0.6 : 0.62 - 0.27 * THREE.MathUtils.smoothstep(ahead, 0.8, 0.97);
+    bar(0.3 * k, 0, 0, 0.27 * k, c, k);
+    bar(0.3 * k, 0, 0, -0.27 * k, c, k);
+    bar(-0.32 * k, 0, -0.2 * k, 0, c, k);
   }
   private aura(f: Figure): void {
     const b = this.live,
@@ -1089,10 +1099,10 @@ export class WorldView {
       const y = ground(p.x, p.z),
         won = c.cleared(n);
       for (let i = 0; i < 6; i++) b.add('block', 0x4a3524, p.x + Math.cos(i * 1.05) * 0.5, y + 0.16, p.z + Math.sin(i * 1.05) * 0.5, 0.2, 0.2, 1, -i * 1.05);
-      for (let i = 0; i < 9; i++) {
-        const k = (t * (0.7 + (i % 3) * 0.2) + i / 9) % 1,
+      for (let i = 0; i < 44; i++) {
+        const k = (t * (0.7 + (i % 3) * 0.2) + i / 44) % 1,
           w = i * 2.4 + t;
-        b.add('ember', won ? 0xffd98a : i % 2 ? 0xff7a3a : 0xc86aff, p.x + Math.cos(w) * 0.35 * (1 - k), y + 0.3 + k * 1.7, p.z + Math.sin(w) * 0.35 * (1 - k), 0.2 * (1 - k), 0.42 * (1 - k), 0.2 * (1 - k));
+        b.add('ember', won ? 0xffd98a : i % 2 ? 0xff7a3a : 0xc86aff, p.x + Math.cos(w) * 0.35 * (1 - k), y + 0.3 + k * 1.7, p.z + Math.sin(w) * 0.35 * (1 - k), 0.045 * (1 - k), 0.24 * (1 - k), 0.045 * (1 - k));
       }
       for (let i = 0; i < 3; i++) {
         const { a, solid } = TENTS[n * 3 + i],
@@ -1107,7 +1117,7 @@ export class WorldView {
         b.add('crown', GOLD, x, g + 3.6, z, 0.16, 0.5, 0.16);
         b.add('block', 0x14101a, x - Math.cos(a) * 1.6, g + 0.75, z - Math.sin(a) * 1.6, 0.4, 1.4, 0.9, -a);
         b.add('drum', 0x4a3524, x + 2.6, g + 2.2, z, 0.07, 4.4, 0.07);
-        b.add('dash', won ? GOLD : 0x8a1f3a, x + 3.1, g + 3.6, z, 0.95, 1.3, 0.05, 0.12 * Math.sin(t * 2.4 + i));
+        if (Math.hypot(this.cam.position.x - x - 3.1, this.cam.position.z - z) > 3.5) b.add('dash', won ? GOLD : 0x8a1f3a, x + 3.1, g + 3.6, z, 0.95, 1.3, 0.05, 0.12 * Math.sin(t * 2.4 + i));
       }
     });
     for (const f of c.foes) {
@@ -1257,7 +1267,8 @@ export class WorldView {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      b.add('ember', p.c, p.x, p.y, p.z, (p.k * p.life) / p.max);
+      const k = (p.k * p.life) / p.max;
+      b.add('ember', p.c, p.x, p.y, p.z, k, k * (1 + 0.6 * Math.abs(p.vy)), k);
     }
   }
 
@@ -1282,7 +1293,13 @@ export class WorldView {
     this.cam.updateProjectionMatrix();
   }
 
-  private camera(dt: number, f: Figure): void {
+  /** Where a point of the world is on the glass, in CSS pixels, or null when it is behind or off it. */
+  onGlass(x: number, y: number, z: number): { x: number; y: number } | null {
+    const p = this.tip.set(x, y, z).project(this.cam);
+    return p.z > 1 || Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95 ? null : { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+  }
+
+  private camera(dt: number, f: Figure, calm: boolean): void {
     const me = this.me,
       out = f.spirit,
       flat = MODES[f.mode] === 'flat',
@@ -1326,7 +1343,7 @@ export class WorldView {
       sx = Math.sin(this.yaw) * Math.cos(this.pitch),
       sy = Math.sin(this.pitch),
       sz = Math.cos(this.yaw) * Math.cos(this.pitch),
-      solids = out ? [] : this.realm.near(me.x, me.z);
+      solids = out ? [] : this.realm.near(me.x, me.z).filter((s) => !CLOTH.has(s)); // (tents dissolve instead of pushing the eye in)
     let fit = 1;
     for (let i = 1; i <= 14; i++) {
       const d = (back * i) / 14,
@@ -1341,6 +1358,7 @@ export class WorldView {
     this.near = fit < this.near ? THREE.MathUtils.damp(this.near, fit, 22, dt) : THREE.MathUtils.damp(this.near, fit, 3.5, dt);
     const d = back * this.near;
     this.cam.position.set(this.aim.x + sx * d, this.aim.y + sy * d, this.aim.z + sz * d);
+    if (calm) this.shake = 0;
     if (this.shake > 0.01) {
       this.cam.position.x += (Math.random() - 0.5) * this.shake * 0.25;
       this.cam.position.y += (Math.random() - 0.5) * this.shake * 0.25;
@@ -1348,7 +1366,7 @@ export class WorldView {
     }
     this.cam.lookAt(this.aim);
     this.cam.getWorldDirection(this.look);
-    const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
+    const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 && !calm ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
     if (Math.abs(fov - this.cam.fov) > 0.05) {
       this.cam.fov += (fov - this.cam.fov) * (1 - Math.exp(-4 * dt));
       this.cam.updateProjectionMatrix();

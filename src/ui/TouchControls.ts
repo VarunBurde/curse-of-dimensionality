@@ -71,13 +71,65 @@ export function isTouchDevice(): boolean {
   }
 }
 
+/**
+ * A thumb on `stick` (with a .touch-knob inside) holds the WASD keys down, two at once on the diagonals.
+ * With `sprints`, pushed right to the rim it also holds Shift. Returns how to let go of it from outside.
+ */
+export function joystick(stick: HTMLElement, set: (code: string, on: boolean) => void, sprints = false): () => void {
+  const knob = stick.querySelector<HTMLElement>('.touch-knob')!,
+    down = new Set<string>(),
+    hold = (code: string, on: boolean) => {
+      if (on === down.has(code)) return;
+      if (on) down.add(code);
+      else down.delete(code);
+      set(code, on);
+    };
+  let id: number | null = null,
+    cx = 0,
+    cy = 0;
+  const move = (x: number, y: number) => {
+    const max = 46,
+      far = Math.hypot(x - cx, y - cy),
+      k = far > max ? max / far : 1,
+      dx = (x - cx) * k,
+      dy = (y - cy) * k,
+      t = 0.35 * max;
+    knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    hold('KeyW', dy < -t);
+    hold('KeyS', dy > t);
+    hold('KeyA', dx < -t);
+    hold('KeyD', dx > t);
+    if (sprints) hold('ShiftLeft', far > max * 1.15);
+  };
+  const letGo = () => {
+    id = null;
+    knob.style.transform = 'translate(-50%, -50%)';
+    for (const c of [...down]) hold(c, false);
+  };
+  stick.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    id = e.pointerId;
+    try {
+      stick.setPointerCapture(e.pointerId);
+    } catch {
+      // not a live pointer (e.g. a synthetic event): fine without capture
+    }
+    const r = stick.getBoundingClientRect();
+    cx = r.left + r.width / 2;
+    cy = r.top + r.height / 2;
+    move(e.clientX, e.clientY);
+  });
+  stick.addEventListener('pointermove', (e) => e.pointerId === id && move(e.clientX, e.clientY));
+  for (const over of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) stick.addEventListener(over, (e) => e.pointerId === id && letGo());
+  window.addEventListener('blur', letGo);
+  return letGo;
+}
+
 export class TouchControls {
   private root: HTMLElement;
   private stick: HTMLElement;
-  private knob: HTMLElement;
+  private letGo: () => void;
   private buttonsEl: HTMLElement;
-  private stickId: number | null = null;
-  private stickCentre = { x: 0, y: 0 };
   private held = new Set<string>();
   private lastHtml = '';
   private stage = 0;
@@ -95,32 +147,9 @@ export class TouchControls {
       <div class="touch-buttons"></div>`;
     document.getElementById('app')!.appendChild(this.root);
     this.stick = this.root.querySelector('.touch-stick')!;
-    this.knob = this.root.querySelector('.touch-knob')!;
     this.buttonsEl = this.root.querySelector('.touch-buttons')!;
 
-    this.stick.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.stickId = e.pointerId;
-      try {
-        this.stick.setPointerCapture(e.pointerId);
-      } catch {
-        // not a live pointer (e.g. a synthetic event): fine without capture
-      }
-      const r = this.stick.getBoundingClientRect();
-      this.stickCentre = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      this.moveStick(e.clientX, e.clientY);
-    });
-    this.stick.addEventListener('pointermove', (e) => {
-      if (e.pointerId === this.stickId) this.moveStick(e.clientX, e.clientY);
-    });
-    const end = (e: PointerEvent) => {
-      if (e.pointerId !== this.stickId) return;
-      this.stickId = null;
-      this.knob.style.transform = 'translate(-50%, -50%)';
-      for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD']) this.set(k, false);
-    };
-    this.stick.addEventListener('pointerup', end);
-    this.stick.addEventListener('pointercancel', end);
+    this.letGo = joystick(this.stick, (code, on) => this.set(code, on));
     // The game forgets held keys when the window loses focus: forget them here too, so the next
     // nudge of the stick (or tap of a button) presses them again
     window.addEventListener('blur', () => {
@@ -184,23 +213,6 @@ export class TouchControls {
     );
   }
 
-  private moveStick(x: number, y: number): void {
-    const max = 46;
-    let dx = x - this.stickCentre.x;
-    let dy = y - this.stickCentre.y;
-    const len = Math.hypot(dx, dy);
-    if (len > max) {
-      dx = (dx / len) * max;
-      dy = (dy / len) * max;
-    }
-    this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-    const t = 0.35 * max;
-    this.set('KeyW', dy < -t);
-    this.set('KeyS', dy > t);
-    this.set('KeyA', dx < -t);
-    this.set('KeyD', dx > t);
-  }
-
   private set(code: string, on: boolean): void {
     if (on && !this.held.has(code)) {
       this.held.add(code);
@@ -212,6 +224,7 @@ export class TouchControls {
   }
 
   private releaseAll(): void {
+    this.letGo();
     for (const c of [...this.held]) this.set(c, false);
   }
 }

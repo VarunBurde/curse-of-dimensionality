@@ -1,6 +1,7 @@
 import './style.css';
 import './ascent.css';
 import * as THREE from 'three';
+import { asDialog } from './ui/Dialog';
 import './render/HeightFog';
 import { ChamberContext, ChamberController, InputState, SenseView, STAGE_CATALOG, StereoView } from './core/types';
 import { StageDirector } from './core/StageDirector';
@@ -54,7 +55,7 @@ import { StageForm, defaultForm, hasBeingForm, hasHumanForm, preferredForm, reme
 import { lockIntro } from './core/LockStory';
 import { Overworld } from './overworld/Overworld';
 import { Earth } from './earth/Earth';
-import { WorldRun } from './world/WorldRun';
+import { lightsLit, WorldRun } from './world/WorldRun';
 import { isEarthUnlocked, unlockEarth } from './earth/EarthUnlock';
 import { levelOf, nextPart, objectives, partsOf, storyInto, type Level, type Part } from './core/Campaign';
 import { Objectives } from './ui/Objectives';
@@ -418,6 +419,7 @@ class CurseOfDimensionalityApp {
     // (Nārada's running narration types silently: it is on screen most of the time)
     this.narration = new NarrationBar(document.querySelector('.hud-bottom') as HTMLElement);
     this.narration.muted = () => this.audio.isMuted();
+    this.narration.keeps = () => !this.attractMode;
     this.taraMeeting = new TaraMeeting(this.audio);
     this.settings = new Settings((prefs) => {
       this.narration.setVoice(prefs.readAloud);
@@ -463,7 +465,7 @@ class CurseOfDimensionalityApp {
     // Invite friends mid-game: they join straight into the dimension you're in
     document.getElementById('btn-invite')?.addEventListener('click', () => {
       this.lobby.open();
-      this.lobby.setBeginLabel(this.director.isRunActive() ? 'PLAY THIS DIMENSION TOGETHER' : 'START THE JOURNEY');
+      this.lobby.setBeginLabel(this.director.isRunActive());
       if (this.coop) this.updateRoomStatus(this.coop);
     });
     const enterRoad = () => {
@@ -1165,6 +1167,8 @@ class CurseOfDimensionalityApp {
   /** Put the level Continue goes to on the title, or hide it when the journey has not begun. */
   private refreshContinue(): void {
     const level = this.currentLevel();
+    const lit = lightsLit();
+    document.querySelector('#btn-world small')!.textContent = lit ? `${lit} of 12 lights lit` : 'one land, twelve ascents';
     this.hud.setContinueTarget(level.n > 1 || this.progress.checkpoint().lock > 0 ? level : null);
   }
 
@@ -1195,7 +1199,9 @@ class CurseOfDimensionalityApp {
     button('btn-sadhana').onclick = () => this.sadhanaPanel.open();
     button('btn-expedition').onclick = () => this.playExpedition();
     button('btn-saves').onclick = () => this.campaignPanel.open();
-    button('btn-shadows').onclick = () => this.book.open('shadows');
+    button('btn-shadows').onclick = () => this.book.open('story');
+    for (const [id, label] of [['settings-modal', 'Settings'], ['coop-modal', 'Online co-op'], ['story-book', 'The Story Book'], ['pause-menu', 'Paused']]) asDialog(button(id), label);
+    button('btn-rotate-home').onclick = () => this.goHome();
     button('cc-map').onclick = () => this.hud.openChapterModal();
     button('btn-island').onclick = () => {
       if (this.coop) return;
@@ -1221,8 +1227,13 @@ class CurseOfDimensionalityApp {
       item.onclick = () => {
         this.setMenu(false);
         button(item.dataset.target!).click();
+        if (item.dataset.target === 'btn-settings') this.settings.onClose = () => this.setMenu(true); // back to where it was opened
       };
     }
+    for (const what of ['map', 'bag'] as const) button('pause-' + what).onclick = () => {
+      this.setMenu(false);
+      this.world.show(what);
+    };
     button('pause-home').onclick = () => this.goHome();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.savePlayTime();
@@ -1251,6 +1262,10 @@ class CurseOfDimensionalityApp {
     for (const selector of ['#pause-letter', '#pause-trials', '#pause-friends', '[data-target="btn-reset-lock"]', '[data-target="btn-book"]']) {
       this.menu.querySelector(selector)!.classList.toggle('hidden', !!this.overworld);
     }
+    // The open world has its own map and satchel; chapters, letters and puzzles belong to the Journey.
+    for (const id of ['#pause-map', '#pause-bag']) this.menu.querySelector(id)!.classList.toggle('hidden', !this.world.active);
+    this.menu.querySelector('[data-target="btn-chapters"]')!.classList.toggle('hidden', this.world.active);
+    if (this.world.active) for (const s of ['#pause-letter', '#pause-trials', '[data-target="btn-book"]']) this.menu.querySelector(s)!.classList.add('hidden');
     if (this.roads.active) {
       const r = this.roads;
       document.getElementById('pause-name')!.textContent = ROADS[stage].names[r.leg];
@@ -1276,7 +1291,8 @@ class CurseOfDimensionalityApp {
     }
     if (this.world.active) {
       document.getElementById('pause-name')!.textContent = 'Open world';
-      document.getElementById('pause-goal')!.textContent = 'Light the twelve ascents, in any order that opens to you. Blue lights are ready to be woken.';
+      const { goal, how } = this.world.status();
+      document.getElementById('pause-goal')!.textContent = [goal, how].filter(Boolean).join(' ') || 'Light the twelve ascents, in any order that opens to you.';
       if (!this.coop) document.getElementById('pause-note')!.textContent = 'Lights, errands and seeds save as you find them.';
       this.menu.querySelector('[data-target="btn-reset-lock"]')!.classList.add('hidden');
     }
@@ -2248,7 +2264,7 @@ class CurseOfDimensionalityApp {
       const keys = this.input.getSnapshot().justPressed;
       this.portraits.update(dt, keys, this.settings.prefs.calm || this.reducedMotion.matches);
       if (keys.has('Escape')) this.setMenu(false);
-      else if (keys.has('KeyM') || (keys.has('KeyB') && this.activeChamber)) {
+      else if (!this.world.active && (keys.has('KeyM') || (keys.has('KeyB') && this.activeChamber))) {
         this.setMenu(false);
         if (keys.has('KeyM')) this.hud.openChapterModal();
         else this.book.open();

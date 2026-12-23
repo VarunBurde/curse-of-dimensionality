@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { seeThrough } from '../render/Flora';
 import { ShadowDouble } from './ShadowDouble';
 import { Crossing, randomStream } from '../core/roads/Crossing';
 import { ROADS, TONES } from '../core/roads/Atlas';
@@ -99,6 +100,10 @@ export class Batch {
     stoneSkin(this.edged, undefined, true);
   }
 
+  /** Whatever this draws between the camera and here dissolves, so that a tent never hides a fight. */
+  seeThrough(focus: { value: THREE.Vector3 }): void {
+    for (const [m, key] of [[this.lit, 'batch'], [this.edged, 'batch-edged']] as const) seeThrough(m, focus, key, m.onBeforeCompile);
+  }
   begin(): void {
     for (const mesh of this.meshes.values()) mesh.count = 0;
   }
@@ -124,6 +129,14 @@ export class Batch {
     mesh.setColorAt(mesh.count++, this.colour.setHex(c));
   }
 
+  /** Which way the camera looks, for what is always turned to it. */
+  eye = 0;
+  /** A four-pointed star of light, turned to the eye: the mark over whoever or whatever is wanted. */
+  star(c: number, x: number, y: number, z: number, k: number): void {
+    this.add('ember', c, x, y, z, k * 0.12, k, k * 0.12, this.eye);
+    this.add('ember', c, x, y, z, k * 0.62, k * 0.12, k * 0.12, this.eye);
+    this.add('ember', 0xffffff, x, y, z, k * 0.17, k * 0.17, k * 0.17, this.eye);
+  }
   commit(): void {
     for (const mesh of this.meshes.values()) {
       if (!mesh.count) continue;

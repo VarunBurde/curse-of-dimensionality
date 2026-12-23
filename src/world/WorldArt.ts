@@ -550,6 +550,20 @@ export class WorldArt {
       this.group.add(g);
       g.traverse((o) => o instanceof THREE.Mesh && this.owned.push(o.geometry));
     }
+    // the back of the painter's wall: rough rock, shored up with timber
+    kit.move(MURAL.x, 0, MURAL.z - 3.2, Math.PI);
+    for (let i = 0; i < 34; i++) {
+      const w = 5 + ((i * 37) % 5);
+      kit.add('taper', [0x8f8474, 0x7d7366, 0x9a8d78][i % 3], -20.5 + ((i * 83) % 42), 2 + ((i * 53) % 20), -0.35, w, w * 1.1, 1.3, 0, 0, i * 1.3);
+    }
+    for (let i = 0; i < 8; i++) kit.add('drum', 0x7a5636, -21 + i * 6, 12, 0.5, 0.28, 24, 0.28);
+    for (let j = 0; j < 4; j++) {
+      kit.add('box', 0x9a7044, 0, 5 + j * 6, 0.62, 44, 0.24, 0.3);
+      for (let i = 0; i < 7; i++) kit.add('box', 0x6d4a2c, -18 + i * 6, 2 + j * 6, 0.55, 0.18, 7.6, 0.18, 0, 0, (i + j) % 2 ? 0.86 : -0.86);
+    }
+    const back = kit.build(this.wall, this.glow);
+    this.group.add(back);
+    back.traverse((o) => o instanceof THREE.Mesh && this.owned.push(o.geometry));
     kit.dispose();
   }
 

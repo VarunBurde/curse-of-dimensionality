@@ -290,7 +290,9 @@ export class StoryBook {
           <div class="codex-sources">Sources: ${esc(TARA_SOURCES)}</div>`;
       }
     } else {
-      const log = this.src.log();
+      // Each line once: older saves hold the title's scene over and over.
+      const seen = new Set<string>(),
+        log = this.src.log().filter((e) => !seen.has(e.stage + e.text) && seen.add(e.stage + e.text));
       if (log.length === 0) {
         el.innerHTML = '<p class="book-what">Nothing yet. Nārada will start talking soon. He always does.</p>';
       } else {

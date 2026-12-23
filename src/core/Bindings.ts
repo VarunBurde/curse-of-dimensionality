@@ -3,20 +3,24 @@
  * physical key stands in for one of them. The default key keeps working too, unless another
  * control has been moved onto it.
  */
-export const REBINDABLE: { code: string; label: string }[] = [
-  { code: 'KeyW', label: 'Move forward' },
-  { code: 'KeyA', label: 'Move left' },
-  { code: 'KeyS', label: 'Move back' },
-  { code: 'KeyD', label: 'Move right' },
-  { code: 'Space', label: 'Leap · strike' },
-  { code: 'ShiftLeft', label: 'Dodge · let go' },
-  { code: 'KeyE', label: 'Power · interact' },
-  { code: 'KeyQ', label: 'Turn back time · power' },
-  { code: 'KeyF', label: 'Shadow strike' },
-  { code: 'KeyG', label: 'Guard' },
-  { code: 'KeyR', label: 'Recall · next' },
-  { code: 'KeyT', label: 'Rewind · tune' },
-  { code: 'KeyH', label: 'Hint · show the way' },
+export const REBINDABLE: { code: string; label: string; world: string }[] = [
+  { code: 'KeyW', label: 'Move forward', world: 'Move forward' },
+  { code: 'KeyA', label: 'Move left', world: 'Move left' },
+  { code: 'KeyS', label: 'Move back', world: 'Move back' },
+  { code: 'KeyD', label: 'Move right', world: 'Move right' },
+  { code: 'Space', label: 'Leap · strike', world: 'Jump · fly' },
+  { code: 'ShiftLeft', label: 'Dodge · let go', world: 'Sprint' },
+  { code: 'KeyR', label: 'Recall · next', world: 'Strike (or click)' },
+  { code: 'KeyC', label: 'Turn · next', world: 'Roll · slide · come down' },
+  { code: 'KeyE', label: 'Power · interact', world: 'Power · talk' },
+  { code: 'KeyQ', label: 'Turn back time · power', world: 'Last resting place' },
+  { code: 'KeyF', label: 'Shadow strike', world: 'Ride · get down' },
+  { code: 'KeyB', label: 'Story Book', world: 'Call the motorbike' },
+  { code: 'KeyG', label: 'Guard', world: 'Play your instrument' },
+  { code: 'KeyZ', label: 'Turn back · grow small', world: 'Previous power' },
+  { code: 'KeyX', label: 'Grow large', world: 'Next power' },
+  { code: 'KeyT', label: 'Rewind · tune', world: 'Satchel' },
+  { code: 'KeyH', label: 'Hint · show the way', world: 'Horn' },
 ];
 
 /** Keys that can never be bound: menus and the browser need them. */

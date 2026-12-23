@@ -310,10 +310,12 @@ export function floraMaterials(): { bark: THREE.MeshStandardMaterial; leaves: TH
 
 /**
  * Dithered see-through near the line from the camera to `focus` (a uniform holding the hero's chest):
+ * (`over`: a skin the material already has, kept underneath.)
  * what stands between them dissolves into a screen-door pattern, so merged scenery never hides the hero.
  */
-export function seeThrough(material: THREE.Material, focus: { value: THREE.Vector3 }, key: string): void {
-  material.onBeforeCompile = (sh) => {
+export function seeThrough(material: THREE.Material, focus: { value: THREE.Vector3 }, key: string, over?: THREE.Material['onBeforeCompile']): void {
+  material.onBeforeCompile = (sh, renderer) => {
+    over?.(sh, renderer);
     sh.uniforms.uFocus = focus;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldAt;')

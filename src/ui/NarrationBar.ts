@@ -143,7 +143,10 @@ export class NarrationBar {
     this.save();
   }
 
+  /** Whether what is said now belongs in the story: the scene behind the title does not. */
+  keeps = (): boolean => true;
   private record(text: string): void {
+    if (!this.keeps()) return;
     // Don't write the same line twice in a row (e.g. a card shown again)
     const last = this.log[this.log.length - 1];
     if (last && last.text === text && last.stage === this.stage) return;

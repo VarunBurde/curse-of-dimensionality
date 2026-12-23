@@ -70,34 +70,34 @@ type Row =
 
 const SECTIONS: { title: string; rows: Row[] }[] = [
   {
-    title: 'COMFORT & READING',
+    title: 'Comfort and reading',
     rows: [
-      { kind: 'toggle', key: 'largeText', title: 'BIGGER TEXT', what: 'Make every panel’s words larger and easier to read.' },
-      { kind: 'toggle', key: 'calm', title: 'CALM VISUALS', what: 'Much less flashing, warping and colour fringing on screen.' },
-      { kind: 'toggle', key: 'readAloud', title: 'READ ALOUD', what: 'Nārada’s words are spoken by your device’s voice.' },
+      { kind: 'toggle', key: 'largeText', title: 'Bigger text', what: 'Make every panel’s words larger and easier to read.' },
+      { kind: 'toggle', key: 'calm', title: 'Calm visuals', what: 'Much less flashing, warping and colour fringing on screen.' },
+      { kind: 'toggle', key: 'readAloud', title: 'Read aloud', what: 'Nārada’s words are spoken by your device’s voice.' },
     ],
   },
   {
-    title: 'GRAPHICS',
+    title: 'Graphics',
     rows: [
-      { kind: 'choice', key: 'quality', title: 'QUALITY', options: { auto: 'Auto · sharpness adapts to hold a smooth frame rate', high: 'High · always full sharpness', low: 'Light · for older or hot devices' } },
-      { kind: 'choice', key: 'colour', title: 'COLOUR FILTER', options: { none: 'Off', protan: 'Protanopia · red-weak', deutan: 'Deuteranopia · green-weak', tritan: 'Tritanopia · blue-weak' } },
+      { kind: 'choice', key: 'quality', title: 'Quality', options: { auto: 'Auto · sharpness adapts to hold a smooth frame rate', high: 'High · always full sharpness', low: 'Light · for older or hot devices' } },
+      { kind: 'choice', key: 'colour', title: 'Colour filter', options: { none: 'Off', protan: 'Protanopia · red-weak', deutan: 'Deuteranopia · green-weak', tritan: 'Tritanopia · blue-weak' } },
     ],
   },
   {
-    title: 'SOUND',
+    title: 'Sound',
     rows: [
-      { kind: 'slider', key: 'volume', title: 'VOLUME', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
-      { kind: 'toggle', key: 'voices', title: 'VOICES', what: 'In the open world everyone speaks, each with a voice of their own from your device.' },
-      { kind: 'toggle', key: 'music', title: 'MUSIC', what: 'The tanpura and veena music. Turn it off to keep only the sounds.' },
-      { kind: 'slider', key: 'musicVolume', title: 'MUSIC VOLUME', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
+      { kind: 'slider', key: 'volume', title: 'Volume', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
+      { kind: 'toggle', key: 'voices', title: 'Voices', what: 'In the open world everyone speaks, each with a voice of their own from your device.' },
+      { kind: 'toggle', key: 'music', title: 'Music', what: 'The tanpura and veena music. Turn it off to keep only the sounds.' },
+      { kind: 'slider', key: 'musicVolume', title: 'Music volume', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
     ],
   },
   {
-    title: 'CAMERA',
+    title: 'Camera',
     rows: [
-      { kind: 'slider', key: 'lookSpeed', title: 'LOOK SPEED', min: 0.4, max: 2.5, step: 0.1, show: (v) => `${v.toFixed(1)}×` },
-      { kind: 'toggle', key: 'invertY', title: 'INVERT VERTICAL LOOK', what: 'Push up to look down, as in a flight game.' },
+      { kind: 'slider', key: 'lookSpeed', title: 'Look speed', min: 0.4, max: 2.5, step: 0.1, show: (v) => `${v.toFixed(1)}×` },
+      { kind: 'toggle', key: 'invertY', title: 'Invert vertical look', what: 'Push up to look down, as in a flight game.' },
     ],
   },
 ];
@@ -105,6 +105,8 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
 export class Settings {
   readonly prefs: Prefs = loadPrefs();
   private root: HTMLElement;
+  /** Called once, the next time the panel closes. */
+  onClose?: () => void;
   /** The control waiting for its new key, if any. */
   private listening: string | null = null;
 
@@ -115,8 +117,8 @@ export class Settings {
     this.root.innerHTML = `
       <div class="settings-card">
         <div class="book-head">
-          <div><div class="dimension-badge">SETTINGS</div><h2 class="book-title">OPTIONS</h2></div>
-          <button class="hud-btn settings-close">ESC · CLOSE</button>
+          <h2 class="book-title">Settings</h2>
+          <button class="hud-btn settings-close"><kbd>Esc</kbd> Close</button>
         </div>
         <div class="settings-rows"></div>
       </div>`;
@@ -143,6 +145,9 @@ export class Settings {
   close(): void {
     this.listening = null;
     this.root.classList.add('hidden');
+    const then = this.onClose;
+    this.onClose = undefined;
+    then?.();
   }
 
   set<K extends keyof Prefs>(key: K, value: Prefs[K], redraw = true): void {
@@ -179,14 +184,15 @@ export class Settings {
   }
 
   private render(): void {
-    const rows = this.root.querySelector('.settings-rows')!;
+    const rows = this.root.querySelector('.settings-rows')!,
+      held = rows.contains(document.activeElement) ? (document.activeElement as HTMLElement).closest<HTMLElement>('[data-key]')?.dataset.key : undefined;
     const parts: HTMLElement[] = [];
     for (const section of SECTIONS) {
       parts.push(heading(section.title));
       for (const r of section.rows) parts.push(this.row(r));
     }
-    parts.push(heading('CONTROLS'));
-    for (const r of REBINDABLE) parts.push(this.keyRow(r.code, r.label));
+    parts.push(heading('Controls'));
+    for (const r of REBINDABLE) parts.push(this.keyRow(r.code, r.world, r.label));
     const reset = document.createElement('button');
     reset.className = 'hud-btn settings-reset';
     reset.textContent = 'Reset controls';
@@ -194,6 +200,8 @@ export class Settings {
     reset.addEventListener('click', () => this.set('keys', {}));
     parts.push(reset);
     rows.replaceChildren(...parts);
+    // drawn anew: whoever was on a control still is
+    if (held) rows.querySelector<HTMLElement>(`button[data-key="${held}"]`)?.focus({ preventScroll: true });
   }
 
   private row(r: Row): HTMLElement {
@@ -201,6 +209,7 @@ export class Settings {
       const b = document.createElement('button');
       b.className = `settings-row${this.prefs[r.key] ? ' on' : ''}`;
       b.dataset.key = r.key;
+      b.setAttribute('aria-pressed', String(this.prefs[r.key]));
       b.innerHTML = `<span class="settings-switch"><span></span></span><span><b>${r.title}</b><small>${r.what}</small></span>`;
       b.addEventListener('click', () => this.set(r.key, !this.prefs[r.key]));
       return b;
@@ -224,21 +233,25 @@ export class Settings {
     const input = label.querySelector('input')!,
       value = label.querySelector<HTMLElement>('.settings-value')!;
     input.value = String(this.prefs[r.key]);
+    input.setAttribute('aria-label', r.title);
+    input.setAttribute('aria-valuetext', r.show(this.prefs[r.key]));
     value.textContent = r.show(this.prefs[r.key]);
     input.addEventListener('input', () => {
       const v = Number(input.value);
       value.textContent = r.show(v);
+      input.setAttribute('aria-valuetext', r.show(v));
       this.set(r.key, v, false); // no redraw mid-drag
     });
     return label;
   }
 
-  private keyRow(code: string, title: string): HTMLElement {
+  private keyRow(code: string, world: string, elsewhere: string): HTMLElement {
     const b = document.createElement('button');
     const bound = this.prefs.keys[code];
+    b.dataset.key = code;
     b.className = `settings-row settings-key${bound ? ' on' : ''}`;
-    b.innerHTML = `<kbd>${this.listening === code ? '…' : keyName(bound ?? code)}</kbd><span><b>${title.toUpperCase()}</b><small>${
-      this.listening === code ? 'Press a key (Esc to cancel)' : bound ? `Default ${keyName(code)}` : 'Click to change'
+    b.innerHTML = `<kbd>${this.listening === code ? '…' : keyName(bound ?? code)}</kbd><span><b>${world}</b><small>${
+      this.listening === code ? 'Press a key (Esc to cancel)' : (world === elsewhere ? '' : `In the Journey: ${elsewhere.toLowerCase()}. `) + (bound ? `Default ${keyName(code)}` : '')
     }</small></span>`;
     b.addEventListener('click', () => {
       this.listening = code;

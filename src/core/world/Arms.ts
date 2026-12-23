@@ -26,6 +26,8 @@ export const FAMILIES: Family[] = [
   { name: 'Bow', swing: [0.72, 0.72, 0.72], bite: 0.4, reach: 28, wide: 0.75, harm: [1, 1, 1], pace: 2.4, flies: true },
   { name: 'Chakra', swing: [0.8, 0.8, 0.8], bite: 0.24, reach: 10, wide: 0.6, harm: [1, 1, 1], pace: 3, flies: true },
 ];
+/** How each family fights, in a few words. */
+export const FEEL = ['Quick cuts in threes.', 'Long reach: they fall before they are near you.', 'Slow and heavy. Breaks a guard.', 'Wide and heavy. The third blow is the great one.', 'Shoots from afar.', 'Thrown wide, and always ready again.'];
 export const BOW = 4;
 export const CHAKRA = 5;
 

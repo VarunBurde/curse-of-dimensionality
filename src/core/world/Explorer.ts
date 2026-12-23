@@ -869,6 +869,28 @@ export class Explorer {
   }
 
   // ── powers ─────────────────────────────────────────────────────────────
+  /** The drum underfoot, or −1. */
+  private drum(): number {
+    return this.realm.ascents[0].rests.findIndex((p) => Math.hypot(p.x - this.x, p.z - this.z) < 3 && Math.abs(p.y - this.y) < 2);
+  }
+  private get byMural(): boolean {
+    return Math.abs(this.x - MURAL.x) < MURAL.w - 0.4 && this.z > MURAL.z && this.z < MURAL.z + 2.9 && this.y < MURAL.h - 1;
+  }
+  /** Whether this hill's power would do something here and now: only then is it offered on screen. */
+  lent(aim: { x: number; y: number; z: number }): boolean {
+    const a = this.realm.ascentAt(this.x, this.z);
+    if (!a || !this.realm.open(a.dim) || this.mode === 'ride') return false;
+    switch (a.dim) {
+      case 0: return this.drum() >= 0;
+      case 1: return this.mates.length > 0;
+      case 2: return this.mode === 'flat' || this.byMural;
+      case 6: return budOver(this.y) >= 0;
+      case 7: return this.foldTo(aim) >= 0;
+      case 8: return this.grounded;
+      case 9: return Math.hypot(this.x - FALLS.x, this.z - FALLS.z) <= FALLS.r && this.mode !== 'climb';
+      default: return a.dim === 4 || a.dim === 5 || a.dim === 10;
+    }
+  }
   private power(w: Wish): void {
     const a = this.realm.ascentAt(this.x, this.z);
     if (!a) return;
@@ -876,7 +898,7 @@ export class Explorer {
     const r = this.realm;
     switch (a.dim) {
       case 0: {
-        const d = a.rests.findIndex((p) => Math.hypot(p.x - this.x, p.z - this.z) < 3 && Math.abs(p.y - this.y) < 2);
+        const d = this.drum();
         if (d >= 0) r.strike(d);
         else this.did.push('no');
         return;
@@ -890,7 +912,7 @@ export class Explorer {
           this.z = MURAL.z + 0.75;
           this.vx = this.vz = 0;
           this.grounded = false;
-        } else if (Math.abs(this.x - MURAL.x) < MURAL.w - 0.4 && this.z > MURAL.z && this.z < MURAL.z + 2.9 && this.y < MURAL.h - 1) {
+        } else if (this.byMural) {
           this.mode = 'flat';
           this.face = Math.PI / 2; // a painting is seen from the side
           this.hold = this.on = null;

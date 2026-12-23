@@ -271,7 +271,7 @@ export class StoryView {
         y = ground(f.x, f.z),
         // over any errand's own mark
         up = QUESTS.some((q) => q.who === s.who) ? 3.3 : 2.7;
-      b.add('jewel', 0xffffff, f.x, y + up + 0.1 * Math.sin(t * 3), f.z, 0.22, 0.46, 0.22, t * 2);
+      b.star(0xffffff, f.x, y + up + 0.06 * Math.sin(t * 2), f.z, 0.42);
       b.add('ring', PALE, f.x, y + 0.07, f.z, 0.9 + 0.12 * Math.sin(t * 3));
       return this.beam(b, { x: f.x, y: y + 4, z: f.z });
     }
