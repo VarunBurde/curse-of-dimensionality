@@ -73,6 +73,12 @@ export class Kit {
     (glow ? this.shine : this.fine ? this.small : this.solid).push(g);
     return this;
   }
+  /** A lantern: lit glass in a dark frame, with a cap, so it is one by day too. */
+  lantern(x: number, y: number, z: number, w: number): this {
+    this.add('box', LIT, x, y, z, w, w * 1.5, w, Math.PI / 4, 0, 0, true).add('cone', IRON, x, y + w * 1.4, z, w * 2.3, w * 1.25, w * 2.3).add('box', IRON, x, y - w * 0.8, z, w * 1.15, w * 0.2, w * 1.15, Math.PI / 4);
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) this.add('box', IRON, x + a * w * 0.7, y, z + b * w * 0.7, w * 0.16, w * 1.5, w * 0.16, Math.PI / 4);
+    return this;
+  }
   /** The same window, barred and with a sill, on all four walls of a box this wide and deep. */
   windows(hue: number, trim: number, W: number, D: number, y: number, n: number, w: number, h: number, lit: (i: number) => boolean, shutter = 0): void {
     for (let side = 0; side < 4; side++) {
@@ -119,6 +125,7 @@ export const cityWall = (): THREE.MeshStandardMaterial => {
 const CANAL_HUES = [0xd98a5a, 0xc9606a, 0xe6c07a, 0x6fa8a0, 0x7f8fc4, 0xe8dcc8, 0xb87a9a],
   SKY_HUES = [0x4b6fb8, 0x7fa4d8, 0xe9e6dc, 0x35528f],
   LIT = 0xffc070,
+  IRON = 0x3a3230,
   DARK = 0x2a2630;
 const SHUTTERS = [0x3f6f6a, 0xe0c070, 0x5a3f6a, 0x8a3a34],
   DOORS = [0x2f6f78, 0x8a3a2c, 0x6a4428, 0x3f5f3a, 0xb0702c],
@@ -135,7 +142,7 @@ function door(k: Kit, b: House, i: number, trim: number, s = 1): void {
   for (const h of [-0.7, 0.2]) k.add('box', 0xc08a3a, 0, y + h * s, z + 0.25, 1.2 * s, 0.07, 0.04);
   for (const e of [-1, 1]) k.add('drum', 0xd9a441, e * 0.16 * s, y - 0.25, z + 0.28, 0.13, 0.06, 0.13, 0, Math.PI / 2);
   const top = y + 1.6 * s;
-  k.add('box', 0x3a3230, 0, top + 0.3, z + 0.3, 0.06, 0.06, 0.7).add('box', LIT, 0, top, z + 0.55, 0.22, 0.32, 0.22, 0.78, 0, 0, true).add('cone', 0x3a3230, 0, top + 0.24, z + 0.55, 0.42, 0.18, 0.42);
+  k.add('box', 0x3a3230, 0, top + 0.3, z + 0.3, 0.06, 0.06, 0.7).lantern(0, top, z + 0.55, 0.22);
   k.fine = false;
 }
 /** A door, and what the people inside have put out: a stall under an awning, pots, a bench, crates, or a creeper up the wall. */
@@ -255,7 +262,7 @@ export function raise(k: Kit, b: House, i: number): void {
 /** Bridges, decks, trunks, the great dial, and lamps along the ways of one town. */
 export function dress(k: Kit, town: number): void {
   const c = TOWNS[town],
-    lamp = (x: number, z: number, y = ground(x, z)) => k.move(x, y, z).add('drum', 0x3a3230, 0, 1.3, 0, 0.12, 2.6, 0.12).add('box', LIT, 0, 2.75, 0, 0.24, 0.36, 0.24, 0.78, 0, 0, true).add('cone', 0x3a3230, 0, 3.08, 0, 0.55, 0.3, 0.55);
+    lamp = (x: number, z: number, y = ground(x, z)) => k.move(x, y, z).add('drum', 0x3a3230, 0, 1.3, 0, 0.12, 2.6, 0.12).lantern(0, 2.78, 0, 0.24);
   for (const w of WORKS) {
     if (w.look === 'house' || Math.hypot(w.x - c.x, w.z - c.z) > c.r) continue;
     const h = w.y1 - w.y0;
@@ -283,7 +290,7 @@ export function dress(k: Kit, town: number): void {
           x = Math.cos(a) * (w.r - 0.15),
           z = Math.sin(a) * (w.r - 0.15);
         k.add('drum', 0x6d4a2c, x, 0.5, z, 0.12, 1, 0.12);
-        if (i % 2) k.add('box', LIT, x, -0.9, z, 0.32, 0.46, 0.32, 0.6, 0, 0, true);
+        if (i % 2) k.lantern(x, -0.95, z, 0.3);
       }
     } else if (w.look === 'light') {
       k.add('box', 0xe8d2b4, 0, -h / 2, 0, w.hx * 2, h, w.hz * 2);
@@ -300,7 +307,7 @@ export function dress(k: Kit, town: number): void {
       k.add('box', 0xd8c8b0, 0, -h / 2, 0, long, h, 3.4);
       for (const s of [-1, 1]) {
         k.add('box', 0xc9606a, 0, 0.35, s * 1.6, long, 0.7, 0.22).add('box', 0xf3ead6, 0, 0.74, s * 1.6, long, 0.1, 0.34);
-        for (const e of [-1, 1]) k.add('box', 0xb8a890, e * 2.1, -1.6, s * 0.9, 0.8, 2.6, 0.8).add('drum', 0x3a3230, e * long * 0.46, 1.2, s * 1.6, 0.12, 1, 0.12).add('box', LIT, e * long * 0.46, 1.8, s * 1.6, 0.22, 0.32, 0.22, 0.78, 0, 0, true);
+        for (const e of [-1, 1]) k.add('box', 0xb8a890, e * 2.1, -1.6, s * 0.9, 0.8, 2.6, 0.8).add('drum', 0x3a3230, e * long * 0.46, 1.2, s * 1.6, 0.12, 1, 0.12).lantern(e * long * 0.46, 1.86, s * 1.6, 0.22);
       }
     }
   }

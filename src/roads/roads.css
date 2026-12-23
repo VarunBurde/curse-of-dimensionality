@@ -455,7 +455,7 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world-sub.on { opacity:1; } #world-sub b { color:var(--gold); margin-right:8px; font-weight:600; } #world-sub b:empty { display:none; }
 #world::before, #world::after { content:''; position:absolute; left:0; right:0; height:0; background:#000; transition:height .35s ease; pointer-events:none; }
 #world::before { top:0; } #world::after { bottom:0; } #world.filming::before, #world.filming::after { height:11vh; }
-#world.filming :is(.exp-keys,.world-info,#world-chart,#world-belt,#world-message,#world-pad,#world-breath,#world-boss) { visibility:hidden; }
+#world.filming :is(.exp-keys,.world-info,#world-place,#world-chart,#world-belt,#world-message,#world-pad,#world-breath,#world-boss) { visibility:hidden; }
 #world.filming #world-sub { bottom:13vh; } #world-on { display:none; position:absolute; right:3vw; bottom:0; height:11vh; z-index:1; } #world.filming #world-on { display:block; }
 #world-place { position:absolute; left:50%; top:25vh; transform:translateX(-50%); text-align:center; opacity:0; text-shadow:0 0 24px #000,0 2px 6px #000; white-space:nowrap; }
 #world-place small { display:block; color:var(--gold); font:600 12px var(--ui); text-transform:uppercase; letter-spacing:.17em; }

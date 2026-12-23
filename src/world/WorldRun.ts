@@ -577,7 +577,7 @@ export class WorldRun {
     this.view.bound = this.bound;
     this.view.shine = gifts.spirit ? this.hidden() : none;
     this.view.next = this.deed!.next();
-    this.view.spot = this.gifts!.ready === 7 && !this.gifts!.rest[7] ? this.gifts!.foldSpot(this.view.look) : this.gifts!.ready === 13 && !this.gifts!.rest[13] ? this.gifts!.foldSpot(this.view.look, REACHES[13]) : null;
+    this.view.spot = me.mode === 'ride' ? null : this.gifts!.ready === 7 && !this.gifts!.rest[7] ? this.gifts!.foldSpot(this.view.look) : this.gifts!.ready === 13 && !this.gifts!.rest[13] ? this.gifts!.foldSpot(this.view.look, REACHES[13]) : null;
     this.view.draw(renderer, dt, this.slot, this.figures, calm);
   }
 
@@ -596,16 +596,19 @@ export class WorldRun {
     return true;
   }
   /** One part of the story is over, for everyone: its last words, and how the next begins. */
-  private turned(n: number): void {
+  private turned(n: number, last = -1): void {
     const r = this.realm!,
       done = BEATS[n - 1],
       next = BEATS[n] as (typeof BEATS)[number] | undefined;
     if (!done) return;
+    this.lastWord = done.tells?.[last] ?? this.lastWord;
     this.subs.length = this.subT = this.voices.left = 0;
     for (const line of [...(this.lastWord ? [this.lastWord] : []), ...done.say, ...(next?.open ?? [])]) this.subs.push(line);
     if (done.act === 'choose') this.subs.push(ANSWER[r.answer - 1] ?? ANSWER[0]);
     this.lastWord = '';
-    this.shoot(done.act === 'talk' || done.act === 'walk' ? done.who! : -1, done.film);
+    const who = done.act === 'talk' || done.act === 'walk' ? done.who! : -1,
+      { x, z } = this.me!;
+    this.shoot(who, done.film, [...done.spots, ...(who < 0 ? [] : [FOLK[who]])].some((p) => Math.hypot(p.x - x, p.z - z) < 25));
     this.audio.playLockChime(1 + (n % 4));
     this.view!.punch = 0.5;
     if (done.chapter !== (next?.chapter ?? CHAPTERS.length)) {
@@ -654,8 +657,9 @@ export class WorldRun {
       n = b.spots.filter((_, i) => r.hasBit(i)).length,
       many = ['gather', 'order', 'pursue', 'catch', 'listen'].includes(b.act) ? ` ${n} of ${b.spots.length}.` : '',
       ear = j.heard,
+      on = j.going,
       team = me.friends.length > 0,
-      extra = b.act === 'listen' && !p ? (ear ? ` You hear it ${ear.far > 40 ? 'far off' : ear.far > 20 ? 'faintly' : ear.far > 9 ? 'clearly' : 'very close'}${ear.above ? ', above you' : ''}.` : ' Quiet.') + (team ? ' Each of you hears a different one.' : '') : j.full ? ' Your hands are full: a friend must catch the rest.' : j.turns ? ' It slips past you: a friend must catch it next.' : b.act === 'walk' && team ? ' One stays beside him, one waits with the lamp at the next ring.' : '';
+      extra = on ? ` ${on.n} of ${b.spots.length}, for ${on.secs} more second${on.secs > 1 ? 's' : ''}.` : b.act === 'listen' && !p ? (ear ? ` You hear it ${ear.far > 40 ? 'far off' : ear.far > 20 ? 'faintly' : ear.far > 9 ? 'clearly' : 'very close'}${ear.above ? ', above you' : ''}.` : ' Quiet.') + (team ? ' Each of you hears a different one.' : '') : j.full ? ' Your hands are full: a friend must catch the rest.' : j.turns ? ' It slips past you: a friend must catch it next.' : b.act === 'walk' && team ? ' One stays beside him, one waits with the lamp at the next ring.' : '';
     return b.goal + many + extra + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(p!.x - eye.x, p!.z - eye.z)}.` : '');
   }
   /** Whether the story's own band is close by. */
@@ -1013,19 +1017,23 @@ export class WorldRun {
   private subFor = 1;
   /** A conversation being filmed: `cut` finds the shot for the next line. */
   private film: { cut(speaker: number): void } | null = null;
-  /** Films what is about to be said: with one of FOLK, on the player's own face, or a view of a place. */
-  private shoot(who: number, view?: (typeof BEATS)[number]['film']): void {
+  /** Films what is about to be said: with one of FOLK, on the player's own face, or a view of a place. `halt`: worth
+   * stopping a ride for. */
+  private shoot(who: number, view?: (typeof BEATS)[number]['film'], halt = false): void {
     const me = this.me!,
       r = this.realm!,
       v = this.view!,
-      p = FOLK[who];
-    // (only somebody standing idle: nobody is pulled out of a fight, a climb or the saddle)
-    if ((!p && !view) || !me.grounded || me.mode !== 'walk' || me.small || me.great > 0 || this.gifts!.spirit || this.fight!.hunted || this.fight!.down || this.bag || this.big || this.offer >= 0) return;
+      p = FOLK[who],
+      rides = halt && me.mode === 'ride' && !me.pillion;
+    // (only somebody standing idle: nobody is pulled out of a fight or a climb, nor out of the saddle for small talk)
+    if ((!p && !view) || !me.grounded || (me.mode !== 'walk' && !rides) || me.small || me.great > 0 || this.gifts!.spirit || this.fight!.hunted || this.fight!.down || this.bag || this.big || this.offer >= 0) return;
     if (typeof view === 'object') {
       const [from, to] = view;
       this.film = { cut: () => {} };
+      if (rides) me.vx = me.vz = 0;
       return v.frame({ from, to, fov: 42, push: 0.012, most: 0.3 });
     }
+    if (rides && (!p || Math.hypot(me.x - p.x, me.z - p.z) < 5)) me.dismount();
     const other = p ? { x: p.x, y: ground(p.x, p.z), z: p.z, tall: p.tall ?? 1.66 } : { x: me.x + Math.sin(me.face) * 2, y: me.y, z: me.z + Math.cos(me.face) * 2, tall: 1.7 },
       far = Math.hypot(me.x - other.x, me.z - other.z);
     if (far > 6) return; // a friend talks to them, somewhere else
@@ -1252,7 +1260,7 @@ export class WorldRun {
   private told(t: Told): void {
     const v = this.view!,
       me = this.me!;
-    if (t.kind === 'beat') return this.turned(t.beat);
+    if (t.kind === 'beat') return this.turned(t.beat, t.last);
     if (t.kind === 'bit') return this.found(t.n);
     if (t.kind === 'cast') return this.cast(t.who, t.power);
     if (t.kind === 'deed') return this.quest(t.deed, t.stage);
@@ -1568,7 +1576,7 @@ export class WorldRun {
     const boss = r.camps.foes.find((f) => f.kind === 4 && !f.down && Math.hypot(f.x - me.x, f.z - me.z) < 45);
     el('world-boss').classList.toggle('hidden', !boss);
     if (boss) {
-      this.text('world-boss-name', deed?.kind === 'champion' ? deed.name : 'Saṃśaya’s champion');
+      this.text('world-boss-name', deed?.kind === 'champion' ? deed.name : this.clash ? this.journey!.beat!.goal.replace('.', '') : 'Saṃśaya’s champion');
       el('world-boss-left').style.width = `${(100 * r.camps.hp(boss)) / STAMINA_OF[4]}%`;
     }
     // In a fight nothing hangs over your head or asks for you elsewhere.

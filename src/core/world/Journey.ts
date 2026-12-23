@@ -198,8 +198,8 @@ export const ANSWER = ['Smṛti the gatekeeper: You told us. Nobody has ever tol
 
 /** Bands that stand only while the story needs them. */
 export const BANDS: { beat: number; name: string; x: number; z: number; who: Rank[] }[] = BEATS.flatMap((b, beat) => (b.act === 'fight' ? [{ beat, name: b.goal, x: b.spots[0].x, z: b.spots[0].z, who: (b.chapter === 4 ? [6, 3, 1, 2, 7] : [4]) as Rank[] }] : []));
-/** The rings: how they stand at first, and as they stood that night, in eighths of a turn. */
-export const RINGS = { from: [1, 4, 6], to: [6, 1, 3] };
+/** The rings: how they stand at first, and as they stood that night, in eighths of a turn. (Each needs its own number of turns.) */
+export const RINGS = { from: [3, 3, 1], to: [6, 1, 3] };
 /** How long a sluice wheel turns by itself, alone and with friends; and how long the sighting stone's picture stays when alone. */
 export const TURNING = [14, 2.5],
   SIGHT = 22;
@@ -340,8 +340,17 @@ export class JourneyRun {
     for (let i = 0; i < 2; i++) if (r.hasBit(i)) ahead += LEAP * (1 - Math.exp(-r.since(i) / 1.2));
     return quarryAt(r.beatTime + soon, ahead);
   }
+  private get lasting(): number {
+    return (this.beat?.secs ?? TURNING)[this.many];
+  }
   turning(i: number): boolean {
-    return this.realm.lasts(i, (this.beat?.secs ?? TURNING)[this.many]);
+    return this.realm.lasts(i, this.lasting);
+  }
+  /** 'hold': how many are going, and for how many more seconds until the first stops. */
+  get going(): { n: number; secs: number } | null {
+    const b = this.beat,
+      on = b?.act === 'hold' ? b.spots.map((_, i) => i).filter((i) => this.turning(i)) : [];
+    return on.length ? { n: on.length, secs: Math.ceil(Math.min(...on.map((i) => this.lasting - this.realm.since(i)))) } : null;
   }
   update(): void {
     const r = this.realm,

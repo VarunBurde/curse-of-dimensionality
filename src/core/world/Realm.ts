@@ -60,7 +60,8 @@ export type Told =
   | { kind: 'seed' }
   | { kind: 'wonder'; n: number }
   | { kind: 'piece'; n: number }
-  | { kind: 'beat'; beat: number }
+  /** `last`: what was found in the very moment that ended the part before. */
+  | { kind: 'beat'; beat: number; last?: number }
   | { kind: 'bit'; n: number }
   | { kind: 'deed'; deed: number; stage: 'begun' | 'won' | 'lost' }
   | { kind: 'cast'; who: number; power: number }
@@ -401,6 +402,8 @@ export class Realm {
   /** Whatever grew since last time, by you or by a friend, is told once. */
   private tell(): void {
     const { marks: m, last } = this;
+    let ended: number | undefined;
+    if (m[BEAT] !== last[BEAT]) for (let i = BIT; i < RING; i++) if (m[i] !== last[i] && Math.floor(m[i] / 1000) === m[BEAT]) ended = i - BIT;
     for (let i = 0; i < MARKS; i++) {
       if (m[i] === last[i]) continue;
       last[i] = m[i];
@@ -412,7 +415,7 @@ export class Realm {
         if ((i - QUEST) % 2 === 0) this.told.push({ kind: 'quest', quest: (i - QUEST) / 2, stage: m[i] });
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
       else if (i >= BEAT) {
-        if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i] });
+        if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i], last: ended });
         else if (i >= LAMP) this.told.push({ kind: 'wonder', n: i - LAMP });
         else if (i >= BIT && i < RING && this.hasBit(i - BIT)) this.told.push({ kind: 'bit', n: i - BIT });
       } else if (i >= DONE) this.told.push({ kind: 'deed', deed: i - DONE, stage: 'won' });

@@ -333,7 +333,7 @@ export function seeThrough(material: THREE.Material, focus: { value: THREE.Vecto
         `#include <clipping_planes_fragment>
         { vec3 ab = uFocus - cameraPosition; float t = clamp(dot(vWorldAt - cameraPosition, ab) / dot(ab, ab), 0.0, 1.0);
           float d = length(vWorldAt - (cameraPosition + ab * t));
-          float hide = (1.0 - smoothstep(1.0, 2.0, d)) * step(0.04, t) * step(t, 0.9);
+          float hide = (1.0 - smoothstep(1.0, 2.0, d)) * step(t, 0.9);
           vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
           float bayer = mod(cell.x * 2.0 + cell.y * 3.0 + cell.x * cell.y, 4.0) / 4.0;
           if (hide * 0.95 > bayer + 0.05) discard; }`

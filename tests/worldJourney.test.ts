@@ -251,13 +251,29 @@ describe('the long story', () => {
       wake = (i: number) => p.at(s[i]).run.act();
     expect([wake(0), wake(1), wake(3), p.r.hasBit(0), wake(0), wake(1), wake(2), wake(3)]).toEqual(['yes', 'yes', 'no', false, 'yes', 'yes', 'yes', 'yes']);
   });
+  it('still tells what was found last, though finding it ends the part', () => {
+    const p = new One(),
+      i = BEATS.findIndex((b) => b.act === 'listen'),
+      { spots } = BEATS[i];
+    while (p.r.beat < i) p.r.nextBeat();
+    for (let d = 0; d < 8; d++) p.r.light(d);
+    p.go(0.1);
+    p.r.told.length = 0;
+    for (const s of [spots[2], spots[0], spots[1]]) p.at(s).go(0.1);
+    expect(p.r.told.filter((t) => t.kind === 'bit' || t.kind === 'beat')).toEqual([{ kind: 'bit', n: 2 }, { kind: 'bit', n: 0 }, { kind: 'beat', beat: i + 1, last: 1 }]);
+  });
+  it('asks for a different number of turns of each ring', () => {
+    expect(new Set([0, ...RINGS.to.map((to, i) => (to - RINGS.from[i] + 8) % 8)]).size).toBe(4);
+  });
   it('one runner can keep both wheels turning alone; friends must stand at both', () => {
     const p = new One();
     until(p.r, 'hold');
     const [a, b] = BEATS[p.r.beat].spots,
       i = p.r.beat;
     // by the bridges, on foot
+    expect(p.run.going).toBeNull();
     p.at(a).go(0.1);
+    expect(p.run.going).toEqual({ n: 1, secs: 14 });
     p.go(9, () => ({ x: Math.sign(b.x - p.me.x), sprint: true }));
     expect(p.r.beat).toBe(i + 1);
     const q = new One();
@@ -401,7 +417,7 @@ describe('the long story', () => {
     b.go(0.05);
     a.r.merge(b.r.marks);
     a.r.update(DT);
-    expect(a.r.told).toContainEqual({ kind: 'beat', beat: b.r.beat });
+    expect(a.r.told).toContainEqual({ kind: 'beat', beat: b.r.beat, last: 3 });
   });
   it('alone the picture on the sighting stone stays a while; with friends only the one on it sees it', () => {
     const p = new One();
