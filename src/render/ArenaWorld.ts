@@ -39,7 +39,7 @@ const NOISE = /* glsl */ `
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y); }
   float fbm(vec2 p){ return noise(p)*.52+noise(p*2.03+7.)*.26+noise(p*4.1+3.)*.14+noise(p*8.3)*.08; }`;
 const SKY = /* glsl */ `
-  uniform vec3 uTop,uHorizon,uSun,uRidge,uDir; uniform float uStars,uTime;
+  uniform vec3 uTop,uHorizon,uSun,uRidge,uDir; uniform float uStars,uTime,uFoot;
   ${NOISE}
   vec3 heavens(vec3 d){
     float h=max(d.y,0.);
@@ -58,7 +58,7 @@ const SKY = /* glsl */ `
       float k=float(i);
       float r=(.17-.045*k)*(.45+fbm(vec2(a*(3.+k*2.)+k*9.,k))*1.05)+.02*noise(vec2(a*42.,k));
       vec3 far=mix(uHorizon*.55+uSun*pow(s,8.)*.25,uRidge,.3+.3*k);
-      far=mix(uHorizon*.7,far,smoothstep(-.02,.13,d.y));
+      far=mix(uHorizon*uFoot,far,smoothstep(-.02,.13,d.y));
       c=mix(c,far,smoothstep(.0022,-.0022,d.y-r));
     }
     return c;
@@ -164,6 +164,7 @@ export function paintedSky(m: SkyColours, radius = 200): THREE.Mesh<THREE.Sphere
       uniforms: {
         uTop: colour(m.top), uHorizon: colour(m.horizon), uSun: colour(m.sun), uRidge: colour(m.ridge),
         uDir: { value: SUN }, uStars: { value: m.stars }, uTime: { value: 0 },
+        uFoot: { value: 0.7 }, // how bright the mist at the mountains' feet is: as bright as whatever meets it there
       },
       vertexShader: `varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader: `varying vec3 d; ${SKY} void main(){ gl_FragColor=vec4(heavens(normalize(d)),1.); }`,

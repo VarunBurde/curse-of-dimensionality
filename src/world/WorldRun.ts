@@ -56,6 +56,9 @@ const MEET: Partial<Record<Rank, string>> = {
   6: 'A shade. It leaps along the violet line. Step aside, and it lands with its back to you.',
   7: 'A murmurer. Its bell guards all the others. Go for the bell first.',
 };
+/** The whole land from the south, with every light burning. */
+const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }];
+
 export class WorldRun {
   realm: Realm | null = null;
   me: Explorer | null = null;
@@ -464,7 +467,7 @@ export class WorldRun {
     const mapping = this.big; // (the press that picks a light must not also jump there)
     const bagged = this.bag || this.offer >= 0;
     if (this.offer >= 0) this.weigh(jp, dt);
-    else if (this.offering > 0 && !this.bag && !this.big && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
+    else if (this.offering > 0 && !this.bag && !this.big && !this.film && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
     else if (jp.has('KeyT') && !this.big) this.openBag(!this.bag);
     else if (this.bag) this.browse(jp);
     if ((this.bag || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
@@ -1031,7 +1034,7 @@ export class WorldRun {
       const [from, to] = view;
       this.film = { cut: () => {} };
       if (rides) me.vx = me.vz = 0;
-      return v.frame({ from, to, fov: 42, push: 0.012, most: 0.3 });
+      return v.frame({ from, to, fov: view === ALL_LIT ? 56 : 42, push: 0.012, most: 0.3 });
     }
     if (rides && (!p || Math.hypot(me.x - p.x, me.z - p.z) < 5)) me.dismount();
     const other = p ? { x: p.x, y: ground(p.x, p.z), z: p.z, tall: p.tall ?? 1.66 } : { x: me.x + Math.sin(me.face) * 2, y: me.y, z: me.z + Math.cos(me.face) * 2, tall: 1.7 },
@@ -1281,6 +1284,7 @@ export class WorldRun {
       this.say(n === 12 ? 'All twelve lights burn. The land is awake.' : `${LORE[t.dim].name} is lit. ${n} of 12. You keep its power: ${GIFTS[t.dim].name} (E, outside the ascents).`, 8);
       this.owed = t.dim;
       this.offering = 3;
+      if (n === 12) this.shoot(-1, ALL_LIT);
       this.save();
       if (t.dim === this.dim && !this.done) {
         this.finish();
@@ -1431,7 +1435,8 @@ export class WorldRun {
       case 'barred':
         if (this.note <= 0) this.say('This light wants your own hands and feet first. Once it burns, fly here all you like.', 4);
         break;
-      case 'rest': this.say('Resting place. Q brings you back here if you fall.'); a.playPulse(560, 0.05, 'sine'); break;
+      case 'rest': if (this.note <= 0) this.say('Resting place. Q brings you back here if you fall.'); // (never over how the hill works)
+        a.playPulse(560, 0.05, 'sine'); break;
       case 'back': v.warp = 0.7; v.snap(); a.playWhoosh(); break;
       case 'no': this.refuse(); a.playErrorThud();
     }

@@ -155,6 +155,7 @@ export class WorldView {
     this.story = new StoryView(this.scene, realm, me);
     this.wild = new Wild(this.scene);
     this.sky = paintedSky(HOURS[0], 900);
+    this.sky.material.uniforms.uFoot.value = 1; // (the far sea is pure haze)
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.bias = -0.0006;
@@ -405,8 +406,14 @@ export class WorldView {
         }
         for (let k = 0; k < 7; k++) {
           const w = (k - 3) * 0.42,
-            f = Math.atan2(s.x - a[1].x, s.z - a[1].z) + Math.PI / 2;
-          b.add('leaf', 0x3f8a6a, s.x + Math.sin(f + w) * 4.2, s.y1 + 3.6 - Math.abs(k - 3) * 0.5, s.z + Math.cos(f + w) * 4.2, 0.8, 1.6, 0.8, f + w);
+            f = Math.atan2(s.x - a[1].x, s.z - a[1].z) + Math.PI / 2,
+            px = s.x + Math.sin(f + w) * 4.2,
+            py = s.y1 + 3.6 - Math.abs(k - 3) * 0.5,
+            pz = s.z + Math.cos(f + w) * 4.2,
+            // his hood folds away from the lens, so it never hides who has climbed him
+            open = THREE.MathUtils.clamp((Math.hypot(px - this.cam.position.x, py - this.cam.position.y, pz - this.cam.position.z) - 6) / 4, 0, 1);
+          if (!open) continue;
+          b.add('leaf', 0x3f8a6a, px, py, pz, 0.8 * open, 1.6 * open, 0.8 * open, f + w);
           b.add('jewel', GOLD, s.x + Math.sin(f + w) * 3.5, s.y1 + 4 - Math.abs(k - 3) * 0.5, s.z + Math.cos(f + w) * 3.5, 0.14);
         }
       }
@@ -498,7 +505,8 @@ export class WorldView {
       b.add('drum', 0x8d8172, s.x, s.y + 0.25, s.z, 0.6, 0.5, 0.6);
       b.add('jewel', c, s.x, s.y + 3.3 + 0.15 * Math.sin(t * 1.7), s.z, 0.4, 0.62, 0.4, t);
       // wide enough to steer by from across the land, a thread when you stand under it
-      const beam = (lit ? 0.7 : 0.22) * THREE.MathUtils.clamp((Math.hypot(s.x - this.me.x, s.y - this.me.y, s.z - this.me.z) - 4) / 60, 0.05, 1);
+      const eye = this.take ? this.take.from : this.me,
+        beam = (lit ? 0.7 : 0.22) * THREE.MathUtils.clamp((Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) - 4) / 60, 0.05, 1);
       if (open) b.add('dash', c, s.x, s.y + 64, s.z, beam, 120, beam);
       if (lit) b.add('ring', c, s.x, s.y + 0.6 + ((t * 0.8) % 2), s.z, 1.5);
       if (a !== here) continue;
