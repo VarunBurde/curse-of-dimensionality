@@ -200,8 +200,7 @@ describe('each friend has a part in the climb, and alone it can still be climbed
     expect(a.solid(s.solids[flight])).toBe(true);
   });
   it('5D: a blue floor lets go of whoever held the wheel last, and of nobody alone', () => {
-    const { r, a, b, s, tick, on, leave } = pair(5), blue = s.solids[BLUE[0]];
-    r.clock = 20;
+    const { r, a, b, s, tick, on, leave } = pair(5), blue = s.solids[BLUE[0]]; // (from the world's first second: nothing to wait for yet)
     on(a, 0);
     on(b, 0);
     tick();

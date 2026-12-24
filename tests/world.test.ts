@@ -384,6 +384,21 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     for (const k of [2, 3]) expect(b.hop(steps[k]), `step ${k}`).toBe(true);
     expect(b.until(() => b.e.on === b.solids[t], () => ({ z: -1, jump: b.e.grounded }), 4)).toBe(true);
   });
+  it('8D: with a friend, the last wall: three plates are more than two stones, and the friend has the third', () => {
+    const b = new Bot(8), c = b.realm.ascents[8], steps = b.solids.slice(c.rests.length), on = () => [4, 5, 6].filter((k) => !steps[k].off).length;
+    friend(b);
+    for (const k of [3, 4, 5]) b.realm.setStone(0, plates[k].x, plates[k].y, plates[k].z, 2);
+    b.tick();
+    expect(on()).toBe(2);
+    b.realm.setStone(1, plates[3].x, plates[3].y, plates[3].z, 2);
+    b.tick();
+    expect(on()).toBe(3);
+    b.e.put(steps[4].x, b.solids[2].y1, south(b, 3) + 2.6);
+    for (const k of [4, 5, 6]) expect(b.hop(steps[k]), `step ${k}`).toBe(true);
+    expect(b.until(() => b.e.on === b.solids[3], () => ({ z: -1, jump: b.e.grounded }), 4)).toBe(true);
+    b.walk(c.x, c.z);
+    expect(b.atTop).toBe(true);
+  });
   it('8D: no jumping it without a stone, and past the first tier not on three either', () => {
     const b = new Bot(8), c = b.realm.ascents[8], mine = b.realm.stones[0];
     b.walk(c.x, south(b, 0) + 1.5);

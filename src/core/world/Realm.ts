@@ -135,7 +135,7 @@ export class Realm {
     return Math.max(this.marks[first + ((by + 1) % 3)], this.marks[first + ((by + 2) % 3)]);
   }
   still(by = 0): boolean {
-    if (this.clock - this.marks[STILL] < STILL_REST) return false;
+    if (this.stillRest > 0) return false;
     this.marks[STILL] = this.marks[HELD + by] = this.now();
     return true;
   }
