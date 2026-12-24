@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Realm } from '../src/core/world/Realm';
-import { MURAL, STONE_H, plates } from '../src/core/world/Ascents';
+import { BLUE, LINGER, MURAL, STONE_H, plates, rung } from '../src/core/world/Ascents';
 import { CAMPS } from '../src/core/world/Camps';
 import { CHAMPIONS } from '../src/core/world/Deeds';
 import { MOUNTAIN, ground } from '../src/core/world/Land';
@@ -198,6 +198,38 @@ describe('each friend has a part in the climb, and alone it can still be climbed
     b.y -= 5;
     b.layer = (a.layer + 1) % 3;
     expect(a.solid(s.solids[flight])).toBe(true);
+  });
+  it('5D: a blue floor lets go of whoever held the wheel last, and of nobody alone', () => {
+    const { r, a, b, s, tick, on, leave } = pair(5), blue = s.solids[BLUE[0]];
+    r.clock = 20;
+    on(a, 0);
+    on(b, 0);
+    tick();
+    expect([a.solid(s.solids[5]), a.held(blue), b.held(blue)]).toEqual([true, true, true]);
+    tick({ power: true });
+    expect([a.held(blue), b.held(blue)]).toEqual([false, true]);
+    tick({}, {}, 7.2);
+    tick({}, { power: true });
+    expect([a.held(blue), b.held(blue), r.stilled]).toEqual([true, false, true]);
+    leave();
+    tick();
+    expect(b.held(blue)).toBe(true);
+  });
+  it('6D: each turns the bud the other is at, and the old branch lingers a moment', () => {
+    const { r, a, b, s, tick, on, leave } = pair(6), old = s.solids[rung(2, 0, 0)];
+    on(a, 3); // bud 2
+    b.put(s.gate.x, ground(s.gate.x, s.gate.z), s.gate.z);
+    tick({ power: true });
+    expect([r.budSide(2), a.did.includes('no')]).toEqual([0, true]); // nobody at a bud but myself
+    tick({}, { power: true });
+    expect([r.budSide(2), old.off]).toEqual([1, false]);
+    tick({}, {}, LINGER + 0.1);
+    expect(old.off).toBe(true);
+    leave();
+    tick();
+    tick({ power: true });
+    tick();
+    expect([r.budSide(2), s.solids[rung(2, 1, 0)].off]).toEqual([0, true]); // alone: at once, and by myself
   });
   it('7D: a fold needs the other to stand and hold the paper', () => {
     const { a, b, s, on, tick } = pair(7), to = s.solids[1];

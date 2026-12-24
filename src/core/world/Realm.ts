@@ -2,7 +2,7 @@ import { WONDERS, wonderSolids } from './Countries';
 import { ASCENT_SITES, TOWNS, ground } from './Land';
 import { BEATS, REVEAL, WOKEN, arrival } from './Journey';
 import {
-  BALLS, BLOW, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
+  BALLS, BLOW, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONES, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
@@ -52,7 +52,9 @@ const RALLY = LAMP + WONDERS.length;
 const MEND = RALLY + CAMPS.length;
 // …and when each player last struck a drum.
 const PALM = MEND + CHAMPIONS.length;
-export const MARKS = PALM + 3;
+// …and when each player last held 5D's wheel.
+const HELD = PALM + 3;
+export const MARKS = HELD + 3;
 /** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
  * would be saved, and read back as none. */
 const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
@@ -118,7 +120,7 @@ export class Realm {
   /** With friends on the hill, nobody strikes twice running. */
   turnTo(by: number): boolean {
     const mine = this.marks[PALM + by];
-    return !mine || mine < Math.max(this.marks[PALM + ((by + 1) % 3)], this.marks[PALM + ((by + 2) % 3)]);
+    return !mine || mine < this.later(PALM, by);
   }
   /** Seconds a drum's stone will go on sounding. */
   sounds(d: number, i: number): number {
@@ -128,10 +130,18 @@ export class Realm {
   struck(d: number): number {
     return this.marks[DRUM + d] ? this.clock - this.marks[DRUM + d] - BLOW : -1;
   }
-  still(): boolean {
+  /** When either of the other two last did this. */
+  private later(first: number, by: number): number {
+    return Math.max(this.marks[first + ((by + 1) % 3)], this.marks[first + ((by + 2) % 3)]);
+  }
+  still(by = 0): boolean {
     if (this.clock - this.marks[STILL] < STILL_REST) return false;
-    this.marks[STILL] = this.now();
+    this.marks[STILL] = this.marks[HELD + by] = this.now();
     return true;
+  }
+  /** Whether it was this player who held the wheel last. */
+  heldBy(who: number): boolean {
+    return this.marks[HELD + who] > 0 && this.marks[HELD + who] >= this.later(HELD, who);
   }
   get stilled(): boolean {
     return this.marks[STILL] > 0 && this.clock - this.marks[STILL] < STILL_FOR;
@@ -329,6 +339,10 @@ export class Realm {
   floor(x: number, z: number): number {
     return ground(x, z);
   }
+  /** Seconds a branch turned away still holds: more than none only with friends in the tree. */
+  linger = 0;
+  private sides = Array<number>(BUDS).fill(0);
+  private turned = Array<number>(BUDS).fill(-9);
   turnBud(n: number): void {
     this.marks[BUD + n]++;
   }
@@ -493,7 +507,8 @@ export class Realm {
       s.r = s.hx = s.hz = r;
       s.off = r < 0.45;
     }
-    for (let n = 0; n < BUDS; n++) for (let side = 0; side < 2; side++) for (let i = 0; i < RUNGS_PER; i++) a[6].solids[rung(n, side, i)].off = this.budSide(n) !== side;
+    for (let n = 0; n < BUDS; n++) if (this.sides[n] !== this.budSide(n)) (this.sides[n] = this.budSide(n)), (this.turned[n] = t);
+    for (let n = 0; n < BUDS; n++) for (let side = 0; side < 2; side++) for (let i = 0; i < RUNGS_PER; i++) a[6].solids[rung(n, side, i)].off = this.budSide(n) !== side && t - this.turned[n] >= this.linger;
     for (let i = 0; i < PILLARS; i++) {
       const s = a[11].solids[i];
       this.shift(s, s.x, pillarY(i, t), s.z);
@@ -583,10 +598,10 @@ export class Realm {
     const p = plates[plate];
     return this.stones.some((mine) => mine.some((s) => Math.abs(s.x - p.x) < 0.5 && Math.abs(s.z - p.z) < 0.5 && Math.abs(s.y0 - p.y) < 0.2));
   }
-  /** Set a stone down for player `who`; the oldest of three comes back. */
-  setStone(who: number, x: number, y: number, z: number): void {
+  /** Set a stone down for player `who`; past `most`, the oldest comes back. */
+  setStone(who: number, x: number, y: number, z: number, most = STONES): void {
     const mine = this.stones[who];
-    if (mine.length >= 3) mine.shift();
+    while (mine.length >= most) mine.shift();
     mine.push({ a: 8, look: 'stone', x, z, y0: y, y1: y + STONE_H, hx: STONE, hz: STONE, r: 0 });
   }
   /** The quest this person has for you, or −1. */

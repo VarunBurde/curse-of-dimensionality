@@ -40,15 +40,14 @@ export const LORE: Lore[] = [
   { name: 'The Swelling Tower', power: 'Still the wheel', goal: 'Climb the turning floors. E holds the pink ones still.', how: 'Each floor is a slice of a greater ball turning past you: it swells, shrinks and is gone. E holds the pink ones still for a few breaths, and only then do the blue ones turn.', come: 'Nārada: The floor is not leaving you. It is only turning its face away.', lit: 'Nārada: You stood on a thing you could never see whole. That is most of life.' },
   { name: 'The Wish Tree', power: 'Turn the bud', goal: 'Climb the tree. E chooses which branch is real.', how: 'E chooses which of two branches is real, the pink or the green. Higher up the way crosses from one to the other: turn it in mid-leap.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
   { name: 'The Folded Isles', power: 'Fold the sky', goal: 'Stand on a crease, look at another of its colour, and press E.', how: 'Stand on a crease and look at another of the same colour, with as many bars over it. E folds the sky until the two touch. Drifting papers cross to the next colour.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
-  { name: 'The Glass Spire', power: 'Set down a stone', goal: 'Build your way up. Press E to set down a stone.', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you. A stone left on a plate makes a pale step solid.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
+  { name: 'The Glass Spire', power: 'Set down a stone', goal: 'Build your way up. Press E to set down a stone.', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three, or two each with friends; the oldest comes back to you. A stone left on a plate makes a pale step solid.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
   { name: 'The Upward Falls', power: 'Turn the falling', goal: 'Stand inside the falls and press E to fall upward.', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go. You can turn in mid-leap too.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
   { name: 'The Lotus Well', power: 'Small, or great', goal: 'Climb the lotus. Press E to be small, or great.', how: 'E makes you small or great. Only the small are lifted by the breath of the lotus and fit its little doors. Only the great can jump the high steps.', come: 'Nārada: Smaller than a grain, greater than the sky, and in the same skin. Go in by the little door.', lit: 'Nārada: The heart of the flower is the size of a thumb. You could have lived there.' },
   { name: 'The Breath', power: '', goal: 'Climb the pillars. Step up as each one rises.', how: 'No power is lent here. The pillars breathe in a wave. Step up as yours rises and the next one sinks to meet you.', come: 'Nārada: I have nothing left to lend you. Breathe out. Now breathe in.', lit: 'Nārada: …Oh. There you are. All of you.' },
 ];
 
 /**
- * With a friend on the ascent, part of its way up is in their hands. 0D, 5D, 6D and 8D need no more words:
- * a drum, a stilled wheel, a turned bud and a stone already belong to everyone.
+ * With a friend on the ascent, part of its way up is in their hands.
  */
 export const WITH: Partial<Record<number, { goal: string; say: string; no?: string; power?: string }>> = {
   0: { goal: 'Take turns: nobody can strike two drums running.', say: 'Nārada: One drum, one friend; the next drum, the other. A song with one singer is only somebody talking.', no: 'You struck the last one. A friend must strike the next.' },
@@ -56,7 +55,10 @@ export const WITH: Partial<Record<number, { goal: string; say: string; no?: stri
   2: { goal: 'The stone shelves hold only while a friend is in the picture.', say: 'Nārada: The shelves are only as real as whoever is painted beside them. One stays in, one steps out.' },
   3: { goal: 'A friend standing above you is your rope. Take turns to lead.', say: 'Nārada: One climbs, one waits above and holds. That is all a rope ever was.' },
   4: { goal: 'No flight can carry two. Stand on different sheets.', say: 'Nārada: Paper is thin. A flight that feels two of you will let you both go. Be in different houses.' },
+  5: { goal: 'A blue floor will not carry whoever held the wheel last. Hold it for each other.', say: 'Nārada: The hand that holds the wheel cannot also climb on it. Hold it for your friend, and then the other way about.', no: 'The wheel needs a moment before it can be held again.' },
+  6: { goal: 'E turns the branch your friend is climbing, not your own.', power: 'Turn your friend’s bud', say: 'Nārada: Nobody sees all of their own choices. Turn the branch under your friend, and let your friend turn yours. Say when you jump.', no: 'No friend is at a bud yet. One of you climbs, the other turns.' },
   7: { goal: 'A fold needs a friend standing on a crease to hold the paper.', say: 'Nārada: You cannot fold a sky nobody is holding. One stands, one folds.', no: 'A friend must stand on a crease to hold the paper.' },
+  8: { goal: 'You have two stones each. Build together.', say: 'Nārada: Two stones will not make a stair. Two and two will. I was never good at sums, but the monkeys were.' },
   9: { goal: 'You fall up only while a friend stays down. Take turns.', say: 'Nārada: For each one who falls up, one must stay down. Laws like to be balanced.', no: 'Too many are falling up already. Wait for a friend to come down.' },
   10: { goal: 'The breath lifts the small only beside a friend who is great.', say: 'Nārada: The lotus breathes for the small when somebody great is standing by.' },
   11: { goal: 'The pillars go on only after you all rest together.', say: 'Nārada: Breathe together. The next pillars wait until all of you stand on the golden one.' },
@@ -233,7 +235,7 @@ function swellingTower(): Ascent {
   for (let i = 0; i < BALLS; i++) {
     const a = i * 0.72,
       y = 2 + i * 1.45;
-    solids.push(drum(5, i % 5 ? 'petal' : 'gold', x + Math.cos(a) * 7.5, y, z + Math.sin(a) * 7.5, 2.6, 0.55, { slick: true }));
+    solids.push(drum(5, i % 5 ? 'petal' : 'gold', x + Math.cos(a) * 7.5, y, z + Math.sin(a) * 7.5, 2.6, 0.55, { slick: true, shared: BLUE.includes(i) }));
     if (i % 5 === 0) rests.push({ x: x + Math.cos(a) * 7.5, y, z: z + Math.sin(a) * 7.5 });
   }
   const top = rests.pop()!;
@@ -242,6 +244,8 @@ function swellingTower(): Ascent {
 
 // ── 6D ─────────────────────────────────────────────────────────────────────
 export const BUDS = 5;
+/** With friends, seconds a branch turned away still holds: time for “now!” to be heard and answered. */
+export const LINGER = 0.9;
 const RUNGS = 4;
 /** Which side each rung of the way up is on, from each bud (0 green, 1 pink); the rung across from it leans away. */
 export const WAY_UP = [
@@ -331,6 +335,8 @@ function foldedIsles(): Ascent {
 
 // ── 8D ─────────────────────────────────────────────────────────────────────
 export const STONES = 3;
+/** …and with friends: the last two walls want three, so nobody passes them alone. */
+export const STONES_WITH = 2;
 export const STONE = 0.8; // half a stone's width
 export const STONE_H = 1.25;
 /** Each tier of black glass: half its width, and how far its top is above the last. Three stones and a jump reach 5.8 m. */

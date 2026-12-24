@@ -180,8 +180,16 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     expect(b.hop(b.solids[b.solids.length - 1])).toBe(true);
     expect(b.atTop).toBe(true);
   });
-  it.each([0, 0.4, 0.9, 1.3, 1.8, 2.3, 2.7, 3.2, 3.6, 4.1, 5, 6.4])('5D: pink floors held still, and blue ones that turn only then (from %s s)', (late) => {
-    const b = new Bot(5);
+  /** Somebody at the foot of the same ascent. */
+  const friend = (b: Bot): Explorer => {
+    const f = new Explorer(b.realm, 1), g = b.realm.ascents[b.dim].gate;
+    f.put(g.x, ground(g.x, g.z), g.z);
+    b.e.friends = [f];
+    return f;
+  };
+  it.each([0, 0.4, 0.9, 1.3, 1.8, 2.3, 2.7, 3.2, 3.6, 4.1, 5, 6.4].flatMap((s) => [[s, 'alone'], [s, 'a friend holds the wheel']] as [number, string][]))('5D: pink floors held still, and blue ones that turn only then (from %s s, %s)', (late, how) => {
+    const b = new Bot(5), two = how !== 'alone';
+    if (two) friend(b);
     b.until(() => false, () => ({}), late);
     b.hop(b.solids[0]);
     for (const [i, s] of b.solids.entries()) {
@@ -195,7 +203,11 @@ describe('the twelve ascents can each be climbed in their own way', () => {
         if (blue) return s.r > 1.7 && (grows || !b.realm.stilled);
         // before stepping on a pink one with a blue beyond it: the wheel must be ready to be held
         return s.r > 1.9 && (b.realm.stilled ? !firm : grows && (!next || b.realm.stillRest < 0.6));
-      }, () => ({ ...b.toward(here.x, here.z), power: b.realm.stillRest === 0 && (blue ? s.r <= 1.7 || !firm : !firm && here.r < 1.3 && s.r > 1.2) }), 25);
+      }, () => {
+        const hold = b.realm.stillRest === 0 && (blue ? s.r <= 1.7 || !firm : !firm && here.r < 1.3 && s.r > 1.2);
+        if (hold && two) b.realm.still(1);
+        return { ...b.toward(here.x, here.z), power: hold && !two };
+      }, 25);
       expect(go, `waiting for floor ${i}`).toBe(true);
       expect(b.hop(s, 3), `floor ${i}`).toBe(true);
     }
@@ -237,6 +249,29 @@ describe('the twelve ascents can each be climbed in their own way', () => {
           if (i) b.until(() => !b.e.grounded, () => ({ ...b.toward(s.x, s.z), jump: outside(b.e.on!, b.e.x + b.toward(s.x, s.z).x * 0.5, b.e.z + b.toward(s.x, s.z).z * 0.5, { nx: 0, nz: 0 }) > 0 }), 2);
           b.tick({ ...(i ? b.toward(s.x, s.z) : {}), power: true });
           expect(b.realm.budSide(n)).toBe(side);
+        }
+        expect(b.hop(s), `bud ${n} rung ${i}`).toBe(true);
+      }
+    }
+    expect(b.hop(b.solids[1 + BUDS])).toBe(true);
+    expect(b.atTop).toBe(true);
+  });
+  it.each([-0.6, -0.3, 0.2, 0.45])('6D: the friend turns the bud %s s after the jump, and that is soon enough', (after) => {
+    const b = new Bot(6);
+    friend(b);
+    for (let n = 0; n < BUDS; n++) {
+      expect(b.hop(b.solids[1 + n]), `bud ${n}`).toBe(true);
+      for (let i = 0; i < 4; i++) {
+        const side = WAY_UP[n][i], s = b.solids[rung(n, side, i)];
+        if (b.realm.budSide(n) !== side) {
+          if (!i || after < 0) b.realm.turnBud(n);
+          const wait = i ? -after : 0;
+          b.until(() => false, () => ({}), Math.max(0, wait));
+          if (i && after > 0) {
+            b.until(() => !b.e.grounded, () => ({ ...b.toward(s.x, s.z), jump: outside(b.e.on!, b.e.x + b.toward(s.x, s.z).x * 0.5, b.e.z + b.toward(s.x, s.z).z * 0.5, { nx: 0, nz: 0 }) > 0 }), 2);
+            b.until(() => false, () => b.toward(s.x, s.z), after);
+            b.realm.turnBud(n);
+          }
         }
         expect(b.hop(s), `bud ${n} rung ${i}`).toBe(true);
       }
@@ -322,6 +357,32 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     });
     b.walk(c.x, c.z);
     expect(b.atTop).toBe(true);
+  });
+  it('8D: with a friend, two stones each: the third wall wants three, so the friend lays one', () => {
+    const b = new Bot(8), c = b.realm.ascents[8], steps = b.solids.slice(c.rests.length), t = 2;
+    friend(b);
+    b.e.put(c.x, b.solids[t - 1].y1, south(b, t) + 1.6);
+    lay(b, plates[1].x, plates[1].z);
+    lay(b, plates[2].x, plates[2].z);
+    b.tick();
+    expect(steps.slice(2, 4).map((s) => s.off)).toEqual([false, false]);
+    // both plates weighed down, and no stone left to reach the first step from
+    b.walk(steps[2].x, south(b, t) + 2.6);
+    b.until(() => false, () => ({ ...b.toward(steps[2].x, steps[2].z), jump: b.e.grounded }), 3);
+    expect(b.e.y).toBeLessThan(b.solids[t - 1].y1 + 2.5);
+    b.walk(steps[2].x, south(b, t) + 3);
+    // one more of my own takes the oldest away; the friend's does not
+    lay(b, c.x - 2.2, south(b, t) + 0.8);
+    b.tick();
+    expect(steps[2].off).toBe(true);
+    b.walk(c.x - 2.2, south(b, t) + 3);
+    b.realm.setStone(0, plates[1].x, plates[1].y, plates[1].z, 2);
+    b.realm.setStone(0, plates[2].x, plates[2].y, plates[2].z, 2);
+    b.realm.setStone(1, c.x - 2.2, plates[1].y, south(b, t) + 0.8, 2);
+    b.tick();
+    expect(b.hop(b.realm.stones[1][0])).toBe(true);
+    for (const k of [2, 3]) expect(b.hop(steps[k]), `step ${k}`).toBe(true);
+    expect(b.until(() => b.e.on === b.solids[t], () => ({ z: -1, jump: b.e.grounded }), 4)).toBe(true);
   });
   it('8D: no jumping it without a stone, and past the first tier not on three either', () => {
     const b = new Bot(8), c = b.realm.ascents[8], mine = b.realm.stones[0];

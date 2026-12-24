@@ -1,6 +1,6 @@
 import { BEATS, MIST } from './Journey';
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
-import { budOver, BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, plates, shivers, serpentAt } from './Ascents';
+import { budOver, BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, STONES, STONES_WITH, LINGER, COILS, plates, shivers, serpentAt } from './Ascents';
 import { CAMPS, CAMP_R } from './Sites';
 import { BIKE, FOLK, RIDES } from './Towns';
 import { outside, type Solid } from './Solid';
@@ -229,8 +229,10 @@ export class Explorer {
     const m = this.mates;
     m.length = 0;
     const a = this.friends.length ? this.realm.ascentAt(this.x, this.z) : null;
+    this.realm.linger = 0;
     if (!a) return;
     for (const f of this.friends) if (f.mode !== 'ride' && f.mode !== 'glide' && this.realm.ascentAt(f.x, f.z) === a) m.push(f);
+    if (a.dim === 6 && m.length) this.realm.linger = LINGER;
     if (a.dim !== 11 || !m.length || !this.grounded) return;
     const n = this.realm.breaths + 1,
       p = a.solids[n * BREATHER];
@@ -242,6 +244,7 @@ export class Explorer {
     if (!s.shared || !this.mates.length) return true;
     if (s.a === 2) return this.mates.some((f) => f.mode === 'flat' || f.y > MURAL.h - 1);
     if (s.a === 4) return !this.mates.some((f) => f.layer === s.layer && f.y > 2 && Math.abs(f.y - s.y1) < 3 && f.y < 30);
+    if (s.a === 5) return !this.realm.heldBy(this.slot);
     return this.realm.ascents[11].solids.indexOf(s) <= (this.realm.breaths + 1) * BREATHER;
   }
   /** 3D: the friend who stands above and holds your rope. */
@@ -984,7 +987,7 @@ export class Explorer {
       case 0: return this.drum() >= 0;
       case 1: return this.mates.length > 0;
       case 2: return this.mode === 'flat' || this.byMural;
-      case 6: return budOver(this.y) >= 0;
+      case 6: return this.budFor(aim) >= 0;
       case 7: return this.foldTo(aim) >= 0;
       case 8: return this.grounded;
       case 9: return Math.hypot(this.x - FALLS.x, this.z - FALLS.z) <= FALLS.r && this.mode !== 'climb';
@@ -1025,10 +1028,10 @@ export class Explorer {
         this.layer = (this.layer + 1) % 3;
         return void this.did.push('sheet');
       case 5:
-        if (!r.still()) this.did.push('no');
+        if (!r.still(this.slot)) this.did.push('no');
         return;
       case 6: {
-        const n = budOver(this.y);
+        const n = this.budFor(w.aim);
         if (n >= 0) r.turnBud(n);
         else this.did.push('no');
         return;
@@ -1064,6 +1067,21 @@ export class Explorer {
       default:
         this.did.push('no');
     }
+  }
+  /** 6D: the bud E would turn, or −1: mine alone; with friends, that of the one I look at. */
+  private budFor(aim: { x: number; y: number; z: number }): number {
+    if (!this.mates.length) return budOver(this.y);
+    let bud = -1,
+      most = -2;
+    for (const f of this.mates) {
+      const n = budOver(f.y),
+        dx = f.x - this.x,
+        dy = f.y - this.y,
+        dz = f.z - this.z,
+        dot = (dx * aim.x + dy * aim.y + dz * aim.z) / (Math.hypot(dx, dy, dz) || 1);
+      if (n >= 0 && dot > most) (most = dot), (bud = n);
+    }
+    return bud;
   }
   /** The crease a fold would reach, by where you look: −1 for none. */
   foldTo(aim: { x: number; y: number; z: number }): number {
@@ -1109,7 +1127,7 @@ export class Explorer {
   setStone(): boolean {
     const p = this.grounded ? this.stoneSpot() : null;
     if (!p) return false;
-    this.realm.setStone(this.slot, p.x, p.y, p.z);
+    this.realm.setStone(this.slot, p.x, p.y, p.z, this.mates.length ? STONES_WITH : STONES);
     // Set down too close? Step back to make room for it.
     const near = Math.max(Math.abs(p.x - this.x), Math.abs(p.z - this.z)) - STONE - this.girth;
     if (near < 0 && p.y < this.y + TALL && p.y + STONE_H > this.y + 0.1) {

@@ -504,6 +504,8 @@ export class WorldView {
     }
     a[5].solids.forEach((s, i) => {
       if (s.off) return void b.add('ember', 0xffb0c8, s.x, s.y1, s.z, 0.18);
+      // (not for whoever held the wheel last)
+      if (!this.me.held(s)) return void b.add('ring', 0x6f9cf0, s.x, s.y1 + 0.02, s.z, s.r);
       b.add('drum', i % 5 ? (BLUE.includes(i) ? 0x6f9cf0 : r.stilled ? 0xf8d8e2 : 0xf0a8bc) : 0xe0b35a, s.x, s.y1 - 0.27, s.z, s.r, 0.55, s.r);
       if (i % 5) b.add('ring', BLUE.includes(i) ? 0x8fc0ff : 0xffc0d4, s.x, s.y1 + 0.02, s.z, 3.1);
       // three marks on the rim go round while its wheel turns, and stand while it is held
@@ -522,6 +524,7 @@ export class WorldView {
       const age = Math.min(1, Math.max(0, (t - this.sprung[n] - (i % 4) * 0.06) * 4 + 0.35)),
         k = age + 0.3 * Math.sin(Math.PI * age) * (1 - age);
       if (s.off) b.add('glass', side ? 0xffb8d4 : 0xc8ffb0, s.x, s.y1 - 0.2, s.z, 1.5, 0.3, 1.5, i);
+      else if (r.budSide(n) !== side) b.add('drum', Math.sin(t * 30) > 0 ? 0xffffff : side ? 0xe88ab0 : 0x7fc060, s.x, s.y1 - 0.2, s.z, s.r, 0.4, s.r); // going: it still holds for a moment
       else {
         b.add('drum', side ? 0xe88ab0 : 0x7fc060, s.x, s.y1 - 0.2, s.z, s.r * k, 0.4, s.r * k);
         b.add('leaf', 0x5f9a48, s.x, s.y1 - 0.55, s.z, 0.7 * k, 0.4, 0.7 * k, i + (1 - age) * 3);
