@@ -1299,6 +1299,10 @@ export class WorldView {
   frame(take: Take | null): void {
     this.take = take;
     this.rolling = 0;
+    // (from high up, the whole land is the picture: the haze stands back)
+    const high = !!take && take.from.y > 80;
+    this.fog.near = high ? 420 : 110;
+    this.fog.far = high ? 2600 : 950;
     if (take) return;
     this.cam.fov = 56;
     this.cam.updateProjectionMatrix();
@@ -1373,6 +1377,9 @@ export class WorldView {
     if (!foe && !flat && this.idleLook > (bike ? 0.6 : 1.4) && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-(bike ? 2 : 1.1) * dt));
     if (this.aim.distanceTo(this.want) > 12) this.aim.copy(this.want);
     else this.aim.lerp(this.want, k);
+    // …but never so softly that a long fall, up or down, takes you out of the picture
+    const slack = me.flip ? 0.5 : 1.6;
+    if (!out) this.aim.y = THREE.MathUtils.clamp(this.aim.y, me.y + up - slack, me.y + up + slack);
     if (flat && !me.hold) {
       // Square on to the picture.
       this.yaw += Math.atan2(Math.sin(-this.yaw), Math.cos(-this.yaw)) * (1 - Math.exp(-4 * dt));

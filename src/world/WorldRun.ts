@@ -1745,7 +1745,7 @@ export class WorldRun {
       case 'grab': case 'top': a.playFootstep('stone', 0.4); break;
       case 'tired': this.say('Out of breath. Rest on your feet a moment.'); a.playErrorThud(); break;
       case 'thrown': this.say('The shiver threw you off. Jump as the gold reaches you.', 4); a.playImpact(0.9); v.shake = 1; rumble(0.9, 200); break;
-      case 'sheet': case 'paint': case 'fold': case 'flip': v.warp = 0.55; a.playPulse(d === 'fold' ? 330 : 440, 0.1, 'triangle'); puff(0xb8d8ff, 18); break;
+      case 'sheet': case 'paint': case 'fold': case 'flip': if (d === 'fold') v.snap(), (v.pitch = Math.max(v.pitch, 0.2)); v.warp = 0.55; a.playPulse(d === 'fold' ? 330 : 440, 0.1, 'triangle'); puff(0xb8d8ff, 18); break;
       case 'small': case 'grown': a.playPulse(d === 'small' ? 880 : 300, 0.09, 'sine'); puff(0xffc8e0, 20); break;
       case 'stone': {
         a.playImpact(0.35);
