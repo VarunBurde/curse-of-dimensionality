@@ -1,4 +1,6 @@
 import { CoopPlayer, inviteLink, normaliseRoomCode } from '../net/CoopSession';
+import { getBrowserStorage } from '../core/ProgressStore';
+import { choices } from '../core/world/Kept';
 
 /** The co-op lobby: pick a name, create or join a room, invite friends, start together. */
 export class CoopLobby {
@@ -15,6 +17,7 @@ export class CoopLobby {
   private playersEl = document.getElementById('coop-players')!;
   private statusEl = document.getElementById('coop-status')!;
   private beginBtn = document.getElementById('btn-coop-begin')!;
+  private worldPick = document.getElementById('coop-world') as HTMLSelectElement;
   private chip = document.getElementById('coop-chip')!;
   private roomButton = document.getElementById('btn-invite')!;
 
@@ -54,6 +57,7 @@ export class CoopLobby {
   open(prefillCode?: string): void {
     if (prefillCode) this.codeInput.value = prefillCode;
     this.setBeginLabel(false);
+    this.offerWorlds();
     this.root.classList.remove('hidden');
     this.root.scrollTop = 0;
   }
@@ -93,6 +97,15 @@ export class CoopLobby {
     this.root.classList.add('hidden');
   }
 
+  /** The open world picked for this room: your own (0), one kept from before, or a new one (−1). */
+  get world(): number {
+    return Number(this.worldPick.value) || 0;
+  }
+  private offerWorlds(): void {
+    const { list, last } = choices(getBrowserStorage());
+    this.worldPick.replaceChildren(...list.map(({ id, label }) => new Option(label, String(id), false, id === last)));
+  }
+
   /** One golden button: the open world from the title, this very dimension in the middle of a journey. Out in the open
    * world already, friends come to you: nothing else to start. */
   setBeginLabel(playing: boolean, outside = false): void {
@@ -124,6 +137,7 @@ export class CoopLobby {
     this.whatsapp.href = `https://wa.me/?text=${encodeURIComponent(`Come climb the dimensions with me! ${link}`)}`;
     this.beginBtn.classList.toggle('hidden', !isHost);
     document.getElementById('btn-coop-world')?.classList.toggle('hidden', !isHost);
+    this.worldPick.parentElement!.classList.toggle('hidden', !isHost);
     // (the button that was pressed is gone now)
     document.getElementById('btn-coop-copy')?.focus();
     this.setStatus(isHost ? 'Waiting for friends… you can also start now and they can join any time.' : 'Connecting to the room…');

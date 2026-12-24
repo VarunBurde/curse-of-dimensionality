@@ -57,6 +57,8 @@ export interface Friend {
   /** In a menu, or gone from the screen: nothing may wait for them. */
   away?: boolean;
   slot?: number;
+  /** What they are playing, or −1. */
+  tune?: number;
 }
 
 /** One traveller's body in the open world. */

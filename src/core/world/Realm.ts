@@ -54,7 +54,9 @@ const MEND = RALLY + CAMPS.length;
 const PALM = MEND + CHAMPIONS.length;
 // …and when each player last held 5D's wheel.
 const HELD = PALM + 3;
-export const MARKS = HELD + 3;
+// …and when each player last took one of a quest's things.
+const TOOK = HELD + 3;
+export const MARKS = TOOK + 3;
 /** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
  * would be saved, and read back as none. */
 const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
@@ -139,9 +141,17 @@ export class Realm {
     this.marks[STILL] = this.marks[HELD + by] = this.now();
     return true;
   }
+  /** With friends, the things of a quest are taken in turns. */
+  take(who: number): void {
+    this.marks[TOOK + who] = this.now();
+  }
+  /** Whether this player took the last one, since a quest began. */
+  tookLast(who: number, since: number): boolean {
+    return this.marks[TOOK + who] >= since && this.marks[TOOK + who] > this.later(TOOK, who);
+  }
   /** Whether it was this player who held the wheel last. */
   heldBy(who: number): boolean {
-    return this.marks[HELD + who] > 0 && this.marks[HELD + who] >= this.later(HELD, who);
+    return this.marks[HELD + who] > 0 && this.marks[HELD + who] > this.later(HELD, who); // (two at once: neither)
   }
   get stilled(): boolean {
     return this.marks[STILL] > 0 && this.clock - this.marks[STILL] < STILL_FOR;
@@ -255,6 +265,9 @@ export class Realm {
   /** A number no other try has, or had. */
   get begun(): number {
     return this.marks[NOW];
+  }
+  get deedSince(): number {
+    return this.marks[SINCE];
   }
   get deedTime(): number {
     return this.clock - this.marks[SINCE];

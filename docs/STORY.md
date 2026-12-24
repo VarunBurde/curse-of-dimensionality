@@ -93,7 +93,8 @@ Hanumān’s Mountain is three walls. The last is taller than one breath: a ledg
 the wind that rises off the second ledge carries a glider over the top. With friends, the drums of the Drum
 Hill are struck in turn, never twice running by the same hand. In the Swelling Tower a blue floor will not
 carry whoever held the wheel last; in the Wish Tree each turns the branch the other is climbing; at the Glass
-Spire each has two stones, and the last two walls want three.
+Spire each has two stones, and the last two walls want three. Quests are shared out too:
+one has a riddle’s question and the other its answers, a stone listens only to two, rings and lamps are taken in turns.
 
 Tārā’s map and her drawings are shown as paper on the screen when she speaks of them (`src/world/Paper.ts`).
 The small one who is followed in chapter one is a hooded child with a lantern. The three rings of Jyotirnagar

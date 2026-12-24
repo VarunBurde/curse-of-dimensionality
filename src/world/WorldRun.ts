@@ -16,6 +16,8 @@ import { BIKE, FOLK, QUESTS, RIDES, SEEDS } from '../core/world/Towns';
 import { outside } from '../core/world/Solid';
 import { ARMS, BEAT, BELT, FAMILIES, FEEL, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
 import { DEEDS, DO, howTo } from '../core/world/Deeds';
+import { TEAM, company, mine, needs, teamErrand } from '../core/world/Team';
+import { isId, joined, keep, keepOwn, met, newId, own, shared, type Save } from '../core/world/Kept';
 import { ANSWER, BEATS, CHAPTERS, JourneyRun, NOT_YET, SHOWS, STIRS, arrival, MIST, SIGHT, type Spot } from '../core/world/Journey';
 import { converse, denies } from '../core/world/Film';
 import { DeedRun, prize } from '../core/world/DeedRun';
@@ -54,7 +56,6 @@ interface Hooks {
   /** What this player presses for one of the game's keys: rebound, or a pad's button. */
   key: (code: string) => string;
 }
-const SAVE = 'cod.world';
 const empty = new Set<string>(),
   WALKS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 /** How far from its stone a quest is let go, and how close the story's next step must be to come before other things. */
@@ -96,12 +97,8 @@ const ALOFT = [...RISE, ...HANDS.filter(([id]) => !RISE.some(([up]) => up === id
 
 /** How many lights the kept world has, for the title. */
 export function lightsLit(): number {
-  try {
-    const marks = (JSON.parse(localStorage.getItem(SAVE) ?? '{}') as { marks?: unknown }).marks;
-    return Array.isArray(marks) ? marks.slice(0, 12).filter((m) => m === 1).length : 0;
-  } catch {
-    return 0;
-  }
+  const { marks } = own(getBrowserStorage());
+  return Array.isArray(marks) ? marks.slice(0, 12).filter((m) => m === 1).length : 0;
 }
 /** Friends come after every place in the list of where one can go. */
 const PLACES = 12 + TOWNS.length + WONDERS.length;
@@ -249,37 +246,36 @@ export class WorldRun {
   }
 
   // ── what is kept ───────────────────────────────────────────────────────
-  private saved(): { half?: unknown; marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown; owed?: unknown; lead?: unknown; hand?: unknown } {
-    try {
-      const v = JSON.parse(this.store?.getItem(SAVE) ?? '{}') as { half?: unknown; marks?: unknown; at?: [number, number]; bag?: unknown; track?: unknown; owed?: unknown; lead?: unknown };
-      return v && typeof v === 'object' ? v : {};
-    } catch {
-      return {};
-    }
-  }
-  /** In a friend's world: my own save as it was, and how theirs stood when I came in. */
-  private guest: { kept: ReturnType<WorldRun['saved']>; base?: number[] } | null = null;
+  /** Which world this is, for everyone in it. */
+  private id = 0;
+  /** Friends met in it, while I was here. */
+  private known = new Set<string>();
+  /** In a world that is not my own: my own save as it was, and how this one stood when I came in. */
+  private guest: { kept: Save; base?: number[] } | null = null;
   private save(): void {
     if (!this.realm || !this.me) return;
     try {
-      if (this.guest) {
-        const { kept, base } = this.guest;
-        if (base) this.store?.setItem(SAVE, JSON.stringify({ ...kept, marks: this.realm.gained(kept.marks, base) }));
-        return;
-      }
-      this.store?.setItem(SAVE, JSON.stringify({ marks: this.realm.save(), at: [Math.round(this.me.x), Math.round(this.me.z)], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() }));
+      const marks = this.realm.save(),
+        now = { id: this.id, with: [...this.known], when: Date.now(), marks, at: [Math.round(this.me.x), Math.round(this.me.z)] as [number, number], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() };
+      if (!this.guest) return keepOwn(this.store, now);
+      const { kept, base } = this.guest;
+      if (!base) return;
+      // My own world, carried on by a friend: all of it is mine. Any other is kept beside my own, which gains what is won here.
+      if (this.id === kept.id) return keepOwn(this.store, { ...now, marks: joined(kept.marks, marks) });
+      if (this.id) keep(this.store, now);
+      keepOwn(this.store, { ...kept, marks: this.realm.gained(kept.marks, base) });
     } catch {
       /* private mode: progress lasts the session */
     }
   }
   /** Whether this ascent has ever been lit. */
   cleared(dim: number): boolean {
-    const m = this.saved().marks;
+    const m = own(this.store).marks;
     return Array.isArray(m) && m[dim] === 1;
   }
 
   /** What was carried, as far as this world has given it. */
-  private outfit(bag: unknown): void {
+  private outfit({ bag, hand }: Save): void {
     const r = this.realm!,
       [arm, tune, gift, ...belt] = Array.isArray(bag) ? (bag as number[]) : [],
       mine = [...new Set(belt)].filter((i) => ARMS[i] && hasArm(r, i)).slice(0, BELT);
@@ -287,11 +283,11 @@ export class WorldRun {
     this.fight!.take(ARMS[arm] && hasArm(r, arm) ? arm : this.fight!.belt[0]);
     this.tune = TUNES[tune] && hasTune(r, tune) ? tune : 0;
     this.gifts!.picked = GIFTS[gift] && this.gifts!.has(gift) ? gift : GIFTS.findIndex((_, i) => this.gifts!.has(i));
-    const { hand } = this.saved();
     this.gifts!.hand = Array.isArray(hand) ? [...new Set(hand as number[])].filter((g) => GIFTS[g] && this.gifts!.has(g)).slice(0, 4) : [];
   }
-  /** Step into the world: at the foot of `dim`'s ascent for the journey, or where you last stood. */
-  open(dim = -1, serial = Date.now()): void {
+  /** Step into the world: at the foot of `dim`'s ascent for the journey, or where you last stood. `which`: my own world
+   * (0), one shared with friends, or a new one (−1). */
+  open(dim = -1, serial = Date.now(), which = 0): void {
     this.hooks.onEnter();
     this.view?.dispose();
     this.dim = dim;
@@ -301,11 +297,17 @@ export class WorldRun {
     this.figures = [null, null, null];
     const r = (this.realm = new Realm()),
       me = (this.me = new Explorer(r, this.slot)),
-      kept = this.saved();
-    this.guest = this.slot ? { kept } : null;
-    if (!this.guest) {
+      home = own(this.store);
+    home.id = isId(home.id) ? home.id : newId();
+    if (!this.slot) this.id = which < 0 ? newId() : which || home.id;
+    const elsewhere = this.id !== home.id,
+      kept = (elsewhere && shared(this.store).find((w) => w.id === this.id)) || (elsewhere && !this.slot ? {} : home);
+    this.guest = this.slot || elsewhere ? { kept: home } : null;
+    this.known = new Set(met(kept, []));
+    if (!this.slot) {
       r.load(kept.marks);
       r.resume(kept.half);
+      if (this.guest) this.guest.base = r.save();
     }
     this.fight = new Fight(r, me);
     this.gifts = new Gifts(r, me, this.fight);
@@ -314,7 +316,7 @@ export class WorldRun {
     this.card = false;
     this.film = null;
     this.waited = 0;
-    this.outfit(kept.bag);
+    this.outfit(kept);
     this.playing = false;
     this.raised = 0;
     const chosen = DEEDS[kept.track as number];
@@ -377,7 +379,7 @@ export class WorldRun {
       this.finish(); // lit on an earlier walk: nothing left to wait for
       this.say(`${LORE[dim].name} already burns. Climb it again, or carry on the journey.`, 6);
     } else if (dim >= 0) this.say(`${LORE[dim].name} stands before you.`, 5);
-    else if (this.guest) this.say(`You are in ${this.hooks.name(0)}’s world. What you win here is added to your own.`, 7);
+    else if (this.guest) this.say(`You are in ${this.hooks.name(0)}’s world. What you win here is added to your own, and this one is kept here too.`, 8);
     else if (r.beat && r.beat < BEATS.length) this.speak(`Nārada: ${CHAPTERS[BEATS[r.beat].chapter].before}`);
     else if (!r.lit(0) && !r.beat) {
       this.speak('Nārada: All of it is yours to walk, little spark. No road, no walls. Only things worth climbing.');
@@ -399,6 +401,7 @@ export class WorldRun {
     this.view.dispose();
     this.view = undefined;
     this.realm = null;
+    if (!this.slot) this.id = 0;
     this.me = this.fight = this.gifts = this.deed = this.journey = null;
     this.audio.setEngine(0);
     this.audio.setScape(null);
@@ -437,7 +440,7 @@ export class WorldRun {
     r.update(1e-4);
     r.told.length = r.camps.told.length = 0;
     this.guest!.base = r.save();
-    this.outfit(this.guest!.kept.bag);
+    this.outfit((this.id !== this.guest!.kept.id && shared(this.store).find((w) => w.id === this.id)) || this.guest!.kept);
   }
   /** Something about the room, said where it can be seen. */
   tell(text: string, seconds = 5): void {
@@ -648,6 +651,7 @@ export class WorldRun {
       const near = old && Math.hypot(m[1] - old.x, m[3] - old.z) < 9,
         k = near ? 1 - Math.exp(-14 * dt) : 1,
         f = old ?? ({ x: m[1], y: m[2], z: m[3], steed: -1 } as Figure);
+      if (!old) this.known.add(this.hooks.name(i));
       if (!old) this.tell(`${this.hooks.name(i)} is here in the world with you.`, 4);
       f.x += (m[1] - f.x) * k;
       f.y += (m[2] - f.y) * k;
@@ -689,6 +693,7 @@ export class WorldRun {
       o.down = f.down;
       o.away = this.gone(i);
       o.slot = i;
+      o.tune = f.tune;
       me.friends.push(o);
       const mine = r.stones[i],
         want = [0, 1, 2].filter((s) => m[12 + s * 3] > -900);
@@ -714,6 +719,14 @@ export class WorldRun {
           this.realm!.clock = time;
         }
         if (Math.abs(time - this.realm!.clock) > 0.75) this.realm!.clock = time;
+      },
+    };
+    const which: SharedField = {
+      key: 'worldId',
+      kind: 'host',
+      get: () => [this.id],
+      set: (v) => {
+        if (this.slot && Array.isArray(v) && isId(v[0])) this.id = v[0];
       },
     };
     const marks: SharedField = {
@@ -778,7 +791,7 @@ export class WorldRun {
         if (this.slot && Array.isArray(v)) this.deed?.quarry?.hear(v as number[]);
       },
     };
-    return [world, marks, wheels, foes, deer, ...players, ...signs];
+    return [which, world, marks, wheels, foes, deer, ...players, ...signs];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -811,6 +824,7 @@ export class WorldRun {
       me = this.me,
       r = this.realm,
       fight = this.fight!;
+    me.slot = this.slot; // (once the host has left, whoever carries on is the first)
     if (filmed) this.watch(input?.justPressed ?? empty);
     if (this.vista) {
       this.shoot(-1, this.vista);
@@ -919,6 +933,7 @@ export class WorldRun {
       rumble(1, 260);
     }
     this.deed!.update(dt, this.playing ? this.tune : -1);
+    if (this.deed!.asks && this.note <= 0) this.say(this.deed!.asks, 3);
     this.journey!.update();
     this.hark(dt);
     this.raised = Math.max(0, this.raised - dt);
@@ -1705,7 +1720,10 @@ export class WorldRun {
       const reach = q.look === 'pot' ? 6 : q.look === 'well' ? 3 : 2.4;
       q.spots.forEach((p, i) => {
         if (!r.found(n, i) && Math.hypot(p.x - me.x, p.z - me.z) < reach && Math.abs(p.y - me.y) < 2.4) {
+          const wait = needs(r, me, n, i);
+          if (wait) return void (this.note <= 0 && this.say(wait, 3));
           r.find(n, i);
+          r.take(me.slot);
           this.view!.burst(p.x, p.y + 1, p.z, 0xffd98a, 26);
         }
       });
@@ -2121,6 +2139,7 @@ export class WorldRun {
     if (deed && far > LET_GO && me.friends.every((f) => Math.hypot(deed.x - f.x, deed.z - f.z) > LET_GO)) r.dropDeed();
     if (deed && far < LET_GO) {
       const got = deed.spots.filter((_, i) => r.hasPiece(i)).length;
+      if (company(me).length) beside = TEAM[deed.kind];
       goal = DO[deed.kind] + (deed.kind === 'champion' || deed.kind === 'chase' ? '.' : `: ${got} of ${deed.spots.length}`);
       // (a hidden thing is found by listening, and a riddle by thinking: for those the arrow only leads back to the quest)
       const vein = deed.kind === 'chase' ? this.deed!.quarry : deed.spots[this.deed!.next()];
@@ -2130,15 +2149,15 @@ export class WorldRun {
       if (deed.kind === 'relics') {
         const s = deed.spots[this.deed!.next()],
           d = s ? Math.hypot(s.x - me.x, s.z - me.z) : 99;
-        goal += d < 8 ? ' · right here' : d < 22 ? ' · a strong hum' : ' · a faint hum';
+        goal += !s ? ' · your friend can hear the rest' : d < 8 ? ' · right here' : d < 22 ? ' · a strong hum' : ' · a faint hum';
         this.waiting += dt;
-        if (this.waiting > Math.max(0.3, d / 24)) {
+        if (s && this.waiting > Math.max(0.3, d / 24)) {
           this.waiting = 0;
           this.audio.playPulse(150 + 200 * Math.max(0, 1 - d / 60), 0.05, 'sine');
         }
       }
       const q = this.deed!.question();
-      if (q && far < 16 && !this.deed!.sulking && (this.note <= 0 || this.asking)) (this.asking = true), this.say(`${q.ask}  1, red: ${q.answers[0]}.  2, blue: ${q.answers[1]}.  3, gold: ${q.answers[2]}.`, 0.3);
+      if (q && far < 16 && !this.deed!.sulking && (this.note <= 0 || this.asking)) (this.asking = true), this.say([q.ask || 'Your friend has the question.', q.answers.length ? `1, red: ${q.answers[0]}.  2, blue: ${q.answers[1]}.  3, gold: ${q.answers[2]}.` : 'Your friend can see the answers.'].join('  '), 0.3);
       else this.asking = false;
       if (this.deed!.waits() >= 0 && this.note <= 0) this.say(`One quest at a time. “${deed.name}” is still under way: finish it, or go ${LET_GO} m from its stone to end it.`);
     } else if (hurry < 0 && climbs) {
@@ -2159,13 +2178,14 @@ export class WorldRun {
     } else if (errand) {
       const ready = r.questStage(led) === 2,
         rest = errand.spots.filter((_, i) => !r.found(led, i)).sort((p, o) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(o.x - me.x, o.z - me.z));
+      if (!ready && company(me).length) beside = teamErrand(led);
       left = ready ? Infinity : r.questLeft(led);
       to = ready ? FOLK[errand.who] : errand.hidden ? null : rest[0];
       goal = ready ? `Go back to ${FOLK[errand.who].name}.` : errand.goal + (errand.spots.length > 1 ? `: ${errand.spots.length - rest.length} of ${errand.spots.length}` : '');
       if (left < 1e6) goal += ` · ${clock(left)}`;
       if (errand.hidden && !ready) {
-        const d = Math.min(...errand.spots.map((p, i) => (r.found(led, i) ? 1e9 : Math.hypot(p.x - me.x, p.z - me.z))));
-        goal += d < 8 ? ' · a loud hum, right here' : d < 25 ? ' · a strong hum' : d < 60 ? ' · a faint hum' : ' · only wind';
+        const d = Math.min(...errand.spots.map((p, i) => (r.found(led, i) || !mine(me, i) ? 1e9 : Math.hypot(p.x - me.x, p.z - me.z))));
+        goal += d > 1e8 ? ' · your friend can hear the rest' : d < 8 ? ' · a loud hum, right here' : d < 25 ? ' · a strong hum' : d < 60 ? ' · a faint hum' : ' · only wind';
         this.waiting += dt;
         if (d < 60 && this.waiting > Math.max(0.35, d / 22)) {
           this.waiting = 0;

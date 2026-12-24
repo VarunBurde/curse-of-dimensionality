@@ -1272,6 +1272,20 @@ body,
   user-select: text;
 }
 
+.coop-pick { margin: 4px 0 0; }
+.coop-pick select {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #13263a;
+  color: #fff;
+  font: 16px 'Space Grotesk', sans-serif;
+}
+
 .coop-card input::placeholder { color: #b4c0cf; opacity: 1; }
 
 .coop-section {
@@ -1357,7 +1371,7 @@ body,
 .coop-card :is(.btn-primary, .btn-ghost) { padding: 12px 18px; border-radius: 6px; font-size: 14px; letter-spacing: 0; }
 .coop-card :is(.coop-code-label, .coop-share, .coop-status) { text-align: left; }
 .coop-card .title-actions { justify-content: flex-start; }
-.outside #btn-coop-begin { display: none; }
+.outside :is(#btn-coop-begin, .coop-pick) { display: none; }
 .coop-card .btn-primary { box-shadow: none; }
 .coop-close .keycap { color: inherit; font-size: 12px; }
 @media (max-height: 560px) and (orientation: landscape) {

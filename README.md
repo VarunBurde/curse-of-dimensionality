@@ -221,6 +221,10 @@ the link or paste it into the room code box. The host chooses the dimension and 
 Guests who arrive later start with the team's current puzzle progress. Press **1–4** to
 send a wave, point out a spot, ask for help or celebrate.
 
+An **open world** played together is kept in every player's browser. To carry it on, any of
+them creates a room, picks it under **Which open world?**, and invites the same friends or new
+ones. The list also has your own world and a new one. Clearing the browser's data deletes them.
+
 Open **Room** during play to see the roster, copy the link or leave. Guests can refresh
 their tab to rejoin while the host keeps the room open. If the host leaves, everyone
 can keep playing solo. The browsers use WebRTC. The host shares the roster and passes

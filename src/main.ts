@@ -862,7 +862,7 @@ class CurseOfDimensionalityApp {
     };
     session.onHostLeft = () => {
       this.leaveRoom('The host disconnected. You can join another room or keep playing solo.');
-      if (this.director.isRunActive()) this.announce('The host has left. You can keep playing here alone.', 8);
+      if (this.director.isRunActive()) this.announce(`The host has left. You can keep playing here alone.${this.world.active ? ' This world is kept here: to go on with others, create a room.' : ''}`, 8);
       else this.lobby.open();
     };
   }
@@ -1121,12 +1121,12 @@ class CurseOfDimensionalityApp {
     else if (stage === this.progress.getFurthestStage() && stage + 1 < STAGE_CATALOG.length) this.progress.recordReached(stage + 1);
   }
 
-  /** The open world, where you last stood in it. */
-  private playWorld(): void {
+  /** The open world, where you last stood in it: your own (0), one shared with friends, or a new one (−1). */
+  private playWorld(which = 0): void {
     if (this.guestMustWait(false)) return;
     this.journeyMode = false;
     this.jumpToStage(3);
-    this.world.open();
+    this.world.open(-1, Date.now(), which);
     this.sendWorldChanges(performance.now());
   }
 
@@ -1230,7 +1230,7 @@ class CurseOfDimensionalityApp {
     button('btn-world').onclick = () => this.playWorld();
     button('btn-coop-world').onclick = () => {
       this.lobby.close();
-      if (!this.world.active) this.playWorld(); // (else friends come to you: nothing starts again)
+      if (!this.world.active) this.playWorld(this.lobby.world); // (else friends come to you: nothing starts again)
     };
     button('btn-sadhana').onclick = () => this.sadhanaPanel.open();
     button('btn-expedition').onclick = () => this.playExpedition();
@@ -1330,7 +1330,7 @@ class CurseOfDimensionalityApp {
       const { goal, how } = this.world.status();
       document.getElementById('pause-goal')!.textContent = [goal, how].filter(Boolean).join('\n') || 'Light the twelve ascents, in any order that opens to you.';
       if (!this.coop) document.getElementById('pause-note')!.textContent = 'Lights, errands and seeds save as you find them.';
-      else if (!this.coop.isHost) document.getElementById('pause-note')!.textContent = 'What you win here is added to your own world. Returning to the main menu leaves the room.';
+      else if (!this.coop.isHost) document.getElementById('pause-note')!.textContent = 'What you win here is added to your own world, and this one is kept in this browser too: you can carry it on later, with anyone. Returning to the main menu leaves the room.';
       this.menu.querySelector('[data-target="btn-reset-lock"]')!.classList.add('hidden');
     }
     if (this.story.active) {
