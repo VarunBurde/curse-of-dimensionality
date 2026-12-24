@@ -64,13 +64,13 @@ export const PEOPLE = [
   who(5, 'shawl', 0xe8e4da, WHITE, '', [0.98, 1.04, 1.1, 0.92], 1, [0x5a6a8a, 0xf4f0e4, 0xc8b060], ['sari', 'checks', 'book'], 'f', 0.76, 0.84), // Smṛti
   who(1, 'short', 0, BLACK, '', [1.08, 0.88, 0.7, 1.3], 0.92, [0x4aa0e0, 0xfff0d0, 0xe85a4a], ['kurta', 'stripes', 'behind'], 'm', 1.6, 1.08), // the boy
 ];
-/** Anyone else who passes by: the same person for the same number. */
-export function passerby(i: number): Look {
+/** Anyone else who passes by: the same person for the same number. `cold`: dressed for snow and wind. */
+export function passerby(i: number, cold = false): Look {
   const n = (k: number, of: number) => Math.floor(Math.abs(Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453) % of),
     woman = n(1, 2) === 1,
     old = n(2, 4) === 0,
     dyes: [number, number, number][] = [[0xc0502a, 0xf4e0b0, 0x5a1a10], [0x2f6a5a, 0xf2e0a0, 0x173a30], [0xa03a6a, 0xf8d8b0, 0x4a1a3a], [0x3a5aa0, 0xe8d070, 0x1d2a4a], [0xe8e2d0, 0xc0402a, 0xc0402a], [0xd89a2a, 0x6a2a1a, 0x6a2a1a], [0x6a4a8a, 0xf0d8f0, 0x2a1a4a], [0x7a8a3a, 0xf0dca0, 0x3a4a1a]];
-  return {
+  const look: Look = {
     skin: SKINS[n(3, SKINS.length)], hair: old ? [GREY, WHITE][n(4, 2)] : [BLACK, 0x33211a][n(4, 2)], style: (woman ? ['braid', 'bun', 'shawl', 'curls', 'knot'] : ['short', 'turban', 'cap', 'bald', 'curls', 'straw'])[n(5, woman ? 5 : 6)] as Hair,
     cloth: [0xd94f3a, 0xf2c14e, 0x3a4fa0, 0xf4efe0, 0x2f8a6a, 0xb04a8a][n(6, 6)], beard: woman ? '' : (['', 'moustache', 'short', old ? 'long' : ''] as Beard[])[n(7, 4)],
     wide: 0.92 + n(8, 10) * 0.024, long: 0.92 + n(9, 10) * 0.02, nose: 0.8 + n(10, 10) * 0.055, eyes: 0.88 + n(11, 10) * 0.03, old, glasses: n(12, 9) === 0, girth: 0.92 + n(13, 10) * 0.045, coat: dyes[n(14, dyes.length)], ...(woman
@@ -78,6 +78,7 @@ export function passerby(i: number): Look {
       : { wear: (['kurta', 'dhoti', 'robe'] as const)[i % 3], has: (['', 'staff', 'behind', 'load', 'basket'] as const)[n(16, 5)] }),
     print: (['plain', 'stripes', 'dots', 'checks', 'zigzag'] as const)[(i * 2 + 1) % 5],
   };
+  return cold ? { ...look, wear: i % 3 === 2 ? 'robe' : 'chuba', style: woman ? 'shawl' : 'cap' } : look;
 }
 /** Nārada has the oldest voice in the world, and is in no hurry; everyone unknown is somebody ordinary. */
 const NARADA: Voice = { sex: 'm', pitch: 0.92, rate: 0.93 };

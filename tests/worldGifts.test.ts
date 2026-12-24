@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ARMS, BELT, FAMILIES, armsOf, TUNES, deedOf, hasArm, hasTune, noteAt } from '../src/core/world/Arms';
 import { CAMPS, TENTS } from '../src/core/world/Camps';
-import { CHAMPIONS, DEEDS, RIDDLES, deerAt, truth } from '../src/core/world/Deeds';
+import { CHAMPIONS, DEEDS, RIDDLES, Deer, truth } from '../src/core/world/Deeds';
 import { DeedRun, prize } from '../src/core/world/DeedRun';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Fight } from '../src/core/world/Fight';
 import { GIFTS, Gifts, REACHES } from '../src/core/world/Gifts';
-import { ASCENT_SITES, SEA, ground } from '../src/core/world/Land';
+import { ASCENT_SITES, SEA, ground, TOWNS } from '../src/core/world/Land';
 import { Realm } from '../src/core/world/Realm';
 import { BEATS } from '../src/core/world/Journey';
 import { QUESTS } from '../src/core/world/Towns';
@@ -78,11 +78,20 @@ describe('quests', () => {
       expect(f.down).toBe(0);
       p.r.wound(f.id, 0, 99);
     } else if (kind === 'chase') {
-      let fast = 0;
-      for (let t = 0; t < 30; t += 0.1) fast = Math.max(fast, Math.hypot(deerAt(q, t + 0.1).x - deerAt(q, t).x, deerAt(q, t + 0.1).z - deerAt(q, t).z) * 10);
+      // running straight at her, she is off; kept at it, she tires and is caught
+      let fast = 0,
+        secs = 0;
+      p.at(q.x, q.z);
+      const d = () => p.deed.quarry!;
+      for (; secs < 90 && p.r.deed === i; secs += 0.05) {
+        const { x, z } = d(),
+          l = Math.hypot(x - p.me.x, z - p.me.z) || 1;
+        p.at(p.me.x + ((x - p.me.x) / l) * 7.2 * 0.05, p.me.z + ((z - p.me.z) / l) * 7.2 * 0.05).run(0.05);
+        if (p.r.deed === i) fast = Math.max(fast, Math.hypot(d().x - x, d().z - z) / 0.05);
+      }
       expect(fast).toBeGreaterThan(9);
-      // waiting where it will be is enough
-      p.at(q.spots[2].x, q.spots[2].z).run(20);
+      expect(secs).toBeGreaterThan(8);
+      expect(secs).toBeLessThan(75);
     } else if (kind === 'riddle') {
       for (let n = 0; n < 3; n++) {
         const wrong = q.spots[(truth(i, n) + 1) % 3],
@@ -271,6 +280,10 @@ describe('lasting powers', () => {
     for (const d of [2, 5, 11]) p.r.light(d);
     p.gifts.picked = 2;
     expect([at(1), at(1), at(1), at(-1), at(-1)]).toEqual([5, 11, 2, 11, 5]);
+    // with more than four, only the last four taken up
+    for (const d of [0, 1, 3]) p.r.light(d);
+    for (const g of [0, 1, 2, 3, 5]) p.gifts.take(g);
+    expect([at(1), at(1), at(1), at(1)]).toEqual([1, 2, 3, 5]);
   });
   it('stay out of the ascents, where the climb lends its own', () => {
     const p = new One().give(7),
@@ -374,6 +387,14 @@ describe('the motorbike', () => {
       p.me.rideTo(to);
       for (let t = 0; t < 90 && p.me.auto; t++) p.run(1, {}, false, false);
       if (!p.me.did.includes('there')) stuck.push(`${i}: ${Math.round(Math.hypot(p.me.x - to.x, p.me.z - to.z))} m short`);
+    }
+    // into every city, over its bridges and round its walls: as near as makes no difference
+    for (const c of TOWNS.filter((t) => t.name !== 'Smṛtipura')) { // (that one is shut in mist until the story opens it)
+      const p = call(new One().at(3, 40));
+      p.me.rideTo(c);
+      for (let t = 0; t < 120 && p.me.auto; t++) p.run(1, {}, false, false);
+      const d = Math.hypot(p.me.x - c.x, p.me.z - c.z);
+      if (!p.me.did.includes('there') || d > 45) stuck.push(`${c.name}: ${Math.round(d)} m short`);
     }
     expect(stuck).toEqual([]);
     const p = call(new One().at(60, 5));

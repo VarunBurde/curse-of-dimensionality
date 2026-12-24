@@ -6,7 +6,7 @@ import {
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
-import { DEEDS } from './Deeds';
+import { CHAMPIONS, DEEDS } from './Deeds';
 import { CAMPS, Camps, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from './Camps';
 
 /**
@@ -48,7 +48,11 @@ const BEAT = DONE + DEEDS.length,
 const LAMP = VISIT + TOWNS.length;
 // …and, for each camp called back to its fire, how much strength that has added in all, in tenths. Not saved.
 const RALLY = LAMP + WONDERS.length;
-export const MARKS = RALLY + CAMPS.length;
+// …and, for each champion, all the harm it had taken when it last got its breath back.
+const MEND = RALLY + CAMPS.length;
+// …and when each player last struck a drum.
+const PALM = MEND + CHAMPIONS.length;
+export const MARKS = PALM + 3;
 /** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
  * would be saved, and read back as none. */
 const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
@@ -108,8 +112,13 @@ export class Realm {
   light(d: number): void {
     this.marks[d] = 1;
   }
-  strike(d: number): void {
-    this.marks[DRUM + d] = this.now();
+  strike(d: number, by = 0): void {
+    this.marks[DRUM + d] = this.marks[PALM + by] = this.now();
+  }
+  /** With friends on the hill, nobody strikes twice running. */
+  turnTo(by: number): boolean {
+    const mine = this.marks[PALM + by];
+    return !mine || mine < Math.max(this.marks[PALM + ((by + 1) % 3)], this.marks[PALM + ((by + 2) % 3)]);
   }
   /** Seconds a drum's stone will go on sounding. */
   sounds(d: number, i: number): number {
@@ -173,9 +182,19 @@ export class Realm {
     const i = FOE + foe * PER_FOE;
     return this.marks[i] + this.marks[i + 1] + this.marks[i + 2];
   }
+  /** Harm a champion has slept off. */
+  mended(camp: number): number {
+    return this.marks[MEND + camp - CAMPS.length] ?? 0;
+  }
+  /** The champion of the quest under way, if there is one, has all its strength again. */
+  mend(): void {
+    const i = CHAMPIONS.findIndex((c) => c.deed === this.deed),
+      f = this.camps.foes.find((o) => o.camp === CAMPS.length + i);
+    if (i >= 0 && f && this.camps.hp(f) > 0) this.marks[MEND + i] = this.harm(f.id);
+  }
   /** How strong a camp has been in all, in tenths of what it was at first. */
   rallied(camp: number): number {
-    return this.marks[RALLY + camp] ?? 0;
+    return camp < CAMPS.length ? this.marks[RALLY + camp] : 0;
   }
   /** A beaten camp is called back to its fire, stronger for every light that burns. */
   rally(camp: number): void {
@@ -221,6 +240,11 @@ export class Realm {
   beginDeed(i: number): void {
     this.marks[NOW] = Math.ceil(this.marks[NOW] / DEEDS.length) * DEEDS.length + i + 1;
     this.marks[SINCE] = this.now();
+    this.mend();
+  }
+  /** A number no other try has, or had. */
+  get begun(): number {
+    return this.marks[NOW];
   }
   get deedTime(): number {
     return this.clock - this.marks[SINCE];
@@ -331,6 +355,10 @@ export class Realm {
     const limit = QUESTS[q].limit;
     return limit ? limit - (this.clock - this.marks[QUEST + q * 2 + 1]) : Infinity;
   }
+  /** When it was asked. */
+  questBegun(q: number): number {
+    return this.marks[QUEST + q * 2 + 1];
+  }
   /** Begin it, or begin it again: things found in an earlier try carry that try's time, so they no longer count. */
   beginQuest(q: number): void {
     this.marks[QUEST + q * 2] = Math.max(1, this.marks[QUEST + q * 2]);
@@ -363,9 +391,12 @@ export class Realm {
     ];
   }
   /** What is begun and not finished: the story's part, and errands (a timed one only once all of it is found). */
-  halfway(): { beat: number; bits: boolean[]; errands: number[][] } {
+  halfway(): { beat: number; bits: boolean[]; errands: number[][]; deed: number[] } {
     const errands = QUESTS.flatMap((q, n) => (this.questStage(n) === 2 || (this.questStage(n) === 1 && !q.limit) ? [[n, ...q.spots.map((_, i) => +this.found(n, i))]] : []));
-    return { beat: this.beat, bits: Array.from({ length: 8 }, (_, i) => this.hasBit(i)), errands };
+    // (a race, a fight and a chase begin again at their stone)
+    const d = DEEDS[this.deed],
+      deed = d && ['song', 'relics', 'riddle'].includes(d.kind) ? [this.deed, ...d.spots.map((_, i) => +this.hasPiece(i))] : [];
+    return { beat: this.beat, bits: Array.from({ length: 8 }, (_, i) => this.hasBit(i)), errands, deed };
   }
   /** After load(). What does not fit the story as it stands is left out. */
   resume(v: unknown): void {
@@ -377,6 +408,12 @@ export class Realm {
       this.marks[QUEST + e[0] * 2] = 1;
       this.marks[QUEST + e[0] * 2 + 1] = Math.max(0.1, this.now()); // (nothing found carries a zero)
       q.spots.forEach((_, i) => e[i + 1] === 1 && this.find(e[0], i));
+    }
+    const [id, ...got] = Array.isArray(h?.deed) ? h.deed : [],
+      deed = DEEDS[id];
+    if (deed && ['song', 'relics', 'riddle'].includes(deed.kind) && this.open(deed.dim) && !this.deedDone(id) && deed.spots.some((_, i) => got[i] !== 1)) {
+      this.beginDeed(id);
+      deed.spots.forEach((_, i) => got[i] === 1 && this.givePiece(i));
     }
     this.last = [...this.marks];
   }
@@ -499,6 +536,7 @@ export class Realm {
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
       else if (i >= BEAT) {
         if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i], last: ended });
+        else if (i >= MEND) continue;
         else if (i >= RALLY) this.told.push({ kind: 'rally', camp: i - RALLY });
         else if (i >= LAMP) this.told.push({ kind: 'wonder', n: i - LAMP });
         else if (i >= BIT && i < RING && this.hasBit(i - BIT)) this.told.push({ kind: 'bit', n: i - BIT });

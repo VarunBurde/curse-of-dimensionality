@@ -44,7 +44,7 @@ import { CoopLobby } from './ui/CoopLobby';
 import { GuideDialog, GuideOption } from './ui/GuideDialog';
 import { NarrationBar } from './ui/NarrationBar';
 import { StoryBook } from './ui/StoryBook';
-import { PadInput } from './core/PadInput';
+import { PadInput, padGlyph } from './core/PadInput';
 import { TouchControls, isTouchDevice } from './ui/TouchControls';
 import { Settings } from './ui/Settings';
 import { Juice } from './ui/Juice';
@@ -97,7 +97,7 @@ const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
 ];
 
 /** Co-op quick messages (keys 1–4, or the buttons by the co-op bar). */
-const EMOTES = ['👋 Hi!', '👉 Over here!', '🆘 Help!', '🎉 Yay!'];
+const EMOTES = ['👋 Hi!', '👉 Over here!', '🆘 Help!', '🎉 Yay!', '✋ Wait', '👍 Yes', '👎 No', '👀 Look there'];
 
 /** After this long on one puzzle, Nārada offers to help you past it (G). */
 const HELP_PAST_AFTER_SECONDS = 300;
@@ -434,8 +434,8 @@ class CurseOfDimensionalityApp {
       this.post.setQuality(prefs.quality);
       lens.cvd = ['none', 'protan', 'deutan', 'tritan'].indexOf(prefs.colour);
       // On-screen keycaps show the key you chose, not the default.
-      for (const kbd of document.querySelectorAll<HTMLElement>('[data-press] kbd')) {
-        const code = kbd.closest<HTMLElement>('[data-press]')!.dataset.press!;
+      for (const kbd of document.querySelectorAll<HTMLElement>('[data-press] kbd, kbd[data-key]')) {
+        const code = kbd.dataset.key ?? kbd.closest<HTMLElement>('[data-press]')!.dataset.press!;
         kbd.dataset.label ??= kbd.textContent ?? '';
         kbd.textContent = prefs.keys[code] ? keyName(prefs.keys[code]) : kbd.dataset.label;
       }
@@ -552,6 +552,7 @@ class CurseOfDimensionalityApp {
       name: (i) => this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.name ?? 'Your friend',
       quiet: (i) => (performance.now() - (this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.lastSeen ?? 0)) / 1000,
       call: (i) => this.sendEmote(i),
+      key: (code) => (document.body.classList.contains('pad') && padGlyph(code, 'open')) || keyName(this.settings.prefs.keys[code] ?? code),
     }, this.post.renderer.domElement);
     this.hud = new GameHUD({
       journal: this.roads.journal,
@@ -615,7 +616,19 @@ class CurseOfDimensionalityApp {
         }
         this.startNewRun(0);
       },
-      onLeave: () => this.leaveRoom(),
+      onLeave: () => {
+        const all = !!this.coop?.isHost && this.coop.friends.length > 0;
+        if (all && !this.leaving) {
+          // (the room is the host's: it closes for everybody)
+          this.leaving = true;
+          this.lobby.setStatus('The room is yours: if you leave, it closes for your friends too. Press Leave room again to close it.', true);
+          window.setTimeout(() => (this.leaving = false), 6000);
+          return;
+        }
+        this.leaving = false;
+        this.leaveRoom();
+        this.lobby.setStatus(all ? 'You closed the room.' : 'You left the room.');
+      },
     });
     const invited = new URLSearchParams(window.location.search).get('room');
     if (invited) this.lobby.openInvite(normaliseRoomCode(invited));
@@ -750,6 +763,10 @@ class CurseOfDimensionalityApp {
     }, 20000);
   }
 
+  /** As in style.css, where the notice is shown. */
+  private upright = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
+  /** The host has been asked once whether to close the room. */
+  private leaving = false;
   private leaveRoom(message = ''): void {
     window.clearTimeout(this.joinTimer);
     if (!this.coop) return;
@@ -786,6 +803,7 @@ class CurseOfDimensionalityApp {
   }
 
   private updateRoomStatus(session: CoopSession): void {
+    if (this.leaving) return; // (the question stays up until it is answered)
     if (session.isHost) {
       const size = session.friends.length + 1;
       this.lobby.setStatus(`${size} / 3 players here. ${size === 3 ? 'The room is full.' : 'Share the link to invite friends.'}`);
@@ -1275,7 +1293,7 @@ class CurseOfDimensionalityApp {
     document.getElementById('pause-name')!.textContent = this.overworld ? 'The Island' : CHAPTERS[stage].name;
     document.getElementById('pause-goal')!.textContent = this.overworld ? 'Find the next shrine.' : goalFor(stage, lock)?.how ?? '';
     document.getElementById('pause-note')!.textContent = this.coop
-      ? 'Returning to the main menu leaves the room.'
+      ? this.coop.isHost && this.coop.friends.length ? 'The room is yours: returning to the main menu closes it for your friends too.' : 'Returning to the main menu leaves the room.'
       : stage === this.progress.getFurthestStage() ? 'Saved. Continue brings you back to this puzzle.' : 'A replay. Your place in the campaign is safe.';
     for (const selector of ['#pause-letter', '#pause-trials', '#pause-friends', '[data-target="btn-reset-lock"]', '[data-target="btn-book"]']) {
       this.menu.querySelector(selector)!.classList.toggle('hidden', !!this.overworld);
@@ -1310,7 +1328,7 @@ class CurseOfDimensionalityApp {
     if (this.world.active) {
       document.getElementById('pause-name')!.textContent = 'Open world';
       const { goal, how } = this.world.status();
-      document.getElementById('pause-goal')!.textContent = [goal, how].filter(Boolean).join(' ') || 'Light the twelve ascents, in any order that opens to you.';
+      document.getElementById('pause-goal')!.textContent = [goal, how].filter(Boolean).join('\n') || 'Light the twelve ascents, in any order that opens to you.';
       if (!this.coop) document.getElementById('pause-note')!.textContent = 'Lights, errands and seeds save as you find them.';
       else if (!this.coop.isHost) document.getElementById('pause-note')!.textContent = 'What you win here is added to your own world. Returning to the main menu leaves the room.';
       this.menu.querySelector('[data-target="btn-reset-lock"]')!.classList.add('hidden');
@@ -2452,7 +2470,7 @@ class CurseOfDimensionalityApp {
       }
       if (snapshot.justPressed.has('KeyV') && !this.onRoad) this.toggleCartesian();
       if (this.coop && this.activeChamber && !this.attractMode && !this.duel.active && !this.world.active) {
-        for (let i = 0; i < EMOTES.length; i++) if (snapshot.justPressed.has(`Digit${i + 1}`)) this.sendEmote(i);
+        for (let i = 0; i < 4; i++) if (snapshot.justPressed.has(`Digit${i + 1}`)) this.sendEmote(i);
       }
       if (snapshot.justPressed.has('KeyB') && this.activeChamber && !this.attractMode && !this.world.active) {
         this.book.open();
@@ -2482,6 +2500,11 @@ class CurseOfDimensionalityApp {
 
     if (this.activeChamber) this.receiveWorldChanges(now);
     const road = this.world.active ? this.world : this.story.active ? this.story : this.expedition.active ? this.expedition : this.roads.active ? this.roads : this.duel.active ? this.duel : null;
+    // Behind “turn your phone sideways” nothing can be seen: alone, the world waits.
+    if (road && !this.coop && document.body.classList.contains('touch') && this.upright.matches) {
+      this.input.endFrame();
+      return;
+    }
     if (road) {
       const held = this.hud.isModalOpen() || this.settings.isOpen() || this.book.isOpen() || this.lobby.isOpen();
       road.update(

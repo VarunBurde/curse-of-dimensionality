@@ -1,7 +1,7 @@
-import { passerby } from '../core/world/People';
+import { passerby, type Look } from '../core/world/People';
 import * as THREE from 'three';
 import { SEA, TOWNS, ground, townAt } from '../core/world/Land';
-import { GATE, HOUSES, MILLS } from '../core/world/Cities';
+import { GATE, HOUSES, MILLS, RUIN } from '../core/world/Cities';
 import { BEATS, MIST, RINGS, driftAt, type JourneyRun, type Spot } from '../core/world/Journey';
 import { outside } from '../core/world/Solid';
 import type { Explorer } from '../core/world/Explorer';
@@ -17,6 +17,10 @@ import type { Batch } from '../roads/Archipelago';
 const BIRDS = [0x2f7f5a, 0xd9482f, 0x3f6fd0, 0xf0c040];
 export const NOTES = [147, 220, 294, 440];
 const PALE = 0xfff0d0;
+/** Whoever carries the lamp into the mist: small, hooded, and in no hurry to be known. */
+const SMALL_ONE: Look = { ...passerby(3), skin: 0xa8683e, style: 'shawl', cloth: 0x4a5670, hair: 0x1c161c, old: false, glasses: false, girth: 0.9, wide: 1.08, long: 0.88, nose: 0.7, eyes: 1.3, beard: '', coat: [0x4a5670, 0x8a94a8, 0x2a3448], wear: 'kurta', print: 'plain', has: '' };
+/** Towns where people dress for the cold, and for the sun. */
+const COLD = [2, 5, 6];
 /** How many walk about the town you are in. */
 const WALKERS = 9;
 interface Walker {
@@ -27,6 +31,8 @@ interface Walker {
   tx: number;
   tz: number;
   wait: number;
+  /** Dressed for the cold. */
+  warm?: boolean;
 }
 
 /** What the long story and the towns' own life look like. */
@@ -37,6 +43,10 @@ export class StoryView {
   private walkers: Walker[] = Array.from({ length: WALKERS }, () => ({ town: -1, x: 0, z: 0, tx: 0, tz: 0, wait: 0 }));
   private asked = 0;
   private lamp = new THREE.Vector3(1e6, 0, 0);
+  private child?: RiggedPerson;
+  private childAsked = false;
+  /** Where the picture is taken from: nobody stands about in front of it. */
+  readonly eye = new THREE.Vector3();
   private feather = new THREE.Vector3(1e6, 0, 0);
   /** When each hidden bird was last still sitting. */
   private sat: number[] = [];
@@ -137,6 +147,18 @@ export class StoryView {
         b.add('block', i % 2 ? 0x6a4a34 : 0x5a3e2c, x + s * (3.2 - Math.cos(a) * u), y + 2.1, z - Math.abs(Math.sin(a)) * u, 0.78, 4.4, 0.16, a);
       }
       for (const h of [1, 3.3]) b.add('block', 0x3a3230, x + s * (3.2 - Math.cos(a) * 1.6), y + h, z - Math.abs(Math.sin(a)) * 1.6, 3.1, 0.22, 0.24, a);
+      // where it has fallen: broken ends, and what came off them
+      for (const [i, p] of RUIN.entries()) if (p.s === s) {
+        const ry = s * i * 0.4,
+          g0 = ground(p.x, p.z);
+        b.add('block', 0x8d8478, p.x, g0 + p.h / 2 - 0.3, p.z, 2.6, p.h + 0.6, 0.9);
+        b.add('block', 0x7f776c, p.x + 0.5, g0 + p.h + 0.12, p.z, 1.1, 0.45, 0.8, 0.12 * s);
+        for (let k = 0; k < 5; k++) {
+          const a = k * 2.4 + i,
+            q = 1.7 + (k % 3) * 0.75;
+          b.add('block', k % 2 ? 0x8d8478 : 0x756d63, p.x + Math.cos(a) * q, g0 + 0.14, p.z + Math.sin(a) * q, 0.5 + (k % 3) * 0.22, 0.36, 0.44, a, 0.2 * Math.sin(k + ry), 0.16);
+        }
+      }
       for (let i = 0; i < 5; i++) b.add('block', 0x8d8478, x + s * (6.6 + i * 3.7), ground(x + s * (6.6 + i * 3.7), z - i * i * 0.35) + 1.1, z - i * i * 0.35, 3.8, 3 - (i % 2) * 0.7, 0.9, s * i * 0.18);
     }
     b.add('block', 0x7a6a58, x, y + 5.7, z, 8.6, 0.7, 1.1);
@@ -216,11 +238,19 @@ export class StoryView {
           this.asked = 0.25;
           break;
         }
+        const warm = COLD.includes(town);
+        if (w.who && w.town === town && w.warm !== warm) {
+          // other people live here
+          w.who.group.removeFromParent();
+          w.who.dispose();
+          w.who = undefined;
+        }
         if (!w.who && w.town === town) {
           const i = this.walkers.indexOf(w);
+          w.warm = warm;
           void loadHumanAssets().then((assets) => {
             if (!this.alive || w.who) return;
-            const who = passerby(i);
+            const who = passerby(i, warm);
             w.who = new RiggedPerson(assets, { height: who.old ? 1.5 + (i % 3) * 0.05 : 1.25 + ((i * 5) % 6) * 0.09, dye: 1 + (i % 7), who }, i * 2); // (the short ones are children)
             this.scene.add(w.who.group);
           }).catch(() => setTimeout(() => (w.town = -1), RETRY)); // (moves in again, and is asked for again)
@@ -230,16 +260,30 @@ export class StoryView {
       if (!g) continue;
       g.visible = far < 95 && (w.town !== 7 || this.realm.woken);
       if (!g.visible) continue;
+      let aside = false;
+      w.wait -= dt;
+      const by = far < 2.2;
+      // in the way of your feet, or between you and your own back: a few steps aside
+      const ex = this.eye.x - this.me.x,
+        ez = this.eye.z - this.me.z,
+        long = Math.hypot(ex, ez) || 1,
+        on = ((w.x - this.me.x) * ex + (w.z - this.me.z) * ez) / long,
+        off = ((w.x - this.me.x) * ez - (w.z - this.me.z) * ex) / long;
+      if (far < 0.95 || (on > 0 && on < long + 1 && Math.abs(off) < 1.1)) {
+        const s = off < 0 ? -1 : 1,
+          tx = w.x + (ez / long) * s * 1.6,
+          tz = w.z - (ex / long) * s * 1.6;
+        if (this.free(tx, tz)) (w.tx = tx), (w.tz = tz), (w.wait = 1.5);
+        aside = true;
+      }
       const dx = w.tx - w.x,
         dz = w.tz - w.z,
         d = Math.hypot(dx, dz);
-      w.wait -= dt;
-      const by = far < 2.2;
       if (d < 0.3 && w.wait <= 0) {
         w.wait = Math.random() < 0.4 ? 2 + Math.random() * 5 : 0;
         if (!w.wait) this.goal(w);
       }
-      const go = d >= 0.3 && !by;
+      const go = d >= 0.3 && (!by || aside);
       if (go) {
         w.x += (dx / d) * PACE * dt;
         w.z += (dz / d) * PACE * dt;
@@ -265,14 +309,15 @@ export class StoryView {
       me = this.me,
       s = run.beat;
     if (this.rider) this.rider.group.visible = s?.act === 'pursue';
+    if (this.child) this.child.group.visible = s?.act === 'follow' && s.chapter === 0;
     if (!s) return;
     if (s.act === 'talk') {
       const f = FOLK[s.who!],
         y = ground(f.x, f.z),
-        // over any errand's own mark
-        up = QUESTS.some((q) => q.who === s.who) ? 3.3 : 2.7;
-      b.star(0xffffff, f.x, y + up + 0.06 * Math.sin(t * 2), f.z, 0.42);
-      b.add('ring', PALE, f.x, y + 0.07, f.z, 0.9 + 0.12 * Math.sin(t * 3));
+        near = Math.hypot(f.x - me.x, f.z - me.z);
+      // (close by, the words over their head say it)
+      if (near < 2.6) return;
+      b.star(0xffffff, f.x, y + 2.7 + 0.06 * Math.sin(t * 2), f.z, 0.42);
       return this.beam(b, { x: f.x, y: y + 4, z: f.z });
     }
     if (s.act === 'pursue') {
@@ -354,11 +399,35 @@ export class StoryView {
             go = Math.min(d, 8.5 * dt);
           if (d > 0.05) (this.lamp.x += (dx / d) * go), (this.lamp.z += (dz / d) * go);
           const { x, z } = this.lamp,
-            y = ground(x, z) + (d > 0.3 ? Math.abs(Math.sin(t * 9)) * 0.12 : 0);
-          b.add('crown', 0x5a6478, x, y + 0.42, z, 0.26, 0.84, 0.26);
-          b.add('leaf', 0x8a94a8, x, y + 1, z, 0.17);
-          b.add('ember', 0xffb050, x + 0.36, y + 0.75 + 0.04 * Math.sin(t * 7), z, 0.13, 0.2, 0.13);
-          for (let k = 0; k < 3; k++) b.add('ring', 0xffc878, x + 0.36, y + 0.75, z, 0.24 + k * 0.1, 0.24 + k * 0.1, 0.24 + k * 0.1, t + k, 0, Math.PI / 2);
+            y = ground(x, z),
+            c = this.child;
+          if (!c) {
+            if (!this.childAsked) {
+              this.childAsked = true;
+              void loadHumanAssets().then((assets) => {
+                if (!this.alive) return;
+                this.child = new RiggedPerson(assets, { height: 1.08, dye: 1, who: SMALL_ONE }, 2);
+                this.scene.add(this.child.group);
+              }).catch(() => setTimeout(() => (this.childAsked = false), RETRY));
+            }
+          } else {
+            // looks back over the way it came while it waits for you
+            const to = d > 0.3 ? Math.atan2(dx, dz) : Math.atan2(me.x - x, me.z - z),
+              turn = to - c.group.rotation.y;
+            c.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 7);
+            c.group.position.set(x, y, z);
+            c.play(d > 0.3 ? 'run' : 'idle');
+            c.update(dt, d > 0.3 ? 5 : 0);
+          }
+          // the lamp, held out at the side: lit glass in a dark frame
+          const a = c ? c.group.rotation.y : 0,
+            lx = x - Math.cos(a) * 0.34 + Math.sin(a) * 0.16,
+            lz = z + Math.sin(a) * 0.34 + Math.cos(a) * 0.16,
+            ly = y + 0.56 + 0.03 * Math.sin(t * 7);
+          b.add('ember', 0xffb050, lx, ly, lz, 0.075, 0.12, 0.075);
+          for (const e of [-1, 1]) b.add('drum', 0x3a3230, lx, ly + e * 0.13, lz, 0.09, 0.03, 0.09);
+          for (const [p1, p2] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) b.add('block', 0x3a3230, lx + p1 * 0.06, ly, lz + p2 * 0.06, 0.014, 0.26, 0.014);
+          b.add('ring', 0xffc878, lx, y + 0.05, lz, 0.9 + 0.08 * Math.sin(t * 6));
           return;
         }
         case 'catch':
@@ -434,15 +503,42 @@ export class StoryView {
             b.add('ring', run.sight ? 0x8fe0ff : PALE, p.x, p.y + 0.3, p.z, 1.4 + 0.1 * Math.sin(t * 3));
             return;
           }
-          const hand = (v: number, hue: number, y: number, glow: boolean) => {
-            const a = (v % 8) * (Math.PI / 4);
-            b.add(glow ? 'dash' : 'block', hue, p.x + Math.sin(a) * 0.8, y, p.z - Math.cos(a) * 0.8, 0.2, 0.12, 1.6, -a);
-            b.add(glow ? 'ember' : 'jewel', hue, p.x + Math.sin(a) * 1.75, y + 0.05, p.z - Math.cos(a) * 1.75, 0.24);
-          };
-          b.add('drum', 0xc87058, p.x, p.y + 0.35, p.z, 2, 0.7, 2);
-          for (let k = 0; k < 8; k++) b.add('block', 0xf0e2c8, p.x + Math.sin(k * 0.785) * 1.8, p.y + 0.72, p.z - Math.cos(k * 0.785) * 1.8, 0.1, 0.06, 0.3, -k * 0.785);
-          hand(RINGS.from[i] + r.ring(i), 0xd9a441, p.y + 0.85, false);
-          if (run.sight) hand(RINGS.to[i], 0x8fe0ff, p.y + 1.7, true);
+          // the face leans up toward whoever looks at it, so that a hand reads as a direction and not as an edge
+          const ex = p.x - this.eye.x,
+            ez = p.z - this.eye.z,
+            el = Math.hypot(ex, ez) || 1,
+            tilt = 0.8,
+            top = p.y + 1.7,
+            // a place on the face: this way, so far out, and so far in front of it
+            on = (a: number, far: number, out: number): [number, number, number] => {
+              const dx = Math.sin(a) * far,
+                dz = -Math.cos(a) * far,
+                deep = (dx * ex + dz * ez) / el,
+                k = deep * (Math.cos(tilt) - 1) - out * Math.sin(tilt);
+              return [p.x + dx + (ex / el) * k, top + deep * Math.sin(tilt) + out * Math.cos(tilt), p.z + dz + (ez / el) * k];
+            },
+            rod = (shape: 'dash' | 'block', hue: number, w: number, u: [number, number, number], v: [number, number, number]) => {
+              const dx = v[0] - u[0],
+                dy = v[1] - u[1],
+                dz = v[2] - u[2],
+                flat = Math.hypot(dx, dz);
+              b.add(shape, hue, (u[0] + v[0]) / 2, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2, w, w, Math.hypot(flat, dy), Math.atan2(dx, dz), 0, -Math.atan2(dy, flat));
+            },
+            hand = (v: number, hue: number, w: number, out: number) => {
+              const a = (v % 8) * (Math.PI / 4),
+                tip = on(a, 1.75, out);
+              rod('dash', hue, w, on(a, -0.7, out), tip);
+              for (const e of [-1, 1]) rod('dash', hue, w, on(a + e * 0.42, 1.2, out), tip);
+            },
+            ry = Math.atan2(ex, ez);
+          b.add('drum', 0x8a4a3c, p.x, p.y + 0.12, p.z, 0.9, 0.24, 0.9);
+          b.add('drum', 0x6a3a30, p.x, p.y + 0.85, p.z, 0.2, 1.7, 0.2);
+          b.add('drum', 0xc87058, p.x, top, p.z, 2.1, 0.12, 2.1, ry, 0, -tilt);
+          b.add('drum', 0x4a2a24, ...on(0, 0, 0.05), 1.95, 0.08, 1.95, ry, 0, -tilt);
+          for (let k = 0; k < 8; k++) rod('block', 0xf0e2c8, 0.09, on(k * 0.7854, 1.55, 0.12), on(k * 0.7854, 1.88, 0.12));
+          hand(RINGS.from[i] + r.ring(i), 0xffc24a, 0.17, 0.16);
+          // what the sighting stone shows lies on the same face: laid over the gold hand, it is right
+          if (run.sight) hand(RINGS.to[i], 0x8fe0ff, 0.08, 0.34);
           return;
         }
         case 'gather':
@@ -476,6 +572,7 @@ export class StoryView {
     this.banks.material.dispose();
     this.banks.dispose();
     for (const w of this.walkers) w.who?.dispose();
+    this.child?.dispose();
     this.rider?.dispose();
   }
 }

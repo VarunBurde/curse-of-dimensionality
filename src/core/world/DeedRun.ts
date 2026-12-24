@@ -1,5 +1,5 @@
 import { CAMPS } from './Sites';
-import { CHAMPIONS, DEEDS, RIDDLES, deerAt, truth } from './Deeds';
+import { CHAMPIONS, DEEDS, RIDDLES, Deer, truth } from './Deeds';
 import type { Explorer } from './Explorer';
 import type { Fight } from './Fight';
 import type { Realm } from './Realm';
@@ -16,6 +16,11 @@ export class DeedRun {
   /** Seconds a stone has listened to me. */
   private song = 0;
   private wrong = 0;
+  /** The golden deer, while hers is the quest under way. */
+  quarry: Deer | null = null;
+  private hunted = 0;
+  /** After an answer: why it was right, or a hint. */
+  lesson = '';
   constructor(
     private realm: Realm,
     private me: Explorer,
@@ -52,6 +57,8 @@ export class DeedRun {
       id = r.deed,
       m = this.me;
     this.wrong = Math.max(0, this.wrong - dt);
+    const run = id < 0 || DEEDS[id].kind !== 'chase' ? 0 : r.begun;
+    if (run !== this.hunted) (this.hunted = run), (this.quarry = run ? new Deer(DEEDS[id]) : null);
     if (id < 0) return void (this.song = 0);
     const d = DEEDS[id];
     if (d.limit && r.deedTime > d.limit) return r.dropDeed();
@@ -61,7 +68,11 @@ export class DeedRun {
         if (r.camps.cleared(CAMPS.length + CHAMPIONS.findIndex((c) => c.deed === id))) r.winDeed();
         return;
       case 'chase': {
-        const p = deerAt(d, r.deedTime);
+        const p = this.quarry!;
+        this.near_.length = 1;
+        this.near_[0] = m;
+        for (const f of m.friends) this.near_.push(f);
+        p.step(dt, this.near_);
         if (Math.hypot(p.x - m.x, p.z - m.z) < 2.5 && Math.abs(r.floor(p.x, p.z) - m.y) < 3) r.winDeed();
         return;
       }
@@ -92,6 +103,7 @@ export class DeedRun {
     }
     if (d.kind !== 'riddle' && d.spots.every((_, i) => r.hasPiece(i))) r.winDeed();
   }
+  private near_: { x: number; z: number }[] = [];
   /** Just after a wrong answer. */
   get sulking(): boolean {
     return this.wrong > 0;
@@ -121,6 +133,7 @@ export class DeedRun {
       i = this.lamp(),
       n = this.next();
     if (i < 0) return -1;
+    this.lesson = RIDDLES[DEEDS[id].dim][n][i === truth(id, n) ? 4 : 5];
     if (i !== truth(id, n)) {
       this.wrong = 2.5;
       return 0;

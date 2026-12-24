@@ -110,7 +110,7 @@ export class Camps {
   constructor(private realm: Realm) {}
 
   hp(f: Foe): number {
-    return Math.max(0, Math.round(STAMINA_OF[f.kind] * (1 + this.realm.rallied(f.camp) / 10)) - this.realm.harm(f.id));
+    return Math.max(0, Math.round(STAMINA_OF[f.kind] * (1 + this.realm.rallied(f.camp) / 10)) + (f.camp < CAMPS.length ? 0 : this.realm.mended(f.camp)) - this.realm.harm(f.id));
   }
   open(f: Foe): boolean {
     return this.realm.opened(f.id);

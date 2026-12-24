@@ -45,6 +45,14 @@ const CORD = 120;
 
 export class Gifts {
   picked = -1;
+  /** The four last taken up: with more than four won, only these are stepped through. */
+  hand: number[] = [];
+  take(g: number): void {
+    this.picked = g;
+    if (this.hand.includes(g)) return;
+    this.hand.push(g);
+    if (this.hand.length > 4) this.hand.shift();
+  }
   readonly rest: number[] = Array(24).fill(0);
   private trail: { x: number; y: number; z: number; hp: number }[] = [];
   private trailT = 0;
@@ -52,9 +60,10 @@ export class Gifts {
 
   /** Pick the next power held, or the one before. */
   turn(step: 1 | -1): void {
+    const few = this.hand.length > 3;
     for (let i = 1; i <= 24; i++) {
       const g = (Math.max(0, this.picked) + step * i + 24 * 24) % 24;
-      if (this.has(g)) return void (this.picked = g);
+      if (this.has(g) && (!few || this.hand.includes(g))) return void (this.picked = g);
     }
   }
   /** 4: the astral body, while it is out. */

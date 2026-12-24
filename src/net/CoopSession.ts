@@ -326,7 +326,7 @@ export class CoopSession {
       }
     });
     emote.onMessage((data, { peerId }) => {
-      if (!this.accepts(peerId) || !Number.isInteger(data?.e) || data.e < 0 || data.e >= 4) return;
+      if (!this.accepts(peerId) || !Number.isInteger(data?.e) || data.e < 0 || data.e >= 8) return;
       this.onEmote(isHost ? peerId : (data.via ?? peerId), data.e);
       if (isHost) {
         for (const target of this.targets()) {

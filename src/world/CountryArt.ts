@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WONDERS, type Wonder } from '../core/world/Countries';
-import { ground } from '../core/world/Land';
+import { SHORES, WONDERS, type Wonder } from '../core/world/Countries';
+import { SEA, ground } from '../core/world/Land';
 import { randomStream } from '../core/roads/Crossing';
 import type { Kit } from './CityArt';
 
@@ -47,7 +47,12 @@ const EXTRAS: ((k: Kit) => void)[] = [
     for (const s of [-1, 1]) k.add('hoop', BRASS, s * 4, 8, 0.9, 1.4, 1.4, 1.4).add('dome', 0xb0a48e, s * 4.35, 10, 0, 0.9, 1.5, 1.6);
   },
   (k) => {
-    for (const x of [-8, 0]) k.add('hoop', 0xb0a48e, x, 4.4, 1.5, 6, 6, 9).add('hoop', 0xb0a48e, x, 4.4, -1.5, 6, 6, 9);
+    // three true arches of cut stone, and a fourth that stops in the air
+    for (const [x, n] of [[-8, 11], [0, 11], [8, 11], [16, 4]]) for (let i = 0; i < n; i++) {
+      const a = (i / 10) * Math.PI;
+      k.add('box', i === 5 ? 0xd8c8a8 : i % 2 ? STONE : 0xa29680, x - Math.cos(a) * 3.05, 3.4 + Math.sin(a) * 2.75, 0, 0.98, i === 5 ? 1.15 : 0.9, i === 5 ? 3.5 : 3.1, 0, 0, Math.PI / 2 - a);
+    }
+    for (const x of [-12, -4, 4, 12]) k.add('box', 0x9a8e78, x, 3.1, 0, 2.6, 0.4, 3.4).add('box', 0x8d8270, x, 0.3, 0, 3, 1, 3.8);
     for (const x of [-12, -4, 4, 12]) for (const s of [-1, 1]) k.add('box', 0x8d8270, x, 7.8, s * 1.7, 2, 0.6, 0.24).add('box', 0x6f8a4a, x + 0.6, 5.6, s * 1.55, 0.9, 1.8, 0.12);
   },
   (k) => {
@@ -63,10 +68,40 @@ const EXTRAS: ((k: Kit) => void)[] = [
     for (const s of [-1, 1]) k.add('dome', 0x8fa84c, s * 5, 0.5, 1, 3, 1.4, 2.6);
   },
   (k) => {
-    for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283; k.add('hoop', 0xcfe0d8, Math.sin(a) * 6.32, 2, -Math.cos(a) * 6.32, 0.9, 0.9, 0.9, -a); }
+    // nine old women in stone, in shawls, with their hands in their laps: the eldest is the tallest
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * 6.283,
+        top = i ? 3 + ((i * 7) % 5) * 0.42 : 5.6,
+        s = top / 4.4,
+        x = Math.sin(a) * 7,
+        z = -Math.cos(a) * 7,
+        // a place on her, to her own left and front
+        put = (shape: 'dome' | 'taper' | 'box' | 'drum', hue: number, side: number, y: number, on: number, w: number, h: number, d: number, rx = 0) =>
+          k.add(shape, hue, x + (Math.cos(a) * side - Math.sin(a) * on) * s, y * s, z + (Math.sin(a) * side + Math.cos(a) * on) * s, w * s, h * s, d * s, -a, rx);
+      const stone = i % 2 ? 0x9aa09a : 0x868c88,
+        shawl = [0x6f7a74, 0x7a7068, 0x68727a][i % 3];
+      put('taper', stone, 0, 0.8, 0.1, 2.7, 2, 2.3);
+      put('box', stone, 0, 1.25, 0.75, 2, 0.7, 1.2);
+      put('taper', shawl, 0, 2.35, -0.1, 2.1, 2, 1.6);
+      put('dome', shawl, 0, 3.75, -0.12, 1.45, 1.3, 1.45);
+      put('dome', stone, 0, 3.62, 0.2, 1, 0.95, 1);
+      put('box', stone, 0, 3.5, 0.68, 0.16, 0.3, 0.2);
+      for (const e of [-1, 1]) put('box', 0x4f544f, e * 0.22, 3.66, 0.62, 0.2, 0.05, 0.12), put('box', shawl, e * 0.72, 2, 0.5, 0.42, 0.44, 1.4, 0.5);
+      put('dome', stone, 0, 1.75, 1.05, 0.8, 0.36, 0.5);
+      if (i % 3 === 1) put('drum', 0x8d8172, 1.2, 1.5, 0.9, 0.14, 3, 0.14);
+    }
     k.add('drum', LIT, 0, 1.03, 0, 1.4, 0.08, 1.4, 0, 0, 0, true);
   },
   (k) => {
+    // five long points, burnt at the root and bright at the tip, and light in the cracks between them
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2,
+        sx = Math.sin(a),
+        cz = Math.cos(a);
+      k.add('cone', 0xc8c0f0, sx * 4.1, 3, cz * 4.1, 2.9, 6.4, 1.9, a, 1.12).add('cone', 0xf4f0ff, sx * 5.9, 3.86, cz * 5.9, 1.2, 2.6, 0.8, a, 1.12);
+      for (const e of [-1, 1]) k.add('box', 0xa98cff, sx * 3.9 + cz * e * 0.2, 1.42, cz * 3.9 - sx * e * 0.2, 0.14, 0.1, 4.6, a + e * 0.32, 0, 0, true);
+    }
+    k.add('cone', 0xe0daff, 0.4, 5.3, -1.5, 1.3, 3.4, 1.3, 0, -0.2);
     for (let i = 0; i < 15; i++) { const a = i * 2.4, r = 2.2 + (i % 4) * 0.8; k.add('cone', i % 3 ? 0xa98cff : 0x7ae0ff, Math.cos(a) * r, 1.6 + (i % 3) * 0.7, Math.sin(a) * r, 0.5, 1.6 + (i % 4) * 0.5, 0.5, 0, Math.sin(a) * 0.6, -Math.cos(a) * 0.6, true); }
     for (let i = 0; i < 12; i++) { const a = i * 0.5236; k.add('dome', 0x4a4452, Math.cos(a) * 8, 0, Math.sin(a) * 8, 3.4, 1.1, 2.4, -a); }
   },
@@ -84,6 +119,20 @@ const EXTRAS: ((k: Kit) => void)[] = [
     for (const s of [-1, 1]) { for (const e of [-0.5, 0.5]) k.add('drum', 0xd8c8a0, s * 5.6 + e, 4.2, -2, 0.05, 7, 0.05); k.add('box', 0xa87c50, s * 5.6, 0.75, -2, 1.2, 0.1, 0.5); }
   },
 ];
+/** What stands along the shore: its blocks, and what makes them more than blocks. */
+export function drawShores(k: Kit): void {
+  SHORES.forEach((s, i) => {
+    k.move(s.x, Math.max(SEA, ground(s.x, s.z)), s.z);
+    for (const [shape, hue, x, y, z, wide, h, deep] of s.parts) k.add(i === 2 || i === 3 ? 'taper' : shape, hue, x, y - h / 2, z, wide, h, deep);
+    if (i === 0) k.add('cone', 0xb8543a, 0, 14.4, 0, 4.4, 2, 4.4).add('drum', LIT, 0, 12.6, 0, 3.7, 1.1, 3.7, 0, 0, 0, true).add('box', 0x5a3e2c, 2.45, 4.4, 0, 0.2, 2.2, 1.1);
+    else if (i === 1) for (const x of [-7, -2.5, 5.5]) k.add('drum', 0x6d4a2c, x, 3.2, 0.6, 0.12, 3.4, 0.12).add('cone', x > 0 ? 0xc8452f : 0xd99a2b, x, 4.8, 0.6, 4.2, 0.9, 4.2);
+    else if (i === 4) {
+      k.add('box', 0xa87c50, 0, 1.1, 0, 2.1, 0.2, 7.2).add('cone', 0x7a4a2c, 0, 0.7, 5, 1.6, 2.6, 2.4, 0, Math.PI / 2).add('cone', 0x7a4a2c, 0, 0.7, -5, 1.6, 2.6, 2.4, 0, -Math.PI / 2);
+      for (let n = 0; n < 7; n++) k.add('box', 0xc8b890, 7, 1.6, -2.7 + n * 0.9, 0.05, 1.8 - (n % 3) * 0.3, 0.8);
+    } else for (const [, hue, x, y, z, wide] of s.parts) for (let n = 0; n < 5; n++) k.add('dome', hue, x + Math.cos(n * 1.257 + x) * wide * 0.32, y - 0.6 - n * 1.1, z + Math.sin(n * 1.257 + x) * wide * 0.32, wide * 0.55, 2.6, wide * 0.5, n);
+    if (i === 2 || i === 3) for (let n = 0; n < 9; n++) k.add('dome', n % 2 ? 0x6f675c : 0x7d746a, Math.cos(n * 2.4) * (6 + n), -0.6, Math.sin(n * 2.4) * (6 + n), 2 + (n % 3), 1.6, 2.4, n);
+  });
+}
 export function drawWonder(k: Kit, w: Wonder): void {
   k.move(w.x, ground(w.x, w.z), w.z);
   for (const [shape, hue, x, y, z, wide, h, deep] of w.parts) if (hue) k.add(shape, hue, x, y - h / 2, z, wide, h, deep);

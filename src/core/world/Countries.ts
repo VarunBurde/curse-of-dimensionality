@@ -1,4 +1,4 @@
-import { ground, within, type Site } from './Land';
+import { SEA, coast, ground, within, type Site } from './Land';
 import { box, drum, type Solid } from './Solid';
 
 /** The open land between the places, in parts that do not look alike. Only looks: the ground itself is the same for all. */
@@ -83,7 +83,7 @@ export const WONDERS: Wonder[] = [
   },
   {
     name: 'The Bridge to Nothing', x: 245, z: 245, crown: [12.6, 7.9, 0],
-    said: 'Nārada: Five arches, no river. Smṛtipura is that way. I think this was the road to it, before the road forgot where it was going.',
+    said: 'Nārada: Three arches and the start of a fourth, and no river. Smṛtipura is that way. I think this was the road to it, before the road forgot where it was going.',
     parts: [-12, -4, 4, 12].flatMap((x, i): Block[] => [['box', STONE, x, 6.2, 0, 2.2, 8, 3], ['box', 0xc4b89e, x + (i === 3 ? 0.4 : 0.9), 7.5, 0, i === 1 ? 3.6 : 5.4, 1, 3.6]]).concat([['box', STONE, -15.6, 6.2, 0, 2.2, 8, 2.6], ['box', STONE, -17.4, 4.5, 0, 2.2, 7, 2.6], ['box', STONE, -19.4, 2.8, 0, 2.2, 5, 2.6], ['box', STONE, -21.2, 1.3, 0, 2.2, 3, 2.6], ['box', DARK, 7.8, 1, 2.6, 2, 2.4, 1.6]]),
   },
   {
@@ -99,12 +99,12 @@ export const WONDERS: Wonder[] = [
   {
     name: 'The Nine Aunts', x: 520, z: 10, crown: [0, 6.1, -7],
     said: 'Nārada: Nine stones in a ring. People here call them the aunts. You may sit with them, but you will be asked when you are getting married.',
-    parts: [...round(9, 7, (x, y, i): Block => ['box', i % 2 ? 0x8f9490 : 0x7d837f, x, i ? 3 + ((i * 7) % 5) * 0.42 : 5.6, -y, 1.9, 7, 1.3]), ['drum', DARK, 0, 1, 0, 3, 2.4, 3]],
+    parts: [...round(9, 7, (x, y, i): Block => ['box', 0, x, i ? 3 + ((i * 7) % 5) * 0.42 : 5.6, -y, 1.9, 7, 1.3]), ['drum', DARK, 0, 1, 0, 3, 2.4, 3]],
   },
   {
     name: 'The Fallen Star', x: 230, z: -290, crown: [0.4, 5.1, 0.2],
     said: 'Nārada: It fell the night a town went out of the world. I was not here, I said. I say that a great deal, do I not?',
-    parts: [['drum', 0x2e2a3a, 0, 1.3, 0, 9, 3.4, 9], ['drum', 0x373148, 0.5, 3, 0.3, 5.8, 3, 5.8], ['drum', 0x2e2a3a, 0.4, 4.6, 0.2, 3, 2.4, 3]],
+    parts: [['drum', 0x3a3448, 0, 1.3, 0, 9, 3.4, 9], ['drum', 0x4a4260, 0.5, 3, 0.3, 5.8, 3, 5.8], ['drum', 0x5a5078, 0.4, 4.6, 0.2, 3, 2.4, 3], ...round(5, 5.4, (x, y): Block => ['drum', 0, x, 3.1, y, 1.3, 3.6, 1.3])],
   },
   {
     name: 'The Sun’s Lost Chariot', x: 290, z: 20, crown: [0.6, 8.2, 0],
@@ -117,10 +117,27 @@ export const WONDERS: Wonder[] = [
     parts: [['drum', 0x6a4c34, 0, 7.4, 0, 3, 9, 3], ['drum', 0xa87c50, 0, 7.9, 0, 6, 0.5, 6], ...Array.from({ length: 7 }, (_, i): Block => ['drum', 0xa87c50, Math.cos(i * 0.72) * 4.4, 1 + i * 0.95, Math.sin(i * 0.72) * 4.4, 1.9, 0.4, 1.9])],
   },
 ];
+/** Things along the shore, where the land would otherwise only stop. By direction from the middle of the world. */
+export const SHORES: { x: number; z: number; parts: Block[] }[] = (
+  [
+    // a light for ships, long out
+    [0.35, 30, [['drum', 0xd8d0c0, 0, 6, 0, 5, 8, 5], ['drum', 0xb8543a, 0, 10, 0, 4.2, 4, 4.2], ['drum', 0xd8d0c0, 0, 13.4, 0, 3.6, 3.6, 3.6], ['drum', 0x6d4a2c, 0, 13.8, 0, 5, 0.4, 5], ['box', 0x8d8270, 3.4, 1.6, 0, 3, 3, 2.2], ['box', 0x8d8270, 3.2, 3.2, 2, 2.4, 1.2, 2.4]]],
+    // steps down to the water, and parasols
+    [-1.1, 22, Array.from({ length: 7 }, (_, i): Block => ['box', i % 2 ? 0xc9b48c : 0xb8a27a, 0, 2.1 - i * 0.42, -i * 1.5, 18, 2.4, 1.6])],
+    // rocks that stand in the surf
+    [2.3, 8, [['drum', 0x6f675c, 0, 7, 0, 7, 16, 7], ['drum', 0x7d746a, 9, 3.4, 4, 5, 12, 5], ['drum', 0x6a6258, -7, 1.6, -5, 4.4, 10, 4.4], ['drum', 0x7d746a, 4, 1, -9, 3, 9, 3]]],
+    [-2.55, 10, [['drum', 0x7d746a, 0, 5, 0, 6, 14, 6], ['drum', 0x6f675c, -8, 8.4, 3, 6.4, 18, 6.4], ['drum', 0x6a6258, 6, 1.8, -7, 4, 10, 4]]],
+    // a boat drawn up, and a rack of nets
+    [1.05, 22, [['box', 0x7a4a2c, 0, 1.2, 0, 2.6, 1.6, 8], ['box', 0x6d4a2c, 7, 2.6, -3, 0.3, 3.4, 0.3], ['box', 0x6d4a2c, 7, 2.6, 3, 0.3, 3.4, 0.3], ['box', 0x6d4a2c, 7, 2.6, 0, 0.2, 0.2, 6.4]]],
+  ] as [number, number, Block[]][]
+).map(([a, inland, parts]) => {
+  const r = coast(Math.cos(a), Math.sin(a)) - inland;
+  return { x: Math.cos(a) * r, z: Math.sin(a) * r, parts };
+});
 /** The lamp of a wonder, in the world. */
 export const crownOf = (w: Wonder): { x: number; y: number; z: number } => ({ x: w.x + w.crown[0], y: ground(w.x, w.z) + w.crown[1], z: w.z + w.crown[2] });
 export const wonderSolids = (): Solid[] =>
-  WONDERS.flatMap((w) => {
-    const g = ground(w.x, w.z);
+  [...WONDERS, ...SHORES].flatMap((w) => {
+    const g = Math.max(SEA, ground(w.x, w.z));
     return w.parts.map(([shape, , x, y, z, wide, h, deep]) => (shape === 'box' ? box(-1, 'house', w.x + x, g + y, w.z + z, wide / 2, deep / 2, h) : drum(-1, 'house', w.x + x, g + y, w.z + z, wide / 2, h)));
   });

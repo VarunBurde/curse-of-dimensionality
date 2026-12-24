@@ -11,3 +11,8 @@ const SAID: [RegExp, string][] = [
   [/(?<!\p{L})E(?!\p{L})/gu, 'the power button'],
 ];
 export const forTouch = (text: string): string => SAID.reduce((t, [from, to]) => t.replace(from, to), text);
+
+/** Keys named in a sentence, as this player has them: moved to another key, or on a pad. */
+const KEY = /(?<!\p{L})(Space|Shift|Tab|[BCEFGHQTVXYZ])(?!\p{L})/gu;
+export const forKeys = (text: string, name: (code: string) => string): string =>
+  text.replace(KEY, (k) => name(k === 'Shift' ? 'ShiftLeft' : k.length === 1 ? 'Key' + k : k));

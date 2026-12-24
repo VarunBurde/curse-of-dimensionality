@@ -275,7 +275,7 @@ describe('the long story', () => {
     // by the bridges, on foot
     expect(p.run.going).toBeNull();
     p.at(a).go(0.1);
-    expect(p.run.going).toEqual({ n: 1, secs: 14 });
+    expect(p.run.going).toEqual({ n: 1, secs: 11 });
     p.go(9, () => ({ x: Math.sign(b.x - p.me.x), sprint: true }));
     expect(p.r.beat).toBe(i + 1);
     const q = new One();

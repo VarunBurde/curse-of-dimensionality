@@ -4,12 +4,12 @@ import type { FoeRig } from '../entities/FoeModels';
 import { REACH, CAMPS, LASTS, RUNS, TENTS, type Foe } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
-import { ground, terrainAt } from '../core/world/Land';
+import { SEA, ground, terrainAt } from '../core/world/Land';
 import { lightAt } from '../core/world/Sun';
 import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
-import { CHAMPIONS, DEEDS, deerAt } from '../core/world/Deeds';
+import { CHAMPIONS, DEEDS, type Deer } from '../core/world/Deeds';
 import { lightOf } from '../entities/Smithy';
 import { Motorbike } from '../render/Motorbike';
 import { MODES, type Explorer } from '../core/world/Explorer';
@@ -125,6 +125,7 @@ export class WorldView {
   private ca = new THREE.Color();
   private cb = new THREE.Color();
   private mine: Figure | null = null;
+  private slot = 0;
   private hum: number[] = [];
   /** 6D: which side each bud was last seen on, and when it changed. */
   private sides: number[] = [];
@@ -145,6 +146,13 @@ export class WorldView {
   /** Set by the run each frame: my own shots, which quest place is next, and where a fold would land. */
   shots: Shot[] = [];
   next = -1;
+  /** 1 → 0 while the stone sounds that is to be answered. */
+  sung = 0;
+  /** The golden deer, while she is hunted; and places friends have pointed at. */
+  quarry: Deer | null = null;
+  beacons: { x: number; z: number; hue: number }[] = [];
+  /** Tip the view this far, unless the player looks elsewhere first. */
+  lift: number | null = null;
   /** Hidden things the astral body sees. */
   shine: { x: number; y?: number; z: number }[] = [];
   private spirits: (HumanCharacter | null)[] = [null, null, null];
@@ -190,7 +198,7 @@ export class WorldView {
     for (const x of realm.ascents[4].solids) if (x.layer === undefined) this.piece(this.rock, x);
     this.rock.commit();
     for (const b of STEEDS) {
-      const g = beast(b.kind, b.name.includes('red') ? 0xa8603c : b.kind === 'cow' ? 0xc4b596 : undefined);
+      const g = beast(b.kind, b.name.includes('red') ? 0xa8603c : b.name.includes('grey') ? 0x8f8c88 : b.name.includes('white') ? 0xe6dcc8 : b.kind === 'cow' ? 0xc4b596 : undefined);
       g.scale.setScalar(b.kind === 'deer' ? 1.5 : 1.2);
       this.steeds.push(g);
       this.scene.add(g);
@@ -215,7 +223,7 @@ export class WorldView {
   }
 
   turn(dx: number, dy: number, zoom: number): void {
-    if (dx || dy) this.idleLook = 0;
+    if (dx || dy) (this.idleLook = 0), (this.lift = null);
     this.yaw -= dx * 0.0042;
     this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0034, -0.95, 1.25);
     this.dist = THREE.MathUtils.clamp(this.dist + zoom * 0.7, 3.4, 13);
@@ -287,6 +295,7 @@ export class WorldView {
     this.camps(b, dt);
     this.deeds(b);
     b.eye = this.yaw;
+    this.story.eye.copy(this.cam.position);
     this.story.draw(b, dt, this.t, this.journey, this.fog.color);
     this.ridden(dt, figures);
     this.headlight(figures[slot]!);
@@ -294,6 +303,7 @@ export class WorldView {
     this.heroes.forEach((h) => h && (h.group.visible = false));
     this.wings.forEach((w) => (w.visible = false));
     this.mine = figures[slot]!;
+    this.slot = slot;
     figures.forEach((f, i) => f && this.figure(i, f, dt));
     this.spirits.forEach((h) => h && (h.group.visible = false));
     figures.forEach((f, i) => f?.spirit && this.astral(b, i, f, f.spirit, dt));
@@ -354,7 +364,7 @@ export class WorldView {
     mix(u.uRidge.value as THREE.Color, a.ridge, b.ridge);
     u.uStars.value = a.stars + (b.stars - a.stars) * k;
     u.uTime.value = this.t;
-    this.art.dawn(this.realm.woken, u.uStars.value);
+    this.art.dawn(this.realm.woken, u.uStars.value, u.uHorizon.value as THREE.Color, u.uTop.value as THREE.Color);
     mix(this.fog.color, a.horizon, b.horizon);
     mix(this.key.color, a.key, b.key);
     this.key.intensity = a.power + (b.power - a.power) * k;
@@ -524,12 +534,14 @@ export class WorldView {
         const c = FOLDS[Math.floor((i - CREASES.length) / PAPERS) + 1];
         b.add('dash', c, s.x, s.y1 - 0.08, s.z, s.hx * 2, 0.08, s.hz * 2);
         b.add('dash', 0xe8dfc8, s.x, s.y1 - 0.04, s.z, s.hx * 2 - 0.24, 0.08, s.hz * 2 - 0.24);
-        for (const e of [-1, 1]) b.add('dash', c, s.x, s.y1, s.z, 0.05, 0.02, s.hx * 2.4, (e * Math.PI) / 4);
+        // (as many bars as that colour has, for whoever cannot tell the colours apart)
+        const n = Math.floor((i - CREASES.length) / PAPERS) + 2;
+        for (let k = 0; k < n; k++) b.add('dash', c, s.x + (k - (n - 1) / 2) * 0.5, s.y1, s.z, 0.12, 0.02, s.hz * 1.3);
         return;
       }
       const c = FOLDS[CREASES[i][3]];
       b.add('ring', c, s.x, s.y1 + 0.12, s.z, 2.6);
-      b.add('dash', c, s.x, s.y1 + 3.2 + 0.2 * Math.sin(t * 2 + i), s.z, 0.16, 1.5, 0.16);
+      for (let k = 0, n = CREASES[i][3]; k <= n; k++) b.add('dash', c, s.x + (k - n / 2) * 0.5 * Math.cos(this.yaw), s.y1 + 3.2 + 0.2 * Math.sin(t * 2 + i), s.z - (k - n / 2) * 0.5 * Math.sin(this.yaw), 0.16, 1.5, 0.16);
     });
     const aimed = this.me.foldTo(this.look);
     if (aimed >= 0) {
@@ -601,13 +613,19 @@ export class WorldView {
       const s = a.summit,
         lit = r.lit(a.dim),
         open = r.open(a.dim),
-        c = lit ? GOLD : open ? 0x8fe0ff : 0x596070;
+        c = lit ? lightOf(a.dim) : open ? 0x8fe0ff : 0x596070;
       b.add('drum', 0x8d8172, s.x, s.y + 0.25, s.z, 0.6, 0.5, 0.6);
       b.star(c, s.x, s.y + 3.3 + 0.15 * Math.sin(t * 1.7), s.z, 0.8);
       // wide enough to steer by from across the land, a thread when you stand under it
       const eye = this.take ? this.take.from : this.me,
-        beam = (lit ? 0.7 : 0.22) * THREE.MathUtils.clamp((Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) - 4) / 60, 0.05, 1);
-      if (open) b.add('dash', c, s.x, s.y + 64, s.z, beam, 120, beam);
+        far = Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z),
+        // the way you are going stands out; the rest pale into the air the farther off they are
+        wanted = !lit && !!this.bound && Math.hypot(this.bound.x - s.x, this.bound.z - s.z) < 90,
+        first = a.dim === 0 && !r.lights,
+        beam = (first ? 1.3 : wanted ? 0.8 : lit ? 0.4 : 0.2) * THREE.MathUtils.clamp((far - 4) / 60, 0.05, 1),
+        pale = wanted || first || this.take ? 0 : THREE.MathUtils.clamp((far - 110) / 260, 0, 0.86);
+      if (open) b.add('dash', pale ? this.ca.setHex(c).lerp(this.fog.color, pale).getHex() : c, s.x, s.y + 64, s.z, beam, 120, beam);
+      if (first) b.add('dash', 0xffffff, s.x, s.y + 64, s.z, beam * 0.45, 120.5, beam * 0.45);
       if (lit) b.add('ring', c, s.x, s.y + 0.6 + ((t * 0.8) % 2), s.z, 1.5);
       if (a !== here) continue;
       a.rests.forEach((p, i) => {
@@ -626,7 +644,8 @@ export class WorldView {
       const who = FOLK[q.who],
         stage = r.questStage(n),
         y = ground(who.x, who.z);
-      if (stage !== 3 && (stage !== 1 || r.questLeft(n) < 0)) b.star(stage === 2 ? 0x8aff9a : GOLD, who.x, y + 2.5 + 0.06 * Math.sin(t * 2), who.z, 0.3);
+      // (the story's own star is over them already; close by, the words are)
+      if (stage !== 3 && (stage !== 1 || r.questLeft(n) < 0) && !(this.journey.beat?.act === 'talk' && this.journey.beat.who === q.who) && Math.hypot(who.x - this.me.x, who.z - this.me.z) > 2.6) b.star(stage === 2 ? 0x8aff9a : GOLD, who.x, y + 2.5 + 0.06 * Math.sin(t * 2), who.z, 0.3);
       q.spots.forEach((p, i) => {
         const got = r.found(n, i),
           on = stage === 1 && r.questLeft(n) > 0 && !got;
@@ -768,12 +787,12 @@ export class WorldView {
       ease = Math.min(1, dt * 14);
     g.visible = true;
     const back = steed ? { deer: 0.52, cow: 0.5, yak: 0.5, camel: 1.1 }[STEEDS[f.steed].kind] : 0;
-    g.position.set(f.x, (steed ? steed.position.y : f.y) + back - (mode === 'swim' ? 0.25 : 0), f.z);
+    g.position.set(f.x, (steed ? steed.position.y : f.y) + back + (mode === 'swim' ? 0.7 : 0), f.z);
     g.rotation.order = 'YXZ';
     const turn = Math.atan2(Math.sin(f.face - g.rotation.y), Math.cos(f.face - g.rotation.y));
     g.rotation.y += turn * Math.min(1, dt * 16);
     g.rotation.z += ((f.flip ? Math.PI : 0) - g.rotation.z) * Math.min(1, dt * 9);
-    g.rotation.x += ((mode === 'glide' ? 0.75 : mode === 'swim' ? 0.9 : mode === 'climb' ? -0.12 : 0) - g.rotation.x) * ease;
+    g.rotation.x += ((mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.12 : 0) - g.rotation.x) * ease;
     const k = f.small ? 0.42 : f.aura & AURA.great ? 1.75 : 1;
     // A figure in the painting has no depth at all.
     g.scale.set(THREE.MathUtils.damp(g.scale.x, mode === 'flat' ? 0.05 : k, 12, dt), THREE.MathUtils.damp(g.scale.y, k, 12, dt), THREE.MathUtils.damp(g.scale.z, k, 12, dt));
@@ -833,6 +852,13 @@ export class WorldView {
       wing.rotation.set(0.12, g.rotation.y, 0.06 * Math.sin(this.t * 2.2), 'YXZ');
     }
     this.aura(f);
+    if (mode === 'swim') {
+      // rings on the water, and a wake while you move
+      for (let k = 0; k < 3; k++) {
+        const u = (this.t * 0.55 + k / 3) % 1;
+        this.live.add('ring', this.ca.setHex(0xb8d4d8).lerp(this.fog.color, u).multiplyScalar(0.9).getHex(), f.x - Math.sin(f.face) * u * Math.min(1, f.speed) * 1.2, SEA + 0.03, f.z - Math.cos(f.face) * u * Math.min(1, f.speed) * 1.2, 0.4 + 1.1 * u);
+      }
+    }
     if (f.layer) this.live.add('ring', SHEETS[f.layer], f.x, f.y + 0.06, f.z, 0.6);
   }
 
@@ -907,6 +933,8 @@ export class WorldView {
     const to = this.bound,
       f = body.spirit ? { ...body, ...body.spirit } : body;
     if (!to || this.sighting || this.take || MODES[f.mode] === 'flat') return;
+    // (somebody to talk to has a star, or the words over their head: one sign is enough)
+    if (Math.hypot(to.x - f.x, to.z - f.z) < 9 && FOLK.some((o) => Math.hypot(o.x - to.x, o.z - to.z) < 1)) return;
     const dx = to.x - f.x,
       dy = to.y - f.y,
       dz = to.z - f.z,
@@ -937,11 +965,17 @@ export class WorldView {
         const ex = this.tip.x - x,
           ey = this.tip.y - y,
           ez = this.tip.z - z;
-        b.add('dash', c, x + ex / 2, y + ey / 2, z + ez / 2, 0.07 * k, 0.07 * k, Math.hypot(ex, ey, ez) + 0.04 * k, Math.atan2(ex, ez), 0, -Math.atan2(ey, Math.hypot(ex, ez)));
+        const long = Math.hypot(ex, ey, ez),
+          ry = Math.atan2(ex, ez),
+          rx = -Math.atan2(ey, Math.hypot(ex, ez));
+        b.add('dash', c, x + ex / 2, y + ey / 2, z + ez / 2, 0.07 * k, 0.07 * k, long + 0.04 * k, ry, 0, rx);
+        // a dark edge, from just behind: gold on snow is no arrow at all
+        b.add('dash', 0x1c1408, x + ex / 2 + this.look.x * 0.09, y + ey / 2 + this.look.y * 0.09, z + ez / 2 + this.look.z * 0.09, 0.14 * k, 0.14 * k, long + 0.12 * k, ry, 0, rx);
       },
       c = here ? 0xffffff : GOLD,
       // a small open arrowhead, smaller still while you are already going that way
-      k = here ? 0.6 : 0.62 - 0.27 * THREE.MathUtils.smoothstep(ahead, 0.8, 0.97);
+      // (…and no bigger on the glass when a wall has pushed the eye close)
+      k = (here ? 0.6 : 0.62 - 0.27 * THREE.MathUtils.smoothstep(ahead, 0.8, 0.97)) * THREE.MathUtils.clamp(this.cam.position.distanceTo(this.tip.set(f.x, over, f.z)) / 4.5, 0.3, 1);
     bar(0.3 * k, 0, 0, 0.27 * k, c, k);
     bar(0.3 * k, 0, 0, -0.27 * k, c, k);
     bar(-0.32 * k, 0, -0.2 * k, 0, c, k);
@@ -1035,7 +1069,8 @@ export class WorldView {
       t = this.t,
       now = r.deed;
     DEEDS.forEach((d, i) => {
-      if (r.deedDone(i) || !r.open(d.dim) || Math.hypot(d.x - me.x, d.z - me.z) > 170) return;
+      // (while its champion fights, the stone has sunk away: nothing to hide behind, nothing in the picture)
+      if (r.deedDone(i) || !r.open(d.dim) || (now === i && d.kind === 'champion') || Math.hypot(d.x - me.x, d.z - me.z) > 170) return;
       const y = ground(d.x, d.z),
         c = lightOf(d.dim);
       b.add('crown', 0xcfc4b4, d.x, y + 0.45, d.z, 0.75, 1, 0.75, i);
@@ -1049,6 +1084,10 @@ export class WorldView {
       }
       b.add('dash', c, d.x, y + 9, d.z, 0.035, 12, 0.035);
     });
+    for (const p of this.beacons) {
+      b.add('dash', p.hue, p.x, ground(p.x, p.z) + 30, p.z, 0.35, 60, 0.35);
+      b.add('ring', p.hue, p.x, ground(p.x, p.z) + 0.12, p.z, 1 + ((t * 1.2) % 1) * 2.4);
+    }
     if (this.spot) for (let i = 0; i < 2; i++) b.add('ring', 0x5ad0ff, this.spot.x, this.spot.y + 0.08, this.spot.z, 0.6 + 0.5 * ((t * 1.2 + i / 2) % 1));
     const echo = r.camps.echo;
     if (echo) for (let i = 0; i < 4; i++) b.add('ring', 0xffd98a, echo.x, echo.y + 0.1 + i * 0.5, echo.z, 0.3 + ((t * 2 + i * 0.25) % 1) * 1.2);
@@ -1057,13 +1096,16 @@ export class WorldView {
     if (!d) return;
     const c = lightOf(d.dim);
     if (d.kind === 'chase') {
-      const p = deerAt(d, r.deedTime);
+      const p = this.quarry;
+      if (!p) return;
       if (!this.deer) {
         this.deer = beast('deer', 0xffc84a);
         this.deer.scale.setScalar(1.5);
         this.scene.add(this.deer);
       }
-      this.deer.position.set(p.x, Math.max(-1.2, ground(p.x, p.z)) + Math.abs(Math.sin(t * 9)) * 0.35, p.z);
+      this.deer.position.set(p.x, Math.max(-1.2, ground(p.x, p.z)) + (p.bolting ? Math.abs(Math.sin(t * 9)) * 0.35 : 0), p.z);
+      // (spent, she is ringed in white: now is the time)
+      if (p.wind <= 0.5) b.add('ring', 0xffffff, p.x, ground(p.x, p.z) + 0.08, p.z, 1.8 + 0.2 * Math.sin(t * 8));
       this.deer.rotation.y = p.face - Math.PI / 2;
       for (let i = 0; i < 4; i++) b.add('ember', GOLD, p.x + Math.cos(t * 3 + i * 1.57) * 0.9, this.deer.position.y + 1 + 0.5 * Math.sin(t * 4 + i), p.z + Math.sin(t * 3 + i * 1.57) * 0.9, 0.09);
       return;
@@ -1094,11 +1136,14 @@ export class WorldView {
         case 'song':
           b.add('crown', 0xcfc8d8, s.x, s.y + 1.1, s.z, 0.6, 2.2, 0.6, i);
           b.add('drum', got ? GOLD : c, s.x, s.y + 1.7, s.z, 0.37, 0.1, 0.37);
+          // it sings a phrase and waits: while it sings, the sound can be seen going out
+          if (next && this.sung > 0) for (let j = 0; j < 3; j++) b.add('ring', 0xffffff, s.x, s.y + 1.7 + j * 0.25, s.z, 0.5 + (1 - this.sung) * 2.4 + j * 0.3);
           if (!got) for (let j = 0; j < (next ? 3 : 1); j++) b.add('ring', c, s.x, s.y + 0.08, s.z, 1 + ((t * 0.7 + j / 3) % 1) * 4);
           return;
         case 'riddle':
           b.add('drum', 0x5a5464, s.x, s.y + 0.6, s.z, 0.24, 1.2, 0.24);
-          for (let j = 0; j < 4; j++) b.add('ember', LAMPS[i], s.x, s.y + 1.4 + j * 0.13, s.z, 0.2 - j * 0.04, 0.3, 0.2 - j * 0.04, t * 2 + j);
+          // one flame, two or three: the answer's number, for whoever cannot tell the colours apart
+          for (let k = 0; k <= i; k++) for (let j = 0; j < 3; j++) b.add('ember', LAMPS[i], s.x + (k - i / 2) * 0.5 * Math.cos(this.yaw), s.y + 1.4 + j * 0.16, s.z - (k - i / 2) * 0.5 * Math.sin(this.yaw), 0.17 - j * 0.045, 0.28, 0.17 - j * 0.045, t * 2 + j);
           b.add('ring', LAMPS[i], s.x, s.y + 0.07, s.z, 1.5);
       }
     });
@@ -1225,7 +1270,17 @@ export class WorldView {
           b.add('ring', 0xffd98a, o.x, oy - 0.2, o.z, 0.75, 0.75, 0.75, 0, 0.25 * Math.sin(t * 3 + o.id));
         }
       }
-      if (charge && shape === 'slam') for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xff5a3a, f.x, y + 0.07, f.z, 4.8 * Math.max(0.1, charge - i * 0.12));
+      if (charge && shape === 'slam') {
+        // where it will land, all of it from the first moment; and how soon
+        // (laid along the ground piece by piece: on a slope half of one flat ring is under the grass)
+        for (let i = 0; i < 40; i++) {
+          const a = (i / 40) * Math.PI * 2,
+            px = f.x + Math.cos(a) * 4.55,
+            pz = f.z + Math.sin(a) * 4.55;
+          b.add('dash', charge > 0.8 ? 0xffffff : 0xff5a3a, px, ground(px, pz) + 0.1, pz, 0.5, 0.04, 0.74, -a);
+        }
+        for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xffa070, f.x, y + 0.08, f.z, 4.8 * Math.max(0.1, charge - i * 0.03));
+      }
       if (f.state === 'strike' && shape === 'slam' && f.t < 0.05) this.burst(f.x, y + 0.2, f.z, 0xffb070, 40, 8);
       if (charge && shape === 'sweep') {
         // an arc on the ground, drawn from the side it will come from: stepping aside is not enough
@@ -1385,24 +1440,22 @@ export class WorldView {
       this.yaw += Math.atan2(Math.sin(-this.yaw), Math.cos(-this.yaw)) * (1 - Math.exp(-4 * dt));
       this.pitch += (0.06 - this.pitch) * (1 - Math.exp(-4 * dt));
     }
+    if (this.lift !== null) {
+      this.pitch += (this.lift - this.pitch) * (1 - Math.exp(-2 * dt));
+      if (Math.abs(this.lift - this.pitch) < 0.02) this.lift = null;
+    }
     const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
-      sx = Math.sin(this.yaw) * Math.cos(this.pitch),
-      sy = Math.sin(this.pitch),
-      sz = Math.cos(this.yaw) * Math.cos(this.pitch),
       solids = this.close;
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)
-    let fit = 1;
-    for (let i = 1; i <= 14; i++) {
-      const d = (back * i) / 14,
-        x = this.aim.x + sx * d,
-        y = this.aim.y + sy * d,
-        z = this.aim.z + sz * d;
-      if (y < ground(x, z) + 0.25 || (!flat && solids.some((s) => me.solid(s) && y > s.y0 - 0.15 && y < s.y1 + 0.15 && (s.r ? Math.hypot(x - s.x, z - s.z) < s.r + 0.2 : Math.abs(x - s.x) < s.hx + 0.2 && Math.abs(z - s.z) < s.hz + 0.2)))) {
-        fit = Math.max(0.12, (i - 1) / 14);
-        break;
-      }
-    }
+    // Backed against a wall, the eye goes up and looks over, rather than into the back of your head.
+    let fit = this.room(back, this.pitch + this.above, flat);
+    const wants = fit < 0.55 && this.room(back, this.pitch + 0.95, flat) > fit + 0.15 && this.pitch < 0.6 ? 0.95 : this.above > 0.05 && this.room(back, this.pitch, flat) < 0.6 ? this.above : 0;
+    this.above = THREE.MathUtils.damp(this.above, out || me.mode === 'climb' ? 0 : wants, wants > this.above ? 5 : 2, dt);
+    const tip = Math.min(1.3, this.pitch + this.above),
+      sx = Math.sin(this.yaw) * Math.cos(tip),
+      sy = Math.sin(tip),
+      sz = Math.cos(this.yaw) * Math.cos(tip);
     this.near = fit < this.near ? THREE.MathUtils.damp(this.near, fit, 22, dt) : THREE.MathUtils.damp(this.near, fit, 3.5, dt);
     const d = back * this.near;
     this.cam.position.set(this.aim.x + sx * d, this.aim.y + sy * d, this.aim.z + sz * d);
@@ -1412,6 +1465,9 @@ export class WorldView {
       this.cam.position.y += (Math.random() - 0.5) * this.shake * 0.25;
       this.shake *= Math.exp(-7 * dt);
     }
+    // (closer than this the lens would be inside your own head)
+    const own = this.heroes[this.slot];
+    if (own && !out && d < 1.15) own.group.visible = false;
     this.cam.lookAt(this.aim);
     this.cam.getWorldDirection(this.look);
     const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 && !calm ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
@@ -1419,6 +1475,24 @@ export class WorldView {
       this.cam.fov += (fov - this.cam.fov) * (1 - Math.exp(-4 * dt));
       this.cam.updateProjectionMatrix();
     }
+  }
+
+  /** Extra tip of the view, to look over a wall behind. */
+  private above = 0;
+  /** How much of the way back to the eye is free, looking down at this angle (0.12–1). */
+  private room(back: number, pitch: number, flat: boolean): number {
+    const sx = Math.sin(this.yaw) * Math.cos(pitch),
+      sy = Math.sin(pitch),
+      sz = Math.cos(this.yaw) * Math.cos(pitch);
+    for (let i = 1; i <= 14; i++) {
+      const d = (back * i) / 14,
+        x = this.aim.x + sx * d,
+        y = this.aim.y + sy * d,
+        z = this.aim.z + sz * d;
+      if (y < ground(x, z) + 0.25) return Math.max(0.12, (i - 1) / 14);
+      if (!flat) for (const s of this.close) if (this.me.solid(s) && y > s.y0 - 0.15 && y < s.y1 + 0.15 && (s.r ? Math.hypot(x - s.x, z - s.z) < s.r + 0.2 : Math.abs(x - s.x) < s.hx + 0.2 && Math.abs(z - s.z) < s.hz + 0.2)) return Math.max(0.12, (i - 1) / 14);
+    }
+    return 1;
   }
 
   dispose(): void {

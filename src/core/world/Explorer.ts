@@ -1,7 +1,8 @@
-import { MIST } from './Journey';
+import { BEATS, MIST } from './Journey';
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
 import { budOver, BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, COILS, plates, shivers, serpentAt } from './Ascents';
-import { BIKE, RIDES } from './Towns';
+import { CAMPS, CAMP_R } from './Sites';
+import { BIKE, FOLK, RIDES } from './Towns';
 import { outside, type Solid } from './Solid';
 import type { Realm } from './Realm';
 
@@ -330,7 +331,7 @@ export class Explorer {
       if (a && (this.mode === 'glide' || this.small)) for (const u of a.winds) if (!!u.small === this.small && this.carried(u) && Math.hypot(this.x - u.x, this.z - u.z) < u.r && this.y > u.y0 - 1 && this.y < u.y1) lift = 6.5;
       if (this.mode === 'glide') {
         this.vy = Math.max(this.vy, -1.7);
-        this.spend(dt * 0.5);
+        if (lift < 0) this.spend(dt * 0.5); // (rising air does the work itself)
         if (this.tired) this.mode = 'air';
       }
       if (lift > 0) this.vy += (lift - this.vy) * (1 - Math.exp(-6 * dt));
@@ -371,6 +372,7 @@ export class Explorer {
     this.z += this.vz * along * dt;
     this.shore();
     this.bump(near, was);
+    if (!riding && this.grounded && this.dash.t <= 0) this.makeWay();
 
     // what holds me up
     const step = this.grounded ? STEP : 0.3;
@@ -501,8 +503,9 @@ export class Explorer {
       return this.rideTo(null);
     }
     if (d < this.nearest - 2) (this.nearest = d), (this.lost = 0);
-    else if ((this.lost += dt) > 14) {
-      this.did.push('stuck');
+    else if ((this.lost += dt) > (d < 45 ? 4 : 14)) {
+      // (as near as streets, bridges and canals let a motorbike come, it has arrived)
+      this.did.push(d < 45 ? 'there' : 'stuck');
       return this.rideTo(null);
     }
     // Straight there, or by the least turn that is clear; the side once chosen is kept to while it will do.
@@ -523,12 +526,20 @@ export class Explorer {
   /** Nothing to ride into that way: no wall, no hill of a light, no mist. */
   private clear(face: number, far: number): boolean {
     const sx = Math.sin(face),
-      sz = Math.cos(face);
+      sz = Math.cos(face),
+      to = this.auto!;
     for (let d = 3; d <= far; d += 2.5) {
       const x = this.x + sx * d,
         z = this.z + sz * d;
       if (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r + 4) return false;
       for (const c of ASCENT_SITES) if (Math.hypot(x - c.x, z - c.z) < c.r + 3 && Math.hypot(x - c.x, z - c.z) < Math.hypot(this.x - c.x, this.z - c.z)) return false;
+      // (nor through a camp, unless that is where you are going)
+      for (let i = 0; i < CAMPS.length; i++) {
+        const c = CAMPS[i],
+          r = CAMP_R + 10,
+          near = Math.hypot(x - c.x, z - c.z);
+        if (near < r && near < Math.hypot(this.x - c.x, this.z - c.z) && Math.hypot(to.x - c.x, to.z - c.z) > r && !this.realm.camps.cleared(i)) return false;
+      }
       const y = Math.max(SEA, ground(x, z), this.fly ? this.y : -99);
       for (const s of this.realm.near(x, z)) if (s.a < 0 && this.solid(s) && s.y1 > y + STEP && s.y0 < y + TALL && outside(s, x, z, this.n) < 1) return false;
     }
@@ -693,6 +704,20 @@ export class Explorer {
     } else this.y = Math.max(low, this.y);
   }
 
+  /** Townsfolk are not walked through: round them, at arm's length. */
+  private makeWay(): void {
+    const walks = BEATS[this.realm.beat]?.act === 'walk' ? BEATS[this.realm.beat].who : -1;
+    for (let i = 0; i < FOLK.length; i++) {
+      const f = FOLK[i],
+        dx = this.x - f.x,
+        dz = this.z - f.z,
+        d = Math.hypot(dx, dz);
+      if (d > 0.6 || i === walks || (f.late && !this.realm.woken) || Math.abs(ground(f.x, f.z) - this.y) > 1.5) continue;
+      const k = 0.6 / (d || 1);
+      this.x = f.x + (d ? dx * k : 0.6);
+      this.z = f.z + dz * k;
+    }
+  }
   /** Push out of anything solid at body height; remember the wall. */
   private bump(near: Solid[], was: number): void {
     this.wall.s = null;
@@ -974,7 +999,7 @@ export class Explorer {
     switch (a.dim) {
       case 0: {
         const d = this.drum();
-        if (d >= 0) r.strike(d);
+        if (d >= 0 && (!this.mates.length || r.turnTo(this.slot))) r.strike(d, this.slot);
         else this.did.push('no');
         return;
       }

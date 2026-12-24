@@ -76,7 +76,7 @@ export const BEATS: Beat[] = [
   // I
   {
     act: 'talk', chapter: 0, who: 0, spots: [], goal: 'Talk to Tārā. She has a question about her map.',
-    say: ['Tārā: I am making a map of everything. See? Only there is a hole in it, there, in the south-east. The crayon slides off.', 'Tārā: I asked everybody what goes there. They get a look. Then they talk about goats.', 'Tārā: You go everywhere. Will you go and look? Take the loud horse.'],
+    say: ['Tārā: I am making a map of everything. See? Only there is a hole in it, there, in the south-east. The crayon slides off.', 'Tārā: I asked everybody what goes there. They get a look. Then they talk about goats.', 'Tārā: You go everywhere. Will you go and look? Take your motorbike. I like it. It is loud.'],
   },
   {
     act: 'reach', chapter: 0, spots: [land(262, 222)], goal: 'Follow the road to where it stops.',
@@ -122,7 +122,7 @@ export const BEATS: Beat[] = [
   },
   {
     act: 'align', chapter: 3, spots: [at(5, -8, 22), at(5, 0, 25), at(5, 8, 22), at(5, 0, 13.5)], goal: 'Turn the three rings to match what the sighting stone shows.',
-    say: ['Vidyā the star-counter: South-east! It points at nothing. It is pointing at it very firmly.', 'Vidyā the star-counter: My chart! That man, in the coat, on the… He has a loud horse too! Stop him!'],
+    say: ['Vidyā the star-counter: South-east! It points at nothing. It is pointing at it very firmly.', 'Vidyā the star-counter: My chart! That man, in the coat, on the… He has a motorbike too! Stop him!'],
   },
   {
     act: 'pursue', chapter: 3, spots: [at(5, 88, 0), at(5, 88, 0), at(5, 88, 0)], goal: 'Catch the rider in the grey coat. Take the motorbike (B), and slide in the bends (C).',
@@ -190,6 +190,15 @@ export const BEATS: Beat[] = [
 ];
 /** Where one who travels to a town by the map sets foot in it. */
 export const arrival = (town: number): Spot => at(town, 0, 8);
+/** Lines that hold something up to be seen, by how they begin. */
+export const SHOWS: [string, 'map' | 'drawing' | 'finished'][] = [
+  ['Tārā: I am making a map', 'map'],
+  ['Nārada: It dropped something. A drawing', 'drawing'],
+  ['Nārada: …Little spark. That is your scarf', 'drawing'],
+  ['Tārā: I finished it!', 'finished'],
+  ['Tārā: …That is funny', 'finished'],
+  ['Tārā: Why is there a hole', 'finished'],
+];
 /** From here the lost city can be entered; from here it is awake. */
 export const REVEAL = BEATS.findIndex((b) => b.chapter === 6);
 export const WOKEN = BEATS.findIndex((b) => b.act === 'choose') + 1;
@@ -201,7 +210,7 @@ export const BANDS: { beat: number; name: string; x: number; z: number; who: Ran
 /** The rings: how they stand at first, and as they stood that night, in eighths of a turn. (Each needs its own number of turns.) */
 export const RINGS = { from: [3, 3, 1], to: [6, 1, 3] };
 /** How long a sluice wheel turns by itself, alone and with friends; and how long the sighting stone's picture stays when alone. */
-export const TURNING = [14, 2.5],
+export const TURNING = [11, 2.5],
   SIGHT = 22;
 
 /** How fast an old man walks. */

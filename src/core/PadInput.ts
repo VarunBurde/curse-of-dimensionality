@@ -13,11 +13,14 @@ const BUTTONS: Record<PadPlace, string[]> = {
   road: ['Space', 'Backspace', '', 'KeyE', 'KeyQ', 'KeyE', 'KeyR', 'KeyV', 'KeyH', 'Escape', '', ''],
   expedition: ['Space', 'ShiftLeft', 'KeyF', 'KeyT', 'KeyQ', 'KeyE', 'KeyR', 'KeyG', 'KeyC', 'Escape', '', ''],
   story: ['Space', 'ShiftLeft', 'KeyE', 'KeyE', 'KeyQ', 'KeyE', 'KeyQ', 'Space', 'KeyH', 'Escape', '', ''],
-  open: ['Space', 'KeyC', 'KeyE', 'KeyF', 'KeyB', 'KeyT', 'ShiftLeft', 'KeyR', 'Tab', 'Escape', 'KeyQ', 'KeyG'],
+  open: ['Space', 'KeyC', 'KeyE', 'KeyF', 'KeyB', 'KeyT', 'MouseRight', 'KeyR', 'Tab', 'Escape', 'KeyH', 'KeyX'],
   // Sword fights: the shoulders strike and guard, as in the samurai games.
   temple: ['Space', 'ShiftLeft', 'KeyF', 'KeyQ', 'KeyG', 'Space', 'KeyE', 'KeyR', 'KeyH', 'Escape', 'KeyT', ''],
   duel: ['Space', 'ShiftLeft', 'KeyF', 'KeyT', 'KeyQ', 'KeyE', 'KeyR', 'KeyG', 'KeyZ', 'Escape', 'KeyV', 'KeyX'],
 };
+/** Out in the open world LB alone calls the motorbike; held, it gives the other buttons a second meaning. */
+const LB = 4,
+  WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG'];
 export const PAD_GLYPHS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3'];
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const WALK = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];
@@ -26,6 +29,10 @@ const DEADZONE = 0.35;
 
 /** What to print on the button that presses `code` here, or '' if no button does. */
 export function padGlyph(code: string, place: PadPlace): string {
+  if (place === 'open') {
+    if (code === 'ShiftLeft') return 'Full stick';
+    if (WITH_LB.includes(code)) return 'LB+' + PAD_GLYPHS[WITH_LB.indexOf(code)];
+  }
   return PAD_GLYPHS[BUTTONS[place].indexOf(code)] ?? '';
 }
 
@@ -37,8 +44,10 @@ interface PadState {
 /** Everything held on the pad now, each control named with the key it presses in this place. */
 export function padControls(pad: PadState, place: PadPlace): Map<string, string> {
   const held = new Map<string, string>();
-  BUTTONS[place].forEach((code, i) => {
-    const b = pad.buttons[i];
+  const second = place === 'open' && pad.buttons[LB]?.pressed;
+  BUTTONS[place].forEach((first, i) => {
+    const b = pad.buttons[i],
+      code = i === LB && place === 'open' ? '' : second ? WITH_LB[i] || first : first;
     if (code && b && (b.pressed || b.value > 0.5)) held.set('b' + i, code);
   });
   ARROWS.forEach((code, i) => {
@@ -54,6 +63,8 @@ export function padControls(pad: PadState, place: PadPlace): Map<string, string>
     [y < -lean, y > lean, x < -lean, x > lean].forEach((on, i) => {
       if (on) held.set('s' + i, keys[i]);
     });
+    // (pushed all the way, as on a phone, the stick runs)
+    if (place === 'open' && size > 0.95) held.set('run', 'ShiftLeft');
   }
   return held;
 }
@@ -80,6 +91,8 @@ export class PadInput {
    * the A that closes a menu can never also strike in the world behind it. */
   private held = new Map<string, string>();
   private place: PadPlace = 'world';
+  private lb = false;
+  private alone = false;
 
   constructor(
     private look: (dx: number, dy: number) => void,
@@ -111,7 +124,12 @@ export class PadInput {
     }
     const menu = openMenu(),
       place = menu ? 'menu' : where,
-      now = padControls(pad, place);
+      now = padControls(pad, place),
+      lb = place === 'open' && pad.buttons[LB].pressed;
+    // LB on its own acts as it is let go, once it is plain that nothing else was meant
+    if (lb) this.alone = (this.alone || !this.lb) && !WITH_LB.some((code, i) => code && pad!.buttons[i].pressed);
+    else if (this.lb && this.alone && place === 'open') now.set('b' + LB, 'KeyB');
+    this.lb = lb;
     const lx = pad.axes[2] ?? 0,
       ly = pad.axes[3] ?? 0,
       turning = Math.hypot(lx, ly) > 0.18;
@@ -162,8 +180,8 @@ export class PadInput {
   private label(place: PadPlace): void {
     this.place = place;
     if (place === 'menu') return;
-    for (const key of document.querySelectorAll<HTMLElement>('[data-press] kbd')) {
-      const glyph = padGlyph(key.closest<HTMLElement>('[data-press]')!.dataset.press!, place);
+    for (const key of document.querySelectorAll<HTMLElement>('[data-press] kbd, kbd[data-key]')) {
+      const glyph = padGlyph(key.dataset.key ?? key.closest<HTMLElement>('[data-press]')!.dataset.press!, place);
       if (glyph) key.dataset.pad = glyph;
       else delete key.dataset.pad;
     }

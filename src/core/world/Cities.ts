@@ -21,7 +21,7 @@ const ring = (town: number, kind: Build, r: number, n: number, from: number, hal
     return h(town, kind, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r), half, half, tall + vary * ((i * 7) % 3), (7 - Math.round(a / (Math.PI / 2))) % 4);
   });
 const village = (t: number): House[] => [
-  h(t, 'temple', 0, -30, 5, 6, 13), h(t, 'tower', 24, -26, 2.2, 2.2, 17),
+  h(t, 'temple', 0, -30, 5, 6, 13), h(t, 'tower', 38, -15, 2.2, 2.2, 17),
   h(t, 'hut', -22, -20, 3, 3, 4.4), h(t, 'hut', -32, -4, 3, 3, 4.4, 1), h(t, 'hut', -26, 14, 3, 3, 4.4, 1), h(t, 'hut', -10, 28, 3, 3, 4.4, 2), h(t, 'hut', 14, 30, 3, 3, 4.4, 2), h(t, 'hut', 32, 16, 3, 3, 4.4, 3),
   h(t, 'stall', 20, -4, 1.8, 1.4, 3), h(t, 'stall', 27, -3, 1.8, 1.4, 3), h(t, 'stall', 24, 6, 1.8, 1.4, 3, 2),
 ];
@@ -93,8 +93,14 @@ const dial = (): Solid[] => {
 };
 /** The lost city's south gate: its two posts, and the wall to each side (drawn with the story). */
 export const GATE = { x: TOWNS[7].x, z: TOWNS[7].z + 43 };
+/** Past the ends of that wall it has fallen: stumps, lower and lower, with ways in between them. */
+export const RUIN = [-1, 1].flatMap((s) => [2.4, 1.7, 1.2, 0.8].map((h, i) => {
+  const a = 0.62 + i * 0.2;
+  return { s, h, x: GATE.x + s * Math.sin(a) * 45, z: GATE.z - 43 + Math.cos(a) * 45 };
+}));
 const wall = (): Solid[] =>
   [-1, 1].flatMap((s) => [
+    ...RUIN.filter((p) => p.s === s).map((p) => box(-1, 'house', p.x, ground(p.x, p.z) + p.h, p.z, 1.3, 0.45, p.h + 1)),
     box(-1, 'house', GATE.x + s * 4, ground(GATE.x, GATE.z) + 5.6, GATE.z, 0.75, 0.75, 6),
     ...Array.from({ length: 5 }, (_, i) => {
       const x = GATE.x + s * (6.6 + i * 3.7),

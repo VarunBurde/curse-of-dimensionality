@@ -65,7 +65,9 @@ export class Incarnations {
     this.colour = colour ?? '#f5c451';
     this.slot = outside ? Math.max(0, PLAYER_COLORS.indexOf(this.colour)) : 0;
     this.dress();
-    this.select(human || stage > 2 ? 2 : stage === 2 ? 1 : 0);
+    // the worm and the paper creature belong to the Journey: outside there is only Ajita
+    this.buttons.forEach((b) => (b.hidden = outside));
+    this.select(outside || human || stage > 2 ? 2 : stage === 2 ? 1 : 0);
   }
 
   private slot = 0;

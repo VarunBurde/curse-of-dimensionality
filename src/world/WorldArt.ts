@@ -4,8 +4,9 @@ import { ASCENT_SITES, MOUNTAIN, SEA, TOWNS, WORLD_R, coast, ground, steep, terr
 import { MURAL } from '../core/world/Ascents';
 import { FOLK, HOUSES, type House } from '../core/world/Towns';
 import { SQUARES, WORKS } from '../core/world/Cities';
+import { DEEDS } from '../core/world/Deeds';
 import { COUNTRIES, HOME, WONDERS, countryAt } from '../core/world/Countries';
-import { drawWonder, growBamboo } from './CountryArt';
+import { drawShores, drawWonder, growBamboo } from './CountryArt';
 import { DRAWN, FINE as SMALL, Kit, cityWall, dress, raise } from './CityArt';
 import { desertHouse, desertPalace, marketStall, monastery, mudHut, nagaraTemple, snowHouse, stonePillar } from '../render/Buildings';
 import { farTree, floraMaterials, growTree, seeThrough, type TreeKind } from '../render/Flora';
@@ -40,6 +41,8 @@ function roadNear(x: number, z: number): number {
   }
   return best;
 }
+/** Beyond this, water is the open sea. */
+const SHORE_R = 540;
 const GRASS = new THREE.Color(0x6b7f45),
   MEADOW = new THREE.Color(0x9a9a58),
   SAND = new THREE.Color(0xd9b272),
@@ -68,24 +71,26 @@ function tint(x: number, z: number, y: number, ny: number, c: THREE.Color): void
     const land = LANDS[t.terrain];
     if (land) c.lerp(land[0], 0.8 * within(t, x, z, 70)).lerp(land[1], (t.terrain === 'forest' ? 0.4 : 0.85) * within({ ...t, r: t.r - 5 }, x, z, 6));
   }
-  c.lerp(BEACH, 1 - Math.min(1, Math.max(0, (y - SEA - 0.4) / 1.2)));
+  // (a broad beach by the open sea, a strip of it by a lake)
+  c.lerp(BEACH, 1 - Math.min(1, Math.max(0, (y - SEA - 0.4) / (x * x + z * z > SHORE_R * SHORE_R ? 3.4 : 1.2))));
   c.lerp(ROCK, Math.min(1, Math.max(0, (0.86 - ny) / 0.16)));
   const road = roadNear(x, z);
   if (road < 3 && ny > 0.8) c.lerp(DIRT, (1 - snow * 0.6) * Math.min(1, (3 - road) / 1.4));
 }
 
 /** Paved ground: town, how far out from its middle, and how it is laid (1 in straight courses, 2 in rings, 3 worn and broken). */
-const PAVED = [[1, 15, 2], [2, 9, 2], [3, 50, 1], [5, 45, 2], [6, 38, 1], [7, 40, 3]]
+const PAVED = [[1, 33, 2], [2, 31, 3], [3, 50, 1], [5, 45, 2], [6, 38, 1], [7, 40, 3]]
   .map(([t, r, how]) => `lay(vec3(${TOWNS[t].x.toFixed(1)},${TOWNS[t].z.toFixed(1)},${r.toFixed(1)}),${how}.,laid,stone,crack);`).join('');
 /** World-space speckle and a warm-cool drift, so the ground never looks like flat paint. */
-function earthSkin(m: THREE.MeshStandardMaterial): void {
+function earthSkin(m: THREE.MeshStandardMaterial, time: { value: number }): void {
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = time;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt=(modelMatrix*vec4(position,1.)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec3 vAt;
+        varying vec3 vAt; uniform float uT;
         float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
         float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
         // one town's paving: how much of it is here, this stone's own shade, and the gaps between stones
@@ -108,7 +113,10 @@ function earthSkin(m: THREE.MeshStandardMaterial): void {
           float g=n2(q*.11)*.5+n2(q*.6)*.3+n2(q*3.7)*.2*near+.1*(1.-near);
           diffuseColor.rgb*=.72+.56*g; float bed=n2(vec2(vAt.y*.55+n2(vAt.xz*.12)*3.,1.)); diffuseColor.rgb*=1.-wall*.5*smoothstep(.45,.75,bed); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.34,.29),wall*.25); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.,.86),n2(q*.03));
           float laid=0.,stone=.5,crack=0.; ${PAVED} laid*=(1.-wall)*smoothstep(-.6,-.1,vAt.y);
-          diffuseColor.rgb*=mix(1.,(.84+.3*stone)*(1.-.5*crack),laid); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.07,.98,.88),laid*step(.7,stone)); }`
+          diffuseColor.rgb*=mix(1.,(.84+.3*stone)*(1.-.5*crack),laid); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.07,.98,.88),laid*step(.7,stone));
+          // the last of each wave runs up the sand, leaves a line of foam and wets it dark
+          float out_=length(vAt.xz); if(out_>540. && vAt.y<.9){ float a=atan(vAt.z,vAt.x)*40.; float run=-1.2+.42+.34*sin(uT*.55+a*.35+n2(vAt.xz*.12)*3.); float up=vAt.y-run+.12*n2(vAt.xz*.9);
+            diffuseColor.rgb*=mix(1.,.72,1.-smoothstep(.0,.55,up)); float foam=smoothstep(.16,.02,abs(up))*(.35+.65*n2(vAt.xz*2.6+uT*.2)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.7,.71),foam*.85*smoothstep(540.,552.,out_)); } }`
       );
   };
 }
@@ -203,6 +211,9 @@ function model(b: House, i: number): THREE.Object3D {
   }
 }
 
+/** `mats().dark` and `mats().snow` in render/Buildings. */
+const PANE = 0x1c140e,
+  DRIFT = 0xf4f8ff;
 /** Where grass stands. */
 const GREEN = ['village', 'wind', 'high'];
 /** The land is drawn in squares: coarse ones from the start, a fine one in its place once you come near. */
@@ -219,7 +230,10 @@ const dip = (x: number, z: number): number =>
 
 /** Grass is sown in squares this wide, this many of them out from the traveller. */
 const CELL = 0.92,
-  LAWN = 36;
+  LAWN = 36,
+  BUDS = 9600;
+/** What grows right before the lens lies down, or one blade would fill the picture. */
+const CLEAR = 'transformed*=smoothstep(1.4,3.2,distance(o+vec3(0.,.3,0.),cameraPosition));';
 /** One tuft: its place, its two lots (0-1), whose colours it wears, and whether flowers stand in it. */
 export interface Tuft {
   x: number;
@@ -239,7 +253,7 @@ export function tuft(gx: number, gz: number): Tuft | null {
     x = (gx + h - 0.5) * CELL,
     z = (gz + h2 - 0.5) * CELL,
     y = ground(x, z);
-  if (y < SEA + 0.6 || y > 26 || !GREEN.includes(terrainAt(x, z)) || TOWNS.some((s) => LANDS[s.terrain] && Math.hypot(x - s.x, z - s.z) < s.r - 2) || roadNear(x, z) < 2.4 || steep(x, z).ny < 0.8) return null;
+  if (y < SEA + (x * x + z * z > SHORE_R * SHORE_R ? 2.6 : 0.6) || y > 26 || !GREEN.includes(terrainAt(x, z)) || TOWNS.some((s) => LANDS[s.terrain] && Math.hypot(x - s.x, z - s.z) < s.r - 2) || roadNear(x, z) < 2.4 || steep(x, z).ny < 0.8) return null;
   const { land, much } = countryAt(x, z),
     // (at a border the two grow among each other)
     own = land && much > h2 ? land : HOME,
@@ -275,6 +289,13 @@ export class WorldArt {
   /** Small leaves that fill out the crowns of the trees close by; far ones make do with a few large leaves. */
   private fill: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[] }[] = [];
   private water: { value: number } = { value: 0 };
+  /** What the water mirrors just now. */
+  private sky = { value: new THREE.Color() };
+  private night = { value: 0 };
+  private surf!: THREE.MeshStandardMaterial;
+  /** Panes and doorways of the older towns: dark by day, lit from inside at night. */
+  private hearth = new THREE.MeshBasicMaterial();
+  private snow = new THREE.MeshStandardMaterial({ color: 0xaab4c4, roughness: 0.96 });
   private dummy = new THREE.Object3D();
   private shade = new THREE.Color();
   private earth: THREE.MeshStandardMaterial;
@@ -288,7 +309,7 @@ export class WorldArt {
 
   constructor(at: { x: number; z: number }) {
     const earth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
-    earthSkin(earth);
+    earthSkin(earth, this.water);
     this.earth = earth;
     for (const f of FINE) this.land(sheet(f.x, f.z, f.r * 2, f.cells, () => -0.02)).castShadow = true;
     for (let i = 0; i < TILES; i++)
@@ -298,7 +319,7 @@ export class WorldArt {
         this.tiles.push({ x, z, far: this.land(sheet(x, z, TILE, 13, dip, true)) });
       }
     while (this.refine(at.x, at.z));
-    this.owned.push(earth, this.wall, this.glow, this.ash);
+    this.owned.push(earth, this.wall, this.glow, this.ash, this.hearth, this.snow);
     this.sea();
     this.towns();
     this.woods();
@@ -331,11 +352,21 @@ export class WorldArt {
   }
 
   private sea(): void {
-    const m = new THREE.MeshStandardMaterial({ color: 0x1d6a80, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.86 });
+    const m = (this.surf = new THREE.MeshStandardMaterial({ color: 0x1d6a80, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.86 }));
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uT = this.water;
+      sh.uniforms.uSky = this.sky;
+      sh.uniforms.uNight = this.night;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt=(modelMatrix*vec4(position,1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform float uT;').replace(
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform float uT,uNight; uniform vec3 uSky;').replace(
+        '#include <opaque_fragment>',
+        `{ // the hour lies on the water: the glow of the far sky at a low angle, and at night the lamps of the city of bridges, drawn out long
+          vec3 v=normalize(vViewPosition); float f=pow(1.-clamp(dot(normal,v),0.,1.),3.); outgoingLight=mix(outgoingLight,uSky,.72*f);
+          vec2 c=vAt.xz-vec2(${TOWNS[3].x.toFixed(1)},${TOWNS[3].z.toFixed(1)}); float near=uNight*(1.-smoothstep(40.,72.,length(c)));
+          if(near>.0){ vec2 g=fract(c/9.)-.5; vec3 w=mat3(viewMatrix)*vec3(0.,1.,0.); float wob=dot(normal-w,vec3(1.,1.,0.))*7.;
+            float lamp=exp(-dot(g,g)*26.)+.5*exp(-pow(g.x+wob*.16,2.)*160.)*exp(-g.y*g.y*7.); outgoingLight+=vec3(1.,.62,.26)*lamp*near*(.35+.65*smoothstep(-.1,.5,wob)); } }
+        #include <opaque_fragment>`
+      ).replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         { vec2 p=vAt.xz; float k=1./(1.+length(cameraPosition-vAt)*.03);
@@ -358,8 +389,15 @@ export class WorldArt {
         if (b.town !== t) return;
         if (DRAWN.includes(b.kind)) return raise(kit, b, i);
         const m = model(b, i),
-          holder = new THREE.Group(),
-          fit = new THREE.Box3().setFromObject(m),
+          holder = new THREE.Group();
+        m.traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
+          const hue = o.material.color.getHex();
+          if (hue === PANE) o.material = this.hearth;
+          // (the snow of the closer lands is lit by a softer sun: here at noon it would only glow)
+          else if (hue === DRIFT) o.material = this.snow;
+        });
+        const fit = new THREE.Box3().setFromObject(m),
           size = fit.getSize(new THREE.Vector3()),
           mid = fit.getCenter(new THREE.Vector3());
         // What is seen is what is climbed: the model fills its own solid.
@@ -384,7 +422,11 @@ export class WorldArt {
     kit.dispose();
   }
   /** The lost city: grey as ash until it is remembered. `night` (0–1) lights the windows everywhere. */
-  dawn(woken: boolean, night: number): void {
+  dawn(woken: boolean, night: number, horizon: THREE.Color, top: THREE.Color): void {
+    this.night.value = night;
+    this.sky.value.copy(horizon).lerp(top, 0.25);
+    this.surf.color.setHex(0x1d6a80).lerp(top, 0.35).multiplyScalar(1 - 0.72 * night);
+    this.hearth.color.setRGB(0.012 + 1.25 * night, 0.007 + 0.62 * night, 0.004 + 0.2 * night);
     for (const [mesh, own] of this.colours) mesh.material = woken ? own : this.ash;
     // by day only dark glass
     this.glow.color.setRGB(0.1 + 1.9 * night, 0.2 + 1.8 * night, 0.7 + 1.3 * night);
@@ -418,7 +460,7 @@ export class WorldArt {
       if (country && much > 0.4 && country.wood < 1 && rand() > country.wood) continue;
       const y = ground(x, z);
       if (y < 0 || steep(x, z).ny < 0.85 || roadNear(x, z) < 5) continue;
-      if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5) || WONDERS.some((w) => Math.hypot(x - w.x, z - w.z) < 19)) continue;
+      if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5) || WONDERS.some((w) => Math.hypot(x - w.x, z - w.z) < 26) || DEEDS.some((d) => Math.hypot(x - d.x, z - d.z) < 9)) continue;
       const land = terrainAt(x, z);
       if (land === 'desert' && pick > 0.35) continue;
       if (land === 'ash' || (land === 'high' && pick > 0.3)) continue;
@@ -555,7 +597,7 @@ export class WorldArt {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        { vec3 o=instanceMatrix[3].xyz; transformed.x+=position.y*(.22*sin(uT*1.8+o.x*.35+o.z*.2)+.08*sin(uT*4.1+o.x)); }`
+        { vec3 o=instanceMatrix[3].xyz; ${CLEAR} transformed.x+=position.y*(.22*sin(uT*1.8+o.x*.35+o.z*.2)+.08*sin(uT*4.1+o.x)); }`
       );
     };
     const m = new THREE.InstancedMesh(blade, mat, 5200);
@@ -585,8 +627,9 @@ export class WorldArt {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => +(i % 3 === 1)), 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.7, vertexColors: true }),
-      m = new THREE.InstancedMesh(g, mat, 4800);
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(4800 * 3), 3);
+      m = new THREE.InstancedMesh(g, mat, BUDS);
+    mat.onBeforeCompile = (sh) => void (sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n{ vec3 o=instanceMatrix[3].xyz; ${CLEAR} }`));
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(BUDS * 3), 3);
     m.frustumCulled = false;
     this.group.add(m);
     this.owned.push(g, mat, m);
@@ -600,6 +643,10 @@ export class WorldArt {
       this.group.add(g);
       g.traverse((o) => o instanceof THREE.Mesh && this.owned.push(o.geometry));
     }
+    drawShores(kit);
+    const shore = kit.build(this.wall, this.glow);
+    this.group.add(shore);
+    shore.traverse((o) => o instanceof THREE.Mesh && this.owned.push(o.geometry));
     // the back of the painter's wall: rough rock, shored up with timber
     kit.move(MURAL.x, 0, MURAL.z - 3.2, Math.PI);
     for (let i = 0; i < 34; i++) {
@@ -658,10 +705,10 @@ export class WorldArt {
         o.updateMatrix();
         this.grass.setMatrixAt(count, o.matrix);
         this.grass.setColorAt(count++, this.shade.copy(low).lerp(high, h).multiplyScalar(0.75 + 0.5 * h2));
-        for (let f = 0; f < is.blooms && buds < 4800; f++) {
+        for (let f = 0; f < is.blooms * 2 && buds < BUDS; f++) {
           o.position.set(is.x + 0.2 + 0.4 * Math.sin(f * 2.1), is.y + 0.3 * size * Math.min(1.4, tall) + 0.04, is.z + 0.15 + 0.4 * Math.sin(f * 4.3));
           o.rotation.set(0.5 * (h - 0.5), h * 6.3, 0.5 * (h2 - 0.5));
-          o.scale.setScalar(edge * (1 + 0.6 * h));
+          o.scale.setScalar(edge * (0.5 + 0.35 * h));
           o.updateMatrix();
           this.blooms.setMatrixAt(buds, o.matrix);
           this.blooms.setColorAt(buds++, PETALS[is.at][(Math.floor(h * 99) + f) % PETALS[is.at].length]);

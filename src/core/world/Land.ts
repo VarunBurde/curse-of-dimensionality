@@ -74,21 +74,33 @@ export const coast = (x: number, z: number): number => {
   return 604 + 14 * Math.sin(a * 3 + 1) + 12 * Math.sin(a * 5);
 };
 
-/** Hanumān's mountain: bands of cliff between ledges wide enough to rest on, broken by ridges, so every side is a different climb. */
+/** How far in from the mountain's foot this is, in metres: its foot goes in and out in ridges, so every side is a different climb. */
+const inward = (d: number, a: number): number => {
+  const u = (1 - d / (MOUNTAIN.r * Math.min(1, 1 + 0.13 * Math.sin(a * 3 + 0.6) + 0.07 * Math.sin(a * 7 + 1.9)))) * MOUNTAIN.r;
+  // (the walls bulge and draw back a little as they go round)
+  return u + Math.min(1, Math.max(0, u / 12)) * Math.max(0, 1 - u / 70) * (1.6 * Math.sin(a * 5 + u * 0.05) + 0.7 * Math.sin(a * 13));
+};
+/** Which way the last wall is broken by a ledge halfway up: round to the east, out of sight of whoever comes from the village. */
+export const BROKEN = 0.3;
+/** 1 there, 0 `half` a radian to each side. */
+const broken = (a: number, half: number): number => 1 - smooth(half * 0.6, half, Math.abs(Math.atan2(Math.sin(a - BROKEN), Math.cos(a - BROKEN))));
+const wall = (from: number, to: number, v: number): number => 0.75 * Math.min(1, Math.max(0, (v - from) / (to - from))) + 0.25 * smooth(from, to, v);
+/**
+ * Hanumān's mountain: three walls with ledges between. The first two go in one breath each, with a rest before them. The last
+ * is taller than a breath: round to where it is broken, or off the second ledge on the wind that rises there. (Under the broken
+ * side the lower two are one wall, so that walking straight on gets nobody up.)
+ */
 function mountain(x: number, z: number): number {
   const dx = x - MOUNTAIN.x,
     dz = z - MOUNTAIN.z,
     d = Math.hypot(dx, dz);
   if (d >= MOUNTAIN.r) return 0;
   const a = Math.atan2(dz, dx),
-    ridge = 1 + 0.13 * Math.sin(a * 3 + 0.6) + 0.07 * Math.sin(a * 7 + 1.9),
-    t = Math.max(0, 1 - d / (MOUNTAIN.r * Math.min(1, ridge))),
-    // ledges wander up and down as they go round, and none is quite level
-    wander = 4 * t * (1 - t) * (0.07 * Math.sin(a * 2 + 1 + t * 5) + 0.05 * Math.sin(a * 5 - t * 9) + 0.02 * Math.sin(x * 0.4) * Math.cos(z * 0.33)),
-    rise = Math.min(1, Math.max(0, t * 1.1 + wander)),
-    band = Math.min(6, rise * 6),
-    step = Math.floor(band);
-  return MOUNTAIN.h * ((0.6 * (step + smooth(0.6, 1, band - step))) / 6 + 0.4 * rise);
+    u = inward(d, a);
+  if (u <= 0) return 0;
+  const k = u > 40 ? broken(a, 0.55) : 0,
+    m = broken(a, 1);
+  return 6 * Math.min(1, u / 66) + (1 - m) * (8 * wall(9, 12, u) + 15 * wall(24, 29.5, u)) + 23 * m * wall(21.5, 29.5, u) + 34 * (k * (wall(42, 47.5, u) * 0.5 + wall(52, 57.5, u) * 0.5) + (1 - k) * wall(42, 53, u)) + 5 * Math.min(1, Math.max(0, (u - 58) / 18));
 }
 
 const hills = (x: number, z: number): number =>

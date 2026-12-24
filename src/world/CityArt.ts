@@ -269,7 +269,7 @@ export function dress(k: Kit, town: number): void {
     k.move(w.x, w.y1, w.z);
     if (w.look === 'wood') {
       k.add('drum', 0x8a6446, 0, -h / 2, 0, w.r * 2, h, w.r * 2);
-      for (let i = 0; i < 7; i++) k.add('taper', 0x7d5a40, Math.cos(i * 0.9) * w.r * 0.95, -h + 7.2, Math.sin(i * 0.9) * w.r * 0.95, 1.2, 5, 1.2, -i * 0.9, 0, 0.16);
+      for (let i = 0; i < 7; i++) k.add('taper', 0x7d5a40, Math.cos(i * 0.9) * w.r * 0.95, ground(w.x, w.z) - w.y1 + 1.9, Math.sin(i * 0.9) * w.r * 0.95, 1.2, 5, 1.2, -i * 0.9, 0, 0.16);
       for (let i = 0; i < 9; i++) {
         const a = i * 2.4,
           tilt = 0.75 + (i % 3) * 0.2,
@@ -323,8 +323,8 @@ export function dress(k: Kit, town: number): void {
     for (const x of [-1, 1]) for (const z of [-1, 1]) lamp(c.x + x * 9.6, c.z + z * 9.6);
     // moored boats
     for (const [x, z, a] of [[CANAL, 7, 0], [-CANAL, -9, 0], [8, -CANAL, 1.57], [-21, CANAL, 1.57], [CANAL, 36, 0], [-CANAL, 34, 0]]) boat(k, c.x + x, c.z + z, a);
-  } else if (town === 0) for (const a of [0.6, 1.1, 2.1, 2.65, 3.7, 4.2, 5.2, 5.75]) {
-    // the village lights its lanterns too, clear of its walls and its roads
+  } else if (town < 3) for (const a of [0.6, 1.1, 2.1, 2.65, 3.7, 4.2, 5.2, 5.75]) {
+    // the older towns light their lanterns too, clear of their walls and roads
     const x = c.x + Math.cos(a) * 17,
       z = c.z + Math.sin(a) * 17;
     if (HOUSES.every((h) => Math.abs(h.x - x) > h.hx + 1 || Math.abs(h.z - z) > h.hz + 1)) lamp(x, z);

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Realm } from '../src/core/world/Realm';
 import { MURAL, STONE_H, plates } from '../src/core/world/Ascents';
+import { CAMPS } from '../src/core/world/Camps';
+import { CHAMPIONS } from '../src/core/world/Deeds';
 import { MOUNTAIN, ground } from '../src/core/world/Land';
 import { SharedWorld } from '../src/net/SharedWorld';
 import type { SharedField } from '../src/core/types';
@@ -41,6 +43,29 @@ describe('friends in one world', () => {
     pass(0.5);
     expect([a.questStage(1), b.questStage(1)]).toEqual([2, 2]);
     expect(a.marks).toEqual(b.marks);
+  });
+  it('the drums are struck in turn, and nobody is ever shut out', () => {
+    const r = new Realm();
+    r.update(1);
+    expect(r.turnTo(0)).toBe(true);
+    r.strike(0, 0);
+    r.update(1);
+    expect([r.turnTo(0), r.turnTo(1), r.turnTo(2)]).toEqual([false, true, true]);
+    r.strike(1, 1);
+    expect([r.turnTo(0), r.turnTo(1)]).toEqual([true, false]);
+  });
+  it('a champion nobody beat has all its strength back when the quest is begun again', () => {
+    const r = new Realm(),
+      f = r.camps.foes.find((o) => o.camp === CAMPS.length)!,
+      full = r.camps.hp(f);
+    r.beginDeed(CHAMPIONS[0].deed);
+    r.wound(f.id, 0, 5);
+    expect(r.camps.hp(f)).toBe(full - 5);
+    r.mend();
+    expect(r.camps.hp(f)).toBe(full);
+    r.wound(f.id, 1, full);
+    r.mend(); // (beaten is beaten)
+    expect(r.camps.hp(f)).toBe(0);
   });
   it('a guest keeps what they had and gains only what was won while they were there', () => {
     const mine = new Realm(), host = new Realm();

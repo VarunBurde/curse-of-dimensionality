@@ -216,7 +216,7 @@ body:has(#settings-modal:not(.hidden), #story-book:not(.hidden)) #btn-music { vi
 .pause-sheet { width: min(510px,100%); margin: auto 0; padding: 5vh 0; }
 .pause-sheet h2 { font-size: clamp(28px,5vh,52px); }
 #pause-status { margin: 2px 0 6px; color: var(--gold); font-size: 15px; } #pause-status:empty { display: none; }
-#pause-goal { color: #d4dbe4; font-size: clamp(14px,1.9vh,18px); }
+#pause-goal { white-space: pre-line; color: #d4dbe4; font-size: clamp(14px,1.9vh,18px); }
 .pause-sheet nav { display: grid; margin: 3vh 0; }
 .pause-sheet button {
   display: flex; justify-content: space-between; align-items: center; color: var(--ivory); cursor: pointer;

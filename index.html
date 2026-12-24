@@ -361,13 +361,17 @@
         <div id="world-place" role="status"></div>
         <div id="world-cross" class="hidden" aria-hidden="true"></div>
         <div id="world-boss" class="hidden"><span id="world-boss-name"></span><div><i id="world-boss-left" role="img"></i></div></div>
-        <div id="world-message" role="status"></div>
+        <div id="world-message"></div>
+        <div id="world-news" class="sr-only" role="status"></div>
+        <div id="world-calls" class="hidden" role="group" aria-label="Quick messages"></div>
         <div id="world-dial"><span id="world-dial-word"></span><span class="dial-speed"><b id="world-speed">0</b> km/h</span><div class="dial-bar"><i id="world-rush"></i></div></div>
         <div id="world-breath" role="img" aria-label="Breath"><i></i></div>
+        <div id="world-paper" role="img"></div>
         <div id="world-sub" role="status"></div>
         <button data-press="Space" id="world-on"><kbd>Space</kbd> Next</button>
         <div id="world-bag" class="hidden" role="dialog" aria-modal="true" aria-label="Satchel">
           <header><h2>Satchel</h2><button data-press="KeyT"><kbd>T</kbd> Close</button></header>
+          <div id="world-bag-tabs" role="group" aria-label="What to look at"><button data-shelf="0">Yours</button> <button data-shelf="1">Still to win</button> <span class="keys-only"><kbd data-key="KeyZ">Z</kbd> <kbd data-key="KeyX">X</kbd> change</span></div>
           <div id="world-bag-rows"></div>
           <footer>
             <div id="world-bag-text" role="status"><strong id="world-bag-name"></strong> <span id="world-bag-about"></span></div>
@@ -383,7 +387,7 @@
         <div id="world-belt" role="group" aria-label="Weapons carried"></div>
         <canvas id="world-chart" width="200" height="200" aria-label="Map"></canvas>
         <div id="world-atlas" role="dialog" aria-modal="true" aria-labelledby="world-atlas-title">
-          <header><h2 id="world-atlas-title">Travel</h2> <button data-press="Tab"><kbd>Tab</kbd> Close</button></header>
+          <header><h2 id="world-atlas-title">Map</h2> <button data-press="Tab"><kbd>Tab</kbd> Close</button></header>
           <p id="world-tip" role="status"></p>
           <div id="world-stops"></div>
           <ul id="world-legend" aria-label="What the marks mean"></ul>
@@ -397,10 +401,10 @@
         <button data-press="KeyE" id="world-ask" class="hidden"><kbd>E</kbd> <span id="world-ask-word"></span></button>
         <div id="world-said" class="sr-only" role="status"></div>
         <div class="exp-keys">
-          <span id="world-walk" class="hidden"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk <i></i> <kbd>Click</kbd> then move the mouse to look</span>
+          <span id="world-walk" class="hidden"><kbd data-key="KeyW">W</kbd><kbd data-key="KeyA">A</kbd><kbd data-key="KeyS">S</kbd><kbd data-key="KeyD">D</kbd> Walk <i></i> <kbd>Click</kbd> then move the mouse, or <kbd>←</kbd><kbd>→</kbd> to look</span>
           <button data-press="Space"><kbd>Space</kbd> <span id="world-leap">Jump</span></button>
           <button data-press="KeyE"><kbd>E</kbd> <span id="world-power"></span></button>
-          <button data-press="KeyX" id="world-next"><kbd>Z</kbd> <kbd>X</kbd> Change power</button>
+          <button data-press="KeyX" id="world-next"><kbd data-key="KeyZ">Z</kbd> <kbd>X</kbd> Change power</button>
           <button data-press="KeyF"><kbd>F</kbd> <span id="world-ride"></span></button>
           <button data-press="KeyR" id="world-strike"><kbd>Click</kbd> <span id="world-strike-word">Strike</span></button>
           <button data-press="MouseRight" id="world-aim"><kbd>Hold right click</kbd> Aim</button>

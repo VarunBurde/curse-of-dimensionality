@@ -48,6 +48,8 @@ export class Fight {
   /** What the last blow touched, for the sparks. */
   struck: Foe | null = null;
   private queued = false;
+  /** In a menu while friends play on: no blow lands. */
+  away = false;
   private bitten = false;
   private linger = 0;
   private safe = 0;
@@ -398,7 +400,7 @@ export class Fight {
   private suffer(): void {
     const m = this.me,
       c = this.realm.camps;
-    if (m.ghost > 0 || m.mode === 'flat') return;
+    if (m.ghost > 0 || m.mode === 'flat' || this.away) return;
     for (const f of c.foes) {
       if (f.down || f.state !== 'strike' || this.seen.get(f.id) === f.blow || !c.lands(f, m.x, m.y, m.z)) continue;
       this.seen.set(f.id, f.blow);
@@ -447,6 +449,8 @@ export class Fight {
     this.lift = Math.max(0, Math.min(1, this.lift + (near ? (dt * near) / LIFT : -dt)));
     if (this.lift >= 1) return this.rise(2, 'up');
     if (this.left > 0) return;
+    // A champion nobody stands up to any more gets its strength back: it is beaten in one fight or not at all.
+    if (!m.friends.some((f) => !f.down && Math.hypot(f.x - m.x, f.z - m.z) < 40)) this.realm.mend();
     // Somewhere you know, out of sight of whatever did it.
     const { x, z } = this.realm.haven(m.x, m.z, 32);
     m.put(x, this.realm.floor(x, z), z);

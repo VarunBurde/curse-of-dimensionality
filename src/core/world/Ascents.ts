@@ -1,4 +1,4 @@
-import { ASCENT_SITES, MOUNTAIN, SEA, ground } from './Land';
+import { ASCENT_SITES, BROKEN, MOUNTAIN, SEA, ground } from './Land';
 import { box, drum, type Solid } from './Solid';
 
 /**
@@ -22,6 +22,8 @@ export interface Ascent {
 export interface Lore {
   name: string;
   power: string;
+  /** The next thing to do, for the line at the top. */
+  goal: string;
   /** What to do, in a sentence or two. */
   how: string;
   /** Nārada, as you arrive, and as the light wakes. */
@@ -30,18 +32,18 @@ export interface Lore {
 }
 
 export const LORE: Lore[] = [
-  { name: 'The Drum Hill', power: 'Strike the drum', how: 'E strikes a drum. The stones above it exist only while its sound lasts. The first drum rings long, the second comes and goes, the third runs on ahead of you.', come: 'Nārada: Before there was anywhere to stand, there was a drum. Strike it, and stand on the sound.', lit: 'Nārada: A point with nowhere to go, and you went up. The whole valley heard that.' },
-  { name: 'Ananta’s Back', power: '', how: 'The serpent is the road. Walk up its back, and jump the golden shiver each time it runs down at you.', come: 'Nārada: That is not a wall, little spark. It is breathing. Ask nicely and walk along him.', lit: 'Nārada: A line has only forward and back. You found that a line can also climb.' },
-  { name: 'The Painted Cliff', power: 'Become a picture', how: 'E against the cliff makes you a painting: painted ledges hold you, but ink stops you. E again steps out onto the stone shelves.', come: 'Nārada: The painter ran out of wall before he ran out of world. Go in and see.', lit: 'Nārada: You were flat, and you were not less. Remember how that felt.' },
-  { name: 'Hanumān’s Mountain', power: '', how: 'Any face can be climbed while your breath lasts. Rest on the ledges. Leap off and press Space again to glide.', come: 'Nārada: He was told to bring one herb and brought the whole mountain. There is no path. That is the gift.', lit: 'Nārada: Look how far it goes. Now jump. The air will hold you.' },
-  { name: 'The House of Three Sheets', power: 'Turn to the next sheet', how: 'Three towers stand in one place. E turns you to the next one: glassy stones turn solid, and solid walls turn to glass.', come: 'Nārada: Three houses, one address. The door you need is in the one you are not in.', lit: 'Nārada: No wall is closed on every side. You only have to know one more side.' },
-  { name: 'The Swelling Tower', power: 'Still the wheel', how: 'Each floor is a slice of a greater ball turning past you: it swells, shrinks and is gone. E holds the pink ones still for a few breaths, and only then do the blue ones turn.', come: 'Nārada: The floor is not leaving you. It is only turning its face away.', lit: 'Nārada: You stood on a thing you could never see whole. That is most of life.' },
-  { name: 'The Wish Tree', power: 'Turn the bud', how: 'E chooses which of two branches is real, the pink or the green. Higher up the way crosses from one to the other: turn it in mid-leap.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
-  { name: 'The Folded Isles', power: 'Fold the sky', how: 'Stand on a crease and look at another of the same colour. E folds the sky until the two touch. Drifting papers cross to the next colour.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
-  { name: 'The Glass Spire', power: 'Set down a stone', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you. A stone left on a plate makes a pale step solid.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
-  { name: 'The Upward Falls', power: 'Turn the falling', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go. You can turn in mid-leap too.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
-  { name: 'The Lotus Well', power: 'Small, or great', how: 'E makes you small or great. Only the small are lifted by the breath of the lotus and fit its little doors. Only the great can jump the high steps.', come: 'Nārada: Smaller than a grain, greater than the sky, and in the same skin. Go in by the little door.', lit: 'Nārada: The heart of the flower is the size of a thumb. You could have lived there.' },
-  { name: 'The Breath', power: '', how: 'No power is lent here. The pillars breathe in a wave. Step up as yours rises and the next one sinks to meet you.', come: 'Nārada: I have nothing left to lend you. Breathe out. Now breathe in.', lit: 'Nārada: …Oh. There you are. All of you.' },
+  { name: 'The Drum Hill', power: 'Strike the drum', goal: 'Stand on the drum and strike it (E).', how: 'E strikes a drum. The stones above it exist only while its sound lasts. The first drum rings long, the second comes and goes, the third runs on ahead of you.', come: 'Nārada: Before there was anywhere to stand, there was a drum. Strike it, and stand on the sound.', lit: 'Nārada: A point with nowhere to go, and you went up. The whole valley heard that.' },
+  { name: 'Ananta’s Back', power: '', goal: 'Walk up the serpent. Jump each golden shiver.', how: 'The serpent is the road. Walk up its back, and jump the golden shiver each time it runs down at you.', come: 'Nārada: That is not a wall, little spark. It is breathing. Ask nicely and walk along him.', lit: 'Nārada: A line has only forward and back. You found that a line can also climb.' },
+  { name: 'The Painted Cliff', power: 'Become a picture', goal: 'Climb the cliff: press E against it to become a picture.', how: 'E against the cliff makes you a painting: painted ledges hold you, but ink stops you. E again steps out onto the stone shelves.', come: 'Nārada: The painter ran out of wall before he ran out of world. Go in and see.', lit: 'Nārada: You were flat, and you were not less. Remember how that felt.' },
+  { name: 'Hanumān’s Mountain', power: '', goal: 'Climb the mountain. Rest on its ledges.', how: 'Rest on each ledge before the next wall. The last wall is taller than one breath: go round to the east, where a ledge breaks it, or leap off and press Space again to glide to the rising wind.', come: 'Nārada: He was told to bring one herb and brought the whole mountain. There is no path. That is the gift.', lit: 'Nārada: Look how far it goes. Now jump. The air will hold you.' },
+  { name: 'The House of Three Sheets', power: 'Turn to the next sheet', goal: 'Climb the towers. Press E to change to the next one.', how: 'Three towers stand in one place. E turns you to the next one: glassy stones turn solid, and solid walls turn to glass.', come: 'Nārada: Three houses, one address. The door you need is in the one you are not in.', lit: 'Nārada: No wall is closed on every side. You only have to know one more side.' },
+  { name: 'The Swelling Tower', power: 'Still the wheel', goal: 'Climb the turning floors. E holds the pink ones still.', how: 'Each floor is a slice of a greater ball turning past you: it swells, shrinks and is gone. E holds the pink ones still for a few breaths, and only then do the blue ones turn.', come: 'Nārada: The floor is not leaving you. It is only turning its face away.', lit: 'Nārada: You stood on a thing you could never see whole. That is most of life.' },
+  { name: 'The Wish Tree', power: 'Turn the bud', goal: 'Climb the tree. E chooses which branch is real.', how: 'E chooses which of two branches is real, the pink or the green. Higher up the way crosses from one to the other: turn it in mid-leap.', come: 'Nārada: Every branch it did not grow, it remembers. Ask it for the other one.', lit: 'Nārada: All the ways you did not take came up here with you, holding your sleeve.' },
+  { name: 'The Folded Isles', power: 'Fold the sky', goal: 'Stand on a crease, look at another of its colour, and press E.', how: 'Stand on a crease and look at another of the same colour, with as many bars over it. E folds the sky until the two touch. Drifting papers cross to the next colour.', come: 'Nārada: The fish swam a lifetime to the far shore. The other fish folded the pond.', lit: 'Nārada: Far is only a habit of the paper.' },
+  { name: 'The Glass Spire', power: 'Set down a stone', goal: 'Build your way up. Press E to set down a stone.', how: 'Nothing here can be climbed. E sets a stone in front of you, or on top of the last. You have three; the oldest comes back to you. A stone left on a plate makes a pale step solid.', come: 'Nārada: Two scholars once asked how much matter it takes to reach a ledge. Then a monkey stacked some stones.', lit: 'Nārada: You brought your own mountain. He will be proud.' },
+  { name: 'The Upward Falls', power: 'Turn the falling', goal: 'Stand inside the falls and press E to fall upward.', how: 'Inside the falls, E turns down into up. Walk under the islands, then fall the way you want to go. You can turn in mid-leap too.', come: 'Nārada: Down is a law here, and laws here can be changed. Mind your head. Mind your feet. Mind which is which.', lit: 'Nārada: You fell all the way to the top. I shall enjoy telling that one.' },
+  { name: 'The Lotus Well', power: 'Small, or great', goal: 'Climb the lotus. Press E to be small, or great.', how: 'E makes you small or great. Only the small are lifted by the breath of the lotus and fit its little doors. Only the great can jump the high steps.', come: 'Nārada: Smaller than a grain, greater than the sky, and in the same skin. Go in by the little door.', lit: 'Nārada: The heart of the flower is the size of a thumb. You could have lived there.' },
+  { name: 'The Breath', power: '', goal: 'Climb the pillars. Step up as each one rises.', how: 'No power is lent here. The pillars breathe in a wave. Step up as yours rises and the next one sinks to meet you.', come: 'Nārada: I have nothing left to lend you. Breathe out. Now breathe in.', lit: 'Nārada: …Oh. There you are. All of you.' },
 ];
 
 /**
@@ -49,6 +51,7 @@ export const LORE: Lore[] = [
  * a drum, a stilled wheel, a turned bud and a stone already belong to everyone.
  */
 export const WITH: Partial<Record<number, { goal: string; say: string; no?: string; power?: string }>> = {
+  0: { goal: 'Take turns: nobody can strike two drums running.', say: 'Nārada: One drum, one friend; the next drum, the other. A song with one singer is only somebody talking.', no: 'You struck the last one. A friend must strike the next.' },
   1: { goal: 'E calms the shivers for your friends, not for you.', power: 'Hum for your friends', say: 'Nārada: Two of you make him twice as ticklish. Your humming calms him under every foot but your own.', no: 'You need a breath before you can hum again.' },
   2: { goal: 'The stone shelves hold only while a friend is in the picture.', say: 'Nārada: The shelves are only as real as whoever is painted beside them. One stays in, one steps out.' },
   3: { goal: 'A friend standing above you is your rope. Take turns to lead.', say: 'Nārada: One climbs, one waits above and holds. That is all a rope ever was.' },
@@ -178,11 +181,14 @@ function hanuman(): Ascent {
   const { x, z } = at(3),
     top = ground(x, z);
   // little shrines to rest at, up the south side
-  const rests = [0.86, 0.55, 0.27].map((k) => {
-    const rz = z + MOUNTAIN.r * k;
-    return { x: x + 4 * k, y: ground(x + 4 * k, rz), z: rz };
+  // a shrine on each of the two ledges on the way up from the south, and one on the ledge that breaks the last wall
+  const rests = [[1.53, 52], [1.52, 36], [BROKEN, 0]].map(([a, d]) => {
+    for (let r = d || 40; !d && r > 12; r -= 0.5) if (ground(x + Math.cos(a) * r, z + Math.sin(a) * r) > 44) { d = r - 1.5; break; }
+    const px = x + Math.cos(a) * d,
+      pz = z + Math.sin(a) * d;
+    return { x: px, y: ground(px, pz), z: pz };
   });
-  const winds = [[46, 40], [-52, 22], [30, -56]].map(([dx, dz]) => ({ x: x + dx, z: z + dz, r: 5, y0: ground(x + dx, z + dz), y1: 52 }));
+  const winds = [[46, 40], [-52, 22], [30, -56]].map(([dx, dz]) => ({ x: x + dx, z: z + dz, r: 5.5, y0: 19, y1: 68 }));
   return { dim: 3, x, z, gate: { x, z: z + MOUNTAIN.r + 4 }, solids: [], summit: { x, y: top, z }, rests, winds };
 }
 

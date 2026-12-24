@@ -87,6 +87,15 @@ In the campaign the climbs now stand in one open land (`src/core/world/`; its lo
 its villagers and errands are in `Towns.ts`). The older rail climbs below are still in the menu.
 
 The doubts who keep the camps are Ajita’s own forgetting, so nobody is inside: they wear blank clay masks.
+A champion who beats you sleeps off what you did to it; it has to be beaten in one fight.
+
+Hanumān’s Mountain is three walls. The last is taller than one breath: a ledge breaks it on the east side, or
+the wind that rises off the second ledge carries a glider over the top. With friends, the drums of the Drum
+Hill are struck in turn, never twice running by the same hand.
+
+Tārā’s map and her drawings are shown as paper on the screen when she speaks of them (`src/world/Paper.ts`).
+The small one who is followed in chapter one is a hooded child with a lantern. The three rings of Jyotirnagar
+are dials: gold is where a ring points, blue is where the sighting stone says it stood.
 
 Twelve climbs (`src/core/story/`, played by `src/roads/StoryRun.ts`), one for each world. Nārada, who
 wanders every loka, tells the tale and forgives every fall. In each world someone from the old stories

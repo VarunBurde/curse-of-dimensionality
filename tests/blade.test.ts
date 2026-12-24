@@ -183,6 +183,11 @@ describe('Controllers', () => {
     expect([...padControls(pad([4, 5]), 'temple').values()]).toEqual(['KeyG', 'Space']);
     // the D-pad draws weapons in the open world, and walks elsewhere
     expect([...padControls(pad([12, 15]), 'open').values()]).toEqual(['Digit1', 'Digit4']);
+    // held, LB gives the buttons a second meaning; all the way out, the stick runs
+    expect([...padControls(pad([4, 0]), 'open').values()]).toEqual(['KeyV']);
+    expect([...padControls(pad([4]), 'open').values()]).toEqual([]);
+    expect([...padControls(pad([], [0, -1]), 'open').values()]).toEqual(['KeyW', 'ShiftLeft']);
+    expect([padGlyph('KeyY', 'open'), padGlyph('MouseRight', 'open')]).toEqual(['LB+Y', 'LT']);
     expect([...padControls(pad([12]), 'world').values()]).toEqual(['ArrowUp']);
     expect([...padControls(pad([0]), 'menu').values()]).toEqual(['Enter']);
     expect(padGlyph('ShiftLeft', 'temple')).toBe('B');

@@ -121,13 +121,42 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     b.walk(MURAL.x, MURAL.z - 1.6);
     expect(b.atTop).toBe(true);
   });
-  it.each([0, 1.2, 2.5, 3.9, 5.1])('3D: up Hanumān’s mountain from any side (%s)', (a) => {
-    const b = new Bot(3), r = MOUNTAIN.r + 2;
+  it.each([0, 0.3, 0.7, 1.2, 1.57, 2.5, 3.9, 5.1])('3D: walking straight on gets nobody up Hanumān’s mountain (%s)', (a) => {
+    const b = new Bot(3, false), r = MOUNTAIN.r + 2;
+    for (let d = 0; d < 6; d++) if (d !== 3) b.realm.light(d);
     b.e.put(MOUNTAIN.x + Math.cos(a) * r, 0, MOUNTAIN.z + Math.sin(a) * r);
     b.e.y = ground(b.e.x, b.e.z);
-    const up = b.until(() => b.atTop, () => (b.e.mode === 'walk' && b.e.stamina < b.e.most * 0.95 ? {} : b.toward(MOUNTAIN.x, MOUNTAIN.z)), 150);
+    expect(b.until(() => b.atTop, () => b.toward(MOUNTAIN.x, MOUNTAIN.z), 60)).toBe(false);
+    expect(b.did).toContain('tired');
+  });
+  /** To the second ledge from the south, with a rest at each shrine. */
+  const ledge = (): Bot => {
+    const b = new Bot(3, false), rests = b.realm.ascents[3].rests;
+    b.realm.light(0);
+    for (const p of rests.slice(0, 2)) {
+      expect(b.until(() => b.e.grounded && Math.hypot(p.x - b.e.x, p.z - b.e.z) < 1, () => b.toward(p.x, p.z), 40), `reached ${b.e.y.toFixed(1)} m`).toBe(true);
+      b.until(() => b.e.stamina >= b.e.most * 0.98, () => ({}), 6);
+    }
+    return b;
+  };
+  it('3D: up by the ledges, round to the east where the last wall is broken', () => {
+    const b = ledge(), rests = b.realm.ascents[3].rests, from = Math.atan2(rests[1].z - MOUNTAIN.z, rests[1].x - MOUNTAIN.x), to = Math.atan2(rests[2].z - MOUNTAIN.z, rests[2].x - MOUNTAIN.x);
+    for (let k = 0.15; k <= 1; k += 0.17) {
+      const a = from + (to - from) * k;
+      b.walk(MOUNTAIN.x + Math.cos(a) * 37, MOUNTAIN.z + Math.sin(a) * 37, 1.5);
+    }
+    const up = b.until(() => b.atTop, () => (b.e.mode === 'walk' && b.e.stamina < b.e.most * 0.98 ? {} : b.toward(MOUNTAIN.x, MOUNTAIN.z)), 60);
     expect(up, `reached ${b.e.y.toFixed(1)} m`).toBe(true);
-    expect(b.did).toContain('grab');
+  });
+  it('3D: or off the second ledge, onto the rising wind and over to the top', () => {
+    const b = ledge(), u = b.realm.ascents[3].winds[0], a = Math.atan2(u.z - MOUNTAIN.z, u.x - MOUNTAIN.x);
+    b.walk(MOUNTAIN.x + Math.cos(a) * 37, MOUNTAIN.z + Math.sin(a) * 37, 1.5);
+    b.until(() => b.e.stamina >= b.e.most * 0.98, () => ({}), 6);
+    b.until(() => !b.e.grounded && b.e.vy < 0, () => ({ ...b.toward(u.x, u.z), jump: b.e.grounded && ground(b.e.x + (u.x - b.e.x) * 0.06, b.e.z + (u.z - b.e.z) * 0.06) < b.e.y - 0.6 }));
+    b.tick({ ...b.toward(u.x, u.z), jump: true });
+    expect(b.until(() => b.e.y > u.y1 - 1.5, () => b.toward(u.x, u.z, 3), 14), `rose to ${b.e.y.toFixed(1)} m, ${b.e.mode}`).toBe(true);
+    const up = b.until(() => b.atTop, () => b.toward(MOUNTAIN.x, MOUNTAIN.z), 25);
+    expect(up, `reached ${b.e.y.toFixed(1)} m, ${b.e.mode}`).toBe(true);
   });
   it('3D: and off the top on the wind', () => {
     const b = new Bot(3);

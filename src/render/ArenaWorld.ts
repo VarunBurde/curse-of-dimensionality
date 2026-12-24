@@ -41,6 +41,7 @@ const NOISE = /* glsl */ `
 const SKY = /* glsl */ `
   uniform vec3 uTop,uHorizon,uSun,uRidge,uDir; uniform float uStars,uTime,uFoot;
   ${NOISE}
+  float crest(float a,float k){ return (.17-.045*k)*(.45+fbm(vec2(a*(3.+k*2.)+k*9.,k))*1.05)+.02*noise(vec2(a*42.,k)); }
   vec3 heavens(vec3 d){
     float h=max(d.y,0.);
     vec3 c=mix(uHorizon,uTop,pow(clamp(h*1.55,0.,1.),.5));
@@ -56,7 +57,9 @@ const SKY = /* glsl */ `
     float a=atan(d.x,-d.z);
     for(int i=0;i<3;i++){
       float k=float(i);
-      float r=(.17-.045*k)*(.45+fbm(vec2(a*(3.+k*2.)+k*9.,k))*1.05)+.02*noise(vec2(a*42.,k));
+      float r=crest(a,k);
+      // (the angle jumps from one end to the other due south: there both ends are blended into one)
+      float seam=smoothstep(2.7,3.1416,abs(a)); if(seam>0.) r=mix(r,.5*(r+crest(a-6.28318*sign(a),k)),seam);
       vec3 far=mix(uHorizon*.55+uSun*pow(s,8.)*.25,uRidge,.3+.3*k);
       far=mix(uHorizon*uFoot,far,smoothstep(-.02,.13,d.y));
       c=mix(c,far,smoothstep(.0022,-.0022,d.y-r));
