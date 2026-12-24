@@ -1454,7 +1454,7 @@ export class WorldView {
     const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
       solids = this.close;
     solids.length = 0;
-    if (!out) for (const s of this.realm.near(me.x, me.z)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)
+    if (!out) for (const s of this.realm.near(me.x, me.z, back + 1)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)
     // Backed against a wall, the eye goes up and looks over, rather than into the back of your head.
     let fit = this.room(back, this.above, flat);
     const wants = fit < 0.55 && this.pitch < 1.1 && this.room(back, OVER, flat) > fit + 0.15 ? OVER : this.above > 0.05 && fit > 0.3 && this.room(back, 0, flat) < 0.6 ? this.above : 0;
@@ -1496,18 +1496,19 @@ export class WorldView {
       sx = Math.sin(this.yaw) * Math.cos(pitch),
       sy = Math.sin(pitch),
       sz = Math.cos(this.yaw) * Math.cos(pitch);
+    const n = Math.max(14, Math.ceil(back / 0.4)); // (coarser steps miss a wall's edge)
     let i = 1;
-    for (; i <= 14; i++) {
-      const d = (back * i) / 14;
+    for (; i <= n; i++) {
+      const d = (back * i) / n;
       if (this.shut(ax + sx * d, this.aim.y + sy * d, az + sz * d, flat)) break;
     }
     // Tipped over a low wall, the eye must still see you, not the wall's far side.
-    if (over > 0.05) while (i > 1 && this.hides(ax + (sx * back * (i - 1)) / 14, this.aim.y + (sy * back * (i - 1)) / 14, az + (sz * back * (i - 1)) / 14, flat)) i--;
-    return Math.max(0.03, (i - 1) / 14);
+    if (over > 0.05) while (i > 1 && this.hides(ax + (sx * back * (i - 1)) / n, this.aim.y + (sy * back * (i - 1)) / n, az + (sz * back * (i - 1)) / n, flat)) i--;
+    return Math.max(0.03, (i - 1) / n);
   }
   /** Is there something between you and an eye here? */
   private hides(x: number, y: number, z: number, flat: boolean): boolean {
-    for (let k = 1; k < 12; k++) if (this.shut(this.aim.x + ((x - this.aim.x) * k) / 12, this.aim.y + ((y - this.aim.y) * k) / 12, this.aim.z + ((z - this.aim.z) * k) / 12, flat)) return true;
+    for (let k = 1; k < 24; k++) if (this.shut(this.aim.x + ((x - this.aim.x) * k) / 24, this.aim.y + ((y - this.aim.y) * k) / 24, this.aim.z + ((z - this.aim.z) * k) / 24, flat)) return true;
     return false;
   }
   /** Is this point in the ground, or in (or within a hand of) something solid? */

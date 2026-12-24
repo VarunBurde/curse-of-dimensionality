@@ -399,6 +399,11 @@ describe('the twelve ascents can each be climbed in their own way', () => {
     b.walk(c.x, c.z);
     expect(b.atTop).toBe(true);
   });
+  it('a wall further off than you can touch is still found by whoever looks further', () => {
+    const r = new Realm(), wall = r.ascents[8].solids[0], z = wall.z - wall.hz - 8;
+    expect(r.near(wall.x, z)).not.toContain(wall);
+    expect(r.near(wall.x, z, 9)).toContain(wall);
+  });
   it('8D: no jumping it without a stone, and past the first tier not on three either', () => {
     const b = new Bot(8), c = b.realm.ascents[8], mine = b.realm.stones[0];
     b.walk(c.x, south(b, 0) + 1.5);

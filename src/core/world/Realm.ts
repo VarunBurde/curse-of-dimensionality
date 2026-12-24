@@ -582,14 +582,14 @@ export class Realm {
     for (let d = 0; d < 12; d++) if (Math.hypot(x - ASCENT_SITES[d].x, z - ASCENT_SITES[d].z) < ASCENT_SITES[d].r + 14) return this.ascents[d];
     return null;
   }
-  /** Everything solid that could be touched from here. The list is reused: read it, do not keep it. */
-  near(x: number, z: number): Solid[] {
+  /** Everything solid within reach of here: by default, what could be touched. The list is reused: read it, do not keep it. */
+  near(x: number, z: number, reach = 4): Solid[] {
     const out = this.near_;
     out.length = 0;
     for (const s of this.towns) if (Math.abs(s.x - x) < 24 && Math.abs(s.z - z) < 24) out.push(s);
     const a = this.ascentAt(x, z);
     for (const t of TENTS) if (Math.abs(t.solid.x - x) < 6 && Math.abs(t.solid.z - z) < 6) out.push(t.solid);
-    if (a) for (const s of a.solids) if (Math.abs(s.x - x) < s.hx + 4 && Math.abs(s.z - z) < s.hz + 4) out.push(s);
+    if (a) for (const s of a.solids) if (Math.abs(s.x - x) < s.hx + reach && Math.abs(s.z - z) < s.hz + reach) out.push(s);
     for (const mine of this.stones) for (const s of mine) out.push(s);
     return out;
   }
