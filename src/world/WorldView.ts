@@ -85,6 +85,10 @@ const LOOKS: Record<Solid['look'], number> = {
   stone: 0xb9ab95, dark: 0x5d5868, gold: 0xe0b35a, scale: 0x3f8a6a, paint: 0xf3d389, ink: 0x14121e, glass: 0x3d5878, wood: 0x7a5636, leaf: 0x6fae52, petal: 0xf0a8bc, water: 0x5fc8e0, light: 0xcfe8ff, house: 0, plank: 0xa87c50,
 };
 
+/** Backed against a wall, the view tips over you by this much more, and looks this far ahead of you for each radian of it: that is the room it needs. */
+const OVER = 1.1;
+const LEAN = 0.8;
+
 export class WorldView {
   readonly scene = new THREE.Scene();
   readonly cam = new THREE.PerspectiveCamera(56, 1, 0.12, 1500);
@@ -1452,16 +1456,18 @@ export class WorldView {
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)
     // Backed against a wall, the eye goes up and looks over, rather than into the back of your head.
-    let fit = this.room(back, this.pitch + this.above, flat);
-    const wants = fit < 0.55 && this.room(back, this.pitch + 0.95, flat) > fit + 0.15 && this.pitch < 0.6 ? 0.95 : this.above > 0.05 && this.room(back, this.pitch, flat) < 0.6 ? this.above : 0;
-    this.above = THREE.MathUtils.damp(this.above, out || me.mode === 'climb' ? 0 : wants, wants > this.above ? 5 : 2, dt);
+    let fit = this.room(back, this.above, flat);
+    const wants = fit < 0.55 && this.pitch < 1.1 && this.room(back, OVER, flat) > fit + 0.15 ? OVER : this.above > 0.05 && fit > 0.3 && this.room(back, 0, flat) < 0.6 ? this.above : 0;
+    this.above = THREE.MathUtils.damp(this.above, out || me.mode === 'climb' || this.sighting ? 0 : wants, this.sighting ? 12 : wants > this.above ? 5 : 2, dt); // (never while aiming: it would move the mark)
     const tip = Math.min(1.3, this.pitch + this.above),
       sx = Math.sin(this.yaw) * Math.cos(tip),
       sy = Math.sin(tip),
-      sz = Math.cos(this.yaw) * Math.cos(tip);
+      sz = Math.cos(this.yaw) * Math.cos(tip),
+      lean = this.above * LEAN;
     this.near = fit < this.near ? THREE.MathUtils.damp(this.near, fit, 22, dt) : THREE.MathUtils.damp(this.near, fit, 3.5, dt);
     const d = back * this.near;
-    this.cam.position.set(this.aim.x + sx * d, this.aim.y + sy * d, this.aim.z + sz * d);
+    this.look.set(this.aim.x - Math.sin(this.yaw) * lean, this.aim.y, this.aim.z - Math.cos(this.yaw) * lean);
+    this.cam.position.set(this.look.x + sx * d, this.look.y + sy * d, this.look.z + sz * d);
     if (calm) this.shake = 0;
     if (this.shake > 0.01) {
       this.cam.position.x += (Math.random() - 0.5) * this.shake * 0.25;
@@ -1471,7 +1477,7 @@ export class WorldView {
     // (closer than this the lens would be inside your own head)
     const own = this.heroes[this.slot];
     if (own && !out && d < 1.15) own.group.visible = false;
-    this.cam.lookAt(this.aim);
+    this.cam.lookAt(this.look);
     this.cam.getWorldDirection(this.look);
     const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 && !calm ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
     if (Math.abs(fov - this.cam.fov) > 0.05) {
@@ -1482,20 +1488,33 @@ export class WorldView {
 
   /** Extra tip of the view, to look over a wall behind. */
   private above = 0;
-  /** How much of the way back to the eye is free, looking down at this angle (0.12–1). */
-  private room(back: number, pitch: number, flat: boolean): number {
-    const sx = Math.sin(this.yaw) * Math.cos(pitch),
+  /** How much of the way back to the eye is free with the view tipped this much further over you (0.03–1). */
+  private room(back: number, over: number, flat: boolean): number {
+    const pitch = Math.min(1.3, this.pitch + over),
+      ax = this.aim.x - Math.sin(this.yaw) * over * LEAN,
+      az = this.aim.z - Math.cos(this.yaw) * over * LEAN,
+      sx = Math.sin(this.yaw) * Math.cos(pitch),
       sy = Math.sin(pitch),
       sz = Math.cos(this.yaw) * Math.cos(pitch);
-    for (let i = 1; i <= 14; i++) {
-      const d = (back * i) / 14,
-        x = this.aim.x + sx * d,
-        y = this.aim.y + sy * d,
-        z = this.aim.z + sz * d;
-      if (y < ground(x, z) + 0.25) return Math.max(0.12, (i - 1) / 14);
-      if (!flat) for (const s of this.close) if (this.me.solid(s) && y > s.y0 - 0.15 && y < s.y1 + 0.15 && (s.r ? Math.hypot(x - s.x, z - s.z) < s.r + 0.2 : Math.abs(x - s.x) < s.hx + 0.2 && Math.abs(z - s.z) < s.hz + 0.2)) return Math.max(0.12, (i - 1) / 14);
+    let i = 1;
+    for (; i <= 14; i++) {
+      const d = (back * i) / 14;
+      if (this.shut(ax + sx * d, this.aim.y + sy * d, az + sz * d, flat)) break;
     }
-    return 1;
+    // Tipped over a low wall, the eye must still see you, not the wall's far side.
+    if (over > 0.05) while (i > 1 && this.hides(ax + (sx * back * (i - 1)) / 14, this.aim.y + (sy * back * (i - 1)) / 14, az + (sz * back * (i - 1)) / 14, flat)) i--;
+    return Math.max(0.03, (i - 1) / 14);
+  }
+  /** Is there something between you and an eye here? */
+  private hides(x: number, y: number, z: number, flat: boolean): boolean {
+    for (let k = 1; k < 12; k++) if (this.shut(this.aim.x + ((x - this.aim.x) * k) / 12, this.aim.y + ((y - this.aim.y) * k) / 12, this.aim.z + ((z - this.aim.z) * k) / 12, flat)) return true;
+    return false;
+  }
+  /** Is this point in the ground, or in (or within a hand of) something solid? */
+  private shut(x: number, y: number, z: number, flat: boolean): boolean {
+    if (y < ground(x, z) + 0.25) return true;
+    if (!flat) for (const s of this.close) if (this.me.solid(s) && y > s.y0 - 0.15 && y < s.y1 + 0.15 && (s.r ? Math.hypot(x - s.x, z - s.z) < s.r + 0.2 : Math.abs(x - s.x) < s.hx + 0.2 && Math.abs(z - s.z) < s.hz + 0.2)) return true;
+    return false;
   }
 
   dispose(): void {
