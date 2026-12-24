@@ -1,6 +1,6 @@
 /** Words that name keys, said again for a phone: there the buttons carry names, not letters. */
 const SAID: [RegExp, string][] = [
-  [/ ?\([ECFTB]\)/g, ''],
+  [/ ?\([ECFGTB]\)/g, ''],
   [/\(E, /g, '('],
   [/Press E\./g, 'Its button is on the right.'],
   [/Press G to play\./g, 'Open More, and play.'],

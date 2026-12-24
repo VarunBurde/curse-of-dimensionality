@@ -1393,7 +1393,7 @@ export class WorldRun {
         const b = document.createElement('button'),
           d = DEEDS[deedOf(a)],
           line = (tag: string, text: string) => Object.assign(document.createElement(tag), { textContent: text });
-        b.append(armIcon(ARMS[a].family), line('strong', ARMS[a].name), line('small', FAMILIES[ARMS[a].family].name), FEEL[ARMS[a].family], line('i', hasArm(r, a) ? 'Already yours.' : `Quest: ${d.name}. ${howTo(d.kind)}`));
+        b.append(armIcon(ARMS[a].family), line('strong', ARMS[a].name), line('small', FAMILIES[ARMS[a].family].name), FEEL[ARMS[a].family], line('i', hasArm(r, a) ? 'Already yours.' : `Quest: ${d.name}. ${this.worded(howTo(d.kind))}`));
         b.style.setProperty('--hue', '#' + lightOf(dim).toString(16).padStart(6, '0'));
         b.disabled = hasArm(r, a);
         b.onpointerenter = () => this.eye(i);
