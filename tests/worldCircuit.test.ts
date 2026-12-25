@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Circuit, COURSE, FINISH, LINE } from '../src/core/world/Circuit';
+import { Circuit, COURSE, FINISH, LINE, RallyBoard, gateDirection } from '../src/core/world/Circuit';
 import { Explorer, still } from '../src/core/world/Explorer';
 import { Realm } from '../src/core/world/Realm';
 import { roadNear } from '../src/core/world/Roads';
@@ -37,6 +37,41 @@ function drive(race: Circuit, clock: number, hz: number) {
 }
 
 describe('Kite Rally', () => {
+  it('guides the passenger relative to the windscreen, including across north', () => {
+    expect(gateDirection(Math.PI, 4, -10)).toBe('Bear right');
+    expect(gateDirection(-Math.PI, -4, -10)).toBe('Bear left');
+    expect(gateDirection(0, 0, -10)).toBe('Turn around');
+    expect(gateDirection(Math.PI / 2, 20, 1)).toBe('Straight ahead');
+    expect(gateDirection(Math.PI / 2, 0, 20)).toBe('Turn right');
+  });
+
+  it('lets a late passenger follow the gates and medal without inheriting a record', () => {
+    const a = new RallyBoard(), b = new RallyBoard(), drive = new Circuit(null);
+    a.reset(7);
+    b.reset(7);
+    const driver = a.fields(() => 0)[0], guest = b.fields(() => 1)[0];
+    drive.next = 4;
+    drive.elapsed = 5.8;
+    a.report(0, drive);
+    guest.set(driver.get());
+    expect(b.follow(0, .1)).toMatchObject({ next: 4, elapsed: 5.6, best: 0 });
+    expect(b.status(0)).toBe(`Kite · 3/${FINISH}`);
+    for (const bad of [[6, 5, 6000, 0], [7, FINISH + 1, 6000, 0], [7, 5, 80001, 0], [7, 5, 6000, 2]]) guest.set(bad);
+    expect(b.follow(0, 0)?.next).toBe(4);
+    driver.set([7, 5, 6000, 0]);
+    expect(driver.get()).toEqual([7, 4, 5500, 0]);
+    drive.next = -1;
+    drive.result = 'Gold · New best';
+    drive.elapsed = 19.294;
+    a.report(0, drive);
+    guest.set(driver.get());
+    expect(b.follow(0, .2)).toMatchObject({ next: -1, result: 'Gold', elapsed: 19.294, best: 0 });
+    b.reset(8);
+    guest.set(driver.get());
+    expect(b.status(0)).toBe('');
+    expect(b.follow(0, 0)?.result).toBe('');
+  });
+
   it('has the same surface under the racing line and in the renderer', () => {
     for (const p of LINE) expect(roadNear(p.x, p.z)).toBeLessThan(.001);
   });

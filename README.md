@@ -243,9 +243,12 @@ a computer).
 
 Press **B** for the Story Book (what each dimension means, with examples and the real science,
 your powers, and the story so far, which is kept between visits) and **G** to ask Nārada.
-**Settings** on the main and journey menus offers read-aloud narration, bigger text and
-calm visuals with less flashing and warping. The outline is in
-`docs/STORY.md`.
+**Settings** offers bigger text and calm visuals with less flashing and warping.
+**Voices** controls open-world speech, and **Read aloud** turns on recorded journey
+narration for chambers, climbs, roads and expeditions. Both keep the subtitles.
+The game loads recordings one line at a time. Playback needs no voice service or API key.
+After editing spoken lines, run `npm run check:dialogue` to check the recordings.
+The story outline is in `docs/STORY.md`.
 
 **Play:** https://varunburde.github.io/curse-of-dimensionality/
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Realm } from '../src/core/world/Realm';
+import { BIKE } from '../src/core/world/Towns';
 import { BLUE, LINGER, MURAL, STONE_H, plates, rung } from '../src/core/world/Ascents';
 import { CAMPS } from '../src/core/world/Camps';
 import { CHAMPIONS } from '../src/core/world/Deeds';
@@ -11,6 +12,38 @@ import type { SharedField } from '../src/core/types';
 const field = (r: Realm): SharedField => ({ key: 'm', kind: 'max', get: () => r.marks.slice(), set: (v) => r.merge(v as number[]) });
 
 describe('friends in one world', () => {
+  it('resolves simultaneous passengers and safely releases one on a disconnect or ride change', () => {
+    const r = new Realm(), first = new Explorer(r, 1), second = new Explorer(r, 2);
+    const driver = { x: 3, y: 1.2, z: 12, face: Math.PI, steed: BIKE, car: true };
+    for (const [m, other] of [[first, second], [second, first]]) {
+      m.sitBehind(driver);
+      m.friends.push({ ...driver, slot: other.slot, mode: 'ride', seat: BIKE, layer: 0, small: false, flip: false });
+      expect(m.seatFree(BIKE)).toBe(false);
+      m.checkSeat(true);
+    }
+    expect(first.pillion).toBe(driver);
+    expect(second.pillion).toBeNull();
+    first.vx = 130;
+    first.vz = -74;
+    first.checkSeat(false);
+    expect([first.mode, first.vx, first.vz]).toEqual(['air', 0, 0]);
+    for (let i = 0; i < 60; i++) first.update(1 / 60, still());
+    expect(first.mode).toBe('walk');
+    first.sitBehind(driver);
+    driver.car = false;
+    first.checkSeat(true);
+    expect(first.pillion).toBeNull();
+  });
+
+  it('moves the guest’s car with them when they continue solo', () => {
+    const guest = new Explorer(new Realm(), 2);
+    guest.callCar();
+    expect(guest.steed).toBe(BIKE + 2);
+    guest.takeSlot(0);
+    expect(guest.driving).toBe(true);
+    expect(guest.steed).toBe(BIKE);
+  });
+
   it('a drum one friend strikes raises the stones for both, through the real network layer', () => {
     const a = new Realm(), b = new Realm(), na = new SharedWorld(), nb = new SharedWorld();
     na.bind(1, [field(a)]);

@@ -417,8 +417,8 @@ class CurseOfDimensionalityApp {
       () => this.audio.playPulse(1760, 0.012, 'sine') // a soft tick as his words appear
     );
     // (Nārada's running narration types silently: it is on screen most of the time)
-    this.narration = new NarrationBar(document.querySelector('.hud-bottom') as HTMLElement);
-    this.narration.muted = () => this.audio.isMuted();
+    this.narration = new NarrationBar(document.querySelector('.hud-bottom') as HTMLElement, this.audio.narrator);
+    this.narration.muted = () => this.audio.isMuted() || !this.settings.prefs.volume;
     this.narration.keeps = () => !this.attractMode;
     this.taraMeeting = new TaraMeeting(this.audio);
     this.settings = new Settings((prefs) => {
@@ -428,6 +428,7 @@ class CurseOfDimensionalityApp {
       this.post.calm = prefs.calm;
       this.audio.setVolume(prefs.volume, prefs.musicVolume);
       this.spoken = prefs.voices ? prefs.volume : 0;
+      if (!this.spoken) this.audio.dialogue.hush();
       this.input.lookScale = prefs.lookSpeed;
       this.input.invertY = prefs.invertY;
       this.input.remap = keyTable(prefs.keys);
@@ -483,6 +484,7 @@ class CurseOfDimensionalityApp {
         this.swallowInputFrame = true;
     };
     this.roads = new BellRoads(this.audio, this.input, {
+      reader: this.narration,
       onEnter: enterRoad,
       onMenu: () => this.setMenu(true),
       onAtlas: () => this.hud.openChapterModal(),
@@ -502,6 +504,7 @@ class CurseOfDimensionalityApp {
         p.stage === this.director.getCurrentStageIndex()) ?? false,
     });
     this.expedition = new ExpeditionRun(this.audio, this.input, {
+      reader: this.narration,
       onEnter: () => {
         this.roads.close();
         this.duel.close();
@@ -518,6 +521,7 @@ class CurseOfDimensionalityApp {
       spell: { get: () => this.roads.journal.spell, set: (v) => { this.roads.journal.spell = v; } },
     });
     this.story = new StoryRun(this.audio, this.input, {
+      reader: this.narration,
       onEnter: () => {
         this.roads.close();
         this.duel.close();
@@ -553,7 +557,7 @@ class CurseOfDimensionalityApp {
       quiet: (i) => (performance.now() - (this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.lastSeen ?? 0)) / 1000,
       call: (i) => this.sendEmote(i),
       key: (code) => (document.body.classList.contains('pad') && padGlyph(code, 'open')) || keyName(this.settings.prefs.keys[code] ?? code),
-    }, this.post.renderer.domElement);
+    }, this.post.renderer.domElement, this.audio.dialogue);
     this.hud = new GameHUD({
       journal: this.roads.journal,
       onRoad: (dim, leg) => this.playRoad(dim, leg),
@@ -1690,7 +1694,14 @@ class CurseOfDimensionalityApp {
     this.creatureCard.show(stageMeta(stageIndex), previousBreakoutLine);
     this.progress.recordStorySeen(stageIndex);
     this.narration.remember(CHAPTERS[stageIndex].hook);
-    this.narration.remember(getStageStory(stageIndex).narada.intro);
+    const intro = getStageStory(stageIndex).narada.intro;
+    this.narration.remember(intro);
+    // A road or the open world can mount a stage and replace its card in
+    // the same turn. Only request the introduction if the card stays up.
+    queueMicrotask(() => {
+      if (this.creatureCard.isOpen() && this.director.getCurrentStageIndex() === stageIndex)
+        this.narration.readScene('Nārada: ' + intro);
+    });
   }
 
   private closePowerCard(): void {
@@ -1715,12 +1726,14 @@ class CurseOfDimensionalityApp {
       // (Redraw the card for the new form; the story log already has this stage's intro)
       this.creatureCard.setForms(stage, formFor(stage), !this.coop || this.coop.isHost, this.coop?.host?.name ?? 'the host');
       this.creatureCard.show(stageMeta(stage), this.cardBreakoutLine);
+      this.narration.readScene('Nārada: ' + getStageStory(stage).narada.intro);
     }
     else this.hud.showToast(form === 'being' ? `${STAGE_CATALOG[stage].dimTag}: PLAYING AS A BEING` : `${STAGE_CATALOG[stage].dimTag}: PLAYING AS A HUMAN`, 2);
   }
 
   private beginStageFromCard(): void {
     if (!this.creatureCard.isOpen()) return;
+    this.narration.stopSpeaking();
     this.creatureCard.close();
     this.hud.recallGoal(); // (its time to be read starts now, not under the card)
     this.swallowInputFrame = true;

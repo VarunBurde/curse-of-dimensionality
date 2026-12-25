@@ -125,6 +125,9 @@ const LEAN = 0.8;
 export class WorldView {
   readonly scene = new THREE.Scene();
   private downpour = new Downpour(this.scene);
+  private readonly sight = new THREE.Frustum();
+  private readonly clipMatrix = new THREE.Matrix4();
+  private readonly linkBounds = new THREE.Sphere();
   private street = Array.from({ length: 3 }, () => new THREE.PointLight(0xffac56, 0, 12, 1.72));
   private litAt: (THREE.Vector3 | null)[] = [null, null, null];
   readonly cam = new THREE.PerspectiveCamera(56, 1, 0.12, 1500);
@@ -254,6 +257,7 @@ export class WorldView {
     s.right = s.top = 38;
     s.near = 1;
     s.far = 190;
+    s.updateProjectionMatrix();
     this.scene.fog = this.fog;
     this.scene.add(this.sky, this.key, this.key.target, this.hemi, this.art.group);
     // What never moves is laid down once.
@@ -364,7 +368,6 @@ export class WorldView {
       else brush.set(f.x, f.y, f.z, f.small ? 0.36 : f.aura & AURA.great ? 1.35 : f.roll || MODES[f.mode] === 'ride' ? 1.12 : 0.8);
     }
     b.begin();
-    this.ascents(b);
     this.marks(b);
     if (this.circuit && !this.take) drawRally(b, this.circuit, me.x, me.z);
     if (this.course && !this.take) drawBanyan(b, this.course, this.me, this.yaw, this.t, calm);
@@ -383,7 +386,8 @@ export class WorldView {
     this.towns.draw(b, dt, this.t, figures);
     this.tracks.begin(dt);
     this.ridden(dt, figures);
-    this.headlight(figures[slot]!);
+    const driver = this.me.pillion ? figures.find(f => f === this.me.pillion) : null;
+    this.headlight(driver ?? figures[slot]!);
     this.mounts(b, dt, figures);
     this.loosed(b, dt, figures, slot);
     this.axes(b, dt, figures, slot);
@@ -406,7 +410,6 @@ export class WorldView {
       for (let i = 0; i < 4; i++) b.add('ember', 0xff5a3a, f.x + Math.cos(this.t * 1.5 + i * 1.571) * w, y + 0.12, f.z + Math.sin(this.t * 1.5 + i * 1.571) * w, 0.09, 0.22, 0.09);
     }
     this.dust(b, dt);
-    b.commit();
     this.camera(dt, figures[slot]!, calm);
     if (this.take) this.film(this.take, calm ? 0 : dt);
     this.downpour.update(this.cam, this.realm.clock, this.me.weather, calm);
@@ -416,6 +419,8 @@ export class WorldView {
       this.cam.aspect = aspect;
       this.cam.updateProjectionMatrix();
     }
+    this.ascents(b);
+    b.commit();
     if (!this.post) {
       // (made now, and never on first sight: their bodies take a moment to put together)
       WYRMS.forEach((_, n) => !this.realm.ally(n) && !this.wyrms[n] && this.long(n, n, 1.28).hide());
@@ -565,19 +570,30 @@ export class WorldView {
         b.add('ring', 0x9fd4ff, s.x, s.y1 + 0.03, s.z, s.r * (1.02 + 0.1 * Math.sin(t * 9)));
       }
     }
+    // Each coil is two high-detail spheres. Keep links that either the
+    // camera or the sun sees, including offscreen links casting shadows.
+    this.cam.updateMatrixWorld();
+    this.sight.setFromProjectionMatrix(this.clipMatrix.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse));
+    this.key.updateMatrixWorld();
+    this.key.target.updateMatrixWorld();
+    this.key.shadow.updateMatrices(this.key);
+    const shadow = this.key.shadow.getFrustum(), bounds = this.linkBounds;
     // Ananta: scales, a ridge down his back, and the shivers
     const sh = shivers(r.clock, this.hum, this.me.shiverEvery),
       calm = this.me.mates.length > 0 && r.calmFor(this.me.slot);
     a[1].solids.forEach((s, i) => {
-      const last = i === COILS - 1,
-        lit = sh.some((x) => Math.abs(x - i) < 1.1);
+      const last = i === COILS - 1;
+      bounds.center.set(s.x, s.y1, s.z);
+      bounds.radius = last ? 9 : 3.5; // hood, tongue, and raised fins
+      const casts = shadow.intersectsSphere(bounds);
+      if (!casts && !this.sight.intersectsSphere(bounds)) return;
+      const lit = sh.some((x) => Math.abs(x - i) < 1.1);
       // the shiver runs down him as one smooth wave, and his flanks go in and out as he breathes
       let up = 0;
       for (const x of sh) up += 0.5 * Math.exp(-((x - i) ** 2) / 2.2);
       const wide = s.r * (1.04 + up * 0.16 + 0.025 * Math.sin(t * 1.3 - i * 0.22)),
         turn = Math.atan2(s.x - a[1].x, s.z - a[1].z),
-        // the sun's shadow box reaches 123 m from you at its far corners
-        ball = Math.hypot(s.x - this.key.target.position.x, s.z - this.key.target.position.z) > 130 ? 'bead' : 'ball';
+        ball = !casts && this.cam.position.distanceToSquared(bounds.center) > 72 ** 2 ? 'bead' : 'ball';
       if (last) b.add('drum', 0xd8b04a, s.x, s.y1 - 1.05, s.z, s.r, 2.1, s.r);
       else {
         // round flanks over a pale belly, a flat scale to stand on, and a fin outside every other link
@@ -904,7 +920,7 @@ export class WorldView {
       who.group.rotation.x = dread && !going ? 0.2 + 0.018 * Math.sin(this.t * 31 + i) : 0;
       if (dread && far >= 9 && !going) who.group.rotation.y = Math.atan2(WYRMS[near].x - p.x, WYRMS[near].z - p.z);
       who.play(step.speed > 3 ? 'run' : step.speed ? 'walk' : who.speaking ? (this.denying ? 'headShake' : 'agree') : dread && !going ? (i % 3 ? 'headShake' : 'sad') : glad && !going ? 'dance' : going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
-      who.update(dt, step.speed || (going ? AMBLE : 0));
+      who.update(dt, step.speed || (going ? AMBLE : 0), this.articulation);
     });
     STALLS.forEach((s, i) => {
       const far = Math.hypot(s.x - this.me.x, s.z - this.me.z),
@@ -1921,6 +1937,7 @@ export class WorldView {
   private rolling = 0;
   /** Who of FOLK is speaking, or −1, and whether they shake their head at it. */
   speaking = -1;
+  articulation?: number;
   denying = false;
   frame(take: Take | null): void {
     this.take = take;
@@ -1973,17 +1990,18 @@ export class WorldView {
       out = f.spirit,
       flat = MODES[f.mode] === 'flat',
       ride = me.mode === 'ride',
+      inCar = me.driving || me.pillion?.car,
       k = 1 - Math.exp(-11 * dt);
     // Let a jump rise in the frame. Limit lag on the way back down so a
     // plunging blade and the point of contact stay above the controls.
     const onFoot = !me.flip && (me.mode === 'air' || me.mode === 'walk');
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
     if (onFoot) this.eased = Math.min(this.eased, me.y + 0.28);
-    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.wyrm ? 3.1 : me.driving || me.pillion?.car ? 1.31 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55 - 0.8 * (1 - this.follow) * (1 - this.shoulder);
+    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.wyrm ? 3.1 : inCar ? 1.31 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55 - 0.8 * (1 - this.follow) * (1 - this.shoulder);
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
     else this.want.set(me.x, this.eased + up, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.
-    const foe = out || me.driving || this.sighting ? null : (this.locked ?? this.rival());
+    const foe = out || inCar || this.sighting ? null : (this.locked ?? this.rival());
     this.shoulder = THREE.MathUtils.damp(this.shoulder, +this.sighting, 12, dt);
     if (this.shoulder > 0.01) {
       this.want.x += Math.cos(this.yaw) * 0.85 * this.shoulder;
@@ -2008,7 +2026,7 @@ export class WorldView {
     this.idleLook += dt;
     const behind = Math.atan2(Math.sin(me.face + Math.PI - this.yaw), Math.cos(me.face + Math.PI - this.yaw));
     const bike = ride && (me.steed >= BIKE || !!me.pillion);
-    if (me.driving && this.idleLook > .56 && me.speed > 1.2) {
+    if (inCar && this.idleLook > .56 && me.speed > 1.2) {
       this.yaw += behind * (1 - Math.exp(-(calm ? 4.2 : 6) * dt));
       this.pitch = THREE.MathUtils.damp(this.pitch, .19 - (calm ? 0 : .35 * me.pitch), 3, dt);
     } else if (this.course?.next && !foe && !this.sighting) {
@@ -2021,7 +2039,7 @@ export class WorldView {
         this.yaw += angle * (1 - Math.exp(-5.5 * dt));
     } else if (!foe && !flat && this.idleLook > (bike ? 0.6 : 1.4) && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-(bike ? 2 : 1.1) * dt));
     if (this.aim.distanceTo(this.want) > 12) this.aim.copy(this.want);
-    else this.aim.lerp(this.want, me.driving ? 1 - Math.exp(-27 * dt) : k);
+    else this.aim.lerp(this.want, inCar ? 1 - Math.exp(-27 * dt) : k);
     // …but never so softly that a long fall, up or down, takes you out of the picture
     const slack = me.flip ? 0.5 : 1.6;
     if (!out) this.aim.y = THREE.MathUtils.clamp(this.aim.y, me.y + up - slack, me.y + up + (onFoot ? 0.4 : slack));
@@ -2041,7 +2059,7 @@ export class WorldView {
     this.follow = THREE.MathUtils.damp(this.follow, trail, trail > this.follow ? 5 : 2.6, dt);
     const near = this.dist < 6.4 ? (this.dist - 3.4) / 3 : 1 - THREE.MathUtils.smoothstep(this.dist, 6.4, 9);
     const distance = this.dist - (1 - this.follow) * 6.4 * near;
-    const back = THREE.MathUtils.lerp(Math.max(3.4, distance), 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : me.driving ? 1.19 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
+    const back = THREE.MathUtils.lerp(Math.max(3.4, distance), 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : inCar ? 1.19 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
       solids = this.close;
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z, back + 1)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)

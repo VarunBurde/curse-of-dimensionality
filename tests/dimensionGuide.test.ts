@@ -47,9 +47,12 @@ describe('The first five worlds explain each puzzle as it begins', () => {
   });
 });
 
-import { speakable } from '../src/ui/NarrationBar';
+import { recordedScene } from '../src/ui/Cutscene';
 describe('Read aloud', () => {
-  it('turns Sanskrit diacritics into plain letters the speech voice can say', () => {
-    expect(speakable('Nārāyaṇa, Nārāyaṇa! Brahmā (from 6D) smiles.')).toBe('Narayana, Narayana! Brahma smiles.');
+  it('keeps the original speaker and diacritics for the recording lookup', () => {
+    const line = 'Nārāyaṇa, Nārāyaṇa! Brahmā (from 6D) smiles.';
+    expect(recordedScene('Nārada: ' + line)).toEqual(['Nārada', line]);
+    expect(recordedScene('Tārā: Come home.')).toEqual(['Tārā', 'Come home.']);
+    expect(recordedScene('Sūtra: Look up.')).toBeNull();
   });
 });

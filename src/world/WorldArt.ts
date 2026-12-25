@@ -203,6 +203,9 @@ const dip = (x: number, z: number): number =>
 const CELL = 0.92,
   LAWN = 36,
   BUDS = 9600;
+// The lawn moves by whole cells. Its circular rows and capacity never change.
+const ROWS = Array.from({ length: 2 * LAWN + 1 }, (_, i) => Math.floor(Math.sqrt(LAWN * LAWN - (i - LAWN) ** 2)));
+const TUFTS = ROWS.reduce((n, half) => n + 2 * half + 1, 0);
 /** What grows right before the lens lies down, or one blade would fill the picture. */
 const CLEAR = 'transformed*=smoothstep(1.4,3.2,distance(o+vec3(0.,.3,0.),cameraPosition));';
 /** One tuft: its place, its two lots (0-1), whose colours it wears, and whether flowers stand in it. */
@@ -246,6 +249,36 @@ export function lawn(): typeof tuft {
   };
 }
 
+/** Keep the buffers at capacity, but upload only the plants in view. The renderer
+ * clears updateRanges after each upload, so retain the two descriptors here. */
+class PlantBatch extends THREE.InstancedMesh {
+  private readonly matrices = { start: 0, count: 0 };
+  private readonly colours = { start: 0, count: 0 };
+
+  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, coloured = false) {
+    super(geometry, material, capacity);
+    this.frustumCulled = false; // The contents move with the traveller.
+    this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (coloured) this.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  }
+
+  private upload(attribute: THREE.InstancedBufferAttribute, range: { start: number; count: number }): void {
+    range.count = this.count * attribute.itemSize;
+    // A previous update may still be waiting if we moved twice between draws.
+    attribute.clearUpdateRanges();
+    attribute.updateRanges.push(range);
+    attribute.needsUpdate = true;
+  }
+
+  commit(count: number): void {
+    this.count = count;
+    this.visible = count > 0;
+    if (!count) return;
+    this.upload(this.instanceMatrix, this.matrices);
+    if (this.instanceColor) this.upload(this.instanceColor, this.colours);
+  }
+}
+
 /** Everything that never moves: the ground, sea, towns, woods and the painted wall. */
 export class WorldArt {
   readonly group = new THREE.Group();
@@ -253,8 +286,8 @@ export class WorldArt {
   readonly focus = { value: new THREE.Vector3() };
   readonly brush = { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] };
   private owned: { dispose(): void }[] = [];
-  private grass: THREE.InstancedMesh;
-  private blooms: THREE.InstancedMesh;
+  private grass: PlantBatch;
+  private blooms: PlantBatch;
   private grassAt = new THREE.Vector2(1e9, 0);
   private sown = lawn();
   /** Every stand of trees, as drawn near and far. */
@@ -275,7 +308,7 @@ export class WorldArt {
     return false;
   }
   /** Small leaves that fill out the crowns of the trees close by; far ones make do with a few large leaves. */
-  private fill: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[] }[] = [];
+  private fill: { mesh: PlantBatch; at: THREE.Matrix4[] }[] = [];
   private surface = new GroundWeather(this.brush);
   private surf!: THREE.MeshStandardMaterial;
   /** Panes and doorways of the older towns: dark by day, lit from inside at night. */
@@ -481,10 +514,9 @@ export class WorldArt {
       const at = [...cells.values()].flatMap((c) => (c.kind === kind ? c.at : []));
       if (k === 'palm' || !at.length) return; // (a palm's fronds are all there already)
       const full = growTree(k, seed, h, leaf, 0x4a3426, k === 'mango' ? 0.7 : 1, 0.95),
-        mesh = new THREE.InstancedMesh(full.leaves, leaves, at.length);
+        mesh = new PlantBatch(full.leaves, leaves, at.length);
       full.bark.dispose();
       mesh.count = 0;
-      mesh.frustumCulled = false; // (its trees change as you walk)
       mesh.castShadow = mesh.receiveShadow = true;
       this.group.add(mesh);
       this.owned.push(full.leaves, mesh);
@@ -574,9 +606,10 @@ export class WorldArt {
     mat.customProgramCacheKey = () => flower ? 'petals' : 'blades';
   }
 
-  private tufts(): THREE.InstancedMesh {
+  private tufts(): PlantBatch {
     const blade = new THREE.BufferGeometry(),
       v: number[] = [],
+      index: number[] = [],
       rgb: number[] = [];
     for (let i = 0; i < 21; i++) {
       // A few long bending blades and shorter, single-triangle shoots in their shade.
@@ -586,31 +619,31 @@ export class WorldArt {
         tall = (short ? .09 : .21) + .145 * Math.abs(Math.sin(i * 2.7)),
         lean = (short ? .021 : .06) + .1 * Math.abs(Math.sin(i * 1.9)),
         width = .012 + .006 * Math.sin(i * 2.9) ** 2,
-        at = (side: number, up: number): number[] => [
-          Math.cos(a) * r + Math.cos(a * 1.7) * lean * up * up + Math.sin(a * 1.7) * side * width,
-          tall * up,
-          Math.sin(a) * r + Math.sin(a * 1.7) * lean * up * up - Math.cos(a * 1.7) * side * width,
-        ],
-        tri = (...p: [number, number][]) => p.forEach(([side, up]) => {
+        at = (side: number, up: number): number => {
           const light = .31 + (short ? .67 : .99) * up;
-          v.push(...at(side, up));
+          v.push(
+            Math.cos(a) * r + Math.cos(a * 1.7) * lean * up * up + Math.sin(a * 1.7) * side * width,
+            tall * up,
+            Math.sin(a) * r + Math.sin(a * 1.7) * lean * up * up - Math.cos(a * 1.7) * side * width,
+          );
           rgb.push(light * (.8 + .37 * up), light, light * (.91 - .16 * up));
-        });
-      if (short) tri([-1, 0], [1, 0], [0, 1]);
+          return v.length / 3 - 1;
+        };
+      // Share the fold between triangles so the wind and brush shader only bends it once.
+      const left = at(-1, 0), right = at(1, 0);
+      if (short) index.push(left, right, at(0, 1));
       else {
-        tri([-1, 0], [1, 0], [.63, .53]);
-        tri([-1, 0], [.63, .53], [-.63, .53]);
-        tri([-.63, .53], [.63, .53], [0, 1]);
+        const midL = at(-.63, .53), midR = at(.63, .53);
+        index.push(left, right, midR, left, midR, midL, midL, midR, at(0, 1));
       }
     }
+    blade.setIndex(index);
     blade.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     blade.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     blade.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9, vertexColors: true });
     this.bend(mat, false);
-    const m = new THREE.InstancedMesh(blade, mat, 5200);
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(5200 * 3), 3);
-    m.frustumCulled = false;
+    const m = new PlantBatch(blade, mat, TUFTS, true);
     m.receiveShadow = true;
     this.group.add(m);
     this.owned.push(blade, mat, m);
@@ -618,27 +651,30 @@ export class WorldArt {
   }
 
   /** Five petals and a heart, on nothing: the grass is the stem. */
-  private flowers(): THREE.InstancedMesh {
-    const v: number[] = [],
-      rgb: number[] = [],
-      tri = (p: number[], c: number) => (v.push(...p), rgb.push(...Array<number>(9).fill(c)));
+  private flowers(): PlantBatch {
+    const v: number[] = [0, 0, 0],
+      rgb: number[] = [.55, .55, .55],
+      index: number[] = [];
     for (let i = 0; i < 5; i++) {
       const a = i * 1.2566,
-        at = (b: number, r: number, y: number) => [Math.cos(a + b) * r, y, Math.sin(a + b) * r];
-      // a rounded petal of three, dark at the heart
-      tri([...at(-0.6, 0.085, 0.03), ...at(-0.32, 0.125, 0.05), ...at(0.6, 0.085, 0.03)], 1);
-      tri([...at(-0.32, 0.125, 0.05), ...at(0.32, 0.125, 0.05), ...at(0.6, 0.085, 0.03)], 1);
-      tri([0, 0, 0, ...at(-0.6, 0.085, 0.03), ...at(0.6, 0.085, 0.03)], 0.55);
+        at = (b: number, r: number, y: number, c = 1): number => {
+          v.push(Math.cos(a + b) * r, y, Math.sin(a + b) * r);
+          rgb.push(c, c, c);
+          return v.length / 3 - 1;
+        },
+        left = at(-.6, .085, .03), right = at(.6, .085, .03),
+        tipL = at(-.32, .125, .05), tipR = at(.32, .125, .05);
+      // Keep a hard colour seam where the petal meets the darker heart.
+      index.push(left, tipL, right, tipL, tipR, right, 0, at(-.6, .085, .03, .55), at(.6, .085, .03, .55));
     }
     const g = new THREE.BufferGeometry();
+    g.setIndex(index);
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => +(i % 3 === 1)), 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.7, vertexColors: true }),
-      m = new THREE.InstancedMesh(g, mat, BUDS);
+      m = new PlantBatch(g, mat, BUDS, true);
     this.bend(mat, true);
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(BUDS * 3), 3);
-    m.frustumCulled = false;
     this.group.add(m);
     this.owned.push(g, mat, m);
     return m;
@@ -687,9 +723,9 @@ export class WorldArt {
       for (const o of c.children) if (o.name === SMALL) o.visible = Math.hypot(TOWNS[i].x - x, TOWNS[i].z - z) < TOWNS[i].r + 150;
     });
     for (const { mesh, at } of this.fill) {
-      mesh.count = 0;
-      for (const m of at) if (Math.hypot(m.elements[12] - x, m.elements[14] - z) < 60 * Math.max(1, m.elements[5] / 1.35)) mesh.setMatrixAt(mesh.count++, m);
-      mesh.instanceMatrix.needsUpdate = true;
+      let live = 0;
+      for (const m of at) if (Math.hypot(m.elements[12] - x, m.elements[14] - z) < 60 * Math.max(1, m.elements[5] / 1.35)) mesh.setMatrixAt(live++, m);
+      mesh.commit(live);
     }
     const n = LAWN,
       o = this.dummy,
@@ -698,8 +734,7 @@ export class WorldArt {
     let count = 0,
       buds = 0;
     for (let i = -n; i <= n; i++)
-      for (let k = -n; k <= n; k++) {
-        if (i * i + k * k > n * n || count >= 5200) continue;
+      for (let k = -ROWS[i + n]; k <= ROWS[i + n]; k++) {
         const is = this.sown(cx + i, cz + k);
         if (!is) continue;
         const { h, h2, tall } = is,
@@ -722,12 +757,8 @@ export class WorldArt {
           this.blooms.setColorAt(buds++, PETALS[is.at][(Math.floor(h * 99) + f) % PETALS[is.at].length]);
         }
       }
-    this.blooms.count = buds;
-    this.blooms.instanceMatrix.needsUpdate = true;
-    this.blooms.instanceColor!.needsUpdate = true;
-    this.grass.count = count;
-    this.grass.instanceMatrix.needsUpdate = true;
-    this.grass.instanceColor!.needsUpdate = true;
+    this.blooms.commit(buds);
+    this.grass.commit(count);
   }
 
   dispose(): void {

@@ -14,7 +14,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
     title: 'THE TEMPLE OF BELLS',
     axesLabel: 'NO DIRECTIONS · ONLY SOUND AND TIME',
     pitch: 'Stand in a temple at night: a point has no size, so you can only hear it.',
-    intro: 'Here you are a person, in a small temple at night. Floating in the middle is a bindu, a point with no size at all. You can’t touch it or walk round it. You can only listen.',
+    intro: 'Listen, Ajita. A bindu floats in the dark. How do you find a point with no size?',
     lockTitles: [
       'LOCK I · THE WOBBLE (TUNE THE BELL)',
       'LOCK II · NĀRADA’S RHYTHM (LISTEN, THEN ANSWER)',
@@ -55,7 +55,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
     title: 'THE TIGHTROPE OF ANANTA',
     axesLabel: 'X · ONE DIRECTION: FORWARD AND BACK',
     pitch: 'Walk a tightrope where you can only go forward or back.',
-    intro: 'You are a person on a tightrope over the mist. Forward, or back: that is all a line allows. Anything that crosses your rope, you only meet where it touches it.',
+    intro: 'One rope over the mist. Forward or back, Ajita. A line has no sideways.',
     lockTitles: [
       'LOCK I · THE ROLLING HOOP',
       'LOCK II · WHAT PASSED THROUGH?',
@@ -96,7 +96,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
     title: 'THE SHADOW THEATRE',
     axesLabel: 'X · Y · A FLAT WORLD ON A SCREEN',
     pitch: 'Your shadow on a puppet-theatre screen is a person in a flat world.',
-    intro: 'This is a shadow-puppet theatre, like the tholu bommalata of Andhra. A lamp shines on a big white screen, and your shadow on it is a person in a flat world. You can step back into 3D whenever you need to.',
+    intro: 'In Andhra’s tholu bommalata, shadows dance on a screen. Yours can step out.',
     lockTitles: [
       'LOCK I · THE SHADOW THAT OUTRUNS YOU',
       'LOCK II · TURN IT TO FIT THE DOOR',
@@ -137,7 +137,7 @@ export const HUMAN_FORMS: Record<number, BeingForm> = {
     title: 'THE TEMPLE OF W',
     axesLabel: 'X · Y · Z · W · A TEMPLE WITH A FOURTH DIRECTION',
     pitch: 'Walk a temple with a fourth direction, W, and slide along it.',
-    intro: 'You are a person in a temple with one extra direction, W. Slide along W and the walls and boxes change: some are only there at some W. You can get into places nobody in 3D could.',
+    intro: 'Slide along W, the fourth direction. See that temple wall? Now walk past it.',
     lockTitles: [
       'LOCK I · THROUGH THE WALL ALONG W',
       'LOCK II · THE CLAP THAT WILL NOT END',

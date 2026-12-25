@@ -7,6 +7,12 @@
  * puzzle that changes its controls, gets the right buttons without extra work.
  */
 
+/** Buttons wired on pointerdown also need click-only keyboard and switch
+ * activation. Android WebView can send a touch click with detail zero. */
+export function clickOnly(event: { detail: number; pointerType?: string }): boolean {
+  return event.detail === 0 && !event.pointerType;
+}
+
 export interface TouchButton {
   /** KeyboardEvent.code, e.g. "KeyQ" or "Space". */
   code: string;

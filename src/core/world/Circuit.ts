@@ -1,3 +1,4 @@
+import type { SharedField } from '../types';
 import type { StorageLike } from '../ProgressStore';
 import { ground } from './Land';
 
@@ -27,7 +28,17 @@ export const LINE = COURSE.slice(0, FINISH).flatMap((p, i) => {
 LINE.push(COURSE[FINISH]);
 
 const BEST = 'ajita.kite.circuit.v1', LIMIT = 80;
+const medal = (seconds: number) => seconds <= 21 ? 'Gold' : seconds <= 27 ? 'Silver' : 'Bronze';
 type Driver = { x: number; y: number; z: number; driving: boolean };
+
+/** Directions a passenger can call out, relative to the car even while looking around. */
+export function gateDirection(face: number, dx: number, dz: number): string {
+  const angle = Math.atan2(dx, dz) - face;
+  const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+  if (Math.abs(turn) > 2.3) return 'Turn around';
+  if (Math.abs(turn) < .22) return 'Straight ahead';
+  return (Math.abs(turn) < .65 ? 'Bear ' : 'Turn ') + (turn < 0 ? 'right' : 'left');
+}
 
 /** Pressing Rally marks the start. Timing begins on crossing the first
  * gate. Racing never moves a player, edits a map pin or changes story flags. */
@@ -104,7 +115,7 @@ export class Circuit {
     if (n === FINISH) {
       this.elapsed = this.splits[n];
       const faster = !this.best || this.elapsed < this.best;
-      this.stop((this.elapsed <= 21 ? 'Gold' : this.elapsed <= 27 ? 'Silver' : 'Bronze') + (faster ? ' · New best' : ''));
+      this.stop(medal(this.elapsed) + (faster ? ' · New best' : ''));
       if (faster) {
         this.best = this.elapsed;
         this.record = this.splits.slice();
@@ -112,5 +123,59 @@ export class Circuit {
       }
     }
     return n;
+  }
+}
+
+/** Share a gate and the clock at that gate. Between crossings passengers
+ * advance their display locally. Only the driver ever updates a record. */
+export class RallyBoard {
+  private serial = 0;
+  private rows: number[][] = [[], [], []];
+  private watches = [new Circuit(null), new Circuit(null), new Circuit(null)];
+
+  reset(serial: number): void {
+    this.serial = serial;
+    for (let i = 0; i < 3; i++) {
+      this.rows[i] = [];
+      this.watches[i] = new Circuit(null);
+    }
+  }
+
+  report(slot: number, run: Circuit): void {
+    const code = run.result ? (run.result === 'Run ended' ? 1 : 2) : 0;
+    // Keep a late passenger within half a second of the driver's time.
+    const time = code ? Math.round(Math.min(LIMIT, run.elapsed) * 1000) : run.active ? Math.floor(run.elapsed * 2) * 500 : 0;
+    const row = this.rows[slot];
+    if (row[1] !== run.next || row[2] !== time || row[3] !== code)
+      this.rows[slot] = [this.serial, run.next, time, code];
+  }
+
+  status(slot: number): string {
+    const [, next, ms, code] = this.rows[slot];
+    return next > 0 ? `Kite · ${next - 1}/${FINISH}` : code === 2 ? `Kite · ${(ms / 1000).toFixed(2)} s` : '';
+  }
+
+  follow(slot: number, dt: number): Circuit | undefined {
+    const watch = this.watches[slot];
+    if (watch?.next > 0) watch.elapsed = Math.min(LIMIT, watch.elapsed + dt);
+    return watch;
+  }
+
+  fields(mine: () => number): SharedField[] {
+    return [0, 1, 2].map(i => ({
+      key: 'worldCircuit' + i, kind: 'any',
+      get: () => this.rows[i],
+      set: v => {
+        if (mine() === i || !Array.isArray(v) || v.length !== 4 || !v.every(Number.isSafeInteger)) return;
+        const [serial, next, ms, code] = v as number[];
+        if (serial !== this.serial || next < -1 || next > FINISH || ms < 0 || ms > LIMIT * 1000 ||
+            code < 0 || code > 2 || (code && next !== -1) || (!code && next <= 0 && ms)) return;
+        const watch = this.watches[i];
+        watch.next = next;
+        if (next <= 0 || Math.abs(watch.elapsed - ms / 1000) > .15) watch.elapsed = ms / 1000;
+        watch.result = code === 2 ? medal(watch.elapsed) : code ? 'Run ended' : '';
+        this.rows[i] = [serial, next, ms, code];
+      },
+    }));
   }
 }

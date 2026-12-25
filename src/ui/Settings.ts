@@ -74,7 +74,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     rows: [
       { kind: 'toggle', key: 'largeText', title: 'Bigger text', what: 'Make every panel’s words larger and easier to read.' },
       { kind: 'toggle', key: 'calm', title: 'Calm visuals', what: 'Much less flashing, warping and colour fringing on screen.' },
-      { kind: 'toggle', key: 'readAloud', title: 'Read aloud', what: 'Nārada’s words are spoken by your device’s voice.' },
+      { kind: 'toggle', key: 'readAloud', title: 'Read aloud', what: 'Hear Nārada narrate the journey.' },
     ],
   },
   {
@@ -88,7 +88,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     title: 'Sound',
     rows: [
       { kind: 'slider', key: 'volume', title: 'Volume', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
-      { kind: 'toggle', key: 'voices', title: 'Voices', what: 'In the open world everyone speaks, each with a voice of their own from your device.' },
+      { kind: 'toggle', key: 'voices', title: 'Voices', what: 'Hear the narrator and characters in the open world. Subtitles stay on.' },
       { kind: 'toggle', key: 'music', title: 'Music', what: 'The tanpura and veena music. Turn it off to keep only the sounds.' },
       { kind: 'slider', key: 'musicVolume', title: 'Music volume', min: 0, max: 1, step: 0.05, show: (v) => `${Math.round(v * 100)}%` },
     ],

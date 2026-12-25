@@ -73,6 +73,8 @@ export interface Friend {
   /** In a menu, or gone from the screen: nothing may wait for them. */
   away?: boolean;
   slot?: number;
+  /** The machine or wyrm whose passenger seat is occupied, if any. */
+  seat?: number;
   /** What they are playing, or −1. */
   tune?: number;
 }
@@ -161,6 +163,8 @@ export class Explorer {
   private lost = 0;
   /** Sitting behind a friend on their motorbike. It moves by itself: this is read every frame. */
   pillion: { x: number; y: number; z: number; face: number; steed: number; car?: boolean } | null = null;
+  private seatedOn = -1;
+  private inCar = false;
   /** Up here by motorbike: an unlit ascent will not be entered this way. */
   private sky = false;
   private coyote = 0;
@@ -772,9 +776,36 @@ export class Explorer {
     return true;
   }
 
+  /** When a guest carries on alone, the old host's slot becomes theirs.
+   * Move the car with its driver and release any old passenger link. */
+  takeSlot(slot: number): void {
+    if (this.slot === slot) return;
+    this.slot = slot;
+    if (this.driving) this.steed = BIKE + slot;
+    if (this.pillion) this.checkSeat(false);
+  }
+
+  /** Anyone already there takes precedence. Two simultaneous boardings
+   * settle in favour of the lower slot as soon as both poses arrive. */
+  seatFree(steed: number, before = 3): boolean {
+    return !this.friends.some(f => f.mode === 'ride' && f.seat === steed && (f.slot ?? 0) < before);
+  }
+
+  /** The driver object is updated in place. A different ride can reuse it,
+   * and even reuse the same machine number, without an intervening walk. */
+  checkSeat(present: boolean): void {
+    const driver = this.pillion;
+    if (!driver) return;
+    if (present && driver.steed === this.seatedOn && !!driver.car === this.inCar && this.seatFree(this.seatedOn, this.slot)) return;
+    this.dismount();
+    this.launch(2);
+  }
+
   /** Up behind a friend who is riding. */
   sitBehind(host: NonNullable<Explorer['pillion']>): void {
     this.pillion = host;
+    this.seatedOn = host.steed;
+    this.inCar = !!host.car;
     this.mode = 'ride';
     this.steed = -1;
     this.grounded = false;
@@ -1636,6 +1667,9 @@ export class Explorer {
     s.face = at.face;
   }
   dismount(): void {
+    // A passenger's measured speed includes interpolation and can spike
+    // on a delayed pose. Never carry it into a fall on disconnect.
+    if (this.pillion) this.vx = this.vz = 0;
     if (this.car) {
       this.car = false;
       this.rally.reset();

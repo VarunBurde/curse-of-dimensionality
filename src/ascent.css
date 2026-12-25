@@ -247,7 +247,7 @@ body:has(.overlay:not(.hidden)) #island-menu { display: none; }
 }
 #hud .axis-pill { gap: 13px; }
 #hud .stage-name { color: var(--ivory); font: 500 clamp(16px,1.32vw,25px)/1.1 var(--display); letter-spacing: .04em; }
-#hud :is(.axes-list,.goal-who,.goal-icon,.goal-label,.narration-book,.narration-voice,.narration-emblem,.mini-timer) { display: none; }
+#hud :is(.axes-list,.goal-who,.goal-icon,.goal-label,.narration-book,.narration-emblem,.mini-timer) { display: none; }
 #hud .lock-row { margin: 12px 0 20px; }
 #hud .lock-title { color: #f0d5a1; font: 500 10px/1.35 var(--ui); letter-spacing: .115em; }
 #hud .lock-pip { height: 7px; width: 7px; }
@@ -588,6 +588,13 @@ body:not(.large-text) #hud .goal-new .goal-how { overflow: hidden; animation: go
 /* Nārada speaks as a subtitle. */
 #hud .narration { position: static; order: -1; margin: 0; padding: 6px 26px; max-width: min(760px,100%); text-align: center; border: 0; background: radial-gradient(closest-side,#020b15c9,#020b1580 60%,transparent); pointer-events: auto; cursor: pointer; }
 #hud .narration-head { justify-content: center; }
+#hud .narration-voice {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; min-height: 26px;
+  padding: 3px 9px; border-radius: 4px; font: 500 11px var(--ui); color: var(--ivory); background: #030d18b3;
+}
+#hud .narration-voice svg { width: 14px; height: 14px; }
+#hud .narration-voice:not(.on) .sound-waves { display: none; }
+#hud .narration-voice:is(.on,:hover,:focus-visible) { color: var(--gold); border-color: var(--gold); background: #291c0dd9; }
 #hud .narration-text { font-size: clamp(15px,2.1vh,19px); color: #fffaf0; text-shadow: 0 1px 5px #000, 0 0 2px #000; text-wrap: balance; }
 @media (max-height: 590px) and (orientation: landscape) { #hud .narration { padding: 2px 12px; } #hud .narration-text { font-size: 12px; } }
 @media (max-width: 760px) { .slot { min-height: 0; } }

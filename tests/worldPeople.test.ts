@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choose } from '../src/audio/Voices';
+import { recordingId } from '../src/audio/Dialogue';
 import { BEATS } from '../src/core/world/Journey';
 import { PEOPLE, passerby, voiceOf } from '../src/core/world/People';
 import { spoken } from '../src/ui/Cutscene';
@@ -23,13 +23,11 @@ describe('the people of the open world', () => {
     // (a longer name would be read out as part of the sentence)
     for (const f of FOLK) expect(spoken(`${f.name.split(',')[0]}: Hello.`)[1], f.name).toBe('Hello.');
   });
-  it('take a voice this device keeps itself, of the right kind, and always the same', () => {
-    const v = (name: string, lang = 'en-GB', localService = true) => ({ name, lang, localService }),
-      all = [v('Zarvox', 'en-US'), v('Google UK English Female', 'en-GB', false), v('Daniel'), v('Rishi', 'en-IN'), v('Samantha', 'en-US'), v('Veena', 'en-IN'), v('Thomas', 'fr-FR')];
-    expect(choose(all, 'Nārada', 'm')?.name).toBe('Rishi');
-    for (const f of FOLK) expect(['Samantha', 'Veena']).toContain(choose(all, f.name, 'f')?.name);
-    expect(choose(all, 'Dorje', 'm')).toBe(choose(all, 'Dorje', 'm'));
-    expect(choose([], 'Dorje', 'm')).toBeNull();
-    expect(choose([v('Google UK English Male', 'en-GB', false)], 'Dorje', 'm')).toBeNull();
+  it('selects the same recording across devices and a distinct one for each speaker', () => {
+    const line = 'The light is here.';
+    const ids = FOLK.map(f => recordingId(f.name, line));
+    expect(new Set(ids).size).toBe(FOLK.length);
+    expect(recordingId('Nārada', line)).toBe(recordingId('', 'Nārada: ' + line));
+    expect(recordingId('Tārā', line)).not.toBe(recordingId('Tārā', line + ' Again.'));
   });
 });

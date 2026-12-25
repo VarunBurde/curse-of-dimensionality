@@ -4,6 +4,8 @@ import type { AudioHooks, InputState, SharedField } from '../core/types';
 import type { InputManager } from '../core/InputManager';
 import { getBrowserStorage } from '../core/ProgressStore';
 import { RoadJournal } from '../core/roads/RoadJournal';
+import { storyInto } from '../core/Campaign';
+import type { SceneReader } from '../ui/Cutscene';
 import { ACTIONS, ALT, ROADS } from '../core/roads/Atlas';
 import { Crossing, Step } from '../core/roads/Crossing';
 import { idleOrders, Orders, Temple } from '../core/roads/Temple';
@@ -12,6 +14,7 @@ import { SwordFeel } from './SwordFeel';
 import { RoadHUD, INTRO, PLAY, CLEAR, RETRY, el } from './RoadHUD';
 
 interface Hooks {
+  reader: SceneReader;
   onEnter: () => void;
   onMenu: () => void;
   onAtlas: () => void;
@@ -155,6 +158,7 @@ export class BellRoads {
 
   close(): void {
     if (!this.view) return;
+    this.hooks.reader.stopSpeaking();
     this.view.dispose();
     this.view = undefined;
     this.map = null;
@@ -178,6 +182,11 @@ export class BellRoads {
   private show(page: number): void {
     this.page = page;
     this.hud.slate(this.dim, this.leg, page, this.journal, this.campaign, !!this.slot, this.checkpoint);
+    if (page === INTRO) {
+      const line = 'Nārada: ' + ROADS[this.dim].story[this.leg];
+      if (this.campaign && !this.leg) this.hooks.reader.readScene(storyInto(this.dim, 'road'), line);
+      else this.hooks.reader.readScene(line);
+    } else this.hooks.reader.stopSpeaking();
     if (page === CLEAR) {
       this.journal.finish(this.dim, this.leg, this.map?.state.first, !!this.slot);
       this.audio.playLockChime(this.dim);

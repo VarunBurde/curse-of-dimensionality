@@ -27,6 +27,9 @@ export interface Saga {
   ending: string[];
 }
 
+export const TRY_AGAIN = 'Nārada: Again, Ajita. The faint rings are things just off your floor: follow them.';
+export const LOW_HEALTH = 'Nārada: Your strength is thin, Ajita. Dodge with Shift, and look for pink herbs.';
+
 export const PROLOGUE = [
   'Nārada: Tārā rang her bell for you, Ajita, and its song fell through every dimension, from the ocean of worlds down to the spark.',
   'Nārada: Saṃśaya, the First Doubt, sent its doubts after the falling song. In every world they hold its echoes.',

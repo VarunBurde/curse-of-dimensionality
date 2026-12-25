@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseControls } from '../src/ui/TouchControls';
+import { clickOnly, parseControls } from '../src/ui/TouchControls';
 import { STAGE_CATALOG } from '../src/core/types';
 
 describe('Touch buttons come from each stage’s own controls strip', () => {
@@ -52,4 +52,11 @@ describe('Settings', () => {
       g.window = before;
     }
   });
+});
+
+it('counts Android WebView taps once and preserves click-only activation', () => {
+  expect(clickOnly({ detail: 0, pointerType: 'touch' })).toBe(false);
+  expect(clickOnly({ detail: 1 })).toBe(false);
+  expect(clickOnly({ detail: 0, pointerType: '' })).toBe(true);
+  expect(clickOnly({ detail: 0 })).toBe(true);
 });

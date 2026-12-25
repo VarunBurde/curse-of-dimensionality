@@ -2,6 +2,7 @@
 
 | Asset | Source | Licence |
 |---|---|---|
+| `audio/dialogue/*.mp3` | Original Ajita dialogue and narration generated with the ElevenLabs v4 Turbo stock voices, mixed for Web Audio | [ElevenLabs terms](https://elevenlabs.io/terms-of-use) |
 | `audio/kite/*.mp3` | Original effects generated for Ajita with ElevenLabs Sound Effects v3, mixed for Web Audio | [ElevenLabs terms](https://elevenlabs.io/terms-of-use) |
 | `characters/michelle.glb` (Mixamo "Ch03") | three.js examples (`examples/models/gltf/Michelle.glb`), originally Adobe Mixamo | Mixamo terms: royalty-free use in projects; not for redistribution as a standalone asset |
 | `characters/xbot.glb` (animations: idle, walk, run…) | three.js examples (`examples/models/gltf/Xbot.glb`), originally Adobe Mixamo | Mixamo terms, as above |

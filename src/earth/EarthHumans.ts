@@ -82,11 +82,18 @@ export class RiggedPerson {
     this.age = phase;
     const costume = look.who ? undefined : dressTraveller(body);
     if (costume) costume.geometry = dyedWardrobe(look.dye) ?? costume.geometry;
+    body.updateMatrixWorld(true);
     body.traverse((o) => {
       if (o.name === 'mixamorigHead') head = o;
       const mesh = o as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
       mesh.castShadow = true;
+      // The exported bind pose uses a different scale from the animated
+      // character. Convert a generous full-gesture bound once, in rig space.
+      // Three then culls the camera and shadow passes independently.
+      mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, look.height * .5, 0), look.height * 1.4)
+        .applyMatrix4(mesh.matrixWorld.clone().invert());
+      mesh.frustumCulled = true;
       const shared = mesh.material as THREE.MeshStandardMaterial,
         mat = shared.clone(); // its own, so it can fade with its look
       mat.onBeforeCompile = shared.onBeforeCompile; // (a clone leaves its patterns behind)
@@ -141,7 +148,7 @@ export class RiggedPerson {
   }
 
   /** @param speed ground speed, so feet keep pace with the ground. */
-  update(dt: number, speed: number): void {
+  update(dt: number, speed: number, articulation?: number): void {
     if (this.current === 'walk') this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 1.5);
     if (this.current === 'run') this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 5, 0.7, 1.4);
     this.manner?.restore();
@@ -151,8 +158,8 @@ export class RiggedPerson {
       const t = (this.age += dt),
         lid = this.face.mesh.morphTargetInfluences;
       if (lid?.length) lid[0] = Math.max(0, 1 - Math.abs((t % 3.7) - 0.09) / 0.09);
-      // syllables, in words, with a breath now and then
-      this.face.speak(this.speaking ? Math.abs(Math.sin(t * 10.5)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 3.1))) * +(Math.sin(t * 1.7) > -0.85) : 0);
+      // Follow the recorded line. Keep a silent performance for subtitles.
+      this.face.speak(this.speaking ? articulation ?? Math.abs(Math.sin(t * 10.5)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 3.1))) * +(Math.sin(t * 1.7) > -0.85) : 0);
     }
     this.sash?.update(dt, speed);
   }

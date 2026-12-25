@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CoopSession, normaliseRoomCode, PLAYER_COLORS } from '../src/net/CoopSession';
+import { CoopSession, normaliseRoomCode, PLAYER_COLORS, QUIET_MS } from '../src/net/CoopSession';
 
 // A deliberately incomplete network. The two guests can both reach the
 // host, but no action should require them to reach each other directly.
@@ -155,6 +155,20 @@ describe('online room', () => {
     network.connect('3');
     expect(fourth.me.color).toBe(PLAYER_COLORS[1]);
     expect(other.friends.map((p) => p.name)).toEqual(['Host', 'Four']);
+  });
+
+  it('admits a returning guest when a closed tab has fallen out of the roster but WebRTC has not closed yet', () => {
+    guest.leave();
+    vi.advanceTimersByTime(QUIET_MS + 50);
+    network.deliver();
+    expect(host.friends.map(p => p.name)).toEqual(['Two']);
+    const back = CoopSession.join(host.roomCode, 'One');
+    sessions.push(back);
+    network.connect('3');
+    expect(back.me.color).toBe(PLAYER_COLORS[1]);
+    expect(other.friends.map(p => p.name)).toEqual(['Host', 'One']);
+    network.clients.get('0')!.left({ peerId: '1' });
+    expect(host.friends).toHaveLength(2);
   });
 
   it('ignores optional guest links and stale messages after an explicit leave', () => {

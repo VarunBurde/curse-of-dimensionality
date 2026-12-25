@@ -551,7 +551,7 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
   #world-lap-title, #world-lap-time { font-size:14px; }
 }
 @media (max-width:700px) {
-  #world.racing .world-info { visibility:hidden; }
+  #world.racing:not(.driving) .world-info { visibility:hidden; }
   #world-lap { left:3vw; transform:none; }
 }
 #world .exp-keys button span { font-size:inherit; } #world .learned { opacity:1; } #world .exp-keys .spare { display:none; }
@@ -696,7 +696,7 @@ body.pad #world #world-larder kbd[data-pad] { font-size:0; padding:0; border:0; 
 #world-dial.kite.rush { border-color:#ffa444; }
 #world-chain { font-size:14px; color:#acfff0; font-weight:700; }
 #world-gear { display:inline-block; font-size:15px; line-height:1.4; padding:0 6px; margin-right:10px; border:1px solid #bcfff38a; border-radius:5px; color:#bcfff3; vertical-align:4px; }
-#world.driving #world-belt { visibility:hidden; }
+#world:is(.driving,.passenger) #world-belt { visibility:hidden; }
 @media (pointer:coarse), (max-width:840px) {
   #world #world-dial.kite { bottom:auto; top:calc(3vh + 122px); right:4vw; transform:scale(.88); transform-origin:top right; }
   #world.more #world-dial.kite { visibility:hidden; }
@@ -707,17 +707,28 @@ body.pad #world #world-larder kbd[data-pad] { font-size:0; padding:0; border:0; 
 }
 
 body.pad #world kbd[data-pad] { font-size:0; }
-#world.driving:has(#world-message:not(:empty)) #world-place { visibility:hidden; }
-@media (pointer:coarse) and (min-width:641px) {
-  #world.driving:not(.filming) #world-message { left:39vw; top:4vh; right:calc(3vw + 123px); transform:none; font-size:14px; }
+/* In the Kite, the lap, the boss and a message can all arrive together.
+   Stack their actual heights between the party on the left and the map on the right. */
+.world-alerts { display:contents; }
+#world:is(.driving,.passenger) .world-alerts {
+  position:absolute; inset:3vh 31vw auto; display:flex; flex-direction:column;
+  align-items:center; gap:7px; text-wrap:balance;
 }
-@media (pointer:coarse) and (max-height:375px) {
-  #world #world-dial.kite { top:3vh; right:calc(3vw + 120px); transform:scale(.72); }
-  #world.driving:not(.filming) #world-message { top:25vh; }
+#world:is(.driving,.passenger) .world-alerts > :is(#world-lap,#world-boss,#world-message) {
+  position:relative; inset:auto; transform:none; min-width:0; max-width:100%; white-space:normal;
 }
-#world.driving.racing #world-boss { top:calc(3vh + 72px); }
-#world.driving.racing #world-boss:not(.hidden) + #world-message { top:calc(3vh + 136px); }
+#world:is(.driving,.passenger) #world-message:empty { display:none; }
+#world:is(.driving,.passenger):has(#world-message:not(:empty)) #world-place { visibility:hidden; }
+#world:is(.driving,.passenger) .world-info { max-width:min(27.5vw,460px); }
+#world:is(.driving,.passenger) #world-friends li::before { flex:none; }
+#world:is(.driving,.passenger) #world-friends :is(b,span) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#world:is(.driving,.passenger) #world-friends b { flex:none; max-width:45%; }
 @media (pointer:coarse) {
   #world.driving .exp-keys #world-auto:not(.hidden) { display:block; position:absolute; bottom:56px; right:0; width:86px; padding:2px 6px; height:48px; line-height:1.15; }
-  #world.driving.racing:not(.filming) #world-message { top:calc(3vh + 62px); }
+  #world.passenger .exp-keys :is([data-press="Space"],#world-drop) { display:none; }
+  #world:is(.driving,.passenger) #world-message { padding:6px 10px; line-height:1.35; }
+  body:not(.large-text) #world:is(.driving,.passenger) #world-message { font-size:14px; }
+}
+@media (pointer:coarse) and (max-height:375px) {
+  #world #world-dial.kite { top:calc(3vh + 116px); transform:scale(.72); }
 }

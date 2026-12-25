@@ -272,8 +272,19 @@ export class CoopSession {
       // Reserve the seat before sending the offer so simultaneous joins
       // cannot take the same colour or exceed the three-player limit.
       if (!this.assignedSlot.has(peerId) && this.assignedSlot.size >= MAX_PLAYERS - 1) {
-        void full.send({ reason: 'Room full' }, { target: peerId }).catch(() => {});
-        return;
+        // Refreshing a browser can leave a dead transport open long after
+        // its player disappears from the lobby. Reclaim only a silent seat
+        // and only when needed, leaving other reconnects their full grace.
+        const now = performance.now();
+        let oldest: CoopPlayer | undefined;
+        for (const p of this.players.values()) {
+          if (p.id !== 'self' && now - p.lastSeen >= QUIET_MS && (!oldest || p.lastSeen < oldest.lastSeen)) oldest = p;
+        }
+        if (!oldest) {
+          void full.send({ reason: 'Room full' }, { target: peerId }).catch(() => {});
+          return;
+        }
+        this.dropPeer(oldest.id);
       }
       const slot = this.assignedSlot.get(peerId) ?? this.freeSlot();
       this.pending.set(peerId, performance.now());

@@ -1,3 +1,5 @@
+import type { Voices } from '../audio/Voices';
+import { recordedScene, type SceneReader } from './Cutscene';
 import { emblemSvg } from './emblems';
 
 export interface NarrationEntry {
@@ -14,16 +16,6 @@ export interface NarrationEntry {
 const LOG_KEY = 'curse-of-dimensionality.story-log.v1';
 const VOICE_KEY = 'curse-of-dimensionality.read-aloud.v1';
 
-/** For the speech voice: plain letters (Nārada → Narada) and no stage directions in brackets. */
-export function speakable(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[“”]/g, '"')
-    .replace(/\([^)]*\)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 const LOG_MAX = 400;
 
 function loadLog(): NarrationEntry[] {
@@ -38,7 +30,7 @@ function loadLog(): NarrationEntry[] {
   }
 }
 
-export class NarrationBar {
+export class NarrationBar implements SceneReader {
   private root: HTMLElement;
   private textEl: HTMLElement;
   private countEl: HTMLElement;
@@ -54,18 +46,23 @@ export class NarrationBar {
   private held = false;
   private voiceBtn: HTMLElement;
   private voiceOn = false;
+  private following?: string;
   /** The game's own mute (N / AUDIO button) also silences the voice. */
   muted = () => false;
   /** Read-aloud was switched on/off from the panel's own button (Settings keeps the choice). */
   onVoiceChange: (on: boolean) => void = () => {};
 
-  constructor(parent: HTMLElement, private onBlip: () => void = () => {}) {
+  constructor(parent: HTMLElement, private voice: Voices) {
     this.root = document.createElement('div');
     this.root.className = 'narration hidden';
     this.root.innerHTML = `
       <div class="narration-head"><span class="narration-emblem">${emblemSvg('veena', 22)}</span>
         <span class="narration-name">NĀRADA</span><span class="narration-count"></span>
-        <button class="narration-voice" title="Read Nārada's words aloud">🔈 READ ALOUD</button>
+        <button class="narration-voice" type="button" title="Read Nārada's words aloud">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 7h3l5-4v14l-5-4H2z"/><path class="sound-waves" d="M13 7q3 3 0 6M16 4q5 6 0 12"/>
+          </svg> Read aloud
+        </button>
         <span class="narration-book"><span class="keycap">B</span> STORY BOOK</span></div>
       <div class="narration-text"></div>`;
     this.textEl = this.root.querySelector('.narration-text')!;
@@ -87,6 +84,7 @@ export class NarrationBar {
   }
 
   setStage(stage: number, dimTag: string): void {
+    this.stopSpeaking();
     this.stage = stage;
     this.dimTag = dimTag;
     this.queue = [];
@@ -99,7 +97,7 @@ export class NarrationBar {
   setHeld(on: boolean): void {
     if (on === this.held) return;
     this.held = on;
-    if (!on && !this.current) this.next();
+    if (!on && !this.current && this.queue.length) this.next();
   }
 
   /** Queue lines (each also goes into the story log). */
@@ -123,6 +121,7 @@ export class NarrationBar {
 
   /** Something new just happened: drop the lines still waiting (they stay in the log) and say these now. */
   interrupt(lines: string[]): void {
+    this.stopSpeaking();
     this.queue = [];
     this.current = '';
     this.say(lines);
@@ -165,6 +164,7 @@ export class NarrationBar {
   }
 
   clear(): void {
+    this.stopSpeaking();
     this.queue = [];
     this.current = '';
     this.root.classList.add('hidden');
@@ -188,6 +188,8 @@ export class NarrationBar {
   }
 
   update(dt: number): void {
+    this.voice.update(dt);
+    if (this.following && !this.speaking) this.readScene(this.following);
     if (!this.current || this.held) return;
     if (this.shown < this.current.length) {
       const before = Math.floor(this.shown);
@@ -195,12 +197,11 @@ export class NarrationBar {
       const now = Math.floor(this.shown);
       if (now !== before) {
         this.textEl.textContent = this.current.slice(0, now);
-        if (now % 5 === 0 && this.current[now - 1] !== ' ') this.onBlip();
       }
       return;
     }
     this.timer -= dt;
-    if (this.timer <= 0) this.next();
+    if (this.timer <= 0 && !this.voice.left) this.next();
   }
 
   /** Read aloud on or off (from Settings, or the panel's button). */
@@ -221,35 +222,31 @@ export class NarrationBar {
   }
 
   private paintVoice(): void {
-    this.voiceBtn.textContent = this.voiceOn ? '🔊 READING ALOUD' : '🔈 READ ALOUD';
+    this.voiceBtn.setAttribute('aria-pressed', String(this.voiceOn));
     this.voiceBtn.classList.toggle('on', this.voiceOn);
   }
 
   private speak(text: string): void {
-    try {
-      const synth = window.speechSynthesis;
-      if (!synth || this.muted()) return;
-      synth.cancel();
-      const u = new SpeechSynthesisUtterance(speakable(text));
-      const voices = synth.getVoices();
-      const v = voices.find((x) => x.lang === 'en-IN') ?? voices.find((x) => x.lang.startsWith('en'));
-      if (v) u.voice = v;
-      u.rate = 0.95;
-      u.pitch = 1.05;
-      synth.speak(u);
-      // Give the reader time to finish speaking before the next line
-      this.timer = Math.max(this.timer, speakable(text).length / 13 + 1);
-    } catch {
-      // no speech on this device
-    }
+    if (!this.muted()) void this.voice.say('Nārada', text);
+  }
+
+  get speaking(): boolean {
+    return this.voice.left > 0;
+  }
+
+  /** A card or cutscene owns its text and timing, but shares Read Aloud. */
+  readScene(line: string, following?: string): void {
+    this.stopSpeaking();
+    if (!this.voiceOn || this.muted()) return;
+    const part = recordedScene(line);
+    if (!part) return;
+    this.following = following;
+    void this.voice.say(...part);
   }
 
   stopSpeaking(): void {
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {
-      // ignore
-    }
+    this.following = undefined;
+    this.voice.hush();
   }
 
   private skip(): void {
@@ -260,6 +257,7 @@ export class NarrationBar {
   }
 
   private next(): void {
+    this.stopSpeaking();
     const line = this.queue.shift();
     if (!line) {
       this.current = '';

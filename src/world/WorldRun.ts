@@ -1,4 +1,4 @@
-import { Circuit, COURSE, FINISH, LINE, SPLINES } from '../core/world/Circuit';
+import { Circuit, COURSE, FINISH, LINE, RallyBoard, SPLINES, gateDirection } from '../core/world/Circuit';
 import { rallyGear } from '../core/world/Rally';
 import type { WebGLRenderer } from 'three';
 import type { AudioHooks, Footing, InputState, SharedField } from '../core/types';
@@ -33,10 +33,9 @@ import { GIFTS, Gifts, REACHES, STRONGER, TOWN_GIFT, giftDeed } from '../core/wo
 import { lightOf } from '../entities/Smithy';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { el } from '../roads/RoadHUD';
-import { Voices } from '../audio/Voices';
-import { voiceOf } from '../core/world/People';
+import type { Voices } from '../audio/Voices';
 import { readingTime, spoken } from '../ui/Cutscene';
-import { joystick } from '../ui/TouchControls';
+import { clickOnly, joystick } from '../ui/TouchControls';
 import { AURA, DAY, WorldView, type Figure } from './WorldView';
 import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
@@ -179,8 +178,8 @@ export class WorldRun {
   private course!: BanyanRun;
   private circuit!: Circuit;
   private readonly times = new BanyanTimes();
+  private readonly rallyBoard = new RallyBoard();
   private subs: string[] = [];
-  private voices = new Voices();
   private subT = 0;
   private note = 0;
   private saveT = 0;
@@ -208,7 +207,8 @@ export class WorldRun {
     private audio: AudioHooks,
     input: InputManager,
     private hooks: Hooks,
-    canvas: HTMLElement
+    canvas: HTMLElement,
+    private voices: Voices
   ) {
     this.canvas = canvas;
     this.pantry = this.kitchens();
@@ -232,7 +232,7 @@ export class WorldRun {
       const code = b.dataset.press!;
       // (a screen reader or a switch only clicks: no pointer comes first)
       b.onclick = (e) => {
-        if (e.detail) return;
+        if (!clickOnly(e)) return;
         input.press(code);
         setTimeout(() => input.release(code), 80);
       };
@@ -450,7 +450,7 @@ export class WorldRun {
     if (WYRMS[n].short !== 'Druk' || !this.audio.playFoley?.('druk')) this.audio.playHorn(0.9);
     this.audio.playImpact(0.9);
     rumble(0.7, 400);
-    this.subs.length = this.subT = this.voices.left = 0;
+    this.clearDialogue();
     this.speak(WYRMS[n].turns);
   }
   /** Its word is given, and it is still bowed: what that means is said as it goes. */
@@ -517,6 +517,7 @@ export class WorldRun {
     this.dim = dim;
     this.serial = serial;
     this.times.reset(serial);
+    this.rallyBoard.reset(serial);
     this.done = false;
     this.messages = [[], [], []];
     this.figures = [null, null, null];
@@ -598,8 +599,8 @@ export class WorldRun {
     if (dim >= 0) this.face(dim);
     if (this.early.length) this.welcome(this.early);
     this.early = [];
-    this.subs = [];
-    this.subT = this.note = this.saveT = 0;
+    this.clearDialogue();
+    this.note = this.saveT = 0;
     this.hush = 0;
     this.place = this.later = this.beaten = this.announced = this.warned = '';
     this.titleT = this.walked = this.turnedBy = 0;
@@ -716,7 +717,7 @@ export class WorldRun {
       if (!f) continue;
       const name = this.hooks.name(i),
         left = Math.ceil(this.lying[i]),
-        lap = Math.hypot(f.x, f.z) < 29 && Math.hypot(me.x, me.z) < 29 ? this.times.status(i) : '',
+        lap = f.car ? this.rallyBoard.status(i) : Math.hypot(f.x, f.z) < 29 && Math.hypot(me.x, me.z) < 29 ? this.times.status(i) : '',
         where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${this.compass(f.x - me.x, f.z - me.z)}`;
       this.put(r.name, name);
       this.put(r.at, f.down ? `down, ${left} s left, ${where}` : this.words[i] ? `“${this.words[i]!.text}” ${where}` : this.gone(i) ? 'away' : lap || where);
@@ -884,11 +885,12 @@ export class WorldRun {
     this.audio.playHorn(Math.max(0, 1 - Math.hypot(x - this.me!.x, z - this.me!.z) / 90));
     this.view!.honk(x, z);
   }
-  /** A friend on a motorbike close by, with nobody behind them yet, or −1. */
+  /** A nearby driver with a vacant passenger seat, or −1. */
   private lift(): number {
     const me = this.me!;
     if (me.mode !== 'walk' || me.small) return -1;
-    return this.figures.findIndex((f, i) => f && i !== this.slot && MODES[f.mode] === 'ride' && f.steed >= BIKE && Math.hypot(f.x - me.x, f.z - me.z) < 3.2 && Math.abs(f.y - me.y) < 2 && !this.figures.some((o) => o && o.aura & AURA.pillion && o.pitch === f.steed - BIKE));
+    return this.figures.findIndex((f, i) => f && i !== this.slot && !f.down && !this.gone(i) && MODES[f.mode] === 'ride' && f.steed >= BIKE &&
+      Math.hypot(f.x - me.x, f.z - me.z) < 3.2 && Math.abs(f.y - me.y) < 2 && me.seatFree(f.steed));
   }
   private meet(dt: number): void {
     const r = this.realm!,
@@ -967,6 +969,7 @@ export class WorldRun {
       o.down = f.down;
       o.away = this.gone(i);
       o.slot = i;
+      o.seat = f.steed === -1 && (f.aura & AURA.pillion) && Number.isInteger(f.pitch) && f.pitch >= 0 && f.pitch < RIDES.length - BIKE ? BIKE + f.pitch : undefined;
       o.tune = f.tune;
       me.friends.push(o);
       const mine = r.stones[i],
@@ -1084,7 +1087,7 @@ export class WorldRun {
         },
       })
     );
-    return [which, world, marks, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot)];
+    return [which, world, marks, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -1119,13 +1122,12 @@ export class WorldRun {
       me = this.me,
       r = this.realm,
       fight = this.fight!;
-    me.slot = this.slot; // (once the host has left, whoever carries on is the first)
+    me.takeSlot(this.slot);
     if (filmed) this.watch(input?.justPressed ?? empty);
     if (this.vista) {
       this.shoot(-1, this.vista);
       if (this.film || (!this.subs.length && this.subT <= 0)) this.vista = null;
     }
-    me.slot = this.slot;
     // half a minute without a key or a look round is as good as gone: nobody's puzzle waits for them
     const { yaw, pitch } = this.view!;
     this.idle = jp.size || input?.keys.size || yaw !== this.faced[0] || pitch !== this.faced[1] || !me.friends.length ? 0 : this.idle + dt;
@@ -1193,12 +1195,15 @@ export class WorldRun {
       this.honk(me.x, me.z);
     }
     const host = me.pillion;
-    if (host && (fight.down || !this.figures.some((f) => f === host && MODES[f.mode] === 'ride' && f.steed >= BIKE))) {
-      me.dismount(); // (they got off, or they are gone)
-      me.launch(2);
-    } else if (w.ride && !fight.down && this.lift() >= 0) {
-      me.sitBehind(this.figures[this.lift()]!);
-      w.ride = false;
+    if (host) {
+      me.checkSeat(!fight.down && this.figures.some((f, i) => f === host && !f.down && MODES[f.mode] === 'ride' &&
+        f.steed >= BIKE && this.hooks.quiet(i) <= 2.5));
+    } else if (w.ride && !fight.down) {
+      const driver = this.lift();
+      if (driver >= 0) {
+        me.sitBehind(this.figures[driver]!);
+        w.ride = false;
+      }
     }
     if (free && (jp.has('KeyX') || jp.has('KeyZ')) && gifts.ready >= 0) {
       gifts.turn(jp.has('KeyX') ? 1 : -1);
@@ -1287,6 +1292,7 @@ export class WorldRun {
     this.together();
     this.report();
     this.subtitles(dt);
+    if (!me.pillion?.car && this.reading.startsWith('Riding shotgun.')) this.note = 0;
     if ((!me.driving || fight.hunted || this.circuit.active) && this.reading.startsWith('Kite ·')) this.note = 0;
     if ((this.note -= dt) <= 0 && this.reading) (this.reading = this.aloud = ''), this.put(el('world-message'), '');
     if (this.titleT > 0 && (this.titleT -= dt) <= 0) el('world-place').classList.remove('on');
@@ -1370,7 +1376,7 @@ export class WorldRun {
     if (!done) return;
     this.lastWord = done.tells?.[last] ?? this.lastWord;
     // (what a wyrm or a light has just said is heard out)
-    if (done.act !== 'wyrm' && done.act !== 'light') this.subs.length = this.subT = this.voices.left = 0;
+    if (done.act !== 'wyrm' && done.act !== 'light') this.clearDialogue();
     const blood = 1 + this.figures.filter((f, i) => f && i !== this.slot).length;
     for (const line of [...(this.lastWord ? [this.lastWord] : []), ...done.say, ...(done.kin && blood > 1 ? [ofBlood(done.kin, blood)] : []), ...(next?.open ?? [])]) this.subs.push(line);
     if (done.act === 'choose') this.subs.push(ANSWER[r.answer - 1] ?? ANSWER[0]);
@@ -1871,7 +1877,7 @@ export class WorldRun {
     if (stage === 'begun') {
       // (a friend's, far off, does not talk over what you are doing)
       if (Math.hypot(d.x - me.x, d.z - me.z) > LET_GO) return this.say(`A friend has begun “${d.name}”.`, 5);
-      this.subs.length = this.subT = this.voices.left = 0;
+      this.clearDialogue();
       this.speak(d.ask);
       this.say(`${d.name}. ${howTo(d.kind)}`, 7);
       this.audio.playLockChime(1);
@@ -1923,6 +1929,10 @@ export class WorldRun {
   /** Keys in a sentence are the ones this player has: their own, a pad's buttons, or on a phone the buttons' names. */
   private worded(text: string): string {
     return this.touching ? forTouch(text) : forKeys(text, this.hooks.key);
+  }
+  private clearDialogue(): void {
+    this.subs.length = this.subT = 0;
+    this.voices.hush();
   }
   private speak(line: string): void {
     if (this.subs.length < 5) this.subs.push(line);
@@ -2022,6 +2032,7 @@ export class WorldRun {
   private subtitles(dt: number): void {
     this.subT -= dt;
     this.voices.update(dt);
+    this.view!.articulation = this.voices.articulation;
     this.view!.speaking = this.voices.left > 0 || this.subT > this.subFor * 0.3 ? this.said : -1;
     const box = el('world-sub');
     // a line stays until it has been said as well as read
@@ -2041,8 +2052,7 @@ export class WorldRun {
     this.said = FOLK.findIndex((f) => who && f.name.split(/[ ,]/)[0] === who.split(/[ ,]/)[0]);
     this.view!.denying = denies(words);
     this.film?.cut(this.said);
-    this.voices.volume = this.hooks.voice();
-    this.voices.say(who, words, voiceOf(who, FOLK));
+    if (this.hooks.voice()) void this.voices.say(who, words);
     this.subT = this.subFor = readingTime(line);
   }
 
@@ -2068,7 +2078,7 @@ export class WorldRun {
       who = FOLK[i],
       q = r.questOf(i),
       stage = q < 0 ? 3 : r.questStage(q);
-    this.subs.length = this.subT = this.voices.left = 0;
+    this.clearDialogue();
     this.audio.playPulse(520, 0.05, 'sine');
     const part = this.journey!.beat;
     if (part?.act === 'talk' && part.who === i) return r.nextBeat(); // (what is said comes to everyone, in `turned`)
@@ -2211,7 +2221,7 @@ export class WorldRun {
     if (b.act === 'order') this.audio.playTwoTones(NOTES[n], NOTES[n] * 1.5, 1.6, 0.1);
     else this.audio.playLockChime(1 + (n % 4));
     if (b.tells && !b.spots.every((_, i) => this.realm!.hasBit(i))) {
-      this.subs.length = this.subT = this.voices.left = 0;
+      this.clearDialogue();
       this.speak(b.tells[n]);
     } else if (b.tells) this.lastWord = b.tells[n];
   }
@@ -2234,7 +2244,7 @@ export class WorldRun {
       v.burst(w.x, ground(w.x, w.z) + 2, w.z, 0xffd98a, 90, 8);
       this.audio.playBreakoutRiser(6);
       rumble(0.8, 500);
-      this.subs.length = this.subT = this.voices.left = 0;
+      this.clearDialogue();
       this.speak(w.yields);
       v.gladden(w.town);
       this.vowed = { n: t.n, at: this.realm!.clock + 6 };
@@ -3039,6 +3049,7 @@ export class WorldRun {
     box.classList.toggle('on', own);
     box.classList.toggle('kite', me.driving);
     el('world').classList.toggle('driving', me.driving);
+    el('world').classList.toggle('passenger', !!me.pillion?.car);
     if (!own) return;
     this.text('world-speed', String(Math.round(Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0) * 3.6)));
     if (me.driving) {
@@ -3092,7 +3103,7 @@ export class WorldRun {
     const approaching = distance < 8 && m.z >= start.z - 0.5 && m.mode === 'walk';
     const visible = free && !m.driving && (!!run.next || !!run.result || approaching);
     v.course = free && !m.driving && (run.next || distance < 22) ? run : null;
-    if (m.driving && (this.circuit.active || this.circuit.result)) return;
+    if ((m.driving && (this.circuit.active || this.circuit.result)) || m.pillion?.car) return;
     el('world-lap').classList.toggle('hidden', !visible);
     el('world').classList.toggle('racing', visible);
     if (!visible) return;
@@ -3119,10 +3130,19 @@ export class WorldRun {
     if (passed >= 0) el('world-news').textContent = `${title}. ${this.worded(hint)}`;
   }
   private runCircuit(dt: number): void {
-    const run = this.circuit, m = this.me!, v = this.view!;
-    const n = run.update(dt, m);
+    const m = this.me!, v = this.view!;
+    const n = this.circuit.update(dt, m);
+    this.rallyBoard.report(this.slot, this.circuit);
+    const riding = m.pillion?.car && this.rallyBoard.follow(this.figures.findIndex(f => f === m.pillion), dt);
+    const run = riding || this.circuit;
     v.circuit = run.active ? run : null;
-    if (!run.active && !run.result) return;
+    if (!run.active && !run.result) {
+      if (m.pillion?.car) {
+        el('world-lap').classList.add('hidden');
+        el('world').classList.remove('racing');
+      }
+      return;
+    }
     el('world-lap').classList.remove('hidden');
     el('world').classList.add('racing');
     if (n >= 0) {
@@ -3135,9 +3155,11 @@ export class WorldRun {
     this.bound = run.active ? run.target : null;
     const title = run.result || (run.next ? `Kite Rally · ${run.next - 1}/${FINISH}` : 'Kite Rally');
     const target = run.active ? run.target : COURSE[0];
-    const dx = m.x - target.x, dz = m.z - target.z, distance = Math.round(Math.hypot(dx, dz));
+    const driver = m.pillion ?? m;
+    const dx = driver.x - target.x, dz = driver.z - target.z, distance = Math.round(Math.hypot(dx, dz));
     const wrongSide = dx * Math.sin(target.face) + dz * Math.cos(target.face) > 0;
-    const hint = !run.active ? 'Start rally to retry' : wrongSide && distance < 28 ? 'Circle back through gold' :
+    const hint = !run.active ? (riding ? 'Driver’s result' : 'Start rally to retry') :
+      wrongSide && distance < 28 ? 'Circle back through gold' : riding ? gateDirection(driver.face, -dx, -dz) :
       run.next === 0 ? 'Cross north to start' : run.next === FINISH ? 'Finish' : 'Follow the gold';
     const delta = run.delta;
     this.text('world-lap-title', title);
@@ -3467,8 +3489,8 @@ export class WorldRun {
     g.fillRect(0, 0, wide, high);
     g.drawImage(this.map.canvas, X(-mapSpan / 2), Z(-mapSpan / 2), mapSpan * k, mapSpan * k);
     if (this.big && this.sheet) g.drawImage(this.sheet.canvas, X(-mapSpan / 2), Z(-mapSpan / 2), mapSpan * k, mapSpan * k);
-    if (this.circuit.active) {
-      const run = this.circuit, end = run.target;
+    if (this.view?.circuit?.active) {
+      const run = this.view.circuit, end = run.target;
       g.lineJoin = 'round';
       g.lineCap = 'round';
       g.beginPath();

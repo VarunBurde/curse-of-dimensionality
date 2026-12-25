@@ -5,15 +5,16 @@ import { getBrowserStorage } from '../core/ProgressStore';
 import { ROADS } from '../core/roads/Atlas';
 import { ARMS, BREATH, CURL, Expedition, MAX_HP, REACH, ROOMS, SPELL_GROUP, WAVES, idleExp, type ExpOrders } from '../core/expedition/Expedition';
 import { WORLDS, actOf, axisName, roomPlan, worldFor } from '../core/expedition/Worlds';
-import { PROLOGUE, SAGAS } from '../core/expedition/Saga';
+import { LOW_HEALTH, PROLOGUE, SAGAS, TRY_AGAIN } from '../core/expedition/Saga';
 import { TALES } from '../core/story/Tale';
 import { Archipelago } from './Archipelago';
 import { INTRO, PLAY, CLEAR, RETRY, StyleMeter, el } from './RoadHUD';
 import { storyInto } from '../core/Campaign';
 import { SwordFeel } from './SwordFeel';
-import { Cutscene, results, spoken } from '../ui/Cutscene';
+import { Cutscene, results, spoken, type SceneReader } from '../ui/Cutscene';
 
 interface Hooks {
+  reader: SceneReader;
   onEnter: () => void;
   onMenu: () => void;
   /** Campaign: the expedition was the last part of this world. */
@@ -117,7 +118,7 @@ export class ExpeditionRun {
   private beats = { half: false, low: false };
   private hearts = -1;
   private getT = 0;
-  private cut = new Cutscene(el('exp-slate'));
+  private cut: Cutscene;
   /** Build the map of this world's ten rooms. */
   private drawMap(): void {
     const ex = this.ex!,
@@ -158,6 +159,7 @@ export class ExpeditionRun {
     input: InputManager,
     private hooks: Hooks
   ) {
+    this.cut = new Cutscene(el('exp-slate'), hooks.reader);
     this.style = new StyleMeter('expedition');
     this.feel = new SwordFeel('exp-pops', audio, (line, time) => this.say(line, time));
     el('exp-menu').onclick = el('exp-pause').onclick = hooks.onMenu;
@@ -232,6 +234,7 @@ export class ExpeditionRun {
 
   close(): void {
     if (!this.view) return;
+    this.cut.stop();
     this.view.dispose();
     this.view = undefined;
     this.ex = null;
@@ -257,9 +260,12 @@ export class ExpeditionRun {
     const w = worldFor(this.dim),
       ex = this.ex!;
     this.cut.stop();
+    this.subs.length = this.subT = 0;
+    el('exp-sub').classList.remove('on');
     el('exp-slate').classList.toggle('hidden', page === PLAY);
     el('expedition').classList.toggle('reading', page !== PLAY);
-    el('exp-chapter').textContent = `Expedition · ${this.dim}D${this.campaign ? '' : '  ·  ← → another world'}`;
+    const detail = page === RETRY ? `  ·  Room ${ex.room + 1} of ${ROOMS}` : this.campaign ? '' : '  ·  ← → another world';
+    el('exp-chapter').textContent = `Expedition · ${this.dim}D${detail}`;
     const first = page === INTRO && ex.room === 0 && !ex.time;
     const saga = SAGAS[this.dim],
       plan = roomPlan(w, ex.room),
@@ -270,7 +276,7 @@ export class ExpeditionRun {
         : plan.kind === 'guardian' ? w.guardian : plan.kind === 'champion' ? act.champion : opensAct ? act.title : `${act.title} · Room ${ex.room + 1} of ${ROOMS}`;
     let lines: string[];
     if (page === CLEAR) lines = saga.ending;
-    else if (page === RETRY) lines = [`Nārada: Again, Ajita. Room ${ex.room + 1} of ${ROOMS}. The faint rings are things just off your floor: follow them.`];
+    else if (page === RETRY) lines = [TRY_AGAIN];
     else if (plan.kind === 'guardian') lines = saga.guardian;
     else if (plan.kind === 'champion') lines = [act.taunt, `Nārada: ${act.champion} guards the echo of this act. Defeat it.`];
     else lines = [...(opensAct ? act.scene : []), ...this.roomLines()];
@@ -286,6 +292,7 @@ export class ExpeditionRun {
       ]));
     const reckon = this.dim === 11 && plan.kind === 'guardian' && page === INTRO;
     if (scene) this.cut.play(lines, reckon ? () => this.reckoning(0) : undefined);
+    else if (page === RETRY) this.hooks.reader.readScene(TRY_AGAIN);
     else if (reckon) this.reckoning(lines.length);
     const laws = el('exp-laws');
     laws.replaceChildren(
@@ -395,13 +402,14 @@ export class ExpeditionRun {
     }
     if (h && !h.down && h.hp <= 3 && !this.beats.low) {
       this.beats.low = true;
-      this.speak('Nārada: Your strength is thin, Ajita. Dodge with Shift, and look for pink herbs.');
+      this.speak(LOW_HEALTH);
     }
   }
   private subtitles(dt: number): void {
+    if (this.page !== PLAY) return;
     this.subT -= dt;
     const box = el('exp-sub');
-    if (this.subT > 0) return;
+    if (this.subT > 0 || this.hooks.reader.speaking) return;
     const next = this.subs.shift();
     if (!next) {
       box.classList.remove('on');
@@ -411,6 +419,7 @@ export class ExpeditionRun {
     const who = document.createElement('b');
     who.textContent = cut > 0 ? next.slice(0, cut) : '';
     box.replaceChildren(who, cut > 0 ? next.slice(cut + 2) : next);
+    this.hooks.reader.readScene(next);
     box.classList.add('on');
     this.subT = Math.min(7, 2.2 + next.length * 0.045);
   }

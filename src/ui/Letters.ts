@@ -1,3 +1,4 @@
+import { clickOnly } from './TouchControls';
 import { AudioEngine } from '../audio/AudioEngine';
 import { KEEPSAKES, LAST_LETTER, KeepsakeStore, StarSculpture } from '../core/Keepsakes';
 import { getBrowserStorage } from '../core/ProgressStore';
@@ -81,7 +82,7 @@ export class Letters {
         this.nudge(this.held, .062);
       };
       b.onlostpointercapture = () => { this.held = ''; };
-      b.onclick = (e) => { if (!e.detail) this.nudge(b.dataset.key!, .073); };
+      b.onclick = (e) => { if (clickOnly(e)) this.nudge(b.dataset.key!, .073); };
     }
   }
 

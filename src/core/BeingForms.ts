@@ -34,7 +34,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     title: 'THE WHOLE OF IT',
     axesLabel: 'X · Y · Z · W · V · ALL FIVE AT ONCE',
     pitch: 'See five directions at once, from outside: whole shapes, not slices.',
-    intro: 'No feet this time! A human sees one thin slice of five directions. You see all of it, all at once.',
+    intro: 'No feet this time! You can see all five directions at once.',
     lockTitles: [
       'LOCK I · THIRTY-TWO CORNERS',
       'LOCK II · THE STRAIGHT PATH (AN IDEA, NOT PROVEN)',
@@ -87,7 +87,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     title: 'THE PAIR OF PATHS',
     axesLabel: 'THREE NUMBERS FOR ONE · THREE FOR THE OTHER',
     pitch: 'You are not one Ajita or the other. You are the one point that is both.',
-    intro: 'Down there they see two people. You see one point, moving through six numbers. Come, I will show you what that point can do that they cannot.',
+    intro: 'Two people down there. Up here, one point moving through six numbers.',
     lockTitles: [
       'LOCK I · ONE LINE, TWO LIVES',
       'LOCK II · THREE SPINS AT ONCE',
@@ -128,7 +128,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     title: 'SEVEN POINTS',
     axesLabel: 'SEVEN DIRECTIONS · SEVEN LINES · TWENTY-EIGHT SPHERES',
     pitch: 'Seven directions, seven lines, and a doubt who wants three in a row.',
-    intro: 'Seven points on seven lines hold every rule of the seventh dimension. Your doubt knows them too. You move first.',
+    intro: 'Seven points, seven lines. Your doubt knows the rules too. You move first.',
     lockTitles: [
       'LOCK I · SEVEN POINTS, NO DRAW',
       'LOCK II · THREE SEEDS, THREE WORLDS',
@@ -177,7 +177,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     title: 'THE GRAFT OF BEGINNINGS',
     axesLabel: 'EVERY BEGINNING (DIFFERENT BIG BANGS)',
     pitch: 'Bounce an arrow through eight mirrors, and choose how a universe begins.',
-    intro: 'Our universe began one way. Out here are universes with other beginnings: more matter, less matter, none at all. And holding it all together, a flower of 240 arrows that only eight directions have room for.',
+    intro: 'A flower of 240 arrows holds a garden of universes. Each began differently.',
     lockTitles: [
       'LOCK I · EIGHT MIRRORS',
       'LOCK II · THE SEED THAT MAKES STARS',
@@ -226,7 +226,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     title: 'THE LAW-FOLD',
     axesLabel: 'G · κ · THE LAWS OF NATURE AS DIALS',
     pitch: 'Peel a ball with nine directions, and outgrow a box from the inside.',
-    intro: 'With nine directions, nearly everything is at the edge, and a ball between other balls can outgrow the box they are in. It is all true, and none of it feels true.',
+    intro: 'Nine directions, and nearly everything crowds the edge. Even inside a ball.',
     lockTitles: [
       'LOCK I · ALL PEEL',
       'LOCK II · BEND AROUND THE DARK',
@@ -279,7 +279,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     title: 'THE LOTUS OF HIDDEN DIMENSIONS',
     axesLabel: 'SIX TINY CURLED DIMENSIONS IN EVERY POINT',
     pitch: 'Tune the tiny curled-up dimensions that decide a universe’s laws.',
-    intro: 'So small that nobody can ever see them: six dimensions curled up in every point, like a lotus bud. Their shape decides the laws. A 10D being can tune them.',
+    intro: 'Six directions curl like lotus buds. Tune their shape to change the laws.',
     lockTitles: [
       'LOCK I · TOO SMALL TO SEE (PROBE THE CURLS)',
       'LOCK II · WALK AROUND THE HOSE',
@@ -328,7 +328,7 @@ export const BEING_FORMS: Record<number, BeingForm> = {
     title: 'THE BREATH',
     axesLabel: 'THE 11TH DIMENSION · UNIVERSES AS BUBBLES AND SHEETS',
     pitch: 'Float in the ocean where whole universes rise and sink like bubbles.',
-    intro: 'The top of the ladder. Whole universes drift around you like bubbles, rising and sinking with a great slow breath. This is where you send your light back down.',
+    intro: 'The ladder ends here. Whole universes breathe. Send your light home, Ajita.',
     lockTitles: [
       'LOCK I · WHAT CAN HOLD WHAT',
       'LOCK II · SEND YOUR LIGHT DOWN',

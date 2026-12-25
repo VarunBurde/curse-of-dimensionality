@@ -1,56 +1,85 @@
-import type { Voice } from '../core/world/People';
-import { speakable } from '../ui/NarrationBar';
+import { recordingId } from './Dialogue';
 
-/** Names under which the common systems keep their better English voices. (Many others are jokes, or robots.) */
-const KNOWN = {
-  f: ['Veena', 'Isha', 'Heera', 'Neerja', 'Samantha', 'Karen', 'Moira', 'Tessa', 'Fiona', 'Serena', 'Kate', 'Sonia', 'Aria', 'Jenny', 'Hazel', 'Zira', 'Female'],
-  m: ['Rishi', 'Ravi', 'Prabhat', 'Daniel', 'Oliver', 'Arthur', 'Aaron', 'Gordon', 'Thomas', 'Alex', 'Ryan', 'Guy', 'George', 'David', 'Mark', ' Male'],
-};
-const hash = (s: string): number => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-
-/** Which of this device's voices somebody speaks with: always the same one, and only voices that need no network. */
-export function choose<T extends { name: string; lang: string; localService: boolean }>(all: T[], who: string, sex: 'f' | 'm'): T | null {
-  const english = all.filter((v) => v.localService && v.lang.startsWith('en')),
-    fit = KNOWN[sex].flatMap((n) => english.filter((v) => v.name.includes(n)).slice(0, 1));
-  // (Nārada takes the first there is, which sounds of the place)
-  return fit.length ? fit[who === 'Nārada' ? 0 : hash(who) % fit.length] : (english[0] ?? null);
-}
-
-/** Everyone in the open world speaks, with the voices the device already has. */
+/**
+ * One line at a time, through the same volume control and limiter as the game.
+ * Fetch on demand. A skipped line may still finish decoding after its replacement
+ * has started, so the request owns both playback and the end notification.
+ */
 export class Voices {
-  on = true;
-  volume = 1;
-  /** Seconds this line may still take at most; 0 when silent. */
-  left = 0;
-  private now?: SpeechSynthesisUtterance;
+  private request?: AbortController;
+  private playing?: { source: AudioBufferSourceNode; gain: GainNode };
+  private remaining = 0;
+  private started = 0;
+  /** The active speaker's mouth follows syllables and closes on breaths. */
+  articulation?: number;
 
-  say(who: string, words: string, how: Voice): void {
+  constructor(private output: () => AudioNode | null) {}
+
+  /** Give a line time to load. Never block a scene indefinitely on a lost request. */
+  get left(): number {
+    return this.remaining;
+  }
+
+  async say(who: string, words: string): Promise<void> {
     this.hush();
-    const synth = typeof window === 'undefined' ? undefined : window.speechSynthesis;
-    if (!this.on || !this.volume || !synth) return;
-    const text = speakable(words),
-      voice = choose(synth.getVoices(), who, how.sex);
-    if (!voice || !text) return;
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = voice;
-    u.pitch = how.pitch;
-    u.rate = how.rate;
-    u.volume = this.volume;
-    // (some systems never say that they have finished)
-    this.left = 3 + text.length / 9;
-    u.onend = u.onerror = () => {
-      if (this.now === u) this.left = 0;
-    };
-    this.now = u;
-    synth.speak(u);
+    const out = this.output();
+    if (!out || !words.trim()) return;
+    const request = this.request = new AbortController();
+    const ctx = out.context;
+    this.remaining = 5;
+    this.articulation = 0;
+    try {
+      const id = recordingId(who, words);
+      const response = await fetch(`${import.meta.env.BASE_URL}assets/audio/dialogue/${id}.mp3`, { signal: request.signal });
+      if (!response.ok) throw Error('Dialogue unavailable');
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (this.request !== request) return;
+      const source = ctx.createBufferSource(), gain = ctx.createGain();
+      source.buffer = buffer;
+      gain.gain.value = 2.7;
+      source.connect(gain).connect(out);
+      this.playing = { source, gain };
+      this.remaining = buffer.duration + .35;
+      source.onended = () => {
+        gain.disconnect();
+        if (this.request !== request) return;
+        this.playing = this.request = undefined;
+        this.remaining = 0;
+        this.articulation = 0;
+      };
+      this.started = ctx.currentTime;
+      source.start();
+    } catch {
+      // The subtitle and skip controls still work offline and without audio.
+      if (this.request === request) this.hush();
+    }
   }
+
   update(dt: number): void {
-    this.left = Math.max(0, this.left - dt);
+    if (this.remaining > 0 && (this.remaining -= dt) <= 0) this.hush();
+    const source = this.playing?.source, buffer = source?.buffer;
+    if (!source || !buffer) return;
+    const start = Math.max(0, Math.floor((source.context.currentTime - this.started) * buffer.sampleRate));
+    const samples = buffer.getChannelData(0);
+    const end = Math.min(samples.length, start + Math.floor(buffer.sampleRate * .04));
+    let power = 0;
+    for (let i = start; i < end; i += 8) power += samples[i] * samples[i];
+    const rms = Math.sqrt(power * 8 / Math.max(1, end - start));
+    const open = Math.min(1, Math.max(0, (rms - .012) * 6));
+    const previous = this.articulation ?? 0;
+    this.articulation = previous + (open - previous) * (1 - Math.exp(-dt * (open > previous ? 36 : 19)));
   }
+
   hush(): void {
-    if (!this.now) return;
-    this.now = undefined;
-    this.left = 0;
-    window.speechSynthesis?.cancel();
+    this.articulation = undefined;
+    this.request?.abort();
+    this.request = undefined;
+    this.remaining = 0;
+    if (!this.playing) return;
+    const { source, gain } = this.playing;
+    this.playing = undefined;
+    const t = source.context.currentTime;
+    gain.gain.setTargetAtTime(0, t, .005);
+    source.stop(t + .025);
   }
 }

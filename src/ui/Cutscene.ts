@@ -4,6 +4,18 @@ export function spoken(line: string): [who: string, words: string] {
   return cut > 0 && cut <= 24 ? [line.slice(0, cut), line.slice(cut + 2)] : ['', line];
 }
 
+/** Campaign narration and Tārā's replies. Companion lines remain captioned. */
+export function recordedScene(line: string): [string, string] | null {
+  const part = spoken(line);
+  return part[0] === 'Nārada' || part[0] === 'Tārā' ? part : null;
+}
+
+export interface SceneReader {
+  readonly speaking: boolean;
+  readScene(line: string, following?: string): void;
+  stopSpeaking(): void;
+}
+
 /** How long a line stays up: about 17 characters a second, and never a blink. */
 export const readingTime = (line: string): number => Math.max(3, 1.6 + spoken(line)[1].length / 17);
 
@@ -20,7 +32,7 @@ export class Cutscene {
   private left = 0;
   private then?: () => void;
 
-  constructor(private slate: HTMLElement) {
+  constructor(private slate: HTMLElement, private reader: SceneReader) {
     this.box.className = 'cutscene';
     const line = document.createElement('div'),
       skip = document.createElement('button');
@@ -54,6 +66,7 @@ export class Cutscene {
     const line = this.lines.shift();
     if (line === undefined) return this.end();
     [this.who.textContent, this.words.textContent] = spoken(line);
+    this.reader.readScene(line);
     this.left = readingTime(line);
     this.words.parentElement!.classList.remove('on');
     void this.box.offsetWidth; // restart the fade
@@ -68,6 +81,7 @@ export class Cutscene {
 
   /** Leave without finishing: the card was closed or replaced. */
   stop(): void {
+    this.reader.stopSpeaking();
     this.slate.classList.remove('talking');
   }
 
@@ -76,7 +90,7 @@ export class Cutscene {
     if (!this.talking) return false;
     this.left -= dt;
     if (keys.has('Enter') || keys.has('NumpadEnter')) this.end();
-    else if (keys.has('Space') || this.left <= 0) this.next();
+    else if (keys.has('Space') || (this.left <= 0 && !this.reader.speaking)) this.next();
     return true;
   }
 }

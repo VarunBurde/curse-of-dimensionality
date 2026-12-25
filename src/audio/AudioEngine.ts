@@ -1,6 +1,7 @@
 import { AudioHooks, Footing } from '../core/types';
 import type { Scape } from '../core/world/Soundscape';
 import { Ambience } from './Ambience';
+import { Voices } from './Voices';
 import type { Foley } from './WorldSamples';
 
 /** Every sound in the game is tuned to this root (and its octaves): 528 Hz. */
@@ -29,7 +30,7 @@ export function tuneTo528(freq: number): number {
 
 /**
  * Pure Web Audio API procedural cosmic synthesizer & interactive dimensional soundscape.
- * Zero external audio assets required. Unlocks cleanly on first user interaction.
+ * The mix and local recordings unlock on first user interaction.
  */
 /**
  * The game's original sound (as it was when the game began), kept as it was. The game later grew
@@ -52,6 +53,8 @@ const DRUMS: [number, number][] = [[66, 0.42], [0, 0], [198, 0.16], [132, 0.2], 
 
 export class AudioEngine implements AudioHooks {
   private ctx: BaseAudioContext | null = null;
+  readonly dialogue = new Voices(() => this.masterGain);
+  readonly narrator = new Voices(() => this.masterGain);
   /** Settings → music on / off: the drone (sounds stay). */
   private musicGain: GainNode | null = null;
   private musicOn = true;
@@ -165,6 +168,10 @@ export class AudioEngine implements AudioHooks {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.muted) {
+      this.dialogue.hush();
+      this.narrator.hush();
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.26 * this.volume, this.ctx.currentTime, 0.08);
     }
@@ -184,6 +191,10 @@ export class AudioEngine implements AudioHooks {
   /** Settings → volume sliders, each 0–1. */
   setVolume(volume: number, music: number): void {
     this.volume = volume;
+    if (!volume) {
+      this.dialogue.hush();
+      this.narrator.hush();
+    }
     this.musicLevel = music;
     if (!this.ctx) return;
     this.masterGain?.gain.setTargetAtTime(this.muted ? 0 : 0.26 * volume, this.ctx.currentTime, 0.08);

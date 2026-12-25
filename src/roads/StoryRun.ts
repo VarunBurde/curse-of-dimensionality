@@ -10,9 +10,10 @@ import { FALLS, RETURNS, TALES } from '../core/story/Tale';
 import { ClimbView, type Figure } from './ClimbView';
 import { CLEAR, el, INTRO, PLAY } from './RoadHUD';
 import { chapterHeading, storyInto } from '../core/Campaign';
-import { Cutscene, results, spoken } from '../ui/Cutscene';
+import { Cutscene, results, spoken, type SceneReader } from '../ui/Cutscene';
 
 interface Hooks {
+  reader: SceneReader;
   onEnter: () => void;
   onMenu: () => void;
   /** Go to another world of the story (the host takes the team along). */
@@ -73,13 +74,14 @@ export class StoryRun {
   private run = 0;
   private runT = 0;
   private shownSparks = -1;
-  private scene = new Cutscene(el('story-slate'));
+  private scene: Cutscene;
 
   constructor(
     private audio: AudioHooks,
     input: InputManager,
     private hooks: Hooks
   ) {
+    this.scene = new Cutscene(el('story-slate'), hooks.reader);
     el('story-menu').onclick = el('story-pause').onclick = hooks.onMenu;
     el('story-play').onclick = () => this.advance();
     for (const b of document.querySelectorAll<HTMLButtonElement>('#story [data-press]')) {
@@ -157,6 +159,7 @@ export class StoryRun {
   close(): void {
     this.chained = false;
     if (!this.view) return;
+    this.scene.stop();
     this.view.dispose();
     this.view = undefined;
     this.climb = null;
@@ -172,6 +175,8 @@ export class StoryRun {
   private show(page: number): void {
     this.page = page;
     this.scene.stop();
+    this.subs.length = this.subT = 0;
+    el('story-sub').classList.remove('on');
     const tale = TALES[this.dim],
       c = this.climb!,
       guest = !!this.slot,
@@ -403,6 +408,7 @@ export class StoryRun {
         }
         break;
       case 'fall': case 'axe': case 'thorns': case 'tide':
+        this.hooks.reader.stopSpeaking();
         a.playErrorThud();
         a.playImpact(0.8);
         rumble(0.8, 220);
@@ -413,6 +419,7 @@ export class StoryRun {
         this.speak(e === 'tide' ? `Nārada: ${TALES[this.dim].chase.name[0].toUpperCase()}${TALES[this.dim].chase.name.slice(1)} took you. Forgetting is patient, Ajita. Be quicker than it.` : FALLS[c.falls % FALLS.length]);
         break;
       case 'return':
+        this.hooks.reader.stopSpeaking();
         this.subs.length = 0;
         this.subT = 0;
         this.speak(RETURNS[c.falls % RETURNS.length]);
@@ -422,13 +429,15 @@ export class StoryRun {
   }
 
   private subtitles(dt: number): void {
+    if (this.page !== PLAY) return;
     this.subT -= dt;
-    if (this.subT > 0) return;
+    if (this.subT > 0 || this.hooks.reader.speaking) return;
     const next = this.subs.shift(),
       box = el('story-sub');
     box.classList.toggle('on', !!next);
     if (!next) return;
     box.replaceChildren(...speech(next));
+    this.hooks.reader.readScene(next);
     this.subT = Math.min(7, 2.2 + next.length * 0.045);
   }
 
