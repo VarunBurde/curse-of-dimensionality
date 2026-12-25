@@ -363,6 +363,10 @@ export class WorldRun {
       }
     }
     q.fell.length = 0;
+    if (!this.seen.has('stalk') && me.mode === 'walk' && !this.fight!.hunted && this.note <= 0 && !this.subs.length && this.subT <= 0 && q.beasts.some((b) => b.mood === 'graze' && Math.hypot(b.x - me.x, b.z - me.z) < 28)) {
+      this.seen.add('stalk');
+      this.say('Game. They hear someone running from far off. Hold aim to go softly, and stand still when a head comes up.', 7);
+    }
     if (q.beasts.some((b) => b.mood === 'warn' && Math.hypot(b.x - me.x, b.z - me.z) < 22) && !this.seen.has('boar')) {
       this.seen.add('boar');
       this.say('A boar does not run away. It scrapes the ground, then comes straight. Dodge (C), and it is spent for a moment.', 6);
@@ -2610,7 +2614,7 @@ export class WorldRun {
     el('world-back').classList.toggle('hidden', !away && (!a || me.rest?.[0] !== a.dim));
     this.text('world-back-word', away ? 'Call axe' : 'Last resting place');
     this.text('world-leap', me.fly || out ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded && (!beast || beast.wing) ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
-    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !own && !out && camp < 0 && fell < 0 && deed?.kind !== 'champion' && !this.clash);
+    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !own && !out && camp < 0 && fell < 0 && deed?.kind !== 'champion' && !this.clash && !r.quarry.angry(me.x, me.z));
     this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : own ? (me.hold ? 'Let go' : 'Slide') : me.pillion ? 'Get off' : 'Dodge');
     this.heed();
     const fight = this.fight!;

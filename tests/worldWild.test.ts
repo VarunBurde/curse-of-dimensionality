@@ -5,7 +5,7 @@ import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer
 import { Fight, type Fought } from '../src/core/world/Fight';
 import { TOWNS, SEA, ground } from '../src/core/world/Land';
 import { DISHES, GOLDEN, GOODS, HEARTHS, Larder, STALLS, doneness, stallAt } from '../src/core/world/Larder';
-import { HERDS, Quarry, SORTS, type Hunter } from '../src/core/world/Quarry';
+import { HERDS, LIES, Quarry, SOFT, SORTS, feeding, type Hunter } from '../src/core/world/Quarry';
 import { MARKS, Realm } from '../src/core/world/Realm';
 import { outside } from '../src/core/world/Solid';
 import { ALLY, BIKE, RIDES, wyrmRidden } from '../src/core/world/Towns';
@@ -247,6 +247,128 @@ describe('game', () => {
     expect(q.lying(hare.x, ground(hare.x, hare.z), hare.z)).toBe(hare);
     expect(q.take(hare).length).toBeGreaterThan(0);
     expect(q.lying(hare.x, ground(hare.x, hare.z), hare.z)).toBe(null);
+  });
+  /** Walks up to the nearest of a herd; `soft`, and stands still whenever a head is up. How near it got before they were off. */
+  const approach = (herd: number, soft: boolean): number => {
+    const r = new Realm(),
+      q = r.quarry,
+      m = new Explorer(r),
+      all = q.beasts.filter((b) => b.herd === herd);
+    m.put(HERDS[herd].x + 20, ground(HERDS[herd].x + 20, HERDS[herd].z), HERDS[herd].z);
+    for (let t = 0; t < 60; t += DT) {
+      const b = all.reduce((a, c) => (Math.hypot(c.x - m.x, c.z - m.z) < Math.hypot(a.x - m.x, a.z - m.z) ? c : a)),
+        d = Math.hypot(b.x - m.x, b.z - m.z),
+        halt = soft && all.some((o) => o.mood === 'wary');
+      if (d < 4.7 || all.some((o) => o.mood === 'flee' || o.mood === 'warn')) return d;
+      m.pace = soft ? 3.2 : Infinity;
+      m.update(DT, { ...still(), x: halt ? 0 : (b.x - m.x) / d, z: halt ? 0 : (b.z - m.z) / d, sprint: !soft });
+      q.update(DT, [{ x: m.x, y: m.y, z: m.z, speed: m.speed }]);
+    }
+    return 99;
+  };
+  it('whoever creeps, and stands when a head is up, comes within a sword’s leap; whoever charges in does not', () => {
+    for (const [i, h] of HERDS.entries()) {
+      expect(approach(i, true), `${SORTS[h.sort].name} ${i}, softly`).toBeLessThan(4.8);
+      expect(approach(i, false), `${SORTS[h.sort].name} ${i}, running`).toBeGreaterThan(5);
+    }
+  });
+  it('lifts its head before it runs, and goes back to the grass if nothing stirs', () => {
+    const q = new Realm().quarry,
+      deer = q.beasts.find((b) => b.sort === 0)!,
+      h = near(deer, 5);
+    [deer.face, deer.t] = [Math.PI / 2, 5]; // (looking my way, head up)
+    run(q, 0.1, () => [h]);
+    expect(deer.mood).toBe('wary');
+    run(q, 2.2, () => [h]);
+    expect(feeding(deer)).toBe(true);
+    h.speed = 7;
+    run(q, 0.2, () => [h]);
+    expect(deer.mood).toBe('wary');
+    run(q, 0.4, () => [h]);
+    expect(deer.mood).toBe('flee');
+  });
+  it('one arrow is enough for a deer that never saw it, and the rest of the herd is off', () => {
+    const p = new Player(),
+      q = p.realm.quarry,
+      herd = q.beasts.filter((b) => b.herd === 0),
+      deer = herd[0];
+    p.fight.take(ARMS.findIndex((a) => a.family === 4));
+    p.fight.belt = [0, p.fight.arm];
+    p.at(deer.x, deer.z - 14);
+    p.step({ strike: true });
+    p.run(1.2);
+    const hit = herd.find((b) => b.mood === 'dead');
+    expect(hit).toBeDefined();
+    expect(herd.filter((b) => b !== hit).every((b) => b.mood === 'flee')).toBe(true);
+  });
+  it('a blade needs no crosshair: with the aim held it still finds what is before it, and the feet go softly', () => {
+    const p = new Player(),
+      hare = p.realm.quarry.beasts.find((b) => b.sort === 2)!;
+    const up = { eye: true, aim: { x: 0, y: 0.3, z: 1 } };
+    p.at(hare.x, hare.z - 5.2).run(0.5, up, { z: 1 });
+    expect(p.me.speed).toBeLessThan(SOFT);
+    p.step({ ...up, strike: true });
+    p.run(0.6, up);
+    expect(p.realm.quarry.beasts.some((b) => b.herd === hare.herd && b.mood === 'dead')).toBe(true);
+  });
+  it('runs round what is in its way: never into water, walls, towns or hills of light, and never stuck', () => {
+    const r = new Realm(),
+      q = r.quarry,
+      n = { nx: 0, nz: 0 };
+    const stood = q.beasts.map(() => 0);
+    let longest = 0;
+    for (const i of HERDS.keys()) {
+      const all = q.beasts.filter((b) => b.herd === i),
+        h = near(all[0], 5, 7.2);
+      for (let t = 0; t < 30; t += DT) {
+        const d = Math.hypot(all[0].x - h.x, all[0].z - h.z) || 1;
+        h.x += ((all[0].x - h.x) / d) * 7.2 * DT;
+        h.z += ((all[0].z - h.z) / d) * 7.2 * DT;
+        h.y = ground(h.x, h.z);
+        q.update(DT, [h]);
+        for (const b of all) {
+          const y = ground(b.x, b.z);
+          longest = Math.max(longest, (stood[b.id] = b.mood === 'flee' && !b.speed ? stood[b.id] + DT : 0));
+          expect(y).toBeGreaterThan(SEA + 0.3);
+          expect(TOWNS.some((t) => Math.hypot(b.x - t.x, b.z - t.z) < t.r - 0.5)).toBe(false);
+          expect(r.near(b.x, b.z).some((s) => !s.off && s.y1 > y + 0.4 && s.y0 < y + 1 && outside(s, b.x, b.z, n) < 0), `${b.id} at ${b.x}, ${b.z}`).toBe(false);
+        }
+      }
+    }
+    expect(longest).toBeLessThan(1.2);
+  }, 30000);
+  it('a boar’s warning can be read: whoever dodges the charge and strikes while it is spent wins with a plain sword, unhurt', () => {
+    for (const reads of [true, false]) {
+      const p = new Player(),
+        q = p.realm.quarry,
+        boar = q.beasts.find((b) => b.sort === 1)!;
+      p.at(boar.x + 7, boar.z);
+      const hp = p.fight.hp;
+      q.strike(boar, 0, 1);
+      let t = 0;
+      for (; t < 40 && boar.mood !== 'dead' && !p.fight.down; t += DT) {
+        const m = p.me,
+          dx = boar.x - m.x,
+          dz = boar.z - m.z,
+          d = Math.hypot(dx, dz) || 1,
+          coming = (boar.mood === 'charge' && boar.t > 0.2 && d < 6) || (boar.mood === 'warn' && boar.t > 0.8 && d < 4),
+          open = boar.mood === 'spent';
+        p.step({ dodge: reads && coming && !p.fight.roll, strike: open && d < 4.4 }, reads && coming ? { x: dz / d, z: -dx / d } : open && d > 2 ? { x: dx / d, z: dz / d } : {});
+        q.update(DT, [{ x: m.x, y: m.y, z: m.z, speed: m.speed }]);
+      }
+      if (reads) expect([boar.mood, p.fight.hp]).toEqual(['dead', hp]);
+      else expect(p.fight.hp).toBeLessThan(hp);
+    }
+  });
+  it('nothing is offered of what is no longer to be seen', () => {
+    const q = new Realm().quarry,
+      hare = q.beasts.find((b) => b.sort === 2)!,
+      h = near(hare, 1);
+    q.strike(hare, 0, 9);
+    run(q, 1, () => [h]);
+    expect(q.lying(hare.x, h.y, hare.z)).toBe(hare);
+    run(q, LIES, () => [h]);
+    expect(q.lying(hare.x, h.y, hare.z)).toBe(null);
   });
   it('two travellers wound one beast: the host hears of both, and both see it fall', () => {
     const [host, friend] = [new Realm().quarry, new Realm().quarry],
