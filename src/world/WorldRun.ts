@@ -272,6 +272,8 @@ export class WorldRun {
       this.eat(false);
       this.rallies();
     },
+    say: (t) => this.say(t, 4),
+    fight: () => this.fight!,
     changed: () => this.save(),
   });
   }
@@ -871,7 +873,7 @@ export class WorldRun {
       f.flip = !!m[8];
       f.layer = m[9];
       // A beast stands where its rider got down.
-      if (f.steed >= 0 && f.steed !== m[10]) Object.assign(me.steeds[f.steed], { x: f.x, z: f.z, face: f.face });
+      if (f.steed >= 0 && f.steed !== m[10]) me.left(f.steed, f);
       f.steed = m[10];
       // where they last stood firmly: whoever travels to them arrives there
       if ((f.mode === 0 || MODES[f.mode] === 'ride') && !f.flip && !f.small && (Math.abs(m[2] - f.y) < 0.04 || !this.stood[i])) this.stood[i] = { x: m[1], y: m[2], z: m[3], layer: m[9] };
@@ -1026,7 +1028,8 @@ export class WorldRun {
         kind: 'any',
         get: () => this.realm?.quarry.blows(i) ?? [],
         set: (v) => {
-          if (i !== this.slot && this.realm && Array.isArray(v)) this.realm.quarry.struck(i, v as number[]);
+          // (my own too: after a reload the others still know what I had done)
+          if (this.realm && Array.isArray(v)) this.realm.quarry.struck(i, v as number[]);
         },
       })
     );
@@ -2094,7 +2097,8 @@ export class WorldRun {
     if (t.kind === 'ally') {
       const w = WYRMS[t.n],
         near = Math.hypot(w.x - me.x, w.z - me.z) < 90;
-      this.save();
+      if (near) this.paid(BOUNTY(4) * 2);
+      this.save(); // (the coins with it: whoever leaves now has both)
       if (!near) return this.soon(`${w.short} has given its word. Press J to call it.`, 6);
       this.fight!.hp = this.fight!.most;
       this.slow = 0.9;
@@ -2102,7 +2106,6 @@ export class WorldRun {
       v.burst(w.x, ground(w.x, w.z) + 2, w.z, 0xffd98a, 90, 8);
       this.audio.playBreakoutRiser(6);
       rumble(0.8, 500);
-      this.paid(BOUNTY(4) * 2);
       this.subs.length = this.subT = this.voices.left = 0;
       this.speak(w.yields);
       v.gladden(w.town);
@@ -2145,11 +2148,11 @@ export class WorldRun {
       }
     } else if (t.kind === 'quest') {
       const q = QUESTS[t.quest];
+      if (t.stage === 3) this.paid(20);
       this.save();
       if (t.stage === 1) this.soon(`New errand: ${q.name}`, 4);
       if (t.stage === 2) this.say(`${q.spots.length > 1 ? 'All found' : 'Done'}. Go back to ${FOLK[q.who].name}.`, 5);
       if (t.stage === 3) {
-        this.paid(20);
         this.say(`Errand done: ${q.name}. They press 20 coins on you.`, 5);
         this.audio.playLockChime(3);
       }
@@ -2570,6 +2573,12 @@ export class WorldRun {
       this.say(tip, 6);
       break;
     }
+    const eyed = this.note <= 0 && me.friends.length && !this.fight!.down ? r.camps.foes.find((f) => f.kind === 8 && !f.down && f.at >= 0 && Math.hypot(f.x - me.x, f.z - me.z) < 30) : undefined,
+      role = eyed && (eyed.at === me.slot ? 'watched' : 'free');
+    if (role && !this.seen.has(role)) {
+      this.seen.add(role);
+      this.say(role === 'watched' ? 'It watches you now. Dodge at the last moment, and it is open to all of you.' : `It watches ${this.hooks.name(eyed!.at)}. Strike while it does: after every fifth blow it looks at the next of you.`, 6);
+    }
     if (!this.seen.has('sweep') && r.camps.foes.some((f) => f.at === me.slot && f.state === 'wind' && r.camps.shape(f) === 'sweep')) {
       this.seen.add('sweep');
       this.say('An arc on the ground is a wide cut. A step aside is not enough: step back, or dodge (C) through it.', 6);
@@ -2626,7 +2635,7 @@ export class WorldRun {
     el('world-ally').classList.toggle('hidden', next < 0 && !beast);
     this.text('world-ally-word', next >= 0 ? `Call ${WYRMS[next].short}` : 'Send it home');
     const spent = (s: number) => (s > 90 ? `${Math.round(s / 60)} min` : `${Math.ceil(s)} s`),
-      buffs = [this.fight!.fed > 0 ? `Two more hearts, ${spent(this.fight!.fed)}` : '', me.brisk > 0 ? `Tireless, ${spent(me.brisk)}` : '', this.fight!.twice > 0 ? `Doubled blows, ${spent(this.fight!.twice)}` : this.fight!.roused > 0 ? `Harder blows, ${spent(this.fight!.roused)}` : '', this.fight!.shield > 0 ? `${this.fight!.shield} blows turned` : ''].filter(Boolean).join(' · ');
+      buffs = [this.fight!.fed > 0 ? `Two more hearts, ${spent(this.fight!.fed)}` : '', me.brisk > 0 ? `Tireless, ${spent(me.brisk)}` : '', this.fight!.twice > 0 ? `Doubled blows, ${spent(this.fight!.twice)}` : this.fight!.roused > 0 ? `Harder blows, ${spent(this.fight!.roused)}` : '', this.fight!.shield > 0 ? `Next ${this.fight!.shield > 1 ? `${this.fight!.shield} blows` : 'blow'} turned, ${spent(this.fight!.shieldT)}` : ''].filter(Boolean).join(' · ');
     if (this.shown.get('coins') !== String(this.larder.coins)) {
       this.shown.set('coins', String(this.larder.coins));
       el('world-coins').replaceChildren(armIcon(COIN), String(this.larder.coins));
