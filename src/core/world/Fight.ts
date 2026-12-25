@@ -111,7 +111,7 @@ export class Fight {
   }
   get able(): boolean {
     const m = this.me;
-    return !this.down && !m.small && !m.flip && (m.mode === 'walk' || m.mode === 'air' || !!m.pillion);
+    return !this.down && !m.small && !m.flip && (m.mode === 'walk' || m.mode === 'air' || (!!m.pillion && !m.pillion.car));
   }
   /** Whether anyone is after you. */
   get hunted(): boolean {
@@ -196,11 +196,11 @@ export class Fight {
     const ally = WYRMS[wyrmRidden(m.steed)],
       rest = ally ? MAUL[ally.kind].rest : 0.5;
     this.whirl = Math.max(-rest, this.whirl - dt);
-    if (w.strike && m.mode === 'ride' && m.steed >= BIKE && !m.hold && this.whirl <= -rest) {
+    if (w.strike && !m.driving && m.mode === 'ride' && m.steed >= BIKE && !m.hold && this.whirl <= -rest) {
       this.whirl = WHIRL;
       this.did.push(ally ? 'maul' : 'swing');
     }
-    if (this.whirl > 0 && m.mode === 'ride') ally ? this.maul(MAUL[ally.kind]) : this.sweep();
+    if (this.whirl > 0 && !m.driving && m.mode === 'ride') ally ? this.maul(MAUL[ally.kind]) : this.sweep();
     if (w.dodge && this.able && m.grounded && !this.roll && !m.tired) this.tumble(w.x, w.z);
     else if (w.parry && !w.strike && this.canParry) {
       this.guard = PARRY;

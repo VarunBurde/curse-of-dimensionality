@@ -1,3 +1,5 @@
+import { Circuit, COURSE, FINISH, LINE, SPLINES } from '../core/world/Circuit';
+import { rallyGear } from '../core/world/Rally';
 import type { WebGLRenderer } from 'three';
 import type { AudioHooks, Footing, InputState, SharedField } from '../core/types';
 import type { InputManager } from '../core/InputManager';
@@ -98,11 +100,12 @@ const MEET: Partial<Record<Rank, string>> = {
 /** The whole land from the south, with every light burning. */
 const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }];
 
+const RALLY_BEST = 'ajita.rally.best.v1';
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
 const RISE: [string, boolean][] = [['[data-press="Space"]', false], ['#world-drop', false], ['#world-auto', false]];
-const HANDS: [string, boolean][] = [['[data-press="KeyE"]', false], ['#world-auto', false], ['[data-press="KeyF"]', false], ['#world-strike', false], ['#world-back', false], ['#world-drop', false], ['#world-aim', false], ['[data-press="Space"]', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-carpet', true], ['#world-ally', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]],
-  THUMB: [string, boolean][] = [['[data-press="Space"]', false], ['#world-strike', false], ['#world-back', false], ['#world-drop', false], ['[data-press="KeyE"]', false], ['[data-press="KeyF"]', false], ['#world-aim', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-carpet', true], ['#world-ally', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]];
+const HANDS: [string, boolean][] = [['[data-press="KeyE"]', false], ['#world-auto', false], ['[data-press="KeyF"]', false], ['#world-strike', false], ['#world-back', false], ['#world-drop', false], ['#world-aim', false], ['[data-press="Space"]', true], ['[data-press="ShiftLeft"]', true], ['#world-car', true], [BIKE_KEY, true], ['#world-carpet', true], ['#world-ally', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]],
+  THUMB: [string, boolean][] = [['[data-press="Space"]', false], ['#world-strike', false], ['#world-back', false], ['#world-drop', false], ['[data-press="KeyE"]', false], ['[data-press="KeyF"]', false], ['#world-aim', true], ['[data-press="ShiftLeft"]', true], ['#world-car', true], [BIKE_KEY, true], ['#world-carpet', true], ['#world-ally', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]];
 
 /** In the air, how to go up and down comes before anything else. */
 const ALOFT = [...RISE, ...HANDS.filter(([id]) => !RISE.some(([up]) => up === id))];
@@ -174,6 +177,7 @@ export class WorldRun {
   private early: number[] = [];
   private store = getBrowserStorage();
   private course!: BanyanRun;
+  private circuit!: Circuit;
   private readonly times = new BanyanTimes();
   private subs: string[] = [];
   private voices = new Voices();
@@ -425,7 +429,7 @@ export class WorldRun {
     this.seen.add('wyrm' + n);
     this.speak(`${FOLK[WYRMS[n].who].name.split(',')[0]}: ${WYRMS[n].plea}`);
     this.title(`It troubles ${TOWNS[WYRMS[n].town].name.split(',')[0]}`, WYRMS[n].name);
-    this.audio.playTwoTones(98, 147, 2.4, 0.12);
+    if (WYRMS[n].short !== 'Druk' || !this.audio.playFoley?.('druk', .68)) this.audio.playTwoTones(98, 147, 2.4, 0.12);
   }
 
   /** One of Kāliya's hoods goes down, or any of them reaches half its strength and says so. */
@@ -443,7 +447,7 @@ export class WorldRun {
       return;
     }
     v.roar(n);
-    this.audio.playHorn(0.9);
+    if (WYRMS[n].short !== 'Druk' || !this.audio.playFoley?.('druk')) this.audio.playHorn(0.9);
     this.audio.playImpact(0.9);
     rumble(0.7, 400);
     this.subs.length = this.subT = this.voices.left = 0;
@@ -562,6 +566,10 @@ export class WorldRun {
     this.bound = null;
     this.choosing(-1);
     this.freeze = this.slow = 0;
+    try {
+      const best = Number(this.store?.getItem(RALLY_BEST));
+      if (Number.isSafeInteger(best) && best > 0) me.rally.best = best;
+    } catch { /* Scores still work in a private window. */ }
     me.taken = (i) => this.figures.some((f, k) => k !== this.slot && f?.steed === i);
     if (dim >= 0) {
       // The journey takes you there whatever is lit: those before it are behind you already.
@@ -585,6 +593,7 @@ export class WorldRun {
     r.told.length = 0;
     this.view = new WorldView(r, me, this.journey);
     this.course = new BanyanRun(this.store);
+    this.circuit = new Circuit(this.store);
     this.view.towns.gifts = this.gifts;
     if (dim >= 0) this.face(dim);
     if (this.early.length) this.welcome(this.early);
@@ -598,6 +607,7 @@ export class WorldRun {
     this.touching = matchMedia('(pointer:coarse)').matches;
     el('world-place').classList.remove('on');
     el('world').classList.remove('more');
+    el('world-more').setAttribute('aria-expanded', 'false');
     this.seen.clear();
     this.openBag(false);
     this.eat(false);
@@ -833,7 +843,8 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (this.fight!.guard ? AURA.guard : 0) | (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT ? AURA.rings : 0) | (this.fight!.charge > 0.12 ? AURA.winds : 0);
+    return (m.driving || m.pillion?.car ? AURA.car : 0) | (m.driving && m.rally.brake ? AURA.brake : 0) |
+      (m.driving && m.rally.reverse ? AURA.reverse : 0) | (this.fight!.guard ? AURA.guard : 0) | (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT ? AURA.rings : 0) | (this.fight!.charge > 0.12 ? AURA.winds : 0);
   }
   private horn = 0;
   /** The errand that runs against the clock just now, or −1. */
@@ -850,7 +861,7 @@ export class WorldRun {
     if (me.auto) return me.rideTo(null);
     if (!to) return this.say('Nowhere to ride to. Click the map (Tab) to set a marker.', 4);
     if (Math.hypot(to.x - me.x, to.z - me.z) < 20) return this.say('You are there already.', 3);
-    if (me.mode !== 'ride' || me.steed !== BIKE + me.slot) me.callBike(); // (a wyrm goes where it is pointed: only the machine is told the way)
+    if (me.driving || me.mode !== 'ride' || me.steed !== BIKE + me.slot) me.callBike(); // (a wyrm goes where it is pointed: only the machine is told the way)
     if (me.mode !== 'ride') return;
     me.rideTo(to);
     this.say('The motorbike knows the way. Shift hurries it. Steer, and it is yours again.', 5);
@@ -906,7 +917,7 @@ export class WorldRun {
       f.flip = !!m[8];
       f.layer = m[9];
       // A beast stands where its rider got down.
-      if (f.steed >= 0 && f.steed !== m[10]) me.left(f.steed, f);
+      if (!(f.aura & AURA.car) && f.steed >= 0 && f.steed !== m[10]) me.left(f.steed, f);
       f.steed = m[10];
       // where they last stood firmly: whoever travels to them arrives there
       if ((f.mode === 0 || MODES[f.mode] === 'ride') && !f.flip && !f.small && (Math.abs(m[2] - f.y) < 0.04 || !this.stood[i])) this.stood[i] = { x: m[1], y: m[2], z: m[3], layer: m[9] };
@@ -920,6 +931,7 @@ export class WorldRun {
       f.down = this.lying[i] > 0;
       if (m[more + 5] & AURA.horn && !(f.aura & AURA.horn)) this.honk(f.x, f.z);
       [f.arm, f.tune, f.aura, f.pitch, f.spin] = [m[more + 3], m[more + 4], m[more + 5], m[more + 6], m[more + 7]];
+      f.car = !!(f.aura & AURA.car);
       if (!wasPlunge && MODES[f.mode] === 'walk' && f.pitch >= PLUNGE.min && f.pitch <= PLUNGE.max) {
         // Damage comes through shared progress. Only the host applies the push.
         if (!this.slot || !this.hooks.here(0)) r.camps.shockwave(m[1], m[2], m[3], f.pitch);
@@ -1085,6 +1097,8 @@ export class WorldRun {
       yaw = this.view!.yaw;
     w.x = (-Math.sin(yaw) * f + Math.cos(yaw) * s) / l;
     w.z = (-Math.cos(yaw) * f - Math.sin(yaw) * s) / l;
+    w.throttle = f;
+    w.steer = -s;
     w.sprint = any('ShiftLeft', 'ShiftRight');
     w.jump = jp.has('Space');
     w.letGo = jp.has('KeyC');
@@ -1160,10 +1174,17 @@ export class WorldRun {
       if (who >= 0 && !fight.down) this.talk(who);
       if (who >= 0 || this.storied() || this.quested() || this.fed() || this.gifted()) w.power = false;
     }
+    if (free && jp.has('KeyU') && !fight.down) me.callCar();
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
     if (free && jp.has('KeyK') && !fight.down) me.callCarpet();
     if (free && jp.has('KeyJ') && !fight.down) this.callAlly();
-    if (free && jp.has('KeyV') && !fight.down) this.rideThere();
+    if (free && jp.has('KeyV') && !fight.down) {
+      if (me.driving) {
+        this.circuit.toggle();
+        this.note = 0;
+        this.audio.playPulse(this.circuit.active ? 550 : 260, .1, 'sine');
+      } else this.rideThere();
+    }
     if (free && jp.has('KeyH') && me.mode !== 'ride' && !fight.down) this.eat(true);
     this.horn -= dt;
     this.sound();
@@ -1211,7 +1232,12 @@ export class WorldRun {
     el('world-cross').classList.toggle('on', !!(fight.locked ?? fight.sees));
     this.held = document.pointerLockElement === this.canvas;
     if (fight.down) Object.assign(w, still());
+    const best = me.rally.best;
     me.update(dt, w);
+    if (me.rally.best > best) {
+      try { this.store?.setItem(RALLY_BEST, String(me.rally.best)); } catch { /* Keep the in-memory record. */ }
+      this.audio.playLockChime(2);
+    }
     fight.afterMove();
     if (!this.realm) return;
     this.gifts!.update(dt);
@@ -1261,6 +1287,7 @@ export class WorldRun {
     this.together();
     this.report();
     this.subtitles(dt);
+    if ((!me.driving || fight.hunted || this.circuit.active) && this.reading.startsWith('Kite ·')) this.note = 0;
     if ((this.note -= dt) <= 0 && this.reading) (this.reading = this.aloud = ''), this.put(el('world-message'), '');
     if (this.titleT > 0 && (this.titleT -= dt) <= 0) el('world-place').classList.remove('on');
     const quiet = this.note <= 0 && !this.subs.length && this.subT <= 0 && this.voices.left <= 0 && !fight.hunted;
@@ -1277,6 +1304,7 @@ export class WorldRun {
     }
     this.hud(dt);
     this.runBanyan(real, w.sprint, free && !this.film && !fight.down && !fight.hunted && !fight.roll && !fight.swing && !fight.diving && !w.power && !w.back);
+    this.runCircuit(real);
     const riding = me.mode === 'ride' && me.steed >= BIKE && me.steed < ALLY;
     this.hearths();
     this.view.axe = fight.thrown;
@@ -1284,7 +1312,7 @@ export class WorldRun {
     const over = fight.thrown && fight.thrown.state !== 'stuck' ? Math.floor(fight.thrown.turn / 6.28) : 0;
     if (over && over !== this.rounds) this.audio.playWhoosh(Math.max(0.12, 0.9 - Math.hypot(fight.thrown!.x - me.x, fight.thrown!.z - me.z) / 32));
     this.rounds = over;
-    this.audio.setEngine(riding ? 0.12 + 0.88 * Math.min(1, Math.hypot(me.speed, me.vy) / 32) : 0, me.fly);
+    this.audio.setEngine(riding && !me.driving ? 0.12 + 0.88 * Math.min(1, Math.hypot(me.speed, me.vy) / 32) : 0, me.fly);
     this.listen(dt);
     this.view.shots = fight.shots;
     this.view.bound = this.bound;
@@ -2022,7 +2050,7 @@ export class WorldRun {
   private beside(): number {
     const me = this.me!,
       b = this.journey!.beat,
-      i = me.grounded ? folkNear(me.x, me.y, me.z, this.realm!.woken) : -1;
+      i = me.grounded && !(me.driving && (me.speed > 2 || this.circuit.active)) ? folkNear(me.x, me.y, me.z, this.realm!.woken) : -1;
     return b?.act === 'walk' && b.who === i ? -1 : i;
   }
   /** The hidden bird: its call comes quicker and higher the nearer you are. */
@@ -2308,7 +2336,9 @@ export class WorldRun {
         rumble(buzz, 90 + 120 * buzz);
       };
     switch (d) {
-      case 'swing': a.playWhoosh(); break;
+      case 'swing':
+        if (this.fight!.bare || ARMS[this.fight!.arm].family !== 0 || !a.playFoley?.('blade', .74)) a.playWhoosh();
+        break;
       case 'plunge': {
         const radius = this.fight!.shock;
         v.wave(me.x, me.y, me.z, radius, 0xffd274);
@@ -2379,7 +2409,7 @@ export class WorldRun {
         break;
       case 'dodge': a.playWhoosh(); v.burst(me.x, me.y + 0.1, me.z, 0xd8c8a8, 8, 1.6); break;
       case 'parry':
-        a.playClang(true);
+        if (!a.playFoley?.('parry')) a.playClang(true);
         a.playPulse(880, 0.13, 'triangle');
         v.burst(me.x + Math.sin(me.face) * 0.65, me.y + 1.25, me.z + Math.cos(me.face) * 0.65, 0xb0f6ff, 26, 5);
         weigh(0.065, 0.45, 0.5);
@@ -2518,7 +2548,8 @@ export class WorldRun {
       case 'land': {
         if (this.fight!.shock) return v.land(1);
         const force = Math.min(1, me.landingSpeed / 13);
-        a.playFootstep(foot, 0.25 + force * 0.65);
+        if (me.mode !== 'walk' || force < .38 || !a.playFoley?.('land', .35 + .65 * force))
+          a.playFootstep(foot, .25 + force * .65);
         if (force > 0.35) puff(foot === 'snow' ? 0xe7f6ff : foot === 'grass' ? 0xafa668 : 0xd8c8a8, Math.ceil(force * 7), 0.68 + force);
         if (me.mode === 'walk') v.land(force);
         break;
@@ -2547,6 +2578,30 @@ export class WorldRun {
         break;
       }
       case 'mount': a.playFootstep(foot, 1); break;
+      case 'noCar':
+        this.say('Stand on open ground with space for the car.', 2.5);
+        a.playErrorThud();
+        break;
+      case 'car':
+        v.snap(me.face);
+        v.pitch = .18;
+        if (!a.playFoley?.('ignition')) a.playImpact(.45);
+        puff(0xffaf5c, 24, 3);
+        el('world').classList.remove('more');
+        el('world-more').setAttribute('aria-expanded', 'false');
+        if (!this.seen.has('car')) {
+          this.seen.add('car');
+          this.say(this.touching ? 'Kite · Drive with the stick. Hold Slide in a turn and release to boost.' :
+            document.body.classList.contains('pad') ? 'Kite · Drive with the left stick. Hold Space through a bend, then release to boost.' :
+              'Kite · W accelerates, S brakes and reverses. Steer with A/D. Hold Space through a bend, then release to boost.', 5);
+        }
+        break;
+      case 'crash':
+        v.shake = .65;
+        if (!a.playFoley?.('crash')) a.playImpact(.85);
+        puff(0xffb359, 20, 5);
+        rumble(.74, 160);
+        break;
       case 'bike':
         a.playImpact(0.5);
         puff(0xffffff, 26, 4);
@@ -2580,8 +2635,19 @@ export class WorldRun {
         }
         break;
       }
-      case 'rush': if (!me.wyrm) this.lesson('wall', 'Ride at a wall, and you ride up it.', 'Ride at a wall, and you ride up it.'); a.playWhoosh(); a.playImpact(0.5); v.punch = 0.7; rumble(0.7, 200); break;
-      case 'behind': a.playFootstep(foot, 1); this.say('Your hands are free: strike or shoot. Jump or F to get off.', 5); break;
+      case 'rush':
+        if (me.driving) {
+          v.punch = .44;
+          rumble(.48, 145);
+          break;
+        }
+        if (!me.wyrm) this.lesson('wall', 'Ride at a wall, and you ride up it.', 'Ride at a wall, and you ride up it.');
+        a.playWhoosh(); a.playImpact(0.5); v.punch = 0.7; rumble(0.7, 200);
+        break;
+      case 'behind':
+        a.playFootstep(foot, 1);
+        this.say(me.pillion?.car ? (this.touching ? 'Riding shotgun. Tap Exit car to get out.' : 'Riding shotgun. Jump or F to get out.') : 'Your hands are free. Strike or shoot. Jump or F to get off.', 5);
+        break;
       case 'fly': this.lesson('fly', 'You go where you look. Space rises, C comes down.', 'You go where you look. Rise climbs, Come down sinks.'); a.playWhoosh(); puff(0x9ad8ff, 24, 4); v.punch = 0.5; break;
       case 'wheel': a.playFootstep('stone', 1); break;
       case 'there': this.say('Here you are.', 3); a.playPulse(660, 0.12, 'sine'); break;
@@ -2624,6 +2690,10 @@ export class WorldRun {
   }
 
   /** The place's own sound. Where you are is looked up four times a second; a fight or a voice is heard at once. */
+  private passengerAudio = {
+    speed: 0, pull: 0, grounded: true, rush: 0,
+    rally: { steer: 0, reverse: false, brake: false, slip: 0, grip: 1 },
+  };
   private listen(dt: number): void {
     const at = this.gifts!.spirit ?? this.me!,
       me = this.me!,
@@ -2634,6 +2704,23 @@ export class WorldRun {
     }
     this.scape.fight = this.fight!.hunted && !this.fight!.down ? 1 : 0;
     this.scape.hush = this.subT > 0 || this.voices.left > 0;
+    this.scape.weather = me.weather;
+    this.scape.car = me.driving ? me : undefined;
+    // Passengers hear the same gears and skid cues from the driver's pose.
+    if (me.pillion?.car) {
+      const host = this.figures.find(f => f === me.pillion);
+      if (host) {
+        const car = this.passengerAudio;
+        car.speed = host.speed;
+        car.grounded = Math.abs(host.y - ground(host.x, host.z)) < .45;
+        car.rush = host.aura & AURA.rush ? 1 : 0;
+        car.rally.steer = host.spin / .52;
+        car.rally.reverse = !!(host.aura & AURA.reverse);
+        car.rally.brake = !!(host.aura & AURA.brake);
+        car.rally.slip = host.aura & AURA.skid ? 7 : 0;
+        this.scape.car = car;
+      }
+    }
     this.audio.setScape(this.scape);
   }
   private footing(): Footing {
@@ -2779,20 +2866,20 @@ export class WorldRun {
     this.goal = to;
     // The first of each kind to come after you, once: what it does, and what to do.
     // (how to live through a blow does not wait for other news)
-    if (this.note <= 0 || !this.seen.has(RING)) for (const f of r.camps.foes) {
+    if (!me.driving && (this.note <= 0 || !this.seen.has(RING))) for (const f of r.camps.foes) {
       const tip = MEET[f.kind];
       if (f.down || f.at !== me.slot || !tip || this.seen.has(tip) || (this.note > 0 && tip !== RING)) continue;
       this.seen.add(tip);
       this.say(tip, 6);
       break;
     }
-    const eyed = this.note <= 0 && me.friends.length && !this.fight!.down ? r.camps.foes.find((f) => f.kind === 8 && !f.down && f.at >= 0 && Math.hypot(f.x - me.x, f.z - me.z) < 30) : undefined,
+    const eyed = !me.driving && this.note <= 0 && me.friends.length && !this.fight!.down ? r.camps.foes.find((f) => f.kind === 8 && !f.down && f.at >= 0 && Math.hypot(f.x - me.x, f.z - me.z) < 30) : undefined,
       role = eyed && (eyed.at === me.slot ? 'watched' : 'free');
     if (role && !this.seen.has(role)) {
       this.seen.add(role);
       this.say(role === 'watched' ? 'It watches you now. Dodge at the last moment, and it is open to all of you.' : `It watches ${this.hooks.name(eyed!.at)}. Strike while it does: after every fifth blow it looks at the next of you.`, 6);
     }
-    if (!this.seen.has('sweep') && r.camps.foes.some((f) => f.at === me.slot && f.state === 'wind' && r.camps.shape(f) === 'sweep')) {
+    if (!borne(me.mode) && !this.seen.has('sweep') && r.camps.foes.some((f) => f.at === me.slot && f.state === 'wind' && r.camps.shape(f) === 'sweep')) {
       this.seen.add('sweep');
       this.say('An arc on the ground is a wide cut. A step aside is not enough: step back, or dodge (C) through it.', 6);
     }
@@ -2845,7 +2932,8 @@ export class WorldRun {
     el('world-next').classList.toggle('hidden', ready < 0 || !!out || GIFTS.filter((_, i) => this.gifts!.has(i)).length < 2);
     const beast = me.wyrm,
       next = this.nextAlly();
-    this.text('world-bike', me.mode === 'ride' && me.steed >= BIKE && !beast ? 'Get off' : 'Motorbike');
+    el('world-car').classList.toggle('hidden', me.mode !== 'walk' || me.small || me.flip);
+    this.text('world-bike', !me.driving && me.mode === 'ride' && me.steed >= BIKE && !beast ? 'Get off' : 'Motorbike');
     const carpet = me.mode === 'carpet';
     this.text('world-carpet-word', carpet ? 'Fold carpet' : 'Scarf carpet');
     el('world-ally').classList.toggle('hidden', next < 0 && !beast);
@@ -2866,21 +2954,21 @@ export class WorldRun {
       lift = this.lift() >= 0;
     el('world-horn').classList.toggle('hidden', me.mode === 'ride' && (!own || !!beast));
     this.text('world-horn-word', own ? 'Horn' : 'Food');
-    el('world-auto').classList.toggle('hidden', !own || !!beast || (!to && !me.auto));
-    this.text('world-auto-word', me.auto ? 'Take over' : 'Ride there');
+    el('world-auto').classList.toggle('hidden', !own || !!beast || (!me.driving && !to && !me.auto));
+    this.text('world-auto-word', me.driving ? (this.circuit.active ? 'Cancel rally' : 'Start rally') : me.auto ? 'Take over' : 'Ride there');
     this.dial(own && !beast);
-    this.text('world-ride', borne(me.mode) ? 'Get down' : lift ? 'Ride behind your friend' : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
+    this.text('world-ride', me.driving || me.pillion?.car ? 'Exit car' : borne(me.mode) ? 'Get down' : lift ? (this.figures[this.lift()]?.car ? 'Ride along' : 'Ride behind your friend') : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
     el('world-ride').parentElement!.classList.toggle('hidden', !borne(me.mode) && steed < 0 && !lift);
     el('world-back').classList.toggle('hidden', !away && (!a || me.rest?.[0] !== a.dim));
     this.text('world-back-word', away ? 'Call axe' : 'Last resting place');
-    this.text('world-leap', me.fly || out || carpet ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded && (!beast || beast.wing) ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
+    this.text('world-leap', me.pillion?.car ? 'Exit car' : me.driving ? 'Handbrake' : me.fly || out || carpet ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded && (!beast || beast.wing) ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
     el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !carpet && !own && !out && !fighting && camp < 0 && fell < 0 && deed?.kind !== 'champion' && !this.clash && !r.quarry.angry(me.x, me.z));
     this.text('world-drop-word', me.skims ? 'Step off' : carpet ? 'Come down' : me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : own ? (me.hold ? 'Let go' : 'Slide') : me.pillion ? 'Get off' : 'Dodge');
     this.heed();
     const fight = this.fight!;
-    el('world-strike').classList.toggle('hidden', carpet || (me.mode === 'ride' && !own && !me.pillion) || (!fighting && camp < 0 && !wild && !away && !fight.canDive && !fight.diving && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
+    el('world-strike').classList.toggle('hidden', me.driving || !!me.pillion?.car || carpet || (me.mode === 'ride' && !own && !me.pillion) || (!fighting && camp < 0 && !wild && !away && !fight.canDive && !fight.diving && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
     this.text('world-strike-word', beast ? (beast.kind === 'naga' ? 'Seven strikes' : 'Breathe') : own ? 'Spin' : fight.counter ? 'Counter' : fight.canDive || fight.diving ? 'Plunge' : fight.charge >= RINGS_AT ? `${GREAT[ARMS[fight.arm].family].name}: let go` : fight.aiming && fight.hurls && !fight.with.flies ? 'Throw axe' : fight.bare ? 'Punch' : 'Strike');
-    el('world-aim').classList.toggle('hidden', !!out || carpet || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
+    el('world-aim').classList.toggle('hidden', !!me.pillion?.car || !!out || carpet || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
     const parry = !fight.hurls && !fight.bare && me.mode === 'walk' && !me.small && !me.flip;
     this.text('world-aim-word', parry ? this.touching ? 'Parry' : 'Parry · hold to aim' : 'Aim');
     el('world-aim').classList.toggle('parry', parry && fighting && !fight.down && el('world-ride').parentElement!.classList.contains('hidden'));
@@ -2949,8 +3037,22 @@ export class WorldRun {
     const me = this.me!,
       box = el('world-dial');
     box.classList.toggle('on', own);
+    box.classList.toggle('kite', me.driving);
+    el('world').classList.toggle('driving', me.driving);
     if (!own) return;
     this.text('world-speed', String(Math.round(Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0) * 3.6)));
+    if (me.driving) {
+      const r = me.rally, skill = r.chain ? `${r.message}  ×${r.multiplier}  ·  ${Math.round(r.chain)}` :
+        r.display ? r.message + (r.message === 'Wipeout' ? '' : '  ·  ' + r.banked) : r.best ? 'Best  ·  ' + r.best : 'Link drifts, speed & jumps';
+      this.text('world-chain', skill);
+      const gear = rallyGear(me.speed, r.reverse);
+      this.text('world-gear', gear < 0 ? 'R' : gear ? 'D' + gear : 'N');
+      box.classList.toggle('ready', me.skid > .32);
+      box.classList.toggle('rush', me.rush > 0);
+      el('world-rush').style.transform = 'scaleX(' + (me.rush ? me.rush / 1.8 : r.time / 3).toFixed(2) + ')';
+      this.text('world-dial-word', me.rush ? 'Boost' : r.brake && me.skid > .32 ? 'Release to boost' : me.weather.wet > .4 ? 'Wet road' : 'Kite');
+      return;
+    }
     box.classList.toggle('ready', me.skid > 0.6);
     box.classList.toggle('rush', me.rush > 0);
     el('world-rush').style.transform = `scaleX(${(me.rush > 0 ? me.rush / 1.8 : Math.min(1, me.skid / 2)).toFixed(2)})`;
@@ -2964,11 +3066,11 @@ export class WorldRun {
       this.walked += me.mode === 'walk' ? me.speed * dt : 0;
       this.novice = this.walked < 9 || (this.turnedBy < 260 && this.walked < 40);
     }
-    el('world-walk').classList.toggle('hidden', !this.novice || this.touching || this.fight!.hunted || down);
+    el('world-walk').classList.toggle('hidden', me.mode !== 'walk' || !this.novice || this.touching || this.fight!.hunted || down);
     if (me.mode === 'walk' && !down && !this.course.next && Math.abs(me.x - BEAMS[0].x) < 3.2 && me.z > BEAMS[1].z - 7 && me.z < BEAMS[0].z + 5) {
       this.lesson('vault', 'Sprint (Shift) straight at a wooden beam to vault it.', 'Push the stick all the way toward a wooden beam to vault it.');
     }
-    if (own && !me.wyrm && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
+    if (own && !me.driving && !me.wyrm && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
     let left = down ? 0 : this.touching ? 5 : 4;
     for (const [id, basic] of this.touching ? THUMB : me.fly || me.mode === 'carpet' || this.gifts!.spirit ? ALOFT : HANDS) {
       const b = (this.keys[id] ??= document.querySelector<HTMLElement>(`#world .exp-keys ${id}`)!);
@@ -2988,8 +3090,9 @@ export class WorldRun {
     this.times.report(this.slot, run);
     const start = BANYAN[0], distance = Math.hypot(m.x - start.x, m.z - start.z);
     const approaching = distance < 8 && m.z >= start.z - 0.5 && m.mode === 'walk';
-    const visible = free && (!!run.next || !!run.result || approaching);
-    v.course = free && (run.next || distance < 22) ? run : null;
+    const visible = free && !m.driving && (!!run.next || !!run.result || approaching);
+    v.course = free && !m.driving && (run.next || distance < 22) ? run : null;
+    if (m.driving && (this.circuit.active || this.circuit.result)) return;
     el('world-lap').classList.toggle('hidden', !visible);
     el('world').classList.toggle('racing', visible);
     if (!visible) return;
@@ -3015,6 +3118,38 @@ export class WorldRun {
     el('world-lap').style.setProperty('--lap', String(run.next ? (run.next - 1) / n : run.result ? 1 : 0));
     if (passed >= 0) el('world-news').textContent = `${title}. ${this.worded(hint)}`;
   }
+  private runCircuit(dt: number): void {
+    const run = this.circuit, m = this.me!, v = this.view!;
+    const n = run.update(dt, m);
+    v.circuit = run.active ? run : null;
+    if (!run.active && !run.result) return;
+    el('world-lap').classList.remove('hidden');
+    el('world').classList.add('racing');
+    if (n >= 0) {
+      const gate = COURSE[n];
+      v.burst(gate.x, gate.y + 1.6, gate.z, 0xffc557, run.active ? 12 : 56, run.active ? 3 : 7);
+      rumble(run.active ? .11 : .48, run.active ? 55 : 200);
+      if (run.active) this.audio.playPulse(392 * 2 ** ((n % 8) / 12), .115, 'triangle');
+      else this.audio.playLockChime(3);
+    }
+    this.bound = run.active ? run.target : null;
+    const title = run.result || (run.next ? `Kite Rally · ${run.next - 1}/${FINISH}` : 'Kite Rally');
+    const target = run.active ? run.target : COURSE[0];
+    const dx = m.x - target.x, dz = m.z - target.z, distance = Math.round(Math.hypot(dx, dz));
+    const wrongSide = dx * Math.sin(target.face) + dz * Math.cos(target.face) > 0;
+    const hint = !run.active ? 'Start rally to retry' : wrongSide && distance < 28 ? 'Circle back through gold' :
+      run.next === 0 ? 'Cross north to start' : run.next === FINISH ? 'Finish' : 'Follow the gold';
+    const delta = run.delta;
+    this.text('world-lap-title', title);
+    this.text('world-lap-time', run.next ? `${run.elapsed.toFixed(2)} s` : run.best ? `Best ${run.best.toFixed(2)} s` : 'Gold 21 s');
+    this.text('world-lap-step', hint);
+    this.text('world-lap-split', delta !== null ? `${delta > 0 ? '+' : ''}${delta.toFixed(2)} s` : run.active ? `${distance} m` : '');
+    el('world-lap-split').classList.toggle('behind', delta !== null && delta > 0);
+    const progress = run.active ? Math.max(0, run.next - 1) / FINISH : +(run.result !== 'Run ended');
+    el('world-lap').style.setProperty('--lap', String(progress));
+    if (n >= 0) el('world-news').textContent = title + '. ' + hint;
+  }
+
   /** For the pause menu: what to do now, and how the hill underfoot is climbed. */
   status(): { goal: string; how: string } {
     const a = this.realm && this.me ? this.realm.ascentAt(this.me.x, this.me.z) : null,
@@ -3332,6 +3467,36 @@ export class WorldRun {
     g.fillRect(0, 0, wide, high);
     g.drawImage(this.map.canvas, X(-mapSpan / 2), Z(-mapSpan / 2), mapSpan * k, mapSpan * k);
     if (this.big && this.sheet) g.drawImage(this.sheet.canvas, X(-mapSpan / 2), Z(-mapSpan / 2), mapSpan * k, mapSpan * k);
+    if (this.circuit.active) {
+      const run = this.circuit, end = run.target;
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.beginPath();
+      for (const p of LINE) g.lineTo(X(p.x), Z(p.z));
+      g.strokeStyle = '#112738';
+      g.lineWidth = 4 * u;
+      g.stroke();
+      g.strokeStyle = '#6ed7db';
+      g.lineWidth = 2 * u;
+      g.stroke();
+      g.beginPath();
+      if (run.next) {
+        for (let i = (run.next - 1) * SPLINES; i <= run.next * SPLINES; i++) g.lineTo(X(LINE[i].x), Z(LINE[i].z));
+      } else {
+        g.moveTo(X(me.x), Z(me.z));
+        g.lineTo(X(end.x), Z(end.z));
+      }
+      g.strokeStyle = '#ffcb52';
+      g.lineWidth = 3 * u;
+      g.stroke();
+      g.beginPath();
+      g.arc(X(end.x), Z(end.z), 3.8 * u, 0, Math.PI * 2);
+      g.fillStyle = '#ffe090';
+      g.fill();
+      g.strokeStyle = '#112738';
+      g.lineWidth = 1.6 * u;
+      g.stroke();
+    }
     g.restore();
     this.fogMap(g, X(-mapSpan / 2), Z(-mapSpan / 2), mapSpan * k, round);
     const over = r.beat >= BEATS.length;

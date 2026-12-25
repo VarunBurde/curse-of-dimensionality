@@ -5,6 +5,8 @@ import { CAMPS, CAMP_R } from './Sites';
 import { ALLY, BIKE, FOLK, RIDES, wyrmRidden } from './Towns';
 import { WYRMS, type Wyrm } from './Wyrms';
 import { outside, type Solid } from './Solid';
+import { Rally } from './Rally';
+import { Weather } from './Weather';
 import type { Realm } from './Realm';
 
 /** What the player asks for this frame. x/z are a direction in the world; aim is where the camera looks. */
@@ -26,6 +28,9 @@ export interface Wish {
   /** Held: up and down, for whoever is flying. */
   lift?: boolean;
   sink?: boolean;
+  /** Vehicle-local controls, independent of free look. Positive steer turns left. */
+  throttle?: number;
+  steer?: number;
 }
 export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, power: false, ride: false, letGo: false, back: false, aim: { x: 0, y: 0, z: -1 } });
 
@@ -33,7 +38,7 @@ export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat', '
 export type Mode = (typeof MODES)[number];
 /** Carried by something, not on their own feet. */
 export const borne = (m: Mode): boolean => m === 'ride' || m === 'carpet';
-export type Did = 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind' | 'crest' | 'ally' | 'carpet' | 'furl';
+export type Did = 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'car' | 'noCar' | 'crash' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind' | 'crest' | 'ally' | 'carpet' | 'furl';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
@@ -94,6 +99,12 @@ export class Explorer {
   /** Which of the three sheets you stand on (4D). */
   layer = 0;
   steed = -1;
+  readonly weather = new Weather();
+  readonly rally = new Rally();
+  private car = false;
+  get driving(): boolean {
+    return this.car && this.mode === 'ride' && !this.pillion;
+  }
   /** Where each beast stands. */
   readonly steeds = RIDES.map((s) => ({ x: s.x, z: s.z, face: 0.6 }));
   /** Last resting place: dimension and number, or null. */
@@ -149,7 +160,7 @@ export class Explorer {
   private nearest = Infinity;
   private lost = 0;
   /** Sitting behind a friend on their motorbike. It moves by itself: this is read every frame. */
-  pillion: { x: number; y: number; z: number; face: number; steed: number } | null = null;
+  pillion: { x: number; y: number; z: number; face: number; steed: number; car?: boolean } | null = null;
   /** Up here by motorbike: an unlit ascent will not be entered this way. */
   private sky = false;
   private coyote = 0;
@@ -194,13 +205,14 @@ export class Explorer {
     return this.small ? 0.75 : TALL;
   }
   private get girth(): number {
-    return this.small ? 0.16 : 0.34;
+    return this.driving ? .97 : this.small ? 0.16 : 0.34;
   }
   get speed(): number {
     return Math.hypot(this.vx, this.vz);
   }
 
   put(x: number, y: number, z: number): void {
+    if (this.car) this.dismount();
     this.x = x;
     this.y = y;
     this.z = z;
@@ -218,6 +230,7 @@ export class Explorer {
   }
 
   update(dt: number, w: Wish): void {
+    this.weather.sample(this.realm.clock, this.x, this.y, this.z);
     this.ghost = Math.max(0, this.ghost - dt);
     this.great = Math.max(0, this.great - dt);
     this.turned = Math.max(0, this.turned - dt);
@@ -337,7 +350,10 @@ export class Explorer {
     // Plant the outside foot to stop or reverse. Steering in the air remains lighter.
     const brake = wish < 0.1 || w.x * this.vx + w.z * this.vz < -1;
     const k = 1 - Math.exp(-dt * (riding ? 3.2 : this.grounded ? (brake && !this.on ? 19 : 13) : this.mode === 'glide' ? 2.2 : this.throwT > 0 ? 0.6 : 5));
-    if (bike) this.drive(dt, w, wish);
+    if (this.driving) {
+      this.rally.drive(dt, this, w, this.on ? 0 : this.grade(), !!this.on && !this.free(this.on));
+      this.sprung(dt);
+    } else if (bike) this.drive(dt, w, wish);
     else {
       this.vx += (w.x * top - this.vx) * k;
       this.vz += (w.z * top - this.vz) * k;
@@ -356,7 +372,7 @@ export class Explorer {
 
     // up and down
     this.early -= dt;
-    if (this.pace < 1) jump = false;
+    if (this.driving || this.pace < 1) jump = false;
     else if (jump && !this.grounded && !swimming && this.coyote <= 0 && this.mode === 'air' && this.vy * dir < 0 && this.gap < 1.1) {
       this.early = 0.16;
       jump = false;
@@ -428,7 +444,7 @@ export class Explorer {
     // Up a slope with the feet: how sheer is it, and which way does it face?
     const s0 = this.flip ? null : steep(this.x, this.z),
       onEarth = this.grounded && !this.on;
-    if (s0 && onEarth && s0.ny < SHEER && !swimming && !(bike && !this.barred())) {
+    if (s0 && onEarth && s0.ny < SHEER && !swimming && !(bike && !this.driving && !this.barred())) {
       if (!riding && !this.tired && !this.small) {
         this.mode = 'climb';
         this.hold = null;
@@ -447,14 +463,26 @@ export class Explorer {
     this.shore();
     this.bump(near, was);
     if (plant) this.vx = this.vz = 0;
-    if (bike && !this.wyrm) this.knock(w, wish);
+    if (this.driving) {
+      if (this.wall.into > 5) {
+        this.vx += this.wall.nx * this.wall.into * .27;
+        this.vz += this.wall.nz * this.wall.into * .27;
+        this.springs -= Math.min(3, this.wall.into * .12);
+        this.pull = -32;
+        if (this.wall.into > 8) {
+          this.rally.crash();
+          this.skid = this.rush = 0;
+          this.did.push('crash');
+        }
+      }
+    } else if (bike && !this.wyrm) this.knock(w, wish);
     if (bike && onEarth && this.grounded) this.crest(along, dt);
     if (!riding && this.grounded && this.dash.t <= 0) this.makeWay();
 
     // what holds me up
     const step = this.grounded ? STEP : 0.3;
     // (the motorbike skims the water, so it can come for you anywhere)
-    let floor = this.flip ? Infinity : bike ? Math.max(SEA, ground(this.x, this.z)) : ground(this.x, this.z),
+    let floor = this.flip ? Infinity : bike && !this.driving ? Math.max(SEA, ground(this.x, this.z)) : ground(this.x, this.z),
       under: Solid | null = null;
     for (const s of near) {
       if (!this.solid(s) || outside(s, this.x, this.z, this.n) > this.girth * 0.6) continue;
@@ -517,6 +545,10 @@ export class Explorer {
     if (bike) this.nose(this.grounded ? (this.on ? 0 : Math.atan(this.grade())) : Math.atan2(this.vy, Math.max(9, this.speed)) * 0.55, dt);
     // Into a wall, on purpose: take hold of it.
     const { s, nx, nz } = this.wall;
+    if (this.driving) {
+      if (this.wall.into <= 8) this.rally.score(dt, this);
+      return;
+    }
     if (bike && !this.wyrm && s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && s.y1 > this.y + 1 && this.free(s)) {
       this.hold = s;
       this.grounded = false;
@@ -752,8 +784,8 @@ export class Explorer {
   }
   private carriedBehind(dt: number, w: Wish): void {
     const p = this.pillion!,
-      x = p.x - Math.sin(p.face) * 0.5,
-      z = p.z - Math.cos(p.face) * 0.5;
+      x = p.x + (p.car ? Math.cos(p.face) * .44 : -Math.sin(p.face) * .5),
+      z = p.z - (p.car ? Math.sin(p.face) * .44 : Math.cos(p.face) * .5);
     this.vx = (x - this.x) / Math.max(dt, 1e-3);
     this.vz = (z - this.z) / Math.max(dt, 1e-3);
     [this.x, this.y, this.z, this.face] = [x, p.y, z, p.face];
@@ -808,7 +840,7 @@ export class Explorer {
   }
   private nose(to: number, dt: number): void {
     this.pitch += (to - this.pitch) * (1 - Math.exp(-9 * dt));
-    if (!this.hold) this.spin = 0;
+    if (!this.hold && !this.driving) this.spin = 0;
   }
   /** On an ascent whose light does not burn yet: that one is for your own hands and feet. */
   barred(): boolean {
@@ -994,6 +1026,24 @@ export class Explorer {
     }
   }
   /** Push out of anything solid at body height; remember the wall. */
+  /** The car spans three overlapping circles, from one bumper to the other. */
+  private hull(s: Solid, car: boolean): number {
+    let best = outside(s, this.x, this.z, this.n);
+    if (!car) return best;
+    let nx = this.n.nx, nz = this.n.nz;
+    const dx = Math.sin(this.face) * 1.08, dz = Math.cos(this.face) * 1.08;
+    for (let end = -1; end <= 1; end += 2) {
+      const d = outside(s, this.x + dx * end, this.z + dz * end, this.n);
+      if (d < best) {
+        best = d;
+        nx = this.n.nx;
+        nz = this.n.nz;
+      }
+    }
+    this.n.nx = nx;
+    this.n.nz = nz;
+    return best;
+  }
   private bump(near: Solid[], was: number): void {
     this.wall.s = null;
     this.wall.into = 0;
@@ -1005,7 +1055,7 @@ export class Explorer {
       const lo = this.flip ? this.y - this.tall : Math.max(was, this.y) + step,
         hi = this.flip ? Math.min(was, this.y) - step : this.y + this.tall;
       if (s.y1 <= lo || s.y0 >= hi) continue;
-      const d = outside(s, this.x, this.z, this.n);
+      const d = this.hull(s, this.driving);
       if (d >= this.girth) continue;
       // Straight up into its underside: the head stops, the feet stay under it.
       const head = was + dir * this.tall,
@@ -1022,8 +1072,10 @@ export class Explorer {
       if (into < 0) {
         this.vx -= nx * into;
         this.vz -= nz * into;
+        if (this.driving && -into <= this.wall.into) continue;
         this.wall.into = Math.max(this.wall.into, -into);
       }
+      if (this.driving && into >= 0) continue;
       this.wall.s = s;
       this.wall.nx = nx;
       this.wall.nz = nz;
@@ -1249,8 +1301,27 @@ export class Explorer {
   cramped(): boolean {
     return this.small && this.realm.near(this.x, this.z).some((s) => this.solid(s) && s.y0 < this.y + TALL && s.y1 > this.y + STEP && outside(s, this.x, this.z, this.n) < 0.34);
   }
+  /** Uses the owner's machine slot, leaving a parked motorbike where it was. */
+  callCar(): void {
+    if (this.driving) return this.dismount();
+    if (this.mode !== 'walk' || !this.grounded || this.small || this.flip || this.y < SEA || this.taken(BIKE + this.slot))
+      return void this.did.push('noCar');
+    for (const s of this.realm.near(this.x, this.z)) {
+      if (s.y1 > this.y + STEP && s.y0 < this.y + this.tall && this.solid(s) && this.hull(s, true) < .97)
+        return void this.did.push('noCar');
+    }
+    this.rally.reset();
+    this.steed = BIKE + this.slot;
+    this.mode = 'ride';
+    this.car = true;
+    this.rush = this.skid = this.spin = this.dash.t = this.early = this.aloft = 0;
+    this.fly = this.sky = false;
+    this.auto = null;
+    this.did.push('car');
+  }
   /** Your motorbike, under you: on foot, in the air, on a wall or in the water. Again to get off. */
   callBike(): void {
+    if (this.driving) this.dismount();
     this.summon(BIKE + this.slot);
   }
   /** A wyrm that has given its word, the same way. */
@@ -1565,7 +1636,11 @@ export class Explorer {
     s.face = at.face;
   }
   dismount(): void {
-    if (this.steed >= 0) {
+    if (this.car) {
+      this.car = false;
+      this.rally.reset();
+      this.rush = this.skid = this.spin = this.vx = this.vz = 0;
+    } else if (this.steed >= 0) {
       this.left(this.steed, this);
       this.x += Math.cos(this.face) * 1.1;
       this.z -= Math.sin(this.face) * 1.1;

@@ -1,6 +1,7 @@
 import { AudioHooks, Footing } from '../core/types';
 import type { Scape } from '../core/world/Soundscape';
 import { Ambience } from './Ambience';
+import type { Foley } from './WorldSamples';
 
 /** Every sound in the game is tuned to this root (and its octaves): 528 Hz. */
 export const ROOT_HZ = 528;
@@ -449,6 +450,12 @@ export class AudioEngine implements AudioHooks {
   }
 
   private ambience?: Ambience;
+  /** Return false if the clip has yet to load, so the caller can synthesize the hit. */
+  playFoley(name: Foley, loud = 1): boolean {
+    if (!this.ambience || this.muted) return false;
+    return this.ambience.samples.hit(name, this.now(), loud);
+  }
+
   private step = 0;
   private stepAt = 0;
   private phraseAt = 0;
@@ -558,9 +565,12 @@ export class AudioEngine implements AudioHooks {
 
   dispose(): void {
     const live = this.ctx as AudioContext | null;
-    if (live && typeof live.close === 'function') void live.close();
+    // A rendered OfflineAudioContext closes itself. Chromium also exposes
+    // close() there, but calling it rejects with InvalidStateError.
+    if (live && live.state !== 'closed' && !('startRendering' in live) && typeof live.close === 'function') void live.close();
     this.ctx = null;
     this.ambience = undefined;
+    this.engine = undefined;
   }
 
   /** Tests: the drone plays by itself (nothing to schedule). */

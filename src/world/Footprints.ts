@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import type { Footing } from '../entities/Stride';
+import { ground, steep } from '../core/world/Land';
 
-const TRACKS = 48;
+type Surface = { nx: number; ny: number; nz: number };
+
+const TRACKS = 256;
 const up = new THREE.Vector3(0, 1, 0);
 
 /** Soft contact under the player, and impressions left in snow and sand.
@@ -13,10 +15,11 @@ export class Footprints {
   });
   private readonly strength = new THREE.InstancedBufferAttribute(new Float32Array(TRACKS + 3), 1);
   private readonly mesh = new THREE.InstancedMesh(this.plane, this.material, TRACKS + 3);
-  private readonly prints = Array.from({ length: TRACKS }, () => ({ matrix: new THREE.Matrix4(), life: 0 }));
+  private readonly prints = Array.from({ length: TRACKS }, () => ({ matrix: new THREE.Matrix4(), life: 0, tyre: false }));
   private readonly dummy = new THREE.Object3D();
   private readonly normal = new THREE.Vector3();
   private next = 0;
+  private rubber = Array.from({ length: 6 }, () => new THREE.Vector3(NaN, 0, 0));
 
   constructor(scene: THREE.Scene) {
     this.plane.setAttribute('strength', this.strength);
@@ -34,7 +37,8 @@ export class Footprints {
           float heel = length((p - vec2(0., -.54)) * vec2(1.45, 2.91));
           float toe = length((p - vec2(0., .33)) * vec2(1.17, 1.71));
           float tread = 1. - smoothstep(.6, 1., min(heel, toe));
-          diffuseColor.a *= abs(vSole.z) * (vSole.z < 0. ? shade : tread);`);
+          float rubber = (1. - smoothstep(.69, 1., abs(p.x))) * (.70 + .3 * smoothstep(.1,.27,abs(p.x)));
+          diffuseColor.a *= vSole.z > .99 ? rubber * (vSole.z - 1.) : abs(vSole.z) * (vSole.z < 0. ? shade : tread);`);
     };
     scene.add(this.mesh);
   }
@@ -44,7 +48,8 @@ export class Footprints {
     for (const mark of this.prints) {
       if (mark.life <= 0) continue;
       mark.life -= dt;
-      this.add(mark.matrix, 0.29 * THREE.MathUtils.smoothstep(mark.life, 0, 1.4));
+      const fade = THREE.MathUtils.smoothstep(mark.life, 0, 1.4);
+      this.add(mark.matrix, mark.tyre ? 1 + .54 * fade : .29 * fade);
     }
   }
 
@@ -53,14 +58,14 @@ export class Footprints {
     this.mesh.setMatrixAt(this.mesh.count++, matrix);
   }
 
-  private orient(floor: Footing, yaw: number): void {
+  private orient(floor: Surface, yaw: number): void {
     this.normal.set(floor.nx, floor.ny, floor.nz).normalize();
     this.dummy.quaternion.setFromUnitVectors(up, this.normal);
     this.dummy.rotateY(yaw);
     this.dummy.rotateX(-Math.PI / 2);
   }
 
-  shade(at: THREE.Vector3, yaw: number, size: number, floor: Footing, gap: number): void {
+  shade(at: THREE.Vector3, yaw: number, size: number, floor: Surface, gap: number): void {
     if (gap > 2.5) return;
     this.orient(floor, yaw);
     this.dummy.position.set(at.x, at.y - gap + 0.028, at.z);
@@ -69,15 +74,55 @@ export class Footprints {
     this.add(this.dummy.matrix, -0.46 / (1 + gap * 2.3));
   }
 
-  print(at: THREE.Vector3, yaw: number, size: number, floor: Footing): void {
+  print(at: THREE.Vector3, yaw: number, size: number, floor: Surface): void {
     this.orient(floor, yaw + Math.PI);
     this.dummy.position.set(at.x, at.y + 0.026, at.z);
     this.dummy.scale.set(0.165 * size, 0.34 * size, 1);
     this.dummy.updateMatrix();
     const mark = this.prints[this.next];
     this.next = (this.next + 1) % TRACKS;
+    mark.tyre = false;
     mark.life = 6.4;
     mark.matrix.copy(this.dummy.matrix);
+  }
+
+  /** Join consecutive contacts under each rear hub. Reset at lift-off,
+   * dismount or teleport so a jump never leaves a line across the gap. */
+  wheels(slot: number, x: number, z: number, yaw: number, sliding: boolean): void {
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    for (let i = 0; i < 2; i++) {
+      const prev = this.rubber[slot * 2 + i];
+      if (!sliding) {
+        prev.x = NaN;
+        continue;
+      }
+      const side = i ? .92 : -.92, u = x - dx * 1.27 + dz * side, v = z - dz * 1.27 - dx * side;
+      const len = Math.hypot(u - prev.x, v - prev.z);
+      if (len < .24) continue;
+      const y = ground(u, v);
+      if (len <= 3.5 && Math.abs(y - prev.y) < 1.2) {
+        const mx = (u + prev.x) * .5, mz = (v + prev.z) * .5;
+        this.orient(steep(mx, mz), Math.atan2(u - prev.x, v - prev.z));
+        this.dummy.position.set(mx, ground(mx, mz) + .035, mz);
+        this.dummy.scale.set(.31, Math.hypot(len, y - prev.y) + .023, 1);
+        this.dummy.updateMatrix();
+        const mark = this.prints[this.next];
+        this.next = (this.next + 1) % TRACKS;
+        mark.tyre = true;
+        mark.life = 5;
+        mark.matrix.copy(this.dummy.matrix);
+      }
+      prev.set(u, y, v);
+    }
+  }
+
+  chassis(x: number, y: number, z: number, yaw: number, gap: number): void {
+    if (gap > 1.5) return;
+    this.orient(steep(x, z), yaw);
+    this.dummy.position.set(x, y - gap + .04, z);
+    this.dummy.scale.set(3.2, 5.75, 1);
+    this.dummy.updateMatrix();
+    this.add(this.dummy.matrix, -.77 / (1 + gap * 2.3));
   }
 
   commit(): void {

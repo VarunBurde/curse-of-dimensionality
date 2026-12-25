@@ -8,6 +8,24 @@ over the world: two hidden directions and the gift of time (5D), choices (6D), p
 the hidden curled dimensions (10D) and whole universes (11D). A divine Watcher from one
 dimension higher looks down on every world, and Nārada narrates.
 
+## Drive the Kite
+
+Choose **Open world** at the title screen. From the starting village, press **U** on open ground to call the Kite. Press **V** to mark the 419 m Kite Rally and drive north through the chequered gate. Follow the gold markers around the village. The clock starts at the line and the game saves your fastest splits in this browser. A gold lap takes 21 seconds or less.
+
+| Action | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Call the car | U | LB + L3 | More → Rally car |
+| Drive and reverse | W / S | Left stick up / down | Stick up / down |
+| Steer | A / D | Left stick left / right | Stick left / right |
+| Accelerate harder | Shift | Full stick | Full stick |
+| Handbrake | Space or C | A or B | Slide |
+| Start or cancel rally | V | LB + A | Start rally / Cancel rally |
+| Exit or join a friend's car | F | Y | Exit car / Ride along |
+
+Hold the handbrake through a fast turn and release it as the tail swings out for a boost. Link drifts, speed and jumps for a higher multiplier. Settle into a clean drive for three seconds to bank your points. A heavy crash drops the current chain. Wet roads take longer to stop on, even after the rain eases.
+
+## Story controls
+
 **Begin journey** starts in 0D. **Continue** resumes a saved crossing or the furthest story chapter reached. Press **Esc** for the journey menu or **M** for chapter select. From there,
 choose any dimension or **Visit the island** to explore the shrine route in solo play.
 

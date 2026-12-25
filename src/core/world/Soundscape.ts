@@ -1,7 +1,18 @@
 import { SEA, ground, terrainAt, within, TOWNS } from './Land';
 import { countryAt } from './Countries';
+import type { Weather } from './Weather';
+import type { Rally } from './Rally';
 
-/** What can be heard where you stand, each 0–1. */
+/** The car's controls and wheel contact change faster than the terrain is sampled. */
+export interface CarSound {
+  readonly speed: number;
+  readonly grounded: boolean;
+  readonly pull: number;
+  readonly rush: number;
+  readonly rally: Readonly<Pick<Rally, 'brake' | 'reverse' | 'slip' | 'steer' | 'grip'>>;
+}
+
+/** Levels at the listener, each 0–1, plus live references to the weather and vehicle. */
 export interface Scape {
   wind: number;
   sea: number;
@@ -12,6 +23,8 @@ export interface Scape {
   /** Someone is speaking: everything else makes room. */
   hush: boolean;
   night: number;
+  weather?: Readonly<Weather>;
+  car?: CarSound;
 }
 const ramp = (a: number, b: number, v: number): number => Math.max(0, Math.min(1, (v - a) / (b - a)));
 /** 0 by day, 1 by night; `h` is the hour as a share of the day, and matches the sky (`HOURS` in WorldView). */

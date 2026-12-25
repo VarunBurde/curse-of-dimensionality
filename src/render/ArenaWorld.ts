@@ -42,6 +42,25 @@ const SKY = /* glsl */ `
   uniform vec3 uTop,uHorizon,uSun,uRidge,uDir; uniform float uStars,uTime,uFoot;
   ${NOISE}
   float crest(float a,float k){ return (.17-.045*k)*(.45+fbm(vec2(a*(3.+k*2.)+k*9.,k))*1.05)+.02*noise(vec2(a*42.,k)); }
+  vec3 ridges(vec3 d, float s, vec3 c, float openWorld){
+    float a=atan(d.x,-d.z);
+    for(int i=0;i<3;i++){
+      float k=float(i);
+      float r=crest(a,k);
+      // (the angle jumps from one end to the other due south: there both ends are blended into one)
+      float seam=smoothstep(2.7,3.1416,abs(a)); if(seam>0.) r=mix(r,.5*(r+crest(a-6.28318*sign(a),k)),seam);
+      vec3 far=mix(uHorizon*.55+uSun*pow(s,8.)*.25,uRidge,.3+.3*k);
+      if (openWorld>.5) {
+        float peaks=noise(d.xz*33.+k)+.39*noise(d.xz*79.+k);
+        r=r*.82+.028*(peaks-.67);
+        far=mix(uTop*.63,uRidge,.46)+uSun*.16*pow(s,7.);
+        far=mix(far,uHorizon,.55*smoothstep(.16,.22,d.y+.028*peaks));
+        far=mix(uHorizon,far,(.52+.19*k)*smoothstep(.0,.12,d.y));
+      } else far=mix(uHorizon*uFoot,far,smoothstep(-.02,.13,d.y));
+      c=mix(c,far,1.-smoothstep(-.0022,.0022,d.y-r));
+    }
+    return c;
+  }
   vec3 heavens(vec3 d){
     float h=max(d.y,0.);
     vec3 c=mix(uHorizon,uTop,pow(clamp(h*1.55,0.,1.),.5));
@@ -54,17 +73,87 @@ const SKY = /* glsl */ `
     c+=uSun*smoothstep(.9988,.9993,s)*5.*(1.-lit*.7);
     vec2 g=d.xz/(d.y+.4)*70.; float star=hash(floor(g));
     c+=uStars*step(.992,star)*smoothstep(.28,.0,length(fract(g)-.5))*smoothstep(.1,.4,h)*(1.-lit);
-    float a=atan(d.x,-d.z);
-    for(int i=0;i<3;i++){
-      float k=float(i);
-      float r=crest(a,k);
-      // (the angle jumps from one end to the other due south: there both ends are blended into one)
-      float seam=smoothstep(2.7,3.1416,abs(a)); if(seam>0.) r=mix(r,.5*(r+crest(a-6.28318*sign(a),k)),seam);
-      vec3 far=mix(uHorizon*.55+uSun*pow(s,8.)*.25,uRidge,.3+.3*k);
-      far=mix(uHorizon*uFoot,far,smoothstep(-.02,.13,d.y));
-      c=mix(c,far,smoothstep(.0022,-.0022,d.y-r));
+    return ridges(d,s,c,0.);
+  }`;
+
+// The travelling sky has two cloud layers. Sample each bank again towards
+// the light to find the bright, thin edge and the heavier blue underside.
+// The arena water samples heavens() directly, so it never pays for this.
+const OPEN_SKY = /* glsl */ `
+  uniform float uOpenWorld, uStorm, uFlash;
+
+  float bank(vec2 p) {
+    vec2 q = mat2(1.62,1.21,-1.21,1.62)*p;
+    vec2 r = mat2(1.53,1.34,-1.34,1.53)*q;
+    return .51*noise(p) + .26*noise(q+4.7) + .15*noise(r+2.3) + .08*noise(r*2.34);
+  }
+
+  float vein(float y, float seed) {
+    return .17*(noise(vec2(y*11.,seed))-.5) + .071*(noise(vec2(y*34.,seed))-.5)
+      + .035*(noise(vec2(y*81.,seed))-.5) + .013*(noise(vec2(y*192.,seed))-.5);
+  }
+
+  // A flash lights the surrounding cloud, with two filaments peeling
+  // away from the same channel. The ridges still occlude the foot.
+  vec3 lightning(float azimuth, float h) {
+    float seed = floor((uTime+3.4)/13.7); // Weather.sample strike index
+    float bearing = (hash(vec2(seed,27.))-.5)*1.17;
+    float offset = azimuth-bearing;
+    vec2 r = vec2(offset,h-.43);
+    float light = .28 * exp(-dot(r,r)*11.);
+    if (abs(offset)<.33 && h<.59) {
+      float core = abs(offset-vein(h,seed));
+      float left = abs(offset-vein(.32,seed)-.44*(.32-h)-.71*(vein(h,seed+9.)-vein(.32,seed+9.)));
+      float right = abs(offset-vein(.24,seed)+.55*(.24-h)-.57*(vein(h,seed+2.)-vein(.24,seed+2.)));
+      float forks = step(h,.32)*smoothstep(.12,.24,h)*exp(-650.*left)
+                  + step(h,.24)*smoothstep(.06,.16,h)*exp(-710.*right);
+      light += (4.8*exp(-480.*core)+.53*exp(-47.*core)+1.8*forks)*(1.-smoothstep(.24,.58,h));
     }
-    return c;
+    return vec3(.57,.8,1.32) * uFlash * light;
+  }
+
+  vec3 openSky(vec3 d) {
+    if (d.y<-.02) return uHorizon*uFoot;
+    float h = max(0.,d.y), s = clamp(dot(d,uDir),0.,1.);
+    float daylight = 1.-uStars;
+    float altitude = pow(smoothstep(0.,.58,h),.34);
+    vec3 c = mix(uHorizon,uTop,altitude);
+    // Forward scattering, then a tighter solar aureole and the disk.
+    float halo = pow(s,12.)*.29 + pow(s,88.)*.41 + pow(s,590.)*.97;
+    c += uSun*(halo + smoothstep(.99935,.99952,s)*5.) * (1.-.83*uStars)*(1.-.96*uStorm);
+    vec2 uv = d.xz/(h+.14);
+    if (uStars>.01 && h>.08) {
+      vec2 fields = d.xz/(d.y+.4);
+      float milky = 1.-smoothstep(0.,.33,abs(dot(d,vec3(.8,.31,.44))));
+      float nebula = bank(fields*5.);
+      c += uStars*milky*nebula*vec3(.051,.055,.11);
+      vec2 g = fields*82.;
+      float k = hash(floor(g));
+      float pin = 1.-smoothstep(.025,.23,length(fract(g)-.5));
+      c += uStars*smoothstep(.971,.995,k)*pin*smoothstep(.08,.31,h)*mix(vec3(.41,.57,.93),vec3(1.,.9,.68),hash(floor(g)+.42));
+    }
+    vec2 drift = vec2(-.009,.003)*uTime;
+    vec2 p = uv*vec2(1.8,2.4)+drift;
+    float haze = bank(uv*vec2(1.12,4.9)+drift*.47+7.);
+    c = mix(c,uHorizon,.27*smoothstep(.46,.76,haze));
+    // Carve the broad forms with smaller, wind-sheared details.
+    float fibres = noise(p*15.+drift*2.)*.68 + noise(p*29.+drift*3.)*.32;
+    float mass = bank(p+.37*haze) + .109*(fibres-.5);
+    float edge = .48-.31*uStorm;
+    float cover = smoothstep(edge,edge+.125,mass) * smoothstep(.0,.15,h);
+    if (cover>.001) {
+      float toward = bank(p+.37*haze + uDir.xz*.16);
+      float sunward = clamp(.54+3.7*(mass-toward)-1.1*(mass-edge),0.,1.);
+      float rim = (1.-smoothstep(edge+.055,edge+.21,mass))*pow(s,4.);
+      vec3 base = mix(uTop,uHorizon,.47)*(.8-.27*uStorm);
+      vec3 lit = uHorizon*.56 + uSun*(.62+.32*s+.62*rim)*(.14+.86*daylight);
+      vec3 cloud = mix(base,lit,sunward*(1.-.71*uStorm));
+      cloud *= 1.+.12*(fibres-.5) + uStorm*.58*(.5-mass);
+      c = mix(c,cloud,cover*.97);
+    }
+    float a = atan(d.x,-d.z);
+    if (uFlash>.002) c += lightning(a,h);
+    return ridges(d,s,c,1.);
   }`;
 
 let stone: ReturnType<typeof loadPBRSet> | undefined;
@@ -168,10 +257,15 @@ export function paintedSky(m: SkyColours, radius = 200): THREE.Mesh<THREE.Sphere
       uniforms: {
         uTop: colour(m.top), uHorizon: colour(m.horizon), uSun: colour(m.sun), uRidge: colour(m.ridge),
         uDir: { value: SUN }, uStars: { value: m.stars }, uTime: { value: 0 },
+        uOpenWorld: { value: 0 }, uStorm: { value: 0 }, uFlash: { value: 0 },
         uFoot: { value: 0.7 }, // how bright the mist at the mountains' feet is: as bright as whatever meets it there
       },
       vertexShader: `varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader: `varying vec3 d; ${SKY} void main(){ gl_FragColor=vec4(heavens(normalize(d)),1.); }`,
+      fragmentShader: `varying vec3 d; ${SKY} ${OPEN_SKY}
+        void main(){
+          vec3 dir = normalize(d);
+          gl_FragColor = vec4(uOpenWorld > .5 ? openSky(dir) : heavens(dir),1.);
+        }`,
     })
   );
   sky.renderOrder = -10;

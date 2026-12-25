@@ -688,3 +688,36 @@ body.large-text #world :is(button:not(.gold-action),.exp-keys span,.exp-keys > s
 @media (prefers-reduced-motion:reduce) { #larder-pot, #larder-pot * { animation:none !important; } #larder-pot .steam path { stroke-dasharray:none; } } body.calm #larder-pot, body.calm #larder-pot * { animation:none !important; }
 body.large-text #world-larder :is(#larder-about p,#larder-rows strong,#larder-word,#larder-rows > p) { font-size:18px; } body.large-text #world-larder :is(small,footer,.larder-bar) { font-size:16px; } body.large-text #world #world-larder button { font-size:17px; } body.large-text #world-purse { font-size:17px; }
 body.pad #world #world-larder kbd[data-pad] { font-size:0; padding:0; border:0; background:none; } body.pad #world-larder :is(#larder-act,#larder-off) kbd[data-pad]::after { border-color:#1c120499; background:none; }
+
+/* Kite telemetry. The shrinking line counts down to banking a chain. */
+#world-dial:not(.kite) :is(#world-chain,#world-gear) { display:none; }
+#world-dial.kite { font-variant-numeric:tabular-nums; background:linear-gradient(110deg,#061727a1,#061322ed); border-right:3px solid #67efdc; border-radius:10px 2px 2px 10px; gap:3px; min-width:148px; }
+#world-dial.kite .dial-bar { width:100%; }
+#world-dial.kite.rush { border-color:#ffa444; }
+#world-chain { font-size:14px; color:#acfff0; font-weight:700; }
+#world-gear { display:inline-block; font-size:15px; line-height:1.4; padding:0 6px; margin-right:10px; border:1px solid #bcfff38a; border-radius:5px; color:#bcfff3; vertical-align:4px; }
+#world.driving #world-belt { visibility:hidden; }
+@media (pointer:coarse), (max-width:840px) {
+  #world #world-dial.kite { bottom:auto; top:calc(3vh + 122px); right:4vw; transform:scale(.88); transform-origin:top right; }
+  #world.more #world-dial.kite { visibility:hidden; }
+}
+@media (pointer:fine) and (min-width:901px) {
+  #world.driving:not(.filming) #world-sub { bottom:9vh; max-width:calc(100vw - 520px); }
+  #world.driving #world-dial.kite { bottom:calc(3vh + 60px); }
+}
+
+body.pad #world kbd[data-pad] { font-size:0; }
+#world.driving:has(#world-message:not(:empty)) #world-place { visibility:hidden; }
+@media (pointer:coarse) and (min-width:641px) {
+  #world.driving:not(.filming) #world-message { left:39vw; top:4vh; right:calc(3vw + 123px); transform:none; font-size:14px; }
+}
+@media (pointer:coarse) and (max-height:375px) {
+  #world #world-dial.kite { top:3vh; right:calc(3vw + 120px); transform:scale(.72); }
+  #world.driving:not(.filming) #world-message { top:25vh; }
+}
+#world.driving.racing #world-boss { top:calc(3vh + 72px); }
+#world.driving.racing #world-boss:not(.hidden) + #world-message { top:calc(3vh + 136px); }
+@media (pointer:coarse) {
+  #world.driving .exp-keys #world-auto:not(.hidden) { display:block; position:absolute; bottom:56px; right:0; width:86px; padding:2px 6px; height:48px; line-height:1.15; }
+  #world.driving.racing:not(.filming) #world-message { top:calc(3vh + 62px); }
+}

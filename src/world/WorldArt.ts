@@ -12,36 +12,10 @@ import { DRAWN, FINE as SMALL, Kit, cityWall, dress, raise } from './CityArt';
 import { desertHouse, desertPalace, marketStall, monastery, mudHut, nagaraTemple, snowHouse, stonePillar } from '../render/Buildings';
 import { farTree, floraMaterials, growTree, seeThrough, type TreeKind } from '../render/Flora';
 import { randomStream } from '../core/roads/Crossing';
+import { GroundWeather } from './GroundWeather';
+import type { Weather } from '../core/world/Weather';
+import { roadNear } from '../core/world/Roads';
 
-/** The roads between places, drawn on the ground. */
-const ROADS: [number, number, number, number][] = [
-  [0, 10, 0, -22], [-28, 4, 34, 0], [34, 0, 150, -12], [150, -12, 216, -14], [0, -22, 40, -66], [0, 10, 12, 108],
-  [-28, 4, -76, 46], [34, 0, 98, 84], [0, -22, -56, -84], [-56, -84, -150, -165], [0, -22, 4, -134], [150, -12, 134, -92], [-28, 4, -150, -16], [216, -14, 242, 76],
-  // to the outer cities
-  [34, 0, 78, 48], [78, 48, 150, 135], [150, 135, 118, 290], [118, 290, 90, 392], [90, 392, 90, 424],
-  [-76, 46, -118, 92], [-118, 92, -205, 105], [-205, 105, -310, 130], [-310, 130, -400, 178],
-  [150, -12, 262, -60], [262, -60, 345, -165], [345, -165, 392, -196],
-  [-165, -185, -240, -260], [-240, -260, -318, -330],
-  [150, 135, 215, 180], [215, 180, 264, 224],
-  [264, 224, 370, 310],
-];
-/** The last road leads to a place nobody remembers: it is not drawn on the ground, only broken off. */
-const LOST = ROADS.length - 1;
-function roadNear(x: number, z: number): number {
-  let best = 1e9;
-  for (let i = 0; i < LOST; i++) {
-    const [x0, z0, x1, z1] = ROADS[i],
-      dx = x1 - x0,
-      dz = z1 - z0;
-    if (x < Math.min(x0, x1) - 12 || x > Math.max(x0, x1) + 12 || z < Math.min(z0, z1) - 12 || z > Math.max(z0, z1) + 12) continue;
-    const
-      t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz)));
-    // a road wanders a little
-    const wob = Math.sin((x + z) * 0.09) * 1.6;
-    best = Math.min(best, Math.abs(Math.hypot(x - x0 - dx * t, z - z0 - dz * t) + wob * Math.min(1, Math.min(t, 1 - t) * 8)));
-  }
-  return best;
-}
 /** Beyond this, water is the open sea. */
 const SHORE_R = 540;
 const GRASS = new THREE.Color(0x6b7f45),
@@ -86,45 +60,19 @@ export function pavedAt(x: number, z: number): boolean {
   for (const [t, r] of PAVING) if ((x - TOWNS[t].x) ** 2 + (z - TOWNS[t].z) ** 2 < r * r) return true;
   return false;
 }
-/** World-space speckle and a warm-cool drift, so the ground never looks like flat paint. */
-function earthSkin(m: THREE.MeshStandardMaterial, time: { value: number }): void {
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uT = time;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt=(modelMatrix*vec4(position,1.)).xyz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        varying vec3 vAt; uniform float uT;
-        float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-        float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
-        // one town's paving: how much of it is here, this stone's own shade, and the gaps between stones
-        void lay(vec3 town,float how,inout float laid,inout float stone,inout float crack){
-          vec2 p=vAt.xz-town.xy; float d=length(p); if(d>town.z) return;
-          float far=fwidth(d)+.0001, across=p.x, along=p.y;
-          if(how==2.){ along=d; float n=max(6.,floor(floor(d/.9)*.9*6.2832/1.5)); across=(atan(p.y,p.x)/6.2832+.5)*n*1.5; }
-          float row=floor(along/.9); across=across/1.5+(how==2.?0.:h2(vec2(row,3.))); vec2 id=vec2(floor(across),row);
-          vec2 e=(.5-abs(fract(vec2(across,along/.9))-.5))*vec2(1.5,.9);
-          float gap=min(e.x,e.y)+.03*(n2(vAt.xz*5.)-.5), wide=how==3.?.045:.016;
-          crack=(1.-smoothstep(wide,wide+.02+far,gap))*(1.-smoothstep(.12,.5,far)); stone=h2(id+town.xy);
-          laid=1.-smoothstep(town.z-5.,town.z,d+3.*n2(vAt.xz*.5)); if(how==3.) laid*=step(.22,h2(id+7.));
-        }`
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        { vec3 w=abs(normalize(cross(dFdx(vAt),dFdy(vAt)))); // on a cliff the pattern runs across the face, not down it
-          float wall=smoothstep(.45,.75,1.-w.y); vec2 q=mix(vAt.xz,vec2(w.x>w.z?vAt.z:vAt.x,vAt.y*2.2),step(.5,wall)); float near=1.-smoothstep(20.,90.,length(cameraPosition-vAt));
-          float g=n2(q*.11)*.5+n2(q*.6)*.3+n2(q*3.7)*.2*near+.1*(1.-near);
-          diffuseColor.rgb*=.72+.56*g; float bed=n2(vec2(vAt.y*.55+n2(vAt.xz*.12)*3.,1.)); diffuseColor.rgb*=1.-wall*.5*smoothstep(.45,.75,bed); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.34,.29),wall*.25); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.,.86),n2(q*.03));
-          float laid=0.,stone=.5,crack=0.; ${PAVED} laid*=(1.-wall)*smoothstep(-.6,-.1,vAt.y);
-          diffuseColor.rgb*=mix(1.,(.84+.3*stone)*(1.-.5*crack),laid); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.07,.98,.88),laid*step(.7,stone));
-          // the last of each wave runs up the sand, leaves a line of foam and wets it dark
-          float out_=length(vAt.xz); if(out_>540. && vAt.y<.9){ float a=atan(vAt.z,vAt.x)*40.; float run=-1.2+.42+.34*sin(uT*.55+a*.35+n2(vAt.xz*.12)*3.); float up=vAt.y-run+.12*n2(vAt.xz*.9);
-            diffuseColor.rgb*=mix(1.,.72,1.-smoothstep(.0,.55,up)); float foam=smoothstep(.16,.02,abs(up))*(.35+.65*n2(vAt.xz*2.6+uT*.2)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.7,.71),foam*.85*smoothstep(540.,552.,out_)); } }`
-      );
-  };
+const LAY = /* glsl */ `
+// one town's paving: how much of it is here, this stone's own shade, and the gaps between stones
+void lay(vec3 town,float how,inout float laid,inout float stone,inout float crack){
+  vec2 p=vAt.xz-town.xy; float d=length(p); if(d>town.z) return;
+  float far=fwidth(d)+.0001, across=p.x, along=p.y;
+  if(how==2.){ along=d; float n=max(6.,floor(floor(d/.9)*.9*6.2832/1.5)); across=(atan(p.y,p.x)/6.2832+.5)*n*1.5; }
+  float row=floor(along/.9); across=across/1.5+(how==2.?0.:h2(vec2(row,3.))); vec2 id=vec2(floor(across),row);
+  vec2 e=(.5-abs(fract(vec2(across,along/.9))-.5))*vec2(1.5,.9);
+  float gap=min(e.x,e.y)+.03*(n2(vAt.xz*5.)-.5), wide=how==3.?.045:.016;
+  crack=(1.-smoothstep(wide,wide+.02+far,gap))*(1.-smoothstep(.12,.5,far)); stone=h2(id+town.xy);
+  laid=1.-smoothstep(town.z-5.,town.z,d+3.*n2(vAt.xz*.5)); if(how==3.) laid*=step(.22,h2(id+7.));
 }
+`;
 
 /** `hem`: the outermost row is folded down, so that no gap shows beside a coarser or finer neighbour. */
 function sheet(x0: number, z0: number, size: number, cells: number, drop: (x: number, z: number) => number, hem = false): THREE.BufferGeometry {
@@ -301,6 +249,7 @@ export function lawn(): typeof tuft {
 /** Everything that never moves: the ground, sea, towns, woods and the painted wall. */
 export class WorldArt {
   readonly group = new THREE.Group();
+  readonly lanterns: THREE.Vector3[] = [];
   readonly focus = { value: new THREE.Vector3() };
   readonly brush = { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] };
   private owned: { dispose(): void }[] = [];
@@ -327,10 +276,7 @@ export class WorldArt {
   }
   /** Small leaves that fill out the crowns of the trees close by; far ones make do with a few large leaves. */
   private fill: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[] }[] = [];
-  private water: { value: number } = { value: 0 };
-  /** What the water mirrors just now. */
-  private sky = { value: new THREE.Color() };
-  private night = { value: 0 };
+  private surface = new GroundWeather(this.brush);
   private surf!: THREE.MeshStandardMaterial;
   /** Panes and doorways of the older towns: dark by day, lit from inside at night. */
   private hearth = new THREE.MeshBasicMaterial();
@@ -348,7 +294,7 @@ export class WorldArt {
 
   constructor(at: { x: number; z: number }) {
     const earth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
-    earthSkin(earth, this.water);
+    this.surface.earth(earth, LAY, PAVED);
     this.earth = earth;
     for (const f of FINE) this.land(sheet(f.x, f.z, f.r * 2, f.cells, () => -0.02)).castShadow = true;
     for (let i = 0; i < TILES; i++)
@@ -358,7 +304,7 @@ export class WorldArt {
         this.tiles.push({ x, z, far: this.land(sheet(x, z, TILE, 13, dip, true)) });
       }
     while (this.refine(at.x, at.z));
-    this.owned.push(earth, this.wall, this.glow, this.ash, this.hearth, this.snow);
+    this.owned.push(this.surface, earth, this.wall, this.glow, this.ash, this.hearth, this.snow);
     this.sea();
     this.towns();
     this.woods();
@@ -392,27 +338,7 @@ export class WorldArt {
 
   private sea(): void {
     const m = (this.surf = new THREE.MeshStandardMaterial({ color: 0x1d6a80, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.86 }));
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uT = this.water;
-      sh.uniforms.uSky = this.sky;
-      sh.uniforms.uNight = this.night;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt=(modelMatrix*vec4(position,1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform float uT,uNight; uniform vec3 uSky;').replace(
-        '#include <opaque_fragment>',
-        `{ // the hour lies on the water: the glow of the far sky at a low angle, and at night the lamps of the city of bridges, drawn out long
-          vec3 v=normalize(vViewPosition); float f=pow(1.-clamp(dot(normal,v),0.,1.),3.); outgoingLight=mix(outgoingLight,uSky,.72*f);
-          vec2 c=vAt.xz-vec2(${TOWNS[3].x.toFixed(1)},${TOWNS[3].z.toFixed(1)}); float near=uNight*(1.-smoothstep(40.,72.,length(c)));
-          if(near>.0){ vec2 g=fract(c/9.)-.5; vec3 w=mat3(viewMatrix)*vec3(0.,1.,0.); float wob=dot(normal-w,vec3(1.,1.,0.))*7.;
-            float lamp=exp(-dot(g,g)*26.)+.5*exp(-pow(g.x+wob*.16,2.)*160.)*exp(-g.y*g.y*7.); outgoingLight+=vec3(1.,.62,.26)*lamp*near*(.35+.65*smoothstep(-.1,.5,wob)); } }
-        #include <opaque_fragment>`
-      ).replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        { vec2 p=vAt.xz; float k=1./(1.+length(cameraPosition-vAt)*.03);
-          vec2 w=vec2(cos(p.x*.9+uT*1.3+sin(p.y*.7))+.6*cos(p.x*2.3-p.y*1.1+uT*1.9),cos(p.y*1.1-uT*1.1+sin(p.x*.6))+.6*cos(p.y*2.7+p.x*1.3-uT*2.2))*.09*k;
-          normal=normalize(normal+mat3(viewMatrix)*vec3(w.x,0.,w.y)); }`
-      );
-    };
+    this.surface.sea(m);
     const mesh = new THREE.Mesh(new THREE.CircleGeometry(2200, 64).rotateX(-Math.PI / 2), m);
     mesh.position.y = SEA;
     mesh.receiveShadow = true;
@@ -421,7 +347,7 @@ export class WorldArt {
   }
 
   private towns(): void {
-    const kit = new Kit();
+    const kit = new Kit(this.lanterns);
     for (let t = 0; t < TOWNS.length; t++) {
       const crowd = new THREE.Group();
       HOUSES.forEach((b, i) => {
@@ -460,15 +386,20 @@ export class WorldArt {
     }
     kit.dispose();
   }
-  /** The lost city: grey as ash until it is remembered. `night` (0–1) lights the windows everywhere. */
+  weather(w: Weather, dir: THREE.Vector3): void {
+    this.surface.weather(w, dir);
+    // The lanterns also light up under a storm front.
+    const lit = Math.max(this.surface.night.value, .54 * w.cloud);
+    this.hearth.color.setRGB(.012 + 1.25 * lit, .007 + .62 * lit, .004 + .2 * lit);
+    this.glow.color.setRGB(.1 + 1.9 * lit, .2 + 1.8 * lit, .7 + 1.3 * lit);
+  }
+
+  /** The lost city stays grey as ash until it is remembered. */
   dawn(woken: boolean, night: number, horizon: THREE.Color, top: THREE.Color): void {
-    this.night.value = night;
-    this.sky.value.copy(horizon).lerp(top, 0.25);
+    this.surface.night.value = night;
+    this.surface.sky.value.copy(horizon).lerp(top, 0.25);
     this.surf.color.setHex(0x1d6a80).lerp(top, 0.35).multiplyScalar(1 - 0.72 * night);
-    this.hearth.color.setRGB(0.012 + 1.25 * night, 0.007 + 0.62 * night, 0.004 + 0.2 * night);
     for (const [mesh, own] of this.colours) mesh.material = woken ? own : this.ash;
-    // by day only dark glass
-    this.glow.color.setRGB(0.1 + 1.9 * night, 0.2 + 1.8 * night, 0.7 + 1.3 * night);
   }
 
   private woods(): void {
@@ -613,13 +544,18 @@ export class WorldArt {
    * then project it onto the randomly turned axes of the tuft. */
   private bend(mat: THREE.MeshStandardMaterial, flower: boolean): void {
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uT = this.water;
+      sh.uniforms.uT = this.surface.time;
       sh.uniforms.uBrush = this.brush;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform vec4 uBrush[3];').replace(
+      sh.uniforms.uWeather = this.surface.storm;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform vec4 uBrush[3], uWeather;').replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         { vec3 o=instanceMatrix[3].xyz;
           ${flower ? '' : 'transformed.x+=position.y*(.22*sin(uT*1.8+o.x*.35+o.z*.2)+.08*sin(uT*4.1+o.x));'}
+          // Gusts cross a whole patch in world space, despite the tufts' random yaw.
+          float gust=uWeather.w*(.67+.33*sin(o.x*.41+o.z*.32-uT*2.2));
+          vec2 wind=vec2(.59,.18)*gust*${flower ? '.31' : 'position.y'};
+          transformed.xz+=vec2(dot(wind,instanceMatrix[0].xz),dot(wind,instanceMatrix[2].xz))/max(.16,length(instanceMatrix[0].xz));
           for (int i=0; i<3; i++) {
             vec3 d=o-uBrush[i].xyz;
             float r=uBrush[i].w;
@@ -642,21 +578,30 @@ export class WorldArt {
     const blade = new THREE.BufferGeometry(),
       v: number[] = [],
       rgb: number[] = [];
-    for (let i = 0; i < 13; i++) {
-      // a narrow blade that bends over, dark at the root and light at the tip
+    for (let i = 0; i < 21; i++) {
+      // A few long bending blades and shorter, single-triangle shoots in their shade.
       const a = i * 2.4,
-        r = 0.13 * Math.sqrt(i),
-        tall = 0.24 + 0.13 * Math.abs(Math.sin(i * 2.7)),
-        lean = 0.07 + 0.1 * Math.abs(Math.sin(i * 1.9)),
+        short = i >= 12,
+        r = 0.12 * Math.sqrt((i * 7) % 19),
+        tall = (short ? .09 : .21) + .145 * Math.abs(Math.sin(i * 2.7)),
+        lean = (short ? .021 : .06) + .1 * Math.abs(Math.sin(i * 1.9)),
+        width = .012 + .006 * Math.sin(i * 2.9) ** 2,
         at = (side: number, up: number): number[] => [
-          Math.cos(a) * r + Math.cos(a * 1.7) * lean * up * up + Math.sin(a * 1.7) * side * 0.017,
+          Math.cos(a) * r + Math.cos(a * 1.7) * lean * up * up + Math.sin(a * 1.7) * side * width,
           tall * up,
-          Math.sin(a) * r + Math.sin(a * 1.7) * lean * up * up - Math.cos(a * 1.7) * side * 0.017,
+          Math.sin(a) * r + Math.sin(a * 1.7) * lean * up * up - Math.cos(a * 1.7) * side * width,
         ],
-        tri = (...p: [number, number][]) => p.forEach(([side, up]) => (v.push(...at(side, up)), rgb.push(...Array<number>(3).fill(0.5 + 0.75 * up))));
-      tri([-1, 0], [1, 0], [0.8, 0.55]);
-      tri([-1, 0], [0.8, 0.55], [-0.8, 0.55]);
-      tri([-0.8, 0.55], [0.8, 0.55], [0, 1]);
+        tri = (...p: [number, number][]) => p.forEach(([side, up]) => {
+          const light = .31 + (short ? .67 : .99) * up;
+          v.push(...at(side, up));
+          rgb.push(light * (.8 + .37 * up), light, light * (.91 - .16 * up));
+        });
+      if (short) tri([-1, 0], [1, 0], [0, 1]);
+      else {
+        tri([-1, 0], [1, 0], [.63, .53]);
+        tri([-1, 0], [.63, .53], [-.63, .53]);
+        tri([-.63, .53], [.63, .53], [0, 1]);
+      }
     }
     blade.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     blade.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -729,7 +674,7 @@ export class WorldArt {
 
   /** Grass stands only round the traveller: the same tuft at the same spot every time you pass. */
   update(t: number, x: number, z: number): void {
-    this.water.value = t;
+    this.surface.update(t, x, z);
     this.refine(x, z);
     if (Math.hypot(x - this.grassAt.x, z - this.grassAt.y) < 5) return;
     this.grassAt.set(x, z);

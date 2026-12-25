@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { WorldLight } from './WorldLight';
 import { DimensionalLensShader, lens, smoothEdges } from './PostPipeline';
 
 /** Bloom, colour grade, vignette and impact fringing for the arenas (roads, duel, expeditions). */
@@ -11,6 +12,7 @@ export class ArenaPost {
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
+  private light?: WorldLight;
   private size = new THREE.Vector2();
   private next = new THREE.Vector2();
   private t = 0;
@@ -22,7 +24,9 @@ export class ArenaPost {
   constructor(
     private renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
-    camera: THREE.Camera
+    camera: THREE.Camera,
+    key?: THREE.DirectionalLight,
+    direction?: THREE.Vector3
   ) {
     this.composer = new EffectComposer(renderer);
     smoothEdges(this.composer, renderer);
@@ -33,6 +37,8 @@ export class ArenaPost {
     this.bloom = new UnrealBloomPass(this.size.clone(), 0.62, 0.55, 0.82);
     this.composer.addPass(this.bloom);
     this.lens = new ShaderPass(DimensionalLensShader);
+    if (key && camera instanceof THREE.PerspectiveCamera && !globalThis.matchMedia?.('(pointer: coarse)').matches)
+      this.light = new WorldLight(this.lens, this.composer.renderTarget2, camera, key, direction);
     this.lens.uniforms.uGrade.value = 1;
     this.lens.uniforms.uVignette.value = 0.55;
     this.composer.addPass(this.lens);
@@ -54,6 +60,7 @@ export class ArenaPost {
       this.composer.setPixelRatio(this.renderer.getPixelRatio());
       this.composer.setSize(s.x / this.renderer.getPixelRatio(), s.y / this.renderer.getPixelRatio());
     }
+    this.light?.update(s, this.renderer.getPixelRatio());
     this.t += dt;
     this.punch *= Math.exp(-7 * dt);
     this.warp *= Math.exp(-2.2 * dt);

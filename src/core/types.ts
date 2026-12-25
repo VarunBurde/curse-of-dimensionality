@@ -105,6 +105,7 @@ export interface AudioHooks {
   playBreakoutRiser: (dimIndex: number) => void;
   playErrorThud: () => void;
   /** A blow landing: 0 a light tap, 1 the heaviest finisher. */
+  playFoley?: (name: 'parry' | 'blade' | 'land' | 'druk' | 'crash' | 'ignition', loud?: number) => boolean;
   playImpact: (weight?: number) => void;
   /** Steel on steel: a clean deflect rings, a block only clacks. */
   playClang: (clean?: boolean) => void;

@@ -47,7 +47,7 @@ export class Kit {
   private o = new THREE.Object3D();
   private at = new THREE.Object3D();
   private c = new THREE.Color();
-  constructor() {
+  constructor(private lanterns?: THREE.Vector3[]) {
     this.at.add(this.o);
   }
   /** Everything after this is placed from here. */
@@ -75,6 +75,7 @@ export class Kit {
   }
   /** A lantern: lit glass in a dark frame, with a cap, so it is one by day too. */
   lantern(x: number, y: number, z: number, w: number): this {
+    if (this.lanterns) this.lanterns.push(this.at.localToWorld(new THREE.Vector3(x, y, z)));
     this.add('box', LIT, x, y, z, w, w * 1.5, w, Math.PI / 4, 0, 0, true).add('cone', IRON, x, y + w * 1.4, z, w * 2.3, w * 1.25, w * 2.3).add('box', IRON, x, y - w * 0.8, z, w * 1.15, w * 0.2, w * 1.15, Math.PI / 4);
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) this.add('box', IRON, x + a * w * 0.7, y, z + b * w * 0.7, w * 0.16, w * 1.5, w * 0.16, Math.PI / 4);
     return this;
@@ -385,6 +386,7 @@ function square(k: Kit, town: number): void {
         z = Math.sin(a) * 12.5,
         low = ground(s.x + x, s.z + z) - ground(s.x, s.z);
       k.add('drum', 0x5a4636, x, low + 1.9, z, 0.13, 3.8, 0.13).add('drum', GAY[i], x, low + 3.85, z, 0.24, 0.14, 0.24);
+      k.lantern(x, low + 4.17, z, .31);
       for (let n = 1; n < 15; n++) {
         const u = n / 15,
           y = top + (low + 3.7 - top) * u - 1.1 * 4 * u * (1 - u) * 0.6;
