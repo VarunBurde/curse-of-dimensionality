@@ -39,6 +39,8 @@ import { MistWall } from './MistWall';
 import { TownPowers } from './TownPowers';
 import { AMBLE, type JourneyRun } from '../core/world/Journey';
 import type { Take } from '../core/world/Film';
+import type { BanyanRun } from '../core/world/BanyanRun';
+import { drawBanyan } from './BanyanCourse';
 
 export interface Figure {
   x: number;
@@ -209,6 +211,7 @@ export class WorldView {
   private eased = 0;
   /** Whom the player's aim is on, and whether it is a bow's: over the shoulder. */
   locked: Foe | null = null;
+  course: BanyanRun | null = null;
   sighting = false;
   private shoulder = 0;
   private fight = 1;
@@ -350,6 +353,7 @@ export class WorldView {
     b.begin();
     this.ascents(b);
     this.marks(b);
+    if (this.course && !this.take) drawBanyan(b, this.course, this.me, this.yaw, this.t, calm);
     this.wild.draw(b, dt, this.t, me, this.sky.material.uniforms.uStars.value as number);
     b.eye = this.yaw;
     this.wilds.draw(b, dt, this.t, me, this.realm.quarry);
@@ -1905,7 +1909,15 @@ export class WorldView {
     this.idleLook += dt;
     const behind = Math.atan2(Math.sin(me.face + Math.PI - this.yaw), Math.cos(me.face + Math.PI - this.yaw));
     const bike = ride && (me.steed >= BIKE || !!me.pillion);
-    if (!foe && !flat && this.idleLook > (bike ? 0.6 : 1.4) && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-(bike ? 2 : 1.1) * dt));
+    if (this.course?.next && !foe && !this.sighting) {
+      // Lead a bend while running forward. Looking around or steering
+      // sideways gives control straight back, as does missing the ring.
+      const gate = this.course.target;
+      const turn = Math.atan2(me.x - gate.x, me.z - gate.z) - this.yaw;
+      const angle = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (!calm && this.idleLook > 0.6 && me.speed > 5 && Math.abs(behind) < 0.52 && Math.abs(angle) < 1.8)
+        this.yaw += angle * (1 - Math.exp(-5.5 * dt));
+    } else if (!foe && !flat && this.idleLook > (bike ? 0.6 : 1.4) && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-(bike ? 2 : 1.1) * dt));
     if (this.aim.distanceTo(this.want) > 12) this.aim.copy(this.want);
     else this.aim.lerp(this.want, k);
     // …but never so softly that a long fall, up or down, takes you out of the picture

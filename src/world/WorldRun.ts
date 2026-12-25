@@ -7,6 +7,7 @@ import { getBrowserStorage } from '../core/ProgressStore';
 import { Explorer, MODES, borne, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
 import { BEAMS } from '../core/world/Cities';
+import { BANYAN, BanyanRun, BanyanTimes } from '../core/world/BanyanRun';
 import { BLOW, PER_DRUM, RHYTHM, LORE, STONES, WITH, plates } from '../core/world/Ascents';
 import { WONDERS, countryAt, crownOf } from '../core/world/Countries';
 import { PAPERS, drawPaper, type Paper } from './Paper';
@@ -172,6 +173,8 @@ export class WorldRun {
   /** Marks that arrive before this world has opened. */
   private early: number[] = [];
   private store = getBrowserStorage();
+  private course!: BanyanRun;
+  private readonly times = new BanyanTimes();
   private subs: string[] = [];
   private voices = new Voices();
   private subT = 0;
@@ -509,6 +512,7 @@ export class WorldRun {
     this.view?.dispose();
     this.dim = dim;
     this.serial = serial;
+    this.times.reset(serial);
     this.done = false;
     this.messages = [[], [], []];
     this.figures = [null, null, null];
@@ -580,6 +584,7 @@ export class WorldRun {
     r.update(1e-4);
     r.told.length = 0;
     this.view = new WorldView(r, me, this.journey);
+    this.course = new BanyanRun(this.store);
     this.view.towns.gifts = this.gifts;
     if (dim >= 0) this.face(dim);
     if (this.early.length) this.welcome(this.early);
@@ -701,9 +706,10 @@ export class WorldRun {
       if (!f) continue;
       const name = this.hooks.name(i),
         left = Math.ceil(this.lying[i]),
+        lap = Math.hypot(f.x, f.z) < 29 && Math.hypot(me.x, me.z) < 29 ? this.times.status(i) : '',
         where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${this.compass(f.x - me.x, f.z - me.z)}`;
       this.put(r.name, name);
-      this.put(r.at, f.down ? `down, ${left} s left, ${where}` : this.words[i] ? `“${this.words[i]!.text}” ${where}` : this.gone(i) ? 'away' : where);
+      this.put(r.at, f.down ? `down, ${left} s left, ${where}` : this.words[i] ? `“${this.words[i]!.text}” ${where}` : this.gone(i) ? 'away' : lap || where);
       r.row.classList.toggle('fallen', f.down);
       if (over && !r.tag.hidden) {
         const off = far > 30 ? ` ${Math.round(far / 5) * 5} m` : '';
@@ -1066,7 +1072,7 @@ export class WorldRun {
         },
       })
     );
-    return [which, world, marks, wheels, foes, deer, game, ...players, ...signs, ...blows];
+    return [which, world, marks, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot)];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -1270,6 +1276,7 @@ export class WorldRun {
       this.save();
     }
     this.hud(dt);
+    this.runBanyan(real, w.sprint, free && !this.film && !fight.down && !fight.hunted && !fight.roll && !fight.swing && !fight.diving && !w.power && !w.back);
     const riding = me.mode === 'ride' && me.steed >= BIKE && me.steed < ALLY;
     this.hearths();
     this.view.axe = fight.thrown;
@@ -2499,7 +2506,15 @@ export class WorldRun {
       puff = (c: number, n: number, k = 2) => v.burst(me.x, me.y + 0.1, me.z, c, n, k),
       foot = this.footing();
     switch (d) {
-      case 'jump': case 'leap': case 'glide': a.playWhoosh(); break;
+      case 'jump':
+        if (me.bounds) {
+          puff(0xffcf73, 10 + 4 * me.bounds, 2.4);
+          a.playPulse(330 * 2 ** (me.bounds / 4), 0.09, 'triangle');
+          rumble(0.15, 60);
+        }
+        a.playWhoosh();
+        break;
+      case 'leap': case 'glide': a.playWhoosh(); break;
       case 'land': {
         if (this.fight!.shock) return v.land(1);
         const force = Math.min(1, me.landingSpeed / 13);
@@ -2950,7 +2965,7 @@ export class WorldRun {
       this.novice = this.walked < 9 || (this.turnedBy < 260 && this.walked < 40);
     }
     el('world-walk').classList.toggle('hidden', !this.novice || this.touching || this.fight!.hunted || down);
-    if (me.mode === 'walk' && !down && Math.abs(me.x - BEAMS[0].x) < 3.2 && me.z > BEAMS[1].z - 7 && me.z < BEAMS[0].z + 7) {
+    if (me.mode === 'walk' && !down && !this.course.next && Math.abs(me.x - BEAMS[0].x) < 3.2 && me.z > BEAMS[1].z - 7 && me.z < BEAMS[0].z + 5) {
       this.lesson('vault', 'Sprint (Shift) straight at a wooden beam to vault it.', 'Push the stick all the way toward a wooden beam to vault it.');
     }
     if (own && !me.wyrm && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
@@ -2965,6 +2980,41 @@ export class WorldRun {
     }
   }
   private keys: Record<string, HTMLElement> = {};
+  /** Only show the race card on the approach, on a lap and for its result.
+   * Pinning the next hoop is temporary. It leaves the player's marker alone. */
+  private runBanyan(dt: number, sprint: boolean, free: boolean): void {
+    const m = this.me!, v = this.view!, run = this.course;
+    const passed = run.update(dt, m, sprint, free);
+    this.times.report(this.slot, run);
+    const start = BANYAN[0], distance = Math.hypot(m.x - start.x, m.z - start.z);
+    const approaching = distance < 8 && m.z >= start.z - 0.5 && m.mode === 'walk';
+    const visible = free && (!!run.next || !!run.result || approaching);
+    v.course = free && (run.next || distance < 22) ? run : null;
+    el('world-lap').classList.toggle('hidden', !visible);
+    el('world').classList.toggle('racing', visible);
+    if (!visible) return;
+    if (passed >= 0) {
+      const p = BANYAN[passed];
+      v.burst(p.x, p.y + 1, p.z, 0xffd774, run.next ? 14 : 52, run.next ? 2.6 : 6);
+      rumble(run.next ? 0.16 : 0.4, run.next ? 70 : 220);
+      if (run.next) this.audio.playPulse(330 * 2 ** (passed / 9), 0.12, 'sine');
+      else this.audio.playLockChime(3);
+    }
+    this.bound = run.next ? run.target : null;
+    const best = run.bestTime, n = BANYAN.length - 1, elapsed = run.elapsed;
+    const title = run.next ? `Banyan Run · ${run.next - 1}/${n}` : run.result || 'Banyan Run';
+    const hint = run.next ? ({
+      vault: 'Sprint over the beam', jump: 'Jump at the chevron', run: 'Follow the gold', finish: 'Cross the line', start: '',
+    }[run.target.step]) : run.result ? 'Sprint through again' : this.touching ? 'Full stick toward the beams' : 'Sprint (Shift) toward the beams';
+    const split = run.delta;
+    this.text('world-lap-title', title);
+    this.text('world-lap-time', run.next || run.result ? `${elapsed.toFixed(2)} s` : best ? `Best ${best.toFixed(2)} s` : 'Gold 10.50 s');
+    this.text('world-lap-step', hint);
+    this.text('world-lap-split', split !== null && (run.next || run.result) ? `${split > 0 ? '+' : ''}${split.toFixed(2)} s` : '');
+    el('world-lap-split').classList.toggle('behind', split !== null && split > 0);
+    el('world-lap').style.setProperty('--lap', String(run.next ? (run.next - 1) / n : run.result ? 1 : 0));
+    if (passed >= 0) el('world-news').textContent = `${title}. ${this.worded(hint)}`;
+  }
   /** For the pause menu: what to do now, and how the hill underfoot is climbed. */
   status(): { goal: string; how: string } {
     const a = this.realm && this.me ? this.realm.ascentAt(this.me.x, this.me.z) : null,

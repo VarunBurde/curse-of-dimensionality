@@ -37,6 +37,8 @@ export type Did = 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' 
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
+const BOUND = 1.15;
+const SPRING_FOR = 0.18;
 const GRAVITY = 22;
 const JUMP = 8.7;
 /** A hop on the motorbike is 0.85 s on the flat; this much needs a hillside or a roof. */
@@ -159,6 +161,9 @@ export class Explorer {
     return this.grounded ? 0 : Math.max(0, this.gap);
   }
   landingSpeed = 0;
+  /** Sprint off a vault, or jump on landing, to carry more speed into the next jump. */
+  bounds = 0;
+  private spring = 0;
   private rising = false;
   private press = 0;
   private leapT = 0;
@@ -206,6 +211,7 @@ export class Explorer {
     this.on = this.hold = null;
     this.mantling = null;
     this.gap = this.landingSpeed = 0;
+    this.bounds = this.spring = 0;
     this.early = this.press = this.leapT = this.coyote = 0;
     this.flip = false;
     this.from = y;
@@ -239,6 +245,8 @@ export class Explorer {
       if (a && !this.did.includes('no', n)) (this.act = a.dim === 10 && !this.small ? 11 : a.dim), (this.acting = ACT_FOR);
     }
     this.leave();
+    if (!w.sprint || this.tired || this.pace < SPRINT || this.dash.t > 0 || this.small || this.flip ||
+        this.feather || (this.mode !== 'walk' && this.mode !== 'air' && !this.mantling)) this.bounds = this.spring = 0;
     if (this.mode !== 'climb' || this.hold !== this.mantling?.wall) this.mantling = null;
     const n = Math.max(1, Math.ceil(dt / 0.017));
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
@@ -315,7 +323,10 @@ export class Explorer {
     if (bike && this.hold) return this.wallRide(dt, w, jump);
     if (bike && this.fly) return this.flyStep(dt, w, near);
     const sprint = w.sprint && !this.tired && wish > 0.1 && !this.small && !swimming;
+    this.spring = Math.max(0, this.spring - dt);
+    if (this.bounds && (!sprint || (this.grounded && !this.spring) || w.x * this.vx + w.z * this.vz < 3)) this.bounds = 0;
     let top = this.small ? 3.4 : swimming ? 3.8 : sprint ? SPRINT : RUN;
+    if (this.bounds) top += this.bounds * BOUND;
     if (riding) {
       const s = RIDES[this.steed];
       top = s.speed * (this.steed >= BIKE || terrainAt(this.x, this.z) === s.home ? 1 : 0.85) * (w.sprint ? 1.12 : 1);
@@ -357,6 +368,16 @@ export class Explorer {
       return void this.did.push('fly');
     }
     if (jump && (this.coyote > 0 || swimming)) {
+      // No extra height. Only a planted, forward step carries momentum.
+      // Keep the measured jumps of the twelve ascents unchanged.
+      if (this.spring && sprint && this.grounded && this.pace >= SPRINT && this.dash.t <= 0 &&
+          w.x * this.vx + w.z * this.vz > 6 && !this.realm.ascentAt(this.x, this.z)) {
+        this.bounds = Math.min(3, this.bounds + 1);
+        const speed = (SPRINT + this.bounds * BOUND) / wish;
+        this.vx = w.x * speed;
+        this.vz = w.z * speed;
+      } else this.bounds = 0;
+      this.spring = 0;
       this.vy = dir * (this.small ? 4.2 : riding ? (this.wyrm ? 11 : 9.4) : JUMP);
       if (bike) this.springs += 1.6;
       if (this.on?.dy && dt) this.vy += Math.max(0, this.on.dy * 20);
@@ -458,6 +479,9 @@ export class Explorer {
     if (gap <= (this.grounded ? (bike && onEarth && !under ? Math.max(0.4, 0.1 + this.speed * dt * 1.3) : 0.4) : 0) && this.vy * dir <= 0.01) {
       if (!this.grounded) {
         this.landingSpeed = Math.abs(this.vy);
+        if (this.mode === 'air' && sprint && this.landingSpeed >= 4 && this.landingSpeed <= 17 && this.speed > 6 &&
+            !this.flip && !this.feather && this.pace >= SPRINT && this.dash.t <= 0) this.spring = SPRING_FOR;
+        else this.spring = this.bounds = 0;
         this.did.push(Math.abs(this.vy) > 17 ? 'thud' : 'land');
         if (bike) this.springs -= Math.min(20, Math.abs(this.vy)) * 0.3;
         if (Math.abs(this.vy) > 24) this.spend(3);
@@ -1045,6 +1069,7 @@ export class Explorer {
     this.y = s.y1 - p.rise * (1 - lift) ** 2;
     if (u < 1) return;
     const carry = run * Math.max(0, -nx * w.x - nz * w.z) * 0.83;
+    if (carry > 6 && w.sprint) this.spring = SPRING_FOR;
     this.vx = -nx * carry;
     this.vz = -nz * carry;
     this.vy = this.leapT = 0;

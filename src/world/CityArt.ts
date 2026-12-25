@@ -339,8 +339,10 @@ export function dress(k: Kit, town: number): void {
     for (const [x, z, a] of [[CANAL, 7, 0], [-CANAL, -9, 0], [8, -CANAL, 1.57], [-21, CANAL, 1.57], [CANAL, 36, 0], [-CANAL, 34, 0]]) boat(k, c.x + x, c.z + z, a);
   } else if (town < 3) for (const a of [0.6, 1.1, 2.1, 2.65, 3.7, 4.2, 5.2, 5.75]) {
     // the older towns light their lanterns too, clear of their walls and roads
-    const x = c.x + Math.cos(a) * 17,
-      z = c.z + Math.sin(a) * 17;
+    // Leave the starting line and the turns of the village run clear.
+    const row = town === 0 ? 23 : 17;
+    const x = c.x + Math.cos(a) * row,
+      z = c.z + Math.sin(a) * row;
     if (HOUSES.every((h) => Math.abs(h.x - x) > h.hx + 1 || Math.abs(h.z - z) > h.hz + 1)) lamp(x, z);
   } else if (town > 3 && town < 7) for (let i = 0; i < 10; i++) lamp(c.x + Math.cos(i * 0.628 + 0.2) * 24, c.z + Math.sin(i * 0.628 + 0.2) * 24);
 }

@@ -38,6 +38,14 @@ the scarf and the ring at each traveller’s feet to tell players apart.
 - Face a cut or sweep with a sword, spear or mace. Tap **right click** or **P** (**LT** on a pad, **Parry** on touch) as the timing bar turns white. Hold to keep a target in sight. Dodge with **C** or **B** on a pad, and jump over ground waves.
 - After a parry or last-second dodge, press **R** or click (**RT** or **Counter**) while the blue bar lasts. You lunge back at the attacker with a heavy blow. Friends can strike the same opening for double damage.
 
+### Banyan Run
+
+Sprint north through the gold ring in front of the two beams in Tārā’s village. Use **Shift** or push the stick all the way. Keep running over the beams and jump at the painted arrows to clear the high rings. Hold forward to let the camera follow the bends, or steer by hand. With reduced motion enabled, steer by hand.
+
+Jump just as you finish a vault or land at a sprint to carry more speed into the next jump. Link up to three for extra distance outside the ascents.
+
+Finish the ten checkpoints in 10.50 seconds for gold or 14 seconds for silver. Your best route replays as a blue light on this browser. While you and friends are in the village, the friends list shows their progress and best times for this visit.
+
 ## Story mode
 
 Choose **Story mode** on the title screen: twelve climbs, one for each world from 0D to 11D,
