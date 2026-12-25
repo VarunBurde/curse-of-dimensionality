@@ -65,7 +65,7 @@ export function call(a: Thrown, to: { x: number; y: number; z: number }): void {
   a.foe = null;
   a.hit.clear();
   [a.fx, a.fy, a.fz] = [a.x, a.y, a.z];
-  a.long = Math.min(1.15, 0.26 + Math.hypot(a.x - to.x, a.z - to.z) / 48);
+  a.long = Math.min(1.15, 0.36 + Math.hypot(a.x - to.x, a.z - to.z) / 55);
 }
 /** One step of the way back; true when it is in the hand. */
 export function homeward(a: Thrown, dt: number, to: { x: number; y: number; z: number }): boolean {

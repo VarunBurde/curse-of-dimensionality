@@ -101,6 +101,23 @@ describe('the axe', () => {
     p.step({ call: true });
     expect(p.realm.camps.hp(f)).toBeLessThanOrEqual(left - 2);
   });
+  it('throwing and calling, over and over, is not twice as good as chopping', () => {
+    const rate = (chop: boolean): number => {
+      const p = new Player(),
+        w = p.realm.camps.foes.filter((f) => f.kind === 8)[2],
+        most = p.realm.camps.hp(w);
+      p.fight.take(axeArm);
+      for (let i = 0; i < 480; i++) {
+        p.at(w.x + 2.4, w.z, -Math.PI / 2);
+        p.step(chop ? { strike: i % 4 === 0 } : { eye: true, strike: !p.fight.thrown && i % 4 === 0, call: p.fight.thrown?.state === 'stuck' });
+      }
+      return most - p.realm.camps.hp(w);
+    };
+    const chopped = rate(true),
+      thrown = rate(false);
+    expect(thrown).toBeGreaterThan(chopped);
+    expect(thrown).toBeLessThan(chopped * 2);
+  });
   it('comes back by itself to someone who walks too far, and is at the side of someone who travels', () => {
     const p = armed();
     p.step({ eye: true });

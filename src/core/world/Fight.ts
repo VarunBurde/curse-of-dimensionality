@@ -205,7 +205,7 @@ export class Fight {
     this.charge = 0;
   }
   private great(): void {
-    if (ARMS[this.arm].family === AXE) return this.throwing(1);
+    if (ARMS[this.arm].family === AXE) return this.throwing(2);
     this.combo = 2;
     this.cut();
     this.grand = true;
@@ -253,7 +253,9 @@ export class Fight {
   private throwing(might: number): void {
     this.toss = might;
     this.combo = 1;
-    this.swing = this.with.swing[0];
+    // (just caught, it is drawn back again before it goes: no faster by hand than by chopping)
+    this.swing = this.with.swing[0] + Math.max(0, this.ready - 0.1);
+    this.ready = 0;
     this.bitten = this.queued = false;
     if (this.aim) this.me.face = Math.atan2(this.aim.x, this.aim.z);
   }
