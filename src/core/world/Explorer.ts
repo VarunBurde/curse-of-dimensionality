@@ -40,6 +40,8 @@ const JUMP = 8.7;
 /** A hop on the motorbike is 0.85 s on the flat; this much needs a hillside or a roof. */
 const LONG = 1.1;
 const ACT_FOR = 0.75;
+/** How far below level the view looks when it is left alone (`WorldView.pitch`). */
+const REST = 0.25;
 const STEP = 0.55;
 export const TALL = 1.7;
 /** Sheer enough that feet alone will not hold: about 50°. */
@@ -119,9 +121,15 @@ export class Explorer {
   squat = 0;
   pull = 0;
   private springs = 0;
+  /** How far above where it stands it is still seen, coming up or down a step (less than nothing: below). */
+  hang = 0;
   /** How fast it is coming round, and how fast the ground under it is rising. */
   private swerve = 0;
   private climb = 0;
+  /** Seconds it will still stand, having braked, before it turns about. */
+  private halt = 0;
+  /** The wall it last brushed: for a moment, it is steered along it. */
+  private brush = { nx: 0, nz: 0, t: 0 };
   /** Seconds this slide has lasted, and seconds left of the rush it earned. */
   skid = 0;
   rush = 0;
@@ -143,7 +151,7 @@ export class Explorer {
   private rising = false;
   private press = 0;
   private leapT = 0;
-  private wall = { s: null as Solid | null, nx: 0, nz: 0 };
+  private wall = { s: null as Solid | null, nx: 0, nz: 0, into: 0 };
   private n = { nx: 0, nz: 0 };
   /** Height of the surface last stood on, for how far one can fall upward. */
   private from = 0;
@@ -217,7 +225,7 @@ export class Explorer {
     this.restHere();
     if (this.mode !== 'ride') this.pitch = this.spin = 0;
     if (this.mode !== 'ride' || !this.grounded) this.skid = 0;
-    if (this.mode !== 'ride') this.rush = this.lean = this.squat = this.springs = this.pull = this.swerve = 0;
+    if (this.mode !== 'ride') this.rush = this.lean = this.squat = this.springs = this.pull = this.swerve = this.hang = this.halt = this.brush.t = 0;
     const breathing = this.grounded || this.mode === 'swim' || this.mode === 'ride';
     if (breathing && !(w.sprint && this.speed > RUN)) this.stamina = Math.min(this.most, this.stamina + dt * (this.mode === 'swim' ? 0.8 : 3.6));
     if (this.tired && this.stamina > this.most * 0.35) this.tired = false;
@@ -316,7 +324,7 @@ export class Explorer {
     this.coyote = this.grounded ? 0.12 : this.coyote - dt;
     if (bike && jump && !this.grounded && this.coyote <= 0 && !this.barred() && this.wings) {
       this.fly = this.sky = true;
-      this.vy = Math.max(this.vy, 5);
+      this.vy = Math.max(this.vy, 7);
       return void this.did.push('fly');
     }
     if (jump && (this.coyote > 0 || swimming)) {
@@ -388,7 +396,8 @@ export class Explorer {
     this.z += this.vz * along * dt;
     this.shore();
     this.bump(near, was);
-    if (bike && onEarth && this.grounded) this.crest();
+    if (bike && !this.wyrm) this.knock(w, wish);
+    if (bike && onEarth && this.grounded) this.crest(along, dt);
     if (!riding && this.grounded && this.dash.t <= 0) this.makeWay();
 
     // what holds me up
@@ -415,17 +424,22 @@ export class Explorer {
       return;
     }
     if (swimming && !deep) this.mode = 'walk';
-    if (gap <= (this.grounded ? 0.4 : 0) && this.vy * dir <= 0.01) {
+    // (down a steep hill at speed the wheels keep to it, however few steps a second it is ridden in)
+    if (gap <= (this.grounded ? (bike && onEarth && !under ? Math.max(0.4, 0.1 + this.speed * dt * 1.3) : 0.4) : 0) && this.vy * dir <= 0.01) {
       if (!this.grounded) {
         this.did.push(Math.abs(this.vy) > 17 ? 'thud' : 'land');
-        if (bike) this.springs -= Math.min(20, Math.abs(this.vy)) * 0.17;
+        if (bike) this.springs -= Math.min(20, Math.abs(this.vy)) * 0.3;
         if (Math.abs(this.vy) > 24) this.spend(3);
         if (bike && this.aloft > LONG && !this.barred() && Math.hypot(this.vx, this.vz) > 8) {
           this.rush = Math.max(this.rush, 1);
           this.did.push('rush');
         }
       }
-      if (bike) this.climb += (((this.grounded && !under ? floor - was : 0) / dt - this.climb) * (1 - Math.exp(-22 * dt)));
+      else if (bike && this.on !== under && Math.abs(floor - was) > 0.05) {
+        // up a kerb or off one: the springs take it, and the eye sees it come up, not jump
+        this.hang = Math.max(-0.5, Math.min(0.5, this.hang + was - floor));
+        this.springs -= (floor - was) * 3;
+      }
       this.aloft = 0;
       this.y = floor;
       this.vy = 0;
@@ -452,6 +466,8 @@ export class Explorer {
       this.hold = s;
       this.grounded = false;
       this.on = null;
+      // (what it came with carries it up)
+      this.vy = Math.max(this.vy, Math.min(15, this.wall.into * 0.7));
       return void this.did.push('wheel');
     }
     this.press = s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.5 * wish ? this.press + dt : 0;
@@ -481,21 +497,47 @@ export class Explorer {
     return (ground(this.x + sx, this.z + sz) - ground(this.x - sx, this.z - sz)) / 2;
   }
   /** Over the top of a rise at speed, the ground falls away faster than the wheels can: they leave it. */
-  private crest(): void {
-    if (this.auto || this.skid || this.speed < 15 || this.climb < 1.2) return;
-    const t = 0.3,
-      y = this.y + this.climb * t - (GRAVITY / 2) * t * t;
-    if (y - Math.max(SEA, ground(this.x + this.vx * t, this.z + this.vz * t)) < 0.35) return;
+  private crest(along: number, dt: number): void {
+    const vx = this.vx * along,
+      vz = this.vz * along,
+      e = 0.02,
+      // how fast this ground is rising under it, and what that change of heart does to the springs
+      rise = (Math.max(SEA, ground(this.x + vx * e, this.z + vz * e)) - Math.max(SEA, ground(this.x - vx * e, this.z - vz * e))) / (2 * e);
+    this.springs -= Math.max(-60 * dt, Math.min(60 * dt, rise - this.climb)) * 0.12;
+    this.climb = rise;
+    if (this.auto || this.skid || this.speed < 15) return;
+    // (it has begun to fall away, and goes on doing so)
+    const y = Math.max(SEA, ground(this.x, this.z)),
+      over = (t: number): number => y + rise * t - (GRAVITY / 2) * t * t - Math.max(SEA, ground(this.x + vx * t, this.z + vz * t));
+    if (over(0.05) < 0.008 || over(0.3) < 0.35) return;
     this.grounded = false;
-    this.vy = Math.min(11, this.climb + 1.2);
-    this.y += 0.05;
+    this.vy = Math.min(11, rise);
+    this.y = y + 0.02;
     this.springs += 1.2;
-    this.did.push('crest');
+    if (rise > 2) this.did.push('crest');
   }
   /** Weight on two springs: whatever pulls, brakes, lands or leans is felt in them. */
   private sprung(dt: number): void {
-    this.springs += (-210 * this.squat - 17 * this.springs) * dt;
+    this.springs += (-210 * (this.squat + (this.grounded ? 0.05 * (1 / Math.cos(this.lean) - 1) : 0)) - 17 * this.springs) * dt;
     this.squat = Math.max(-0.2, Math.min(0.14, this.squat + this.springs * dt));
+    this.hang *= Math.exp(-16 * dt);
+    this.brush.t -= dt;
+  }
+  /** Metal on a wall: a glance turns it along, and a square hit throws it back a little. */
+  private knock(w: Wish, wish: number): void {
+    const { s, nx, nz, into } = this.wall;
+    if (!s) return;
+    if (this.grounded && into < 0.7 * Math.hypot(this.speed, into)) {
+      this.brush.nx = nx;
+      this.brush.nz = nz;
+      this.brush.t = 0.25;
+    } else if (into > 6 && !(wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && this.free(s))) {
+      this.vx += nx * into * 0.22;
+      this.vz += nz * into * 0.22;
+      this.springs -= into * 0.12;
+      this.pull = -34;
+      if (into > 10) this.did.push('thud');
+    }
   }
   /**
    * The motorbike goes where it points. Turning is leaning: it takes a moment to go over and a moment to come up, and the
@@ -510,6 +552,10 @@ export class Explorer {
       pull = 0;
     const was = v,
       wyrm = this.wyrm;
+    // (along a wall it has brushed, not into it)
+    const by = this.brush.t > 0 ? Math.min(0, w.x * this.brush.nx + w.z * this.brush.nz) : 0,
+      to = Math.atan2(w.x - by * this.brush.nx, w.z - by * this.brush.nz) - this.face,
+      d = Math.atan2(Math.sin(to), Math.cos(to));
     if (this.grounded) {
       // On an ascent's own stones it goes no faster than feet: those are for climbing.
       const own = !!this.on && !this.free(this.on),
@@ -529,33 +575,39 @@ export class Explorer {
         top = this.auto ? Math.min(full, 5 + Math.hypot(this.auto.x - this.x, this.auto.z - this.z) * 0.8) : full;
       const land = this.on ? 'village' : terrainAt(this.x, this.z);
       let turn = 0;
+      const hill = this.on || own ? 0 : this.grade(),
+        // coming round takes a moment: quick at a walk, heavier at speed
+        quick = 17 - (wyrm ? 8 : 9) * Math.min(1, Math.abs(v) / 30);
       if (wish > 0.1) {
-        const to = Math.atan2(w.x, w.z) - this.face,
-          d = Math.atan2(Math.sin(to), Math.cos(to));
-        if (Math.abs(d) > 2.3 && v > 5) v = Math.max(0, v - 32 * dt);
-        else {
-          const most = (4.7 - 2.6 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1),
-            want = top * Math.max(0.3, Math.cos(d));
-          turn = Math.max(-most, Math.min(most, d * 9));
+        // Pulled right back, it brakes to a stand, and only then turns about.
+        if (Math.abs(d) > 2.3 && (v > 5 || (this.halt > 0 && !wyrm))) {
+          this.halt = v > 0.5 ? 0.18 : this.halt - dt;
+          v = Math.max(0, v - 32 * dt);
+        } else {
+          this.halt = 0;
+          // (no faster round than its tyres and its lean can carry)
+          const most = Math.min((4.7 - 2.6 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1), wyrm || sliding ? 9 : 46 / Math.max(1, Math.abs(v))),
+            // up a hill it has less to give, and down one a little more
+            want = top * Math.max(0.3, Math.cos(d)) * (wyrm ? 1 : 1 - 0.3 * Math.max(-0.7, Math.min(0.9, hill)));
+          // (easing off as it comes to where it is wanted, so it does not swing past)
+          turn = Math.max(-most, Math.min(most, wyrm ? d * 9 : (d - this.swerve / quick) * 9));
           // the engine: hardest from a stand, and less and less toward the top; too fast for the bend, and it eases off
           if (v > want) v += (want - v) * (1 - Math.exp(-2.4 * dt));
           else v = Math.min(want, v + (this.rush ? 62 : w.sprint ? 27 : 23) * (1 - 0.88 * Math.max(0, v / want) ** 2) * dt);
         }
       } else v -= Math.sign(v) * Math.min(Math.abs(v), (2.6 + 0.42 * Math.abs(v)) * dt); // (engine and wind: it rolls to a stand, and stops)
-      // coming round takes a moment: quick at a walk, heavier at speed
-      this.swerve += (turn - this.swerve) * (1 - Math.exp(-(17 - 8 * Math.min(1, Math.abs(v) / 30)) * dt));
+      this.swerve += (turn - this.swerve) * (1 - Math.exp(-quick * dt));
       this.face += this.swerve * dt;
       // a hill pulls it back, or down
-      if (!this.on && !own) v -= Math.max(-9, Math.min(9, this.grade() * 11)) * dt * (wish > 0.1 ? 0.55 : Math.abs(v) > 1.5 ? 1 : 0);
+      v -= Math.max(-9, Math.min(9, hill * 11)) * dt * (wish > 0.1 ? 0.55 : Math.abs(v) > 1.5 ? 1 : 0);
       // what the tyres can hold back in a second, and no more
-      const slip = slide * (1 - Math.exp(-(sliding ? 1.8 : land === 'snow' ? 2.9 : land === 'desert' ? 5 : 7.5) * dt)),
+      const slip = slide * (1 - Math.exp(-(sliding ? 1.8 : land === 'snow' ? 2.9 : land === 'desert' ? 5.5 : wyrm ? 7.5 : 10) * dt)),
         hold = (land === 'snow' ? 26 : land === 'desert' ? 44 : 64) * dt;
       slide -= Math.max(-hold, Math.min(hold, slip));
       pull = (v - was) / Math.max(dt, 1e-4);
     } else {
       // In the air it cannot push, only turn a little on itself; how it comes down is how it goes on.
-      const to = Math.atan2(w.x, w.z) - this.face;
-      this.swerve += ((wish > 0.1 ? Math.max(-1.5, Math.min(1.5, Math.atan2(Math.sin(to), Math.cos(to)) * 3)) : 0) - this.swerve) * (1 - Math.exp(-5 * dt));
+      this.swerve += ((wish > 0.1 ? Math.max(-1.5, Math.min(1.5, d * 3)) : 0) - this.swerve) * (1 - Math.exp(-5 * dt));
       this.face += this.swerve * dt;
       this.pull *= Math.exp(-6 * dt);
       this.sprung(dt);
@@ -563,7 +615,7 @@ export class Explorer {
       return; // (and its flight does not change with the way it points)
     }
     this.pull += (Math.max(-34, Math.min(34, pull)) - this.pull) * (1 - Math.exp(-10 * dt));
-    this.lean += (Math.max(-0.92, Math.min(0.92, -Math.atan((v * this.swerve) / GRAVITY))) - this.lean) * (1 - Math.exp(-11 * dt));
+    this.lean += (Math.max(-0.92, Math.min(0.92, -Math.atan((v * this.swerve) / GRAVITY))) - this.lean) * (1 - Math.exp(-(wyrm ? 11 : 8.5) * dt));
     this.sprung(dt);
     this.vx = v * sx + slide * sz;
     this.vz = v * sz - slide * sx;
@@ -712,7 +764,8 @@ export class Explorer {
       top = this.wyrm?.wing ? this.wyrm.wing[+w.sprint] : w.sprint ? 40 : 25,
       k = 1 - Math.exp(-2.6 * dt),
       level = 1 - Math.abs(ahead) * (1 - l),
-      rise = w.aim.y * ahead * top + (w.lift ? 13 : 0) - (w.sink ? 15 : 0),
+      // (the eye rests looking a little down on you: that much is level flight, or every flight would end at once)
+      rise = (w.aim.y < 0 ? Math.min(0, w.aim.y + REST) * 1.3 : w.aim.y) * ahead * top + (w.lift ? 13 : 0) - (w.sink ? 15 : 0),
       was = this.y;
     this.vx += (w.x * top * level - this.vx) * k;
     this.vz += (w.z * top * level - this.vz) * k;
@@ -762,9 +815,10 @@ export class Explorer {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     this.y += this.vy * dt;
-    const d = outside(s, this.x, this.z, this.n);
-    this.x += this.n.nx * (0.12 - d);
-    this.z += this.n.nz * (0.12 - d);
+    // (drawn in to it, not snatched)
+    const off = (0.12 - outside(s, this.x, this.z, this.n)) * (1 - Math.exp(-16 * dt));
+    this.x += this.n.nx * off;
+    this.z += this.n.nz * off;
     this.turn(Math.atan2(-this.n.nx, -this.n.nz), dt, 14);
     this.nose(Math.PI / 2, dt);
     if (Math.hypot(up, side) > 0.2) {
@@ -808,6 +862,7 @@ export class Explorer {
   /** Push out of anything solid at body height; remember the wall. */
   private bump(near: Solid[], was: number): void {
     this.wall.s = null;
+    this.wall.into = 0;
     const dir = this.flip ? -1 : 1,
       step = this.grounded ? STEP : 0.3;
     for (const s of near) {
@@ -833,6 +888,7 @@ export class Explorer {
       if (into < 0) {
         this.vx -= nx * into;
         this.vz -= nz * into;
+        this.wall.into = Math.max(this.wall.into, -into);
       }
       this.wall.s = s;
       this.wall.nx = nx;
