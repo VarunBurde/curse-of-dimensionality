@@ -20,7 +20,7 @@ const BUTTONS: Record<PadPlace, string[]> = {
 };
 /** Out in the open world LB alone calls the motorbike; held, it gives the other buttons a second meaning. */
 const LB = 4,
-  WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG', 'KeyJ', 'KeyH', '', '', 'KeyU', 'KeyK'];
+  WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG', 'KeyJ', 'KeyH', 'KeyL', 'KeyO', 'KeyU', 'KeyK'];
 export const PAD_GLYPHS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3'];
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const WALK = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];

@@ -8,6 +8,7 @@ import { DEEDS } from '../core/world/Deeds';
 import { WYRMS } from '../core/world/Wyrms';
 import { COUNTRIES, HOME, WONDERS, countryAt } from '../core/world/Countries';
 import { drawShores, drawWonder, growBamboo } from './CountryArt';
+import { drawIslet } from './IsletArt';
 import { DRAWN, FINE as SMALL, Kit, cityWall, dress, raise } from './CityArt';
 import { desertHouse, desertPalace, marketStall, monastery, mudHut, nagaraTemple, snowHouse, stonePillar } from '../render/Buildings';
 import { farTree, floraMaterials, growTree, seeThrough, type TreeKind } from '../render/Flora';
@@ -688,6 +689,7 @@ export class WorldArt {
       g.traverse((o) => o instanceof THREE.Mesh && this.owned.push(o.geometry));
     }
     drawShores(kit);
+    drawIslet(kit);
     const shore = kit.build(this.wall, this.glow);
     this.group.add(shore);
     shore.traverse((o) => o instanceof THREE.Mesh && this.owned.push(o.geometry));

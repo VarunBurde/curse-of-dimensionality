@@ -1,41 +1,104 @@
 <!doctype html>
 <!-- For trying things out, dev server only (vite build takes index.html alone): http://localhost:5173/unlocked.html
-     Puts the present game away in its save slot and opens one with everything unlocked in an empty slot. -->
+     Puts the present game away in its save slot and opens one with everything unlocked and every mission done in an empty slot. -->
 <meta charset="utf-8" />
 <title>Everything unlocked</title>
 <body style="font: 18px/1.5 system-ui; max-width: 34em; margin: 15vh auto; padding: 0 1em">
 <script type="module">
   import { SaveSlots } from '/src/core/SaveSlots.ts';
-  import { unlockEarth } from '/src/earth/EarthUnlock.ts';
+  import { EARTH_KEY, unlockEarth } from '/src/earth/EarthUnlock.ts';
   import { UPGRADES } from '/src/core/Sadhana.ts';
   import { StageSiddhiStore } from '/src/core/StageSiddhis.ts';
+  import { KEEPSAKES, KeepsakeStore } from '/src/core/Keepsakes.ts';
+  import { RoadJournal } from '/src/core/roads/RoadJournal.ts';
+  import { TALES } from '/src/core/story/Tale.ts';
+  import { WORLDS } from '/src/core/expedition/Worlds.ts';
   import { Realm } from '/src/core/world/Realm.ts';
+  import { keepOwn, own } from '/src/core/world/Kept.ts';
+  import { CAMPS } from '/src/core/world/Camps.ts';
+  import { WONDERS } from '/src/core/world/Countries.ts';
   import { DEEDS } from '/src/core/world/Deeds.ts';
-  import { QUESTS } from '/src/core/world/Towns.ts';
+  import { BEATS } from '/src/core/world/Missions.ts';
+  import { QUESTS, SEEDS } from '/src/core/world/Towns.ts';
   import { TOWNS } from '/src/core/world/Land.ts';
+  import { Islet } from '/src/core/world/Islet.ts';
+  import { Menagerie } from '/src/core/world/Fabled.ts';
+  import { WYRMS } from '/src/core/world/Wyrms.ts';
+  import { SHRINES, TEMPLES, VILLAGERS } from '/src/overworld/Villagers.ts';
 
   const MINE = 'dev.unlockedSlot',
     slots = new SaveSlots(localStorage),
     games = slots.games(),
     kept = Number(localStorage.getItem(MINE) ?? NaN),
-    mine = games[kept] ? kept : -1, // come back to it as it was left
+    mine = games[kept]?.[EARTH_KEY] === '1' ? kept : -1, // (started over since, it is a real game: leave it alone)
     slot = mine >= 0 ? mine : games[slots.active] ? games.findIndex((g) => !g) : slots.active;
+  const json = (key) => {
+    try {
+      return JSON.parse(localStorage.getItem(key)) ?? {};
+    } catch {
+      return {};
+    }
+  };
+  /** Only ever adds, so a game already played in keeps its place, its bag and its records. */
+  function finishEverything() {
+    // The open world: lights, quests, errands, seeds, camps, towns, wonders, wyrms, and the story with its side missions
+    const world = own(localStorage),
+      r = new Realm();
+    r.load(world.marks);
+    for (let d = 0; d < 12; d++) r.light(d);
+    DEEDS.forEach((_, i) => r.deedDone(i) || (r.beginDeed(i), r.winDeed()));
+    QUESTS.forEach((_, q) => r.endQuest(q));
+    SEEDS.forEach((_, i) => r.takeSeed(i));
+    for (const f of r.camps.foes) if (f.camp < CAMPS.length) r.wound(f.id, 0, Infinity);
+    TOWNS.forEach((_, t) => r.visit(t));
+    WONDERS.forEach((_, i) => r.shine(i));
+    WYRMS.forEach((_, i) => r.befriend(i));
+    while (r.beat < BEATS.length) BEATS[r.beat].act === 'choose' && !r.answer ? r.choose(0) : r.nextBeat();
+    keepOwn(localStorage, { bag: [0, 0, 0, 0, 4, 11, 24], ...world, marks: r.save() });
+
+    // The island in the sky that guesses: its three lessons learnt, all five pillars awake
+    const islet = new Islet();
+    islet.load(localStorage);
+    islet.finish();
+    islet.save(localStorage);
+
+    // Every creature of the old tales already met and a friend, so that the map can take you to any of them
+    const beasts = new Menagerie();
+    beasts.met.fill(true);
+    beasts.friends.fill(true);
+    beasts.save(localStorage);
+
+    // The chapters: bell roads, climbs (lowest rank, slowest time, so any real climb is a new best), expeditions, letters
+    const roads = new RoadJournal(localStorage);
+    for (let d = 0; d < 12; d++) for (let leg = 0; leg < 3; leg++) if (!roads.done(d, leg)) roads.finish(d, leg);
+    const story = json('cod.story');
+    localStorage.setItem('cod.story', JSON.stringify({ at: [0, -1], ...story, reached: TALES.length - 1, best: { ...Object.fromEntries(TALES.map((_, d) => [d, [1, 5999]])), ...story.best } }));
+    const trips = json('cod.expeditions');
+    localStorage.setItem('cod.expeditions', JSON.stringify({ rooms: {}, ...trips, done: [...new Set([...(trips.done ?? []), ...WORLDS.map((w) => w.dim)])] }));
+    const letters = new KeepsakeStore(localStorage);
+    KEEPSAKES.forEach((_, i) => letters.collect(i));
+
+    // The island: everyone helped, every shrine and temple found
+    const isle = json('cod.islandMemory'),
+      all = (had, ids) => [...new Set([...(had ?? []), ...ids])];
+    localStorage.setItem('cod.islandMemory', JSON.stringify({
+      twelfth: true,
+      stones: all(isle.stones, TEMPLES.map((t) => `temple-${t.tradition}`)),
+      helped: all(isle.helped, VILLAGERS.map((v) => v.id)),
+      shrines: all(isle.shrines, SHRINES.map((s) => s.boon)),
+    }));
+
+    localStorage.setItem('cod.sadhana.v1', JSON.stringify(Object.fromEntries(UPGRADES.map((u) => [u.id, u.costs.length]))));
+    const siddhis = new StageSiddhiStore(localStorage);
+    for (let d = 0; d < 12; d++) siddhis.grantUpTo(d, Infinity);
+    unlockEarth(localStorage);
+  }
+
   if (slot < 0) document.body.textContent = 'All three save slots hold a game, so nothing was changed. Empty one in the game’s campaign menu, then open this page again.';
   else if (slot !== slots.active && !slots.use(slot)) document.body.textContent = 'This browser has no room for another save. Nothing was changed.';
   else {
-    if (mine < 0) {
-      const r = new Realm();
-      for (let d = 0; d < 12; d++) r.light(d);
-      DEEDS.forEach((_, i) => (r.beginDeed(i), r.winDeed()));
-      QUESTS.forEach((_, q) => r.endQuest(q));
-      TOWNS.forEach((_, t) => t < 7 && r.visit(t)); // the forgotten city, the camps and the story are left to play
-      localStorage.setItem('cod.world', JSON.stringify({ marks: r.save(), bag: [0, 0, 0, 0, 4, 11, 24] }));
-      localStorage.setItem('cod.sadhana.v1', JSON.stringify(Object.fromEntries(UPGRADES.map((u) => [u.id, u.costs.length]))));
-      const siddhis = new StageSiddhiStore(localStorage);
-      for (let d = 0; d < 12; d++) siddhis.grantUpTo(d, Infinity);
-      unlockEarth(localStorage);
-      localStorage.setItem(MINE, String(slot));
-    }
+    finishEverything();
+    localStorage.setItem(MINE, String(slot));
     location.replace('/');
   }
 </script>

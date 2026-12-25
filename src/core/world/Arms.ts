@@ -132,6 +132,8 @@ export interface Shot {
   hit: Set<number>;
   /** Fully drawn: harder, and through everyone. */
   full?: boolean;
+  /** Sunlight, thrown from the hand (see Surya). */
+  light?: boolean;
 }
 /** How much further a dimension's thrown weapons go: 1D is one long line, 7D folds the ground. */
 export const stretch = (dim: number): number => (dim === 1 ? 1.35 : dim === 7 ? 1.5 : 1);

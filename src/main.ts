@@ -2500,7 +2500,7 @@ class CurseOfDimensionalityApp {
       this.lobby.close();
     }
     if (!this.hud.isModalOpen()) {
-      if (snapshot.justPressed.has('KeyL') && this.activeChamber) {
+      if (snapshot.justPressed.has('KeyL') && this.activeChamber && !this.world.active) { // (in the open world it calls a creature)
         this.letters.open(this.director.getCurrentStageIndex());
         this.input.endFrame();
         return;

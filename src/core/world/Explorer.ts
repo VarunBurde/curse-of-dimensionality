@@ -38,7 +38,7 @@ export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat', '
 export type Mode = (typeof MODES)[number];
 /** Carried by something, not on their own feet. */
 export const borne = (m: Mode): boolean => m === 'ride' || m === 'carpet';
-export type Did = 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'car' | 'noCar' | 'crash' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind' | 'crest' | 'ally' | 'carpet' | 'furl';
+export type Did = 'soar' | 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'car' | 'noCar' | 'crash' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind' | 'crest' | 'ally' | 'carpet' | 'furl';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
@@ -53,6 +53,8 @@ const ACT_FOR = 0.75;
  * slower than the motorbike; but it stays up by itself, and hangs still in the air. */
 export const HOVER = 0.5;
 const CARPET = [13, 19];
+/** As the sun: on foot and flying, hurried or not, and how high a jump begins. */
+const BLAZE = { feet: [11, 19], air: [20, 34], jump: 13.6 };
 /** How far below level the view looks when it is left alone (`WorldView.pitch`). */
 const REST = 0.25;
 const STEP = 0.55;
@@ -75,6 +77,8 @@ export interface Friend {
   slot?: number;
   /** The machine or wyrm whose passenger seat is occupied, if any. */
   seat?: number;
+  /** Burning as the sun (see Surya). */
+  blaze?: boolean;
   /** What they are playing, or −1. */
   tune?: number;
 }
@@ -128,6 +132,8 @@ export class Explorer {
   /** Someone is after me: only then, and on an ascent, does running cost breath. */
   chased = false;
   great = 0;
+  /** The sun is in me (see Surya). */
+  blaze = false;
   turned = 0;
   brisk = 0;
   veil = 0;
@@ -262,7 +268,7 @@ export class Explorer {
       if (a && !this.did.includes('no', n)) (this.act = a.dim === 10 && !this.small ? 11 : a.dim), (this.acting = ACT_FOR);
     }
     this.leave();
-    if (!w.sprint || this.tired || this.pace < SPRINT || this.dash.t > 0 || this.small || this.flip ||
+    if (this.blaze || !w.sprint || this.tired || this.pace < SPRINT || this.dash.t > 0 || this.small || this.flip ||
         this.feather || (this.mode !== 'walk' && this.mode !== 'air' && !this.mantling)) this.bounds = this.spring = 0;
     if (this.mode !== 'climb' || this.hold !== this.mantling?.wall) this.mantling = null;
     const n = Math.max(1, Math.ceil(dt / 0.017));
@@ -279,6 +285,7 @@ export class Explorer {
   }
 
   spend(v: number): void {
+    if (this.blaze) return;
     this.stamina -= v;
     if (this.stamina > 0) return;
     this.stamina = 0;
@@ -343,6 +350,7 @@ export class Explorer {
     this.spring = Math.max(0, this.spring - dt);
     if (this.bounds && (!sprint || (this.grounded && !this.spring) || w.x * this.vx + w.z * this.vz < 3)) this.bounds = 0;
     let top = this.small ? 3.4 : swimming ? 3.8 : sprint ? SPRINT : RUN;
+    if (this.blaze && !this.small) top = swimming ? 8 : BLAZE.feet[+sprint];
     if (this.bounds) top += this.bounds * BOUND;
     if (riding) {
       const s = RIDES[this.steed];
@@ -398,7 +406,7 @@ export class Explorer {
         this.vz = w.z * speed;
       } else this.bounds = 0;
       this.spring = 0;
-      this.vy = dir * (this.small ? 4.2 : riding ? (this.wyrm ? 11 : 9.4) : JUMP);
+      this.vy = dir * (this.small ? 4.2 : riding ? (this.wyrm ? 11 : 9.4) : this.blaze ? BLAZE.jump : JUMP);
       if (bike) this.springs += 1.6;
       if (this.on?.dy && dt) this.vy += Math.max(0, this.on.dy * 20);
       this.grounded = false;
@@ -408,6 +416,7 @@ export class Explorer {
       if (!riding) this.mode = 'air';
       this.did.push('jump');
     } else if (jump && !this.grounded && !riding && !this.flip && !this.small) {
+      if (this.blaze && !this.barred()) return this.callCarpet();
       if (this.mode === 'glide') this.mode = 'air';
       else if (!this.tired) {
         this.mode = 'glide';
@@ -948,7 +957,7 @@ export class Explorer {
     this.vy = Math.max(this.vy, 0);
     this.mode = 'carpet';
     this.sky = true; // (it comes by air, and an unlit ascent will not have it)
-    this.did.push('carpet');
+    this.did.push(this.blaze ? 'soar' : 'carpet');
   }
   /** Back round the neck. High up, that is a fall, and one can glide from it. */
   furl(): void {
@@ -963,13 +972,13 @@ export class Explorer {
   }
   /** Forward is wherever you look, as on any wings; left alone it hangs in the air, and it never quite touches the ground. */
   private carpetStep(dt: number, w: Wish, near: Solid[]): void {
-    if (w.letGo && this.skims) return this.furl();
+    if ((w.letGo || (this.blaze && w.sink)) && this.skims) return this.furl();
     const l = Math.hypot(w.aim.x, w.aim.z) || 1,
       ahead = (w.x * w.aim.x + w.z * w.aim.z) / l,
-      top = CARPET[+w.sprint],
+      top = (this.blaze ? BLAZE.air : CARPET)[+w.sprint],
       k = 1 - Math.exp(-2.8 * dt),
       level = 1 - Math.abs(ahead) * (1 - l),
-      rise = (w.aim.y < 0 ? Math.min(0, w.aim.y + REST) * 1.3 : w.aim.y) * ahead * top + (w.lift ? 9 : 0) - (w.sink ? 11 : 0),
+      rise = (w.aim.y < 0 ? Math.min(0, w.aim.y + REST) * 1.3 : w.aim.y) * ahead * top + (w.lift ? (this.blaze ? 16 : 9) : 0) - (w.sink ? (this.blaze ? 18 : 11) : 0),
       was = this.y;
     this.vx += (w.x * top * level - this.vx) * k;
     this.vz += (w.z * top * level - this.vz) * k;

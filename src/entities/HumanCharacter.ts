@@ -8,6 +8,7 @@ import { Band } from './Band';
 import { BARE, CALLING, CAUGHT, HEAVE, LIFT, WAYS } from './Armoury';
 import { drawBow, forge, lightOf } from './Smithy';
 import { ARMS, AXE, FAMILIES, FISTS } from '../core/world/Arms';
+import { SunForm } from './SunForm';
 import { BladeTrail, CHOP, CHOP_FEET, CUTS, disposeMeshes, forgeSword, GUARD, REST, SlashArc, SwordBody } from './Swordplay';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -210,10 +211,11 @@ export class HumanCharacter {
   private band?: Band;
   private tune: { kind: number; beat: number; struck: boolean } | null = null;
   private bars: THREE.Object3D[] | null = null;
+  private sun?: SunForm;
   private readonly away = new THREE.Vector3();
   private readonly aim = new THREE.Vector3();
 
-  constructor(assets: HumanAssets, height = 2.05) {
+  constructor(assets: HumanAssets, private readonly height = 2.05) {
     const body = SkeletonUtils.clone(assets.template);
     const costume = dressTraveller(body);
     // Michelle stands ~1.68 m; the chamber was built around a ~2 m tall human
@@ -515,8 +517,14 @@ export class HumanCharacter {
   }
 
   private time = 0;
+  /** Sūrya form, or not: made when first taken. */
+  radiant(on: boolean, dt: number, calm: boolean, flying = false): void {
+    if (on && this.costume) this.sun ??= new SunForm(this.group, this.costume, this.height);
+    this.sun?.update(on, dt, calm, flying);
+  }
 
   dispose(): void {
+    this.sun?.dispose();
     this.band?.dispose();
     for (const w of this.racks.values()) {
       w.trail?.dispose();

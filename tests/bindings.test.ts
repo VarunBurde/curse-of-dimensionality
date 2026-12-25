@@ -27,6 +27,6 @@ describe('key bindings', () => {
     expect(keys).toEqual({ KeyT: 'KeyW', KeyW: 'KeyT' });
     expect([keyTable(keys).get('KeyW'), keyTable(keys).get('KeyT')]).toEqual(['KeyT', 'KeyW']);
     expect(rebind(keys, 'KeyT', 'KeyT')).toEqual({});
-    expect(rebind({}, 'KeyB', 'KeyU')).toEqual({ KeyB: 'KeyU' });
+    expect(rebind({}, 'KeyB', 'KeyN')).toEqual({ KeyB: 'KeyN' });
   });
 });

@@ -1,3 +1,7 @@
+import { ISLET, type Islet } from '../core/world/Islet';
+import { liveIslet } from './IsletArt';
+import { FabledView } from './FabledView';
+import type { Companion } from '../core/world/Companion';
 import { buildWarrior } from '../entities/Warrior';
 import { DOUBT } from '../entities/DoubtArmour';
 import type { FoeRig } from '../entities/FoeModels';
@@ -85,7 +89,7 @@ export interface Figure {
 }
 const RIDING = MODES.indexOf('ride'),
   DUST: Record<string, number> = { snow: 0xffffff, desert: 0xe2c48a };
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288, guard: 1048576, car: 2097152, brake: 4194304, reverse: 8388608 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288, guard: 1048576, car: 2097152, brake: 4194304, reverse: 8388608, radiant: 16777216 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -211,6 +215,11 @@ export class WorldView {
   sung = 0;
   /** The golden deer, while she is hunted; and places friends have pointed at. */
   quarry: Deer | null = null;
+  /** Creatures that somebody has called, by who called them. */
+  pals: (Companion | null)[] = [];
+  private fabled = new FabledView(this.scene, (x, z) => this.realm.hidden(x, z));
+  islet: Islet | null = null;
+  private calm = false;
   beacons: { x: number; z: number; hue: number }[] = [];
   /** Tip the view this far, unless the player looks elsewhere first. */
   lift: number | null = null;
@@ -357,6 +366,7 @@ export class WorldView {
   // ── every frame ────────────────────────────────────────────────────────
   draw(renderer: THREE.WebGLRenderer, dt: number, slot: number, figures: (Figure | null)[], calm: boolean): void {
     this.t += dt;
+    this.calm = calm;
     const me = figures[slot]!.spirit ?? this.me,
       b = this.live;
     this.daylight(renderer, me, calm, dt);
@@ -375,6 +385,8 @@ export class WorldView {
     b.eye = this.yaw;
     this.wilds.draw(b, dt, this.t, me, this.realm.quarry);
     this.lamps(b);
+    this.fabled.draw(b, dt, this.t, this.realm.clock, me, calm, this.pals, this.cam.position);
+    if (this.islet && Math.hypot(me.x - ISLET.x, me.z - ISLET.z) < 230) liveIslet(b, this.islet, me, this.t, dt, calm);
     this.herd(dt, figures);
     this.crowd(dt, figures);
     this.camps(b, dt);
@@ -984,7 +996,9 @@ export class WorldView {
       steed = riding ? this.steeds[f.steed] : undefined,
       mount = behind ? f.pitch - 3 : f.steed - ALLY,
       wyrm = riding && mount >= 0 ? this.wyrms[WYRMS.length + mount] : undefined,
-      carpet = mode === 'carpet',
+      sun = !!(f.aura & AURA.radiant),
+      soars = sun && mode === 'carpet',
+      carpet = mode === 'carpet' && !soars,
       ease = Math.min(1, dt * 14);
     g.visible = true;
     const back = steed ? { deer: 0.52, cow: 0.5, yak: 0.5, camel: 1.1 }[STEEDS[f.steed].kind] : 0;
@@ -992,8 +1006,8 @@ export class WorldView {
     g.rotation.order = 'YXZ';
     const turn = Math.atan2(Math.sin(f.face - g.rotation.y), Math.cos(f.face - g.rotation.y));
     g.rotation.y += turn * Math.min(1, dt * 16);
-    g.rotation.z += ((f.flip ? Math.PI : carpet ? THREE.MathUtils.clamp(-turn * 1.6, -0.4, 0.4) : 0) - g.rotation.z) * Math.min(1, dt * 9);
-    const tilt = mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.035 : carpet ? -f.pitch * 0.6 : 0;
+    g.rotation.z += ((f.flip ? Math.PI : carpet || soars ? THREE.MathUtils.clamp(-turn * 1.6, -0.4, 0.4) : 0) - g.rotation.z) * Math.min(1, dt * 9);
+    const tilt = mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.035 : carpet ? -f.pitch * 0.6 : soars ? 0.12 + 1.05 * Math.min(1, f.speed / 26) : 0;
     g.rotation.x += Math.atan2(Math.sin(tilt - g.rotation.x), Math.cos(tilt - g.rotation.x)) * ease;
     const k = f.small ? 0.42 : f.aura & AURA.great ? 1.75 : 1;
     // A figure in the painting has no depth at all.
@@ -1011,6 +1025,14 @@ export class WorldView {
     hero.wall(climbing ? f.spin : Infinity, climbing ? THREE.MathUtils.clamp(f.pitch, 0, 1) : 0);
     hero.swimming = mode === 'swim';
     if (out) g.position.y -= 0.74;
+    hero.radiant(sun && !f.down, dt, this.calm, soars);
+    if (soars) {
+      // leaning into the wind about the middle of the body, not the feet
+      const a = g.rotation.x;
+      g.position.x -= Math.sin(f.face) * Math.sin(a) * 0.95;
+      g.position.z -= Math.cos(f.face) * Math.sin(a) * 0.95;
+      g.position.y += 0.95 * (1 - Math.cos(a)) + (this.calm ? 0 : 0.05 * Math.sin(this.t * 2.1 + i));
+    }
     if (carpet) {
       // cross-legged on the scarf, which breathes a little under the weight
       g.position.y += 0.05 * Math.sin(this.t * 2.1 + i) - SEAT * g.scale.y;
@@ -1086,7 +1108,7 @@ export class WorldView {
       this.boot.set(f.x, f.y, f.z);
       this.tracks.shade(this.boot, f.face, g.scale.y, floor, gap);
     }
-    hero.update(dt, carpet || riding || hanging || climbing || f.roll || f.down ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging, hanging, climbing);
+    hero.update(dt, carpet || soars || riding || hanging || climbing || f.roll || f.down ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging || soars, hanging, climbing);
     if (hero.footfall(this.boot)) {
       if (i === this.slot) this.stepped = true;
       const soil = terrainAt(f.x, f.z);
@@ -1235,6 +1257,22 @@ export class WorldView {
     const b = this.live,
       t = this.t,
       a = f.aura;
+    if (a & AURA.radiant && !f.down) {
+      const fast = Math.min(1, f.speed / 20),
+        sx = Math.sin(f.face),
+        sz = Math.cos(f.face),
+        up = MODES[f.mode] === 'carpet';
+      // sparks that rise when you stand and stream behind when you go
+      for (let i = 0; i < (this.calm ? 4 : 12); i++) {
+        const u = (t * (0.8 + (i % 3) * 0.25) + i * 0.37) % 1,
+          w = i * 2.4 + t * 0.6,
+          r = 0.34 + 0.22 * ((i * 0.618) % 1),
+          back = fast * u * (up ? 3.4 : 1.8),
+          k = 0.016 * (1 - u) * (1 + (i % 2));
+        b.add('ember', i % 3 ? 0xffb52e : 0xfff2c4, f.x + Math.cos(w) * r - sx * back, f.y + 0.15 + (up ? 0.8 : 0) + u * (1 - fast * 0.7) * 2, f.z + Math.sin(w) * r - sz * back, k, k * 2.6, k);
+      }
+      if (!up && MODES[f.mode] === 'walk') b.add('ring', 0xffc65c, f.x, f.y + 0.05, f.z, 0.75 + (this.calm ? 0 : 0.05 * Math.sin(t * 5)));
+    }
     if (a & AURA.ghost) for (let i = 0; i < 3; i++) b.add('ring', SHEETS[i], f.x, f.y + 0.1 + ((t * 1.6 + i / 3) % 1) * 1.8, f.z, 0.62);
     if (a & AURA.great) b.add('ring', 0xff9ac8, f.x, f.y + 0.08, f.z, 1.5 + 0.1 * Math.sin(t * 6));
     if (a & AURA.veil) for (let i = 0; i < 9; i++) b.add('ember', 0x1a1426, f.x + Math.cos(t * 1.5 + i * 0.7) * 0.7, f.y + 0.2 + (i % 5) * 0.36, f.z + Math.sin(t * 1.5 + i * 0.7) * 0.7, 0.26, 0.2, 0.26, t + i);
@@ -1595,6 +1633,16 @@ export class WorldView {
   private loosed(b: Batch, dt: number, figures: (Figure | null)[], slot: number): void {
     figures.forEach((f, i) => {
       if (!f || i === slot) return void (this.was[i] = 0);
+      if (f.aura & AURA.radiant && (MODES[f.mode] === 'carpet' || !FAMILIES[ARMS[f.arm].family].flies || f.bare)) {
+        // (theirs is seen going straight ahead: only their own screen knows at whom)
+        if (f.swing % 10 > this.was[i] + 0.05) {
+          const shot = loose(BOW, -1, f.x + Math.sin(f.face) * 0.5, f.y + 1.3, f.z + Math.cos(f.face) * 0.5, Math.sin(f.face) * 1.45, 0, Math.cos(f.face) * 1.45);
+          shot.light = true;
+          shot.full = !!(f.aura & AURA.rings);
+          this.flying.push({ who: i, shot });
+        }
+        return void (this.was[i] = f.swing % 10);
+      }
       const kind = FAMILIES[ARMS[f.arm].family],
         left = f.swing % 10,
         at = kind.swing[0] - kind.bite;
@@ -1613,7 +1661,14 @@ export class WorldView {
     const c = lightOf(s.dim),
       ry = Math.atan2(s.vx, s.vz),
       rx = -Math.atan2(s.vy, Math.hypot(s.vx, s.vz));
-    if (s.family === BOW) {
+    if (s.light) {
+      const w = s.full ? 0.3 : 0.1,
+        l = s.full ? 5.5 : 1.7,
+        k = l / 2 / (Math.hypot(s.vx, s.vy, s.vz) || 1);
+      b.add('dash', 0xffb52e, s.x - s.vx * k, s.y - s.vy * k, s.z - s.vz * k, w, w, l, ry, 0, rx);
+      b.add('dash', 0xfff6dc, s.x - s.vx * k * 0.8, s.y - s.vy * k * 0.8, s.z - s.vz * k * 0.8, w * 0.5, w * 0.5, l, ry, 0, rx);
+      b.add('ember', 0xfff6dc, s.x, s.y, s.z, w * 1.6, w * 1.6, w * 2.6, ry, 0, rx);
+    } else if (s.family === BOW) {
       b.add('dash', 0x5a2a1c, s.x, s.y, s.z, 0.02, 0.02, 0.8, ry, 0, rx);
       b.add('dash', c, s.x - s.vx * 0.022, s.y - s.vy * 0.022, s.z - s.vz * 0.022, 0.035, 0.035, 1.3, ry, 0, rx);
     } else if (s.family === CHAKRA) {
@@ -2145,6 +2200,7 @@ export class WorldView {
     this.wall.dispose();
     this.wild.dispose();
     this.wilds.dispose();
+    this.fabled.dispose();
     this.wyrms.forEach((w) => w?.dispose());
     this.keepers.forEach((k) => k?.dispose());
     this.hewn.forEach((h) => h && disposeMeshes(h.g));

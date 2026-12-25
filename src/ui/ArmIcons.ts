@@ -20,11 +20,13 @@ const PATHS = [
   'M12 3a9 9 0 1 0 .01 0M12 8.5l3.5 3.5-3.5 3.5L8.5 12z', // a coin
   'M4 12c0-4 4-6 8-6s8 2 8 6v5c0 1-1 2-2 2H6c-1 0-2-1-2-2zM8 10l2 3M12 9l2 3M16 10l1 2', // a crust
   'M4 12a8 8 0 0 1 14-5.3M18 2.5v4.5h-4.5M20 12a8 8 0 0 1-14 5.3M6 21.5V17h4.5', // turned over
+  'M12 12.5c3 0 5.5 2.7 5.5 5.2 0 2-1.6 2.8-3 2.8-1 0-1.6-.5-2.5-.5s-1.5.5-2.5.5c-1.4 0-3-.8-3-2.8 0-2.5 2.5-5.2 5.5-5.2zM5 9.5a1.8 2.3 0 1 0 .01 0M9.3 4.5a1.8 2.5 0 1 0 .01 0M14.7 4.5a1.8 2.5 0 1 0 .01 0M19 9.5a1.8 2.3 0 1 0 .01 0', // a paw
 ];
 export const POWER = 6,
   TUNE = 7,
   FIST = 8,
-  COIN = 17;
+  COIN = 17,
+  PAW = 20;
 export function armIcon(kind: number): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
     path = svg.appendChild(document.createElementNS(svg.namespaceURI, 'path'));

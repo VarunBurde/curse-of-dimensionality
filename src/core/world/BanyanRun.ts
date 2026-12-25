@@ -93,7 +93,7 @@ export class BanyanRun {
     // Leaving on a mount, warping, using a power or walking out of the
     // village returns the route to its start without changing the quest.
     const onFoot = m.mode === 'walk' || m.mode === 'air' || m.mode === 'climb';
-    if (!free || !onFoot || m.small || m.flip || m.feather || m.ghost || m.brisk || m.great ||
+    if (!free || !onFoot || m.small || m.flip || m.feather || m.ghost || m.brisk || m.great || m.blaze ||
         Math.hypot(m.x, m.z) > 27 || !Number.isFinite(x) || Math.hypot(m.x - x, m.z - z) > 0.6 + dt * 15) {
       if (this.next) this.stop('', 0);
       return -1;

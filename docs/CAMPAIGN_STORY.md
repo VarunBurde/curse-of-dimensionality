@@ -214,6 +214,35 @@ colour. It goes where you look, hangs still when left alone and never lands by i
 slower than the motorbike, both hands are busy holding on (no striking), a blow folds it, and like the motorbike it is turned
 back from an ascent whose light is out.
 
+**Sūrya form** (O, `Surya.ts`) wakes when all twelve lights burn: hair of fire, the sculptors' disc behind the head, faster feet,
+higher leaps, no breath to run out of. A second jump flies without the scarf; strike throws light, and held until it rings lets go
+a beam that goes through guards. It lasts 45 seconds and rises again by itself; two friends burning side by side last twice as
+long. A climb is still made as yourself: on a hill it only shows. (`SunForm.ts` draws it. Its shader must never give a pixel that
+is not a number: the bloom spreads one over the whole screen.)
+
+**Anumāna, the island that guesses** (`Islet.ts`, `Learner.ts`, `IsletArt.ts`) hangs in the sky east of the village; the scarf, the
+sun or, once found, the map takes you there. *Anumāna* is inference, one of the Nyāya school's ways of knowing. Nothing on it is
+acted. The floor is painted, live, by a neural network of two inputs, up to five neurons and one answer, trained by gradient
+descent on the lamps you set; each pillar shows the one line its neuron draws, each wire is a weight (gold adds, blue takes away),
+and the gate holds what it makes of where you stand. Three lessons: one neuron draws one line; lamps set crosswise need more than
+one; and a guesser after Claude Shannon's mind-reading machine (1953) that sees only your last choices. All three learnt, Sūrya
+form lasts 15 seconds longer. Friends share the floor (its marks only ever grow, so nothing done at once is lost), and each plays
+the guesser with their own habits. Anumā, who lives there, is the story's: palm-leaf pages going round a light, with nobody in the middle.
+
+**Creatures of the old tales** (`Fabled.ts`, `FabledModels.ts`, `FabledView.ts`): eighteen, each where it would like to live.
+Jackalope (American tall tales), griffin (Scythia and Greece), sphinx (Egypt), phoenix (Greek tales of Egypt and Arabia), Pegasus
+(Greece), qilin (China), nine-tailed fox (Japan), haetae (Korea), Sleipnir (the Norse), cù-sìth (Scottish Highlands), Sīmurgh
+(Persia), yāḷi (South India), lamassu (Assyria), Anansi (the Akan of Ghana), ahuizotl (the Aztecs), sarimanok (the Maranao),
+firebird (Russia), boitatá (the Tupi of Brazil). E greets one: it tells what is told of it, gives back your hearts and 90
+seconds without tiring, to a friend at your side as well, and from then on the map can take you to it. Greeted a second time it tells its other
+tale, and is a friend: L calls it to your side anywhere, and sends it home (`Companion.ts`); the satchel's last row chooses among
+friends. Each helps as its tale would have it. Guardians (griffin, sphinx, haetae, yāḷi, lamassu, cù-sìth) strike at what is after
+you; Anansi, the fox, the ahuizotl and the boitatá hold it open to your blows; the phoenix, Sīmurgh, qilin and sarimanok give back
+a heart every twelve seconds; Pegasus, Sleipnir, the firebird and the jackalope keep you from tiring. They begin no fight, and wait
+below while you climb an ascent. In co-op only who called whom is sent. At home they walk by the world's own
+clock (`stance`), so friends see them in the same place and nothing is sent. Gods, and beings that living peoples hold sacred
+(the Rainbow Serpent, the Thunderbird, taniwha), are left out on purpose: they are not ours to put in a game.
+
 Hold right click to aim: a blade, spear, mace or axe keeps to one enemy, a bow or chakra shoots where the crosshair points.
 The wheel changes weapon (− and = zoom). E uses the selected power, after people and quests; Z and X step through the powers held.
 

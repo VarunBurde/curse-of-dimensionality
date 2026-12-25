@@ -6,6 +6,7 @@ import {
 } from './Ascents';
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
+import { ISLET, isletSolids } from './Islet';
 import { CHAMPIONS, DEEDS } from './Deeds';
 import { CAMPS, Camps, LAIR, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from './Camps';
 import { WITH_FRIENDS, WYRMS } from './Wyrms';
@@ -96,7 +97,7 @@ export class Realm {
   clock = 1;
   marks: number[] = Array(MARKS).fill(0);
   readonly ascents: Ascent[] = buildAscents();
-  readonly towns: Solid[] = [...townSolids(), ...wonderSolids()];
+  readonly towns: Solid[] = [...townSolids(), ...wonderSolids(), ...isletSolids()];
   /** Stones set down on the glass spire, by player. */
   readonly stones: Solid[][] = [[], [], []];
   told: Told[] = [];
@@ -105,7 +106,7 @@ export class Realm {
   /** …and the blue floors', which runs only then. */
   blue = 0;
   readonly camps = new Camps(this);
-  readonly quarry = new Quarry((x, z) => this.near(x, z));
+  readonly quarry = new Quarry((x, z) => this.built(x, z));
   private near_: Solid[] = [];
   private last: number[] = [...this.marks];
 
@@ -677,6 +678,14 @@ export class Realm {
     for (const mine of this.stones) for (const s of mine) out.push(s);
     return out;
   }
+  /** The same, for whoever asks about the ground: without the island that hangs in the sky over it. */
+  built(x: number, z: number): Solid[] {
+    const out = this.low_;
+    out.length = 0;
+    for (const s of this.near(x, z)) if (s.look !== 'house' || s.y0 < ISLET.y - 4 || Math.hypot(s.x - ISLET.x, s.z - ISLET.z) > ISLET.r) out.push(s);
+    return out;
+  }
+  private low_: Solid[] = [];
   /** Does anyone's stone lie on this plate of the glass spire? */
   weighed(plate: number): boolean {
     const p = plates[plate];

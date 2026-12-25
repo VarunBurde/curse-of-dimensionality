@@ -9,7 +9,7 @@ import { SORTS, type Beast } from './Quarry';
 import { MAUL, WYRMS } from './Wyrms';
 import { BIKE, wyrmRidden } from './Towns';
 
-export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved' | 'plunge' | 'parry' | 'counter';
+export type Fought = 'bolt' | 'beam' | 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved' | 'plunge' | 'parry' | 'counter';
 export const ROLL = 0.46;
 export const PLUNGE = { speed: 11.5, min: 2.7, max: 4.35, recovery: 0.36 } as const;
 const SAFE = 0.36;
@@ -74,6 +74,10 @@ export class Fight {
   rescue: () => boolean = () => false;
   /** What of the wild game the last blow touched. */
   game: Beast | null = null;
+  /** As the sun: how long strike has been held in the air, seconds left of the throw (for the picture), and until the next. */
+  beam = 0;
+  flare = 0;
+  private bolt = 0;
   private echoes: { f: Foe; t: number; much: number }[] = [];
   /** Seconds left of the conch's call: blows land harder. */
   roused = 0;
@@ -160,6 +164,7 @@ export class Fight {
       if (!e.f.down) this.realm.wound(e.f.id, m.slot, e.much);
     }
     if (w.aim) this.aim = w.aim;
+    this.radiate(dt, w.strike, !!w.held);
     this.focus(w.eye ?? null, dt);
     this.flights(dt);
     this.axe(dt, !!w.call);
@@ -282,6 +287,49 @@ export class Fight {
     if (on) (g.x = on.x), (g.z = on.z);
     const f = this.hurls ? null : this.locked;
     m.gaze = f ? Math.atan2(f.x - m.x, f.z - m.z) : Math.atan2(a!.x, a!.z);
+  }
+  // ── the sun's own blows ────────────────────────────────────────────────
+  /** All hearts back, and a moment in which nothing lands. */
+  awaken(): void {
+    this.hp = this.most;
+    this.safe = Math.max(this.safe, 1.2);
+  }
+  /** Flying, strike throws light; held until it rings and let go, a beam that goes through everyone. (On foot it goes with the blade.) */
+  private radiate(dt: number, strike: boolean, held: boolean): void {
+    this.bolt = Math.max(0, this.bolt - dt);
+    this.flare = Math.max(0, this.flare - dt);
+    if (!this.me.blaze || this.down || this.away || this.me.mode !== 'carpet') return void (this.beam = 0);
+    if (strike && !this.bolt) {
+      this.bolt = 0.22;
+      this.shine(false);
+    }
+    if (held) {
+      const was = this.beam;
+      this.beam += dt;
+      if (was < RINGS_AT && this.beam >= RINGS_AT) this.did.push('rings');
+      return;
+    }
+    if (this.beam >= RINGS_AT) this.shine(true);
+    this.beam = 0;
+  }
+  /** Light from the hand, at whoever is nearest the middle of the view, or straight ahead. */
+  private shine(full: boolean): void {
+    const m = this.me,
+      f = this.locked ?? this.sighted(42),
+      a = this.aim ?? { x: Math.sin(m.face), z: Math.cos(m.face) },
+      y = m.y + 1.3;
+    let dx = a.x,
+      dy = m.mode === 'carpet' ? (a.y ?? 0) + 0.1 : 0,
+      dz = a.z;
+    if (f) (dx = f.x - m.x), (dy = this.realm.floor(f.x, f.z) + heightOf(f) * 0.55 - y), (dz = f.z - m.z);
+    const l = Math.hypot(dx, dy, dz) || 1,
+      s = loose(BOW, -1, m.x + (dx / l) * 0.5, y, m.z + (dz / l) * 0.5, (dx / l) * 1.45, (dy / l) * 1.45, (dz / l) * 1.45);
+    s.light = true;
+    s.full = full;
+    this.shots.push(s);
+    this.flare = 0.3;
+    if (m.mode === 'carpet') m.face = Math.atan2(dx, dz);
+    this.did.push(full ? 'beam' : 'bolt');
   }
   // ── the great blows ────────────────────────────────────────────────────
   /** Strike held on after a blow: the weapon gathers, rings, and is let go. */
@@ -665,6 +713,7 @@ export class Fight {
       heavy = this.combo === 3 && !arm.flies,
       full = this.grand;
     if (full) this.did.push('great');
+    if (m.blaze && !arm.flies && this.toss < 0) this.shine(full);
     if (this.grand && !this.greatly()) return;
     if (arm.flies || this.toss >= 0) {
       const f = this.aiming ? this.locked : this.sighted(this.span),
@@ -740,7 +789,7 @@ export class Fight {
     if (trait !== 2 && camps.guarded(f, x, z)) return void this.did.push('clang');
     if (trait === 3) much++;
     if ((trait === 6 && combo === 2) || (trait === 9 && !me.grounded) || (trait === 10 && combo === 3)) much *= 2;
-    much = (much + +(this.roused > 0)) * (camps.open(f) ? 2 : 1) * (me.great ? 2 : 1) * (this.twice ? 2 : 1);
+    much = (much + +(this.roused > 0)) * (camps.open(f) ? 2 : 1) * (me.great ? 2 : 1) * (this.twice ? 2 : 1) * (me.blaze ? 2 : 1);
     this.realm.wound(f.id, me.slot, much);
     if (trait === 0) this.echoes.push({ f, t: 0.45, much: Math.ceil(much / 2) });
     if (trait === 4) me.ghost = Math.max(me.ghost, 0.45);
@@ -765,7 +814,7 @@ export class Fight {
           y = this.realm.floor(f.x, f.z);
         if (Math.hypot(x + dx * u - f.x, z + dz * u - f.z) > 0.85 + girthOf(f) || s.y < y - 0.2 || s.y > y + heightOf(f)) continue;
         s.hit.add(f.id);
-        this.harm(f, FAMILIES[s.family].harm[0] + (s.full ? (s.family === BOW ? 3 : 1) : 0), !!s.full, x - s.vx, z - s.vz, s.dim);
+        this.harm(f, FAMILIES[s.family].harm[0] + (s.full ? (s.family === BOW ? 3 : 1) : 0), !!s.full, x - s.vx, z - s.vz, s.light && s.full ? 2 : s.dim); // (no shield keeps out a beam)
         if (s.family === BOW && s.dim !== 1 && !s.full) {
           live = false;
           break;
@@ -945,10 +994,10 @@ export class Fight {
       this.did.push('turned');
       return false;
     }
-    this.hp = Math.max(0, this.hp - much);
+    this.hp = Math.max(0, this.hp - (m.blaze ? 1 : much));
     if (this.stay) this.hp = Math.max(1, this.hp);
     this.calm = 0;
-    this.safe = 0.7;
+    this.safe = m.blaze ? 1.4 : 0.7;
     this.guard = this.counterTime = 0;
     this.diving = false;
     this.shock = 0;
@@ -956,7 +1005,7 @@ export class Fight {
     this.toss = -1;
     this.lunge = null;
     if (m.mode === 'ride') m.dismount();
-    m.furl();
+    if (!m.blaze || !this.hp) m.furl();
     m.dash = { x: Math.sin(way) * 6, z: Math.cos(way) * 6, t: 0.16 };
     this.did.push(this.hp ? 'hurt' : 'down');
     if (!this.hp) {

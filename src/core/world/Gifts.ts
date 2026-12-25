@@ -1,3 +1,4 @@
+import { ISLET } from './Islet';
 import { SEA, WORLD_R, ground, steep } from './Land';
 import { MIST } from './Journey';
 import { outside } from './Solid';
@@ -435,7 +436,7 @@ export class Gifts {
         sight = m.y + 1.7 + (aim.y / l) * d;
       if (Math.hypot(x, z) > WORLD_R || this.realm.ascentAt(x, z) || (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r) || this.realm.hidden(x, z)) break;
       let y = g;
-      for (const s of this.realm.near(x, z)) if (outside(s, x, z, this.n) < 0.4) y = Math.max(y, s.y1);
+      for (const s of m.y > ISLET.y - 2 ? this.realm.near(x, z) : this.realm.built(x, z)) if (outside(s, x, z, this.n) < 0.4) y = Math.max(y, s.y1);
       if (y > g + 0.1 ? sight > y - 3 : g > SEA && steep(x, z).ny > 0.72) good = { x, y, z };
       if (sight < y) break;
     }
