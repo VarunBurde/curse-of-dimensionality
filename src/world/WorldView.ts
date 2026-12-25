@@ -1193,6 +1193,8 @@ export class WorldView {
     this.glad.set(town, this.t + 45);
     this.story.glad = { town, till: this.t + 45 };
   }
+  /** One that has yielded close by: the view turns to it, unless you are looking elsewhere. */
+  private vow: { x: number; z: number } | null = null;
   /** It has bowed and spoken. Now it goes home: Kāliya back into the lake, the dragons up. */
   private leave(dt: number, n: number, since: number, s: { x: number; z: number; face: number; speed: number }): number {
     const naga = WYRMS[n].kind === 'naga',
@@ -1235,6 +1237,7 @@ export class WorldView {
     body.group.visible = true;
     body.pose(dt, this.t, { x, y: floor + off, z, face: s.face, speed: s.speed, pitch: off ? 0.45 : 0, fly: off > 0.6, charge, strike: +strikes, shape, side: c.style(f) === 1 ? -1 : 1, through, roar: Math.min(1, roar), hurt: f.hurt > 0, open: !f.down && c.open(f), heads, down: f.down > (naga ? 0.9 : 0) && since <= 0, under: naga ? Math.max(0, since - 6) * 1.6 : 0 }, this.floor);
     if (f.down) {
+      if (since < 5 && Math.hypot(x - this.me.x, z - this.me.z) < 70) this.vow = s;
       if (since > 0 && naga && since < 7 && Math.random() < 0.5) this.burst(x, floor + 0.1, z, ground(x, z) < SEA ? 0xd8f4ff : 0x9fb070, 3, 2);
       if (since <= 0) for (let i = 0; i < 8; i++) b.add('ember', GOLD, x + Math.cos(this.t + i * 0.785) * 2.6, ground(x, z) + ((this.t * 0.7 + i / 8) % 1) * 3.4, z + Math.sin(this.t + i * 0.785) * 2.6, 0.1);
       return;
@@ -1773,6 +1776,11 @@ export class WorldView {
       this.want.x += (foe.x - me.x) * 0.22;
       this.want.z += (foe.z - me.z) * 0.22;
     }
+    if (this.vow && !calm && !out && this.idleLook > 0.5 && !this.sighting) {
+      const d = Math.atan2(me.x - this.vow.x, me.z - this.vow.z) - this.yaw;
+      this.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-2.2 * dt));
+    }
+    this.vow = null;
     this.fight = THREE.MathUtils.damp(this.fight, foe ? 1.22 : 1, 3, dt);
     // Left alone at speed, it settles in behind you.
     this.idleLook += dt;

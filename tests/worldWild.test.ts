@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOES, girthOf, type Foe } from '../src/core/world/Camps';
+import { FOES, LASTS, RUNS, girthOf, type Foe, type Shape } from '../src/core/world/Camps';
 import { AXE, ARMS, GREAT, FAMILIES, RINGS_AT } from '../src/core/world/Arms';
 import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
 import { Fight, type Fought } from '../src/core/world/Fight';
@@ -9,7 +9,7 @@ import { HERDS, Quarry, SORTS, type Hunter } from '../src/core/world/Quarry';
 import { MARKS, Realm } from '../src/core/world/Realm';
 import { box, outside } from '../src/core/world/Solid';
 import { ALLY, BIKE, RIDES, wyrmRidden } from '../src/core/world/Towns';
-import { MAUL, WYRMS } from '../src/core/world/Wyrms';
+import { BOLT, ECHO, LANES, MAUL, WYRMS } from '../src/core/world/Wyrms';
 
 const DT = 1 / 60,
   axeArm = ARMS.findIndex((a) => a.family === AXE),
@@ -579,6 +579,53 @@ describe('the wyrms', () => {
     expect(a.me.steed).not.toBe(b.me.steed);
     expect([wyrmRidden(a.me.steed), wyrmRidden(b.me.steed)]).toEqual([2, 2]);
   });
+  /** One of them, held in the middle of its nth blow, looking along +z. */
+  const held = (i: number, shape: Shape, state: 'wind' | 'strike', t: number) => {
+    const r = new Realm(),
+      f = lairOf(r, i),
+      n = WYRMS[i].blows.indexOf(shape);
+    Object.assign(f, { state, t, blow: state === 'wind' ? n + 4 : n + 5, face: 0 });
+    const hits = (side: number, along: number) => r.camps.lands(f, f.x + side, ground(f.x + side, f.z + along), f.z + along);
+    return { r, f, hits };
+  };
+  it('Kāliya’s venom goes three ways, with room between, until half his hoods have bowed', () => {
+    const { r, f, hits } = held(0, 'arrow', 'strike', 10 / RUNS.arrow);
+    const at = (a: number) => hits(Math.sin(a) * 10, Math.cos(a) * 10);
+    expect([at(0), at(LANES[1]), at(LANES[2]), at(LANES[1] / 2), at(LANES[2] / 2)]).toEqual([true, true, true, false, false]);
+    r.wound(f.id, 0, 60);
+    expect([r.camps.hoods(f), at(0), at(LANES[1]), at(LANES[2])]).toEqual([4, true, false, false]);
+  });
+  it('Azhdahā’s fire is wider the farther it goes; Druk’s lightning is quicker and thunder comes twice', () => {
+    const fire = (d: number, side: number) => held(1, 'arrow', 'strike', d / RUNS.arrow).hits(side, d);
+    expect([fire(3, 1.2), fire(3, 2.2), fire(14, 2.2)]).toEqual([true, false, true]);
+    const bolt = held(2, 'arrow', 'strike', 0.2);
+    expect(bolt.r.camps.runs(bolt.f)).toBeCloseTo(RUNS.arrow * BOLT);
+    expect(bolt.r.camps.runs(bolt.f) * bolt.r.camps.lasts(bolt.f)).toBeCloseTo(RUNS.arrow * LASTS.arrow); // (no farther, only sooner)
+    const t = ECHO + 0.2,
+      rings = held(2, 'wave', 'strike', t);
+    expect([RUNS.wave * t, RUNS.wave * 0.2, RUNS.wave * 0.45].map((d) => rings.hits(0, d))).toEqual([true, true, false]);
+    expect(rings.r.camps.lasts(rings.f)).toBeGreaterThan(t);
+  });
+  it('a hood brought down takes his blow with it; at half strength each of them stops, once, to roar', () => {
+    const { r, f } = held(0, 'slam', 'wind', 0.5),
+      who = [{ slot: 0, x: f.x, y: ground(f.x, f.z + 4), z: f.z + 4, down: false }];
+    r.wound(f.id, 0, 16);
+    r.camps.update(DT, who, true);
+    expect([f.state, r.camps.hoods(f), r.camps.told.map((t) => t.kind)]).toEqual(['reel', 6, ['hood']]);
+    WYRMS.forEach((w, i) => {
+      const r = new Realm(),
+        f = lairOf(r, i),
+        near = [{ slot: 0, x: f.x, y: ground(f.x, f.z + 4), z: f.z + 4, down: false }];
+      r.wound(f.id, 0, w.hp / 2 + 1);
+      for (let t = 0; t < 1.4; t += DT) r.camps.update(DT, near, true);
+      expect([f.state, r.camps.angry(f)], w.name).toEqual(['reel', true]);
+      for (let t = 0; t < 1; t += DT) r.camps.update(DT, near, true);
+      expect(f.state, w.name).not.toBe('reel');
+      r.wound(f.id, 0, 1);
+      r.camps.update(DT, near, true);
+      expect(r.camps.told.filter((t) => t.kind === 'roused').length, w.name).toBe(1);
+    });
+  });
   /** Somebody with a plain sword and four hearts, who sees this many blows in time, against each. */
   const bout = (n: number, skill: number, k: number): { won: boolean; secs: number } => {
     let seed = k * 7919 + n * 31 + 1;
@@ -610,6 +657,7 @@ describe('the wyrms', () => {
       const good = rate(n, 0.9);
       expect(good.won, w.name).toBeGreaterThanOrEqual(7);
       expect(good.secs, w.name).toBeGreaterThan(25);
+      expect(good.secs, w.name).toBeLessThan(60);
       expect(rate(n, 0).won, w.name).toBeLessThanOrEqual(3);
     });
   });
