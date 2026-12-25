@@ -1273,6 +1273,7 @@ class CurseOfDimensionalityApp {
     button('pause-home').onclick = () => this.goHome();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.savePlayTime();
+      this.keepTime();
       if (document.hidden && !this.coop && (this.activeChamber || this.overworld)) this.setMenu(true);
     });
   }
@@ -2286,6 +2287,43 @@ class CurseOfDimensionalityApp {
     this.juice.dip(tint);
   }
 
+  /** The shared world goes on without you: a friend may be in the middle of a fight, and the host moves the doubts. */
+  private goOn(dt: number, now: number): void {
+    if (this.activeChamber) {
+      this.receiveWorldChanges(now);
+      if (this.world.active) this.world.update(dt, null, this.post.renderer, this.settings.prefs.calm || this.reducedMotion.matches);
+      this.sendWorldChanges(now);
+    }
+    const stage = this.director.getCurrentStageIndex();
+    this.coop!.publishPresence(
+      stage, this.director.isRunActive(), this.worldTime(), this.myReadyStage, null, null, formFor(stage)
+    );
+    this.keepGuestInSync(now);
+  }
+  /** Behind another tab no frames are drawn and timers doze, but a worker's do not: with friends in the open world, it keeps time. */
+  private pulse: Worker | null = null;
+  private keepTime(): void {
+    this.pulse?.terminate();
+    this.pulse = null;
+    if (!document.hidden || !this.coop || !this.world.active) return;
+    const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' }));
+    this.pulse = new Worker(url);
+    URL.revokeObjectURL(url);
+    this.pulse.onmessage = () => {
+      if (!document.hidden || !this.coop || !this.world.active) return this.keepTime();
+      const now = performance.now(),
+        // (a late beat makes up for itself, in steps no longer than a frame may be)
+        gone = Math.min(1, (now - this.lastTime) / 1000);
+      this.lastTime = now;
+      if (this.awaitingHost) return this.keepGuestInSync(now);
+      for (let left = gone; left > 0.001; left -= 0.05) {
+        const dt = Math.min(0.05, left);
+        this.elapsed += dt;
+        this.goOn(dt, now);
+      }
+    };
+  }
+
   private loop = (now: number): void => {
     requestAnimationFrame(this.loop);
 
@@ -2319,20 +2357,12 @@ class CurseOfDimensionalityApp {
       if (this.coop && !this.awaitingHost) {
         this.elapsed += dt;
         if (this.activeChamber) {
-          this.receiveWorldChanges(now);
           this.roads.suspend();
           this.duel.suspend();
           this.expedition.suspend();
           this.story.suspend();
-          // the world goes on without you: a friend may be in the middle of a fight, and the host moves the doubts
-          if (this.world.active) this.world.update(dt, null, this.post.renderer, this.settings.prefs.calm || this.reducedMotion.matches);
-          this.sendWorldChanges(now);
         }
-        const stage = this.director.getCurrentStageIndex();
-        this.coop.publishPresence(
-          stage, this.director.isRunActive(), this.worldTime(), this.myReadyStage, null, null, formFor(stage)
-        );
-        this.keepGuestInSync(now);
+        this.goOn(dt, now);
       }
       if (this.letters.isOpen()) this.letters.update(dt, this.input.getSnapshot(), this.settings.prefs.calm || this.reducedMotion.matches);
       if (this.trials.isOpen()) this.trials.update(dt, this.settings.prefs.calm);
