@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { padGlyph } from '../src/core/PadInput';
-import { Companion, EVERY, GUARDS, HELP, MENDS, type Owner } from '../src/core/world/Companion';
+import { Companion, Company, EVERY, EVERYONE, GUARDS, HELP, MENDS, type Owner } from '../src/core/world/Companion';
 import { FABLED, type FabledKind } from '../src/core/world/Fabled';
 import { ASCENT_SITES, ground } from '../src/core/world/Land';
 import { Realm } from '../src/core/world/Realm';
@@ -96,6 +96,35 @@ describe('a creature called to your side', () => {
     expect(hearts).toBe(0);
     run(c, o, MENDS * 2 + 1, () => (hearts += +c.mends(1 / 60, true)));
     expect(hearts).toBe(3); // (one was ready)
+  });
+  it('all of them come at once: nobody left behind, nobody in anybody’s way, and the road before you clear', () => {
+    const c = new Company(new Realm()),
+      o = at();
+    c.call(EVERYONE);
+    expect(new Set(c.pals.map((p) => p.kind)).size).toBe(FABLED.length);
+    const go = (s: number, speed: number) => {
+      o.speed = speed;
+      for (let t = 0; t < s; t += 1 / 60) {
+        o.z += speed / 60;
+        o.y = ground(o.x, o.z);
+        for (const p of c.pals) p.update(1 / 60, o);
+        c.apart();
+      }
+    };
+    go(3, 0);
+    go(4, 7);
+    go(3, 0);
+    for (const p of c.pals) {
+      expect([p.waits, Math.hypot(p.x - o.x, p.z - o.z) < 20]).toEqual([false, true]);
+      expect(Math.abs(p.x - o.x), 'none on the road').toBeGreaterThan(1.2);
+      for (const q of c.pals) if (q !== p) expect(Math.hypot(p.x - q.x, p.z - q.z), `${FABLED[p.kind].kind} and ${FABLED[q.kind].kind}`).toBeGreaterThan(1.6);
+    }
+    // one sent home: the rest are the same ones, closed up
+    const [first, ...rest] = c.pals;
+    c.call(EVERYONE ^ (1 << first.kind));
+    expect(c.pals).toEqual(rest);
+    c.call(0);
+    expect(c.pals.length).toBe(0);
   });
   it('every creature helps in some way, and there is a button for it on the pad', () => {
     for (const f of FABLED) expect(HELP[f.kind], f.kind).toBeTruthy();

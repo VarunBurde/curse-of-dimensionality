@@ -235,11 +235,12 @@ Jackalope (American tall tales), griffin (Scythia and Greece), sphinx (Egypt), p
 (Persia), yāḷi (South India), lamassu (Assyria), Anansi (the Akan of Ghana), ahuizotl (the Aztecs), sarimanok (the Maranao),
 firebird (Russia), boitatá (the Tupi of Brazil). E greets one: it tells what is told of it, gives back your hearts and 90
 seconds without tiring, to a friend at your side as well, and from then on the map can take you to it. Greeted a second time it tells its other
-tale, and is a friend: L calls it to your side anywhere, and sends it home (`Companion.ts`); the satchel's last row chooses among
-friends. Each helps as its tale would have it. Guardians (griffin, sphinx, haetae, yāḷi, lamassu, cù-sìth) strike at what is after
+tale, and is a friend: L calls every friend among them to your side anywhere, all at
+once, and sends them home (`Companion.ts`); the satchel's last row calls or dismisses them one by one. In company they go in two files,
+the small nearest, with the way ahead left clear. Each helps as its tale would have it. Guardians (griffin, sphinx, haetae, yāḷi, lamassu, cù-sìth) strike at what is after
 you; Anansi, the fox, the ahuizotl and the boitatá hold it open to your blows; the phoenix, Sīmurgh, qilin and sarimanok give back
 a heart every twelve seconds; Pegasus, Sleipnir, the firebird and the jackalope keep you from tiring. They begin no fight, and wait
-below while you climb an ascent. In co-op only who called whom is sent. At home they walk by the world's own
+below while you climb an ascent. In co-op only who called whom is sent (one number, a bit for each). At home they walk by the world's own
 clock (`stance`), so friends see them in the same place and nothing is sent. Gods, and beings that living peoples hold sacred
 (the Rainbow Serpent, the Thunderbird, taniwha), are left out on purpose: they are not ours to put in a game.
 

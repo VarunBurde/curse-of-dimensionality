@@ -216,7 +216,7 @@ export class WorldView {
   /** The golden deer, while she is hunted; and places friends have pointed at. */
   quarry: Deer | null = null;
   /** Creatures that somebody has called, by who called them. */
-  pals: (Companion | null)[] = [];
+  pals: readonly Companion[][] = [];
   private fabled = new FabledView(this.scene, (x, z) => this.realm.hidden(x, z));
   islet: Islet | null = null;
   private calm = false;
@@ -1268,10 +1268,9 @@ export class WorldView {
           w = i * 2.4 + t * 0.6,
           r = 0.34 + 0.22 * ((i * 0.618) % 1),
           back = fast * u * (up ? 3.4 : 1.8),
-          k = 0.016 * (1 - u) * (1 + (i % 2));
-        b.add('ember', i % 3 ? 0xffb52e : 0xfff2c4, f.x + Math.cos(w) * r - sx * back, f.y + 0.15 + (up ? 0.8 : 0) + u * (1 - fast * 0.7) * 2, f.z + Math.sin(w) * r - sz * back, k, k * 2.6, k);
+          k = 0.007 * (1 - u) * (1 + (i % 2));
+        b.add('ember', i % 3 ? 0xffa21e : 0xffd060, f.x + Math.cos(w) * r - sx * back, f.y + 0.15 + (up ? 0.8 : 0) + u * (1 - fast * 0.7) * 2, f.z + Math.sin(w) * r - sz * back, k, k * 3.4, k);
       }
-      if (!up && MODES[f.mode] === 'walk') b.add('ring', 0xffc65c, f.x, f.y + 0.05, f.z, 0.75 + (this.calm ? 0 : 0.05 * Math.sin(t * 5)));
     }
     if (a & AURA.ghost) for (let i = 0; i < 3; i++) b.add('ring', SHEETS[i], f.x, f.y + 0.1 + ((t * 1.6 + i / 3) % 1) * 1.8, f.z, 0.62);
     if (a & AURA.great) b.add('ring', 0xff9ac8, f.x, f.y + 0.08, f.z, 1.5 + 0.1 * Math.sin(t * 6));

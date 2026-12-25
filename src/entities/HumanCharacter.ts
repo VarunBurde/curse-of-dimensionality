@@ -212,6 +212,7 @@ export class HumanCharacter {
   private tune: { kind: number; beat: number; struck: boolean } | null = null;
   private bars: THREE.Object3D[] | null = null;
   private sun?: SunForm;
+  private hatted = false;
   private readonly away = new THREE.Vector3();
   private readonly aim = new THREE.Vector3();
 
@@ -494,6 +495,7 @@ export class HumanCharacter {
 
   /** In the open world the players are twins or triplets: one face, each with their own hair, hat and dyes. */
   become(slot: number): void {
+    this.hatted = slot === 1;
     this.setAccent(PLAYER_COLORS[slot]);
     if (this.costume) dressFriend(this.costume, slot);
   }
@@ -519,7 +521,7 @@ export class HumanCharacter {
   private time = 0;
   /** Sūrya form, or not: made when first taken. */
   radiant(on: boolean, dt: number, calm: boolean, flying = false): void {
-    if (on && this.costume) this.sun ??= new SunForm(this.group, this.costume, this.height);
+    if (on && this.costume) this.sun ??= new SunForm(this.group, this.costume, this.height, this.hatted);
     this.sun?.update(on, dt, calm, flying);
   }
 

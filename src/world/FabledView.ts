@@ -17,13 +17,13 @@ export class FabledView {
   private at: Stance = { x: 0, z: 0, face: 0, up: 0, speed: 0 };
   constructor(private scene: THREE.Scene, private hidden: (x: number, z: number) => boolean) {}
 
-  draw(b: Batch, dt: number, t: number, clock: number, me: { x: number; y: number; z: number }, calm: boolean, pals: readonly (Companion | null)[], eye: { x: number; y: number; z: number }): void {
+  draw(b: Batch, dt: number, t: number, clock: number, me: { x: number; y: number; z: number }, calm: boolean, pals: readonly (readonly Companion[])[], eye: { x: number; y: number; z: number }): void {
     let room = 1;
     this.beside(b, dt, t, me, calm, pals, eye);
     for (let i = 0; i < FABLED.length; i++) {
       const f = FABLED[i],
         far = Math.hypot(f.x - me.x, f.z - me.z),
-        shown = far < SEEN && !this.hidden(f.x, f.z) && !pals.some((p) => p?.kind === i);
+        shown = far < SEEN && !this.hidden(f.x, f.z) && !pals.some((all) => all.some((p) => p.kind === i));
       let m = this.made[i];
       if (m) m.group.visible = shown;
       if (!shown) continue;
@@ -42,15 +42,15 @@ export class FabledView {
     }
   }
   /** Those at somebody's side. */
-  private beside(b: Batch, dt: number, t: number, me: { x: number; z: number }, calm: boolean, pals: readonly (Companion | null)[], eye: { x: number; y: number; z: number }): void {
-    for (let i = 0; i < 3; i++) {
-      const p = pals[i] ?? null;
-      let m = this.called[i];
-      if (m && FABLED[p?.kind ?? -1]?.kind !== m.kind) {
-        m.dispose();
-        m = this.called[i] = undefined;
-      }
-      if (!p) continue;
+  private beside(b: Batch, dt: number, t: number, me: { x: number; z: number }, calm: boolean, pals: readonly (readonly Companion[])[], eye: { x: number; y: number; z: number }): void {
+    let room = 1;
+    for (const [key, m] of this.called) if (!pals[Math.floor(key / 100)]?.some((p) => p.kind === key % 100)) {
+      m.dispose();
+      this.called.delete(key);
+    }
+    for (let i = 0; i < pals.length; i++) for (const p of pals[i]) {
+      const key = i * 100 + p.kind;
+      let m = this.called.get(key);
       // (one that has walked between you and your own eyes is not drawn: it would be all you saw)
       const shown = !p.waits && Math.hypot(p.x - me.x, p.z - me.z) < SEEN && Math.hypot(p.x - eye.x, p.z - eye.z) + Math.abs(p.y + p.up + 1 - eye.y) * 0.5 > p.wide * 0.8;
       if (m) m.group.visible = shown;
@@ -60,13 +60,15 @@ export class FabledView {
         continue;
       }
       if (!m) {
-        m = this.called[i] = new FabledModel(FABLED[p.kind].kind, this.skin, this.shine);
+        if (!room--) return; // (one a frame, as at home: they come one after another)
+        this.called.set(key, (m = new FabledModel(FABLED[p.kind].kind, this.skin, this.shine)));
         this.scene.add(m.group);
       }
       this.pose(b, m, p, p.y, dt, t, me, calm);
     }
   }
-  private called: (FabledModel | undefined)[] = [];
+  /** By who called it, times a hundred, plus which it is. */
+  private called = new Map<number, FabledModel>();
   private pose(b: Batch, m: FabledModel, s: Stance, y: number, dt: number, t: number, me: { x: number; z: number }, calm: boolean): void {
       m.group.position.set(s.x, y + s.up, s.z);
       m.group.rotation.y = s.face;
@@ -116,7 +118,7 @@ export class FabledView {
   }
   dispose(): void {
     this.made.forEach((m) => m?.dispose());
-    this.called.forEach((m) => m?.dispose());
+    this.called.forEach((m) => m.dispose());
     this.skin.dispose();
     this.shine.dispose();
   }

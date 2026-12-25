@@ -152,8 +152,6 @@ export class Menagerie {
   met: boolean[] = FABLED.map(() => false);
   /** Those whose two tales I have heard: they come when I call. */
   friends: boolean[] = FABLED.map(() => false);
-  /** The one I called last, or −1. */
-  last = -1;
   /** Greetings given in this world since it was opened, by anybody. These only grow. */
   greeted: number[] = FABLED.map(() => 0);
   private heard: number[] | null = null;
@@ -163,9 +161,9 @@ export class Menagerie {
     for (const m of this.met) n += +m;
     return n;
   }
-  /** Whom the call would bring: the last one called, else the first friend. −1: nobody yet. */
-  get ready(): number {
-    return this.friends[this.last] ? this.last : this.friends.indexOf(true);
+  /** Whom the call brings, as Company knows them: every friend. */
+  get all(): number {
+    return this.friends.reduce((n, on, i) => (on ? n | (1 << i) : n), 0);
   }
   /** The one in reach, or −1. `away`: gone to somebody's side. */
   near(x: number, y: number, z: number, clock: number, hidden: (x: number, z: number) => boolean, away?: (i: number) => boolean): number {
@@ -212,7 +210,6 @@ export class Menagerie {
         this.friends[i] ||= Array.isArray(friends) && friends.includes(f.kind);
         this.met[i] ||= this.friends[i] || (Array.isArray(met) && met.includes(f.kind));
       });
-      this.last = FABLED.findIndex((f) => f.kind === v?.last);
     } catch {
       /* a spoilt save is an empty one */
     }
@@ -220,6 +217,6 @@ export class Menagerie {
   /** (By name, so that more can be added in any order.) */
   save(store: StorageLike | null): void {
     const kinds = (on: boolean[]): string[] => FABLED.filter((_, i) => on[i]).map((f) => f.kind);
-    store?.setItem(FABLED_KEY, JSON.stringify({ met: kinds(this.met), friends: kinds(this.friends), last: FABLED[this.last]?.kind }));
+    store?.setItem(FABLED_KEY, JSON.stringify({ met: kinds(this.met), friends: kinds(this.friends) }));
   }
 }

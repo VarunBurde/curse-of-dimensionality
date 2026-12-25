@@ -47,16 +47,15 @@ describe('creatures of the old tales', () => {
     expect([a.fresh, b.fresh, a.line === b.line, a.line === c.line]).toEqual([true, false, false, true]);
     expect([a.friend, b.friend, c.friend], 'a friend once both tales are told').toEqual([false, true, false]);
     m.greet(3);
-    m.last = 2;
     m.save(store);
     const again = new Menagerie();
     again.load(store);
-    expect([again.count, again.met[2], again.friends[2], again.friends[3], again.ready]).toEqual([2, true, true, false, 2]);
+    expect([again.count, again.met[2], again.friends[2], again.friends[3], again.all]).toEqual([2, true, true, false, 1 << 2]);
     expect(again.greet(3).line, 'after a rest it goes on with the tale not yet told').toBe(FABLED[3].says[1]);
     box.set('cod.fabled', '["griffin"]'); // (as it was first saved)
     const old = new Menagerie();
     old.load(store);
-    expect([old.count, old.ready]).toEqual([1, -1]);
+    expect([old.count, old.all]).toEqual([1, 0]);
     box.set('cod.fabled', '{no');
     expect(() => new Menagerie().load(store)).not.toThrow();
   });

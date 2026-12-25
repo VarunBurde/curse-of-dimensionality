@@ -61,8 +61,8 @@ describe('monsoon front', () => {
 });
 
 describe('Kite rally car', () => {
-  it('has a gamepad shortcut and brakes through neutral before reversing', () => {
-    expect(padGlyph('KeyU', 'open')).toBe('LB+L3');
+  it('cannot be called from the pad any more, and brakes through neutral before reversing', () => {
+    expect(padGlyph('KeyU', 'open')).toBe('');
     const m = car();
     step(m, .9, { throttle: 1 });
     expect(m.vz).toBeLessThan(-8);

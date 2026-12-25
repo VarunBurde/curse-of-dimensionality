@@ -22,6 +22,10 @@ export const DOES: Record<Help, string> = {
   mend: 'It gives you back a heart every twelve seconds.',
   swift: 'You never tire beside it.',
 };
+/** The order they stand in, nearest first: the small by your feet, the great ones out beyond them. */
+const ORDER: FabledKind[] = ['jackalope', 'ahuizotl', 'kitsune', 'anansi', 'firebird', 'sarimanok', 'haetae', 'boitata', 'phoenix', 'cusith', 'qilin', 'sphinx', 'yali', 'griffin', 'pegasus', 'simurgh', 'sleipnir', 'lamassu'];
+/** Who comes, as one number: a bit for each. */
+export const EVERYONE = 2 ** FABLED.length - 1;
 /** How near a doubt must be for it to go for it; seconds between its blows; how hard they are; how long a snare holds one open. */
 export const GUARDS = 13;
 export const EVERY = 2.4;
@@ -60,8 +64,11 @@ export class Companion {
   foe: Foe | null = null;
   readonly help: Help;
   private wing: boolean;
-  /** How much room it needs beside you. */
+  /** How much room it needs. */
   readonly wide: number;
+  /** Its place among those who came: how far to the side of you, and how far ahead. */
+  private out: number;
+  private ahead = 0;
   private side = 1;
   private look = 0;
   private cool = 0.6;
@@ -76,13 +83,28 @@ export class Companion {
     this.help = HELP[f.kind];
     this.wing = !!f.wing;
     this.wide = ['simurgh', 'lamassu', 'sleipnir', 'pegasus'].includes(f.kind) ? 3.4 : f.kind === 'jackalope' ? 1.7 : 2.6;
+    this.out = this.wide;
   }
+  /** Alone it walks beside you. In company they go in two files, one to each side, with the way before you left clear. */
+  place(n: number, of: number): void {
+    const row = Math.floor(n / 2);
+    this.side = n % 2 ? -1 : 1;
+    this.out = of === 1 ? this.wide : 3.2 + (row % 3) * 4;
+    this.ahead = of === 1 ? -0.18 * this.wide : 0.4 + Math.floor(row / 3) * 4.4;
+    this.shift = 1;
+    this.pair = of === 1;
+  }
+  private pair = true;
+  private shift = 1;
   private bars(o: Owner): boolean {
     return o.odd || !!this.realm.ascentAt(o.x, o.z) || (!this.wing && o.y - ground(o.x, o.z) > 14);
   }
-  private spot(o: Owner, side: number): { x: number; z: number } {
-    const a = o.face + side * 1.75;
-    return { x: o.x + Math.sin(a) * this.wide, z: o.z + Math.cos(a) * this.wide };
+  private spot(o: Owner, side: number, shift = this.shift): { x: number; z: number } {
+    const s = Math.sin(o.face),
+      c = Math.cos(o.face),
+      r = side * this.out * shift,
+      f = this.ahead * shift;
+    return { x: o.x + c * r + s * f, z: o.z - s * r + c * f };
   }
   private free(p: { x: number; z: number }): boolean {
     const y = ground(p.x, p.z);
@@ -108,7 +130,8 @@ export class Companion {
     }
     if ((this.look -= dt) <= 0) {
       this.look = 0.3;
-      if (!this.free(this.spot(o, this.side)) && this.free(this.spot(o, -this.side))) this.side *= -1;
+      if (this.pair) !this.free(this.spot(o, this.side)) && this.free(this.spot(o, -this.side)) && (this.side *= -1);
+      else this.shift = [1, 1.25, 0.75, 1.5].find((k) => this.free(this.spot(o, this.side, k))) ?? 1;
     }
     const by = this.spot(o, this.side),
       fresh = this.waits || Math.hypot(o.x - this.x, o.z - this.z) > LOST;
@@ -133,9 +156,10 @@ export class Companion {
     const dx = gx - this.x,
       dz = gz - this.z,
       d = Math.hypot(dx, dz),
-      far = Math.hypot(o.x - this.x, o.z - this.z);
+      far = Math.hypot(o.x - this.x, o.z - this.z),
+      reach = Math.hypot(this.out, this.ahead) * this.shift;
     // it does not fidget each time you turn round: it comes when you go somewhere, or crowd it
-    this.going = this.foe ? d > stop : d > stop && (this.going || o.speed > 1 || far > this.wide + 2.5 || far < this.wide * 0.45);
+    this.going = this.foe ? d > stop : d > stop && (this.going || o.speed > 1 || far > reach + 2.5 || far < reach * 0.45);
     const want = this.going ? Math.min(60, Math.max(this.foe ? 9 : 2.5, o.speed, 0) + Math.max(0, d - 1) * 1.6) : 0;
     this.speed += (want - this.speed) * (1 - Math.exp(-9 * dt));
     const step = Math.min(this.speed * dt, Math.max(0, d - stop * 0.8));
@@ -150,7 +174,7 @@ export class Companion {
     this.y = floor;
     this.up += (high + (this.leap ? 0.7 * Math.sin((this.leap / 0.4) * Math.PI) : 0) - this.up) * (1 - Math.exp(-(this.leap ? 20 : 4) * dt));
     if (this.up < 0.02) this.up = 0;
-    if (!this.foe || d > stop + 0.8 || this.cool > 0) return null;
+    if (!this.foe || d > stop + 1.8 || this.cool > 0) return null;
     this.cool = EVERY;
     this.leap = 0.4;
     return this.foe;
@@ -171,5 +195,43 @@ export class Companion {
     if (this.mending || !hurt) return false;
     this.mending = MENDS;
     return true;
+  }
+}
+
+/** All that one traveller has called. */
+export class Company {
+  readonly pals: Companion[] = [];
+  who = 0;
+  constructor(private realm: Realm) {}
+  /** Exactly these from now on. Those who were here already stay who they are. */
+  call(who: number): void {
+    if (who === this.who) return;
+    this.who = who;
+    const kinds = ORDER.map((k) => FABLED.findIndex((f) => f.kind === k)).filter((i) => who & (1 << i)),
+      had = this.pals.splice(0);
+    kinds.forEach((i, n) => {
+      const p = had.find((q) => q.kind === i) ?? new Companion(i, this.realm);
+      p.place(n, kinds.length);
+      this.pals.push(p);
+    });
+  }
+  /** Nobody stands in anybody: after they have moved. */
+  apart(): void {
+    const all = this.pals;
+    for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) {
+      const a = all[i],
+        b = all[j],
+        dx = a.x - b.x,
+        dz = a.z - b.z,
+        room = (a.wide + b.wide) * 0.5;
+      if (a.waits || b.waits || Math.abs(dx) > room || Math.abs(dz) > room) continue;
+      const d = Math.hypot(dx, dz);
+      if (d >= room) continue;
+      const k = ((room - d) * 0.12) / (d || 1);
+      a.x += d ? dx * k : 0.05;
+      a.z += dz * k;
+      b.x -= d ? dx * k : 0.05;
+      b.z -= dz * k;
+    }
   }
 }
