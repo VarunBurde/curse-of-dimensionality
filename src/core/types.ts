@@ -109,7 +109,7 @@ export interface AudioHooks {
   /** Steel on steel: a clean deflect rings, a block only clacks. */
   playClang: (clean?: boolean) => void;
   /** A blade or a body cutting the air. */
-  playWhoosh: () => void;
+  playWhoosh: (near?: number) => void;
   /** A foot landing: 0 a soft step, 1 a jump's landing. */
   playFootstep: (footing: Footing, weight?: number) => void;
   /** One note of the flute (0), drum (1), vīṇā (2) or conch (3). */

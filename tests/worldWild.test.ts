@@ -113,9 +113,131 @@ describe('the axe', () => {
     p.at(OPEN.x + 260, OPEN.z).run(0.1);
     expect(p.fight.bare).toBe(false);
   });
+  /** Look from the camera's place over the shoulder at a spot, and throw. */
+  const throwAt = (p: Player, spot: () => { x: number; y: number; z: number }, drift = () => {}) => {
+    const look = (strike: boolean) => {
+      drift();
+      const { me } = p,
+        t = spot(),
+        e = { x: me.x - Math.cos(me.face) * 0.85 - Math.sin(me.face) * 2.6, y: me.y + 1.8, z: me.z + Math.sin(me.face) * 0.85 - Math.cos(me.face) * 2.6 },
+        d = Math.hypot(t.x - e.x, t.y - e.y, t.z - e.z),
+        aim = { x: (t.x - e.x) / d, y: (t.y - e.y) / d, z: (t.z - e.z) / d };
+      p.realm.update(DT);
+      p.fight.update(DT, { x: 0, z: 0, strike, dodge: false, aim, eye: e });
+      p.me.update(DT, still());
+      p.log.push(...p.fight.did.splice(0));
+    };
+    for (let i = 0; i < 24; i++) look(false);
+    look(true);
+    for (let i = 0; i < 110 && p.fight.thrown?.state !== 'stuck'; i++) look(false);
+  };
+  it('goes where it is aimed: near, far, and at somebody walking across', () => {
+    for (const far of [3, 9, 18, 28]) for (const speed of [0, 4]) {
+      const p = armed(),
+        f = foeAt(p.realm, OPEN.x - speed, OPEN.z + far),
+        most = p.realm.camps.hp(f);
+      throwAt(p, () => ({ x: f.x, y: ground(f.x, f.z) + 1.2, z: f.z }), () => (f.x += speed * DT));
+      expect(p.realm.camps.hp(f), `${far} m, ${speed} m/s`).toBeLessThan(most);
+    }
+  });
+  it('goes where it is aimed up a hill', () => {
+    let tried = 0;
+    for (let i = 0; i < 4000 && tried < 6; i++) {
+      const x = -280 + ((i * 37) % 560),
+        z = -280 + ((i * 91) % 560),
+        up = ground(x, z + 14) - ground(x, z);
+      if (ground(x, z) < SEA + 2 || up < 3.5 || up > 7 || ground(x, z + 1) - ground(x, z) > 0.45 || TOWNS.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 40)) continue;
+      const eye = ground(x, z) + 1.6;
+      if (Array.from({ length: 13 }, (_, k) => k + 1).some((k) => ground(x, z + k) > eye + ((up - 0.4) * k) / 14 - 0.5) || new Realm().near(x, z + 7, 14).length) continue;
+      tried++;
+      const p = new Player().at(x, z);
+      p.fight.take(axeArm);
+      const f = foeAt(p.realm, x, z + 14),
+        most = p.realm.camps.hp(f);
+      throwAt(p, () => ({ x, y: ground(x, z + 14) + 1.2, z: z + 14 }));
+      expect(p.realm.camps.hp(f), `${x}, ${z}, up ${up.toFixed(1)}`).toBeLessThan(most);
+    }
+    expect(tried).toBeGreaterThan(2);
+  });
+  it('strikes the very thing under the mark, though the hand is not where the eye is, and stays in a thin trunk', () => {
+    for (const far of [4, 10, 22]) for (const step of [1 / 60, 1 / 20]) {
+      const p = armed(),
+        t = { x: OPEN.x + 0.3, z: OPEN.z + far };
+      p.fight.trunk = (x, y, z) => Math.hypot(x - t.x, z - t.z) < 0.25 && y < ground(t.x, t.z) + 4;
+      throwAt(p, () => ({ x: t.x, y: ground(t.x, t.z) + 1.5, z: t.z }));
+      const a = p.fight.thrown!;
+      expect(a.state).toBe('stuck');
+      expect(Math.hypot(a.x - t.x, a.z - t.z), `${far} m at ${Math.round(1 / step)}`).toBeLessThan(0.45);
+    }
+  });
+  it('trembles before it comes free, and comes over a hill, not through it', () => {
+    const p = armed();
+    throwAt(p, () => ({ x: OPEN.x, y: ground(OPEN.x, OPEN.z + 20) + 0.2, z: OPEN.z + 20 }));
+    const a = p.fight.thrown!,
+      { x, z } = a;
+    p.step({ call: true });
+    p.run(0.08);
+    expect([a.x, a.z, a.state]).toEqual([x, z, 'back']);
+    a.fy = a.y -= 6; // (as if it lay in a hollow)
+    let low = 9;
+    for (let i = 0; i < 200 && p.fight.thrown; i++) {
+      p.step();
+      if (p.fight.thrown && a.t > 0) low = Math.min(low, a.y - ground(a.x, a.z));
+    }
+    expect(p.fight.thrown).toBe(null);
+    expect(low).toBeGreaterThan(0.45);
+  });
+  it('is caught whatever you are doing: running, rolling, in the air, swimming, climbing; and is just there if you fall', () => {
+    const doing: [string, (p: Player) => void][] = [
+      ['running', (p) => p.run(2, {}, { z: -1, sprint: true })],
+      ['rolling', (p) => (p.step({ dodge: true }), p.run(2))],
+      ['in the air', (p) => (p.step({}, { jump: true }), p.run(2))],
+      ['swimming', (p) => { for (let i = 0; i < 120; i++) (p.me.mode = 'swim'), p.step(); }],
+      ['climbing', (p) => { for (let i = 0; i < 120; i++) (p.me.mode = 'climb'), p.step(); }],
+      ['fallen', (p) => ((p.fight.down = 0.1), p.step())],
+    ];
+    for (const [name, act] of doing) {
+      const p = armed();
+      p.step({ eye: true });
+      p.step({ eye: true, strike: true });
+      p.run(2);
+      p.step({ call: true });
+      act(p);
+      expect(p.fight.thrown, name).toBe(null);
+      expect(p.fight.bare, name).toBe(false);
+    }
+  });
+  it('caught in the middle of a punch, the punch comes from the axe as its great third blow', () => {
+    const p = armed();
+    p.step({ eye: true });
+    p.step({ eye: true, strike: true });
+    p.run(2);
+    p.step({ call: true });
+    let punched = false;
+    for (let i = 0; i < 200 && p.fight.thrown; i++) {
+      const a = p.fight.thrown,
+        soon: boolean = a.long - a.t < 0.05 && !punched;
+      punched ||= soon;
+      p.step({ strike: soon });
+    }
+    expect(punched).toBe(true);
+    expect([p.fight.with.name, p.fight.combo]).toEqual(['Axe', 3]);
+    expect(p.fight.swing).toBeGreaterThan(FAMILIES[AXE].swing[2] - 0.05); // (from its beginning, not halfway in)
+  });
 });
 
 describe('great blows', () => {
+  it('is felt when it lands, not when it is let go, and one that is broken off never lands', () => {
+    const p = new Player().at(OPEN.x, OPEN.z);
+    p.fight.take(ARMS.findIndex((a) => a.family === 2));
+    p.step({ strike: true, held: true });
+    p.run(1.5, { held: true });
+    p.step();
+    p.run(0.1);
+    expect(p.log).not.toContain('great');
+    p.run(0.3);
+    expect(p.log).toContain('great');
+  });
   it('every family has one, and it rings only after it has been held', () => {
     expect(GREAT.length).toBe(FAMILIES.length);
     for (const [family, g] of GREAT.entries()) {

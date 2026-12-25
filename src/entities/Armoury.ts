@@ -89,5 +89,10 @@ const GUARD_UP: Stance = [-0.35, -0.85, 0.3, 0.2, 0.5, 0.85, 0.4, -0.7, 0.5, -0.
     [-0.15, 0.55, 0.8, 0.1, 0.98, 0.15, 0.5, -0.75, 0, -0.2, 0.4, 0.8, 0, 1, 0.2, 0.7, -0.06, 1, 0.74],
   ];
 export const BARE: Way = { hold: {}, rest: GUARD_UP, blows: [JAB, CROSS, UPPER], stand: STAND, steps: [THRUST_FEET, BACK_FEET, CHOP_FEET], light: null, back: slung(0, 0, 0, 0, 1, 0) };
+/** The axe is on its way: the right hand open to it; and the moment it arrives, which takes the whole arm back. */
+export const CALLING: Stance = [-0.75, -0.02, 0.66, -0.5, 0.28, 0.82, 0.45, -0.85, -0.1, 0.2, -0.65, 0.45, 0, 0.7, 0.7, -0.35, 0.02, 1, 0.74],
+  CAUGHT: Stance = [-0.8, 0.12, -0.42, -0.62, 0.62, -0.3, 0.5, -0.6, 0.55, 0.2, -0.35, 0.85, -0.35, 0.85, -0.4, -0.95, -0.14, 1, 0.74];
+/** A step back to take the weight of it. */
+export const HEAVE: Step = [-0.6, 0.16, -0.12, 0.13, 0.3, -0.18, -0.34];
 /** Held high: this is yours now. */
 export const LIFT: Stance = [-0.25, 0.95, 0.2, 0.02, 1, 0.12, 0.7, -0.75, 0.1, 0.3, -0.6, 0.6, 0.02, 1, 0.05, 0, -0.1, 1, 0.7];

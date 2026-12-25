@@ -542,9 +542,9 @@ export class AudioEngine implements AudioHooks {
     }
   }
 
-  playWhoosh(): void {
+  playWhoosh(near = 1): void {
     if (this.muted) return;
-    this.playNoise('bandpass', 500, 2100, 0.22, 0.17);
+    this.playNoise('bandpass', 500, 2100, 0.22 * near, 0.17);
   }
 
   playFootstep(footing: Footing, weight = 0.3): void {

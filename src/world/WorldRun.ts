@@ -180,6 +180,8 @@ export class WorldRun {
   private freeze = 0;
   private slow = 0;
   private held = false;
+  /** How many times the axe has turned over in the air. */
+  private rounds = 0;
   private map?: ReturnType<typeof paintMap>;
   private big = false;
   private pick = -1;
@@ -485,6 +487,7 @@ export class WorldRun {
       if (this.guest) this.guest.base = r.save();
     }
     this.fight = new Fight(r, me);
+    this.fight.trunk = (x, y, z) => this.view!.art.trunk(x, y, z);
     // what a traveller carries goes with them, whoever's world it is
     this.larder.load(home.larder ?? [12]);
     this.fight.rescue = () => this.larder.rescue();
@@ -749,7 +752,7 @@ export class WorldRun {
   }
   private report(): void {
     const m = this.me!,
-      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pillion ? m.pillion.steed - BIKE : m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit, bare: this.fight!.bare, rings: this.fight!.charge >= RINGS_AT },
+      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pillion ? m.pillion.steed - BIKE : m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit, bare: this.fight!.bare, rings: this.fight!.charge >= RINGS_AT, winds: this.fight!.charge > 0.12 },
       axe = this.fight!.thrown,
       stones = this.realm!.stones[this.slot],
       out = [this.serial, f.x, f.y, f.z, f.face, f.mode, f.speed, +f.small, +f.flip, f.layer, f.steed];
@@ -771,7 +774,7 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT ? AURA.rings : 0);
+    return (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT ? AURA.rings : 0) | (this.fight!.charge > 0.12 ? AURA.winds : 0);
   }
   private horn = 0;
   /** The errand that runs against the clock just now, or −1. */
@@ -868,6 +871,7 @@ export class WorldRun {
       } else f.spirit = null;
       f.bare = !!(f.aura & AURA.bare);
       f.rings = !!(f.aura & AURA.rings);
+      f.winds = !!(f.aura & AURA.winds);
       if (m[more + 13] < 0) f.axe = null;
       else {
         const x = (f.axe ??= { arm: 0, how: 0, x: m[more + 15], y: m[more + 16], z: m[more + 17], face: 0 }),
@@ -1195,6 +1199,10 @@ export class WorldRun {
     const riding = me.mode === 'ride' && me.steed >= BIKE && me.steed < ALLY;
     this.hearths();
     this.view.axe = fight.thrown;
+    // heard once in every turn it makes, louder the nearer it is
+    const over = fight.thrown && fight.thrown.state !== 'stuck' ? Math.floor(fight.thrown.turn / 6.28) : 0;
+    if (over && over !== this.rounds) this.audio.playWhoosh(Math.max(0.12, 0.9 - Math.hypot(fight.thrown!.x - me.x, fight.thrown!.z - me.z) / 32));
+    this.rounds = over;
     this.audio.setEngine(riding ? 0.12 + 0.88 * Math.min(1, Math.hypot(me.speed, me.vy) / 32) : 0, me.fly);
     this.listen(dt);
     this.view.shots = fight.shots;
@@ -2174,15 +2182,20 @@ export class WorldRun {
       case 'swing': a.playWhoosh(); break;
       case 'rings': a.playPulse(1568, 0.09, 'sine'); v.burst(me.x, me.y + 1.2, me.z, lightOf(ARMS[this.fight!.arm].dim), 10, 1.6); rumble(0.25, 60); break;
       case 'great': {
-        const kind = ARMS[this.fight!.arm].family;
+        // (as it lands, not as it is let go)
+        const kind = ARMS[this.fight!.arm].family,
+          c = lightOf(ARMS[this.fight!.arm].dim);
+        this.seen.add('great' + kind);
         a.playWhoosh();
         v.punch = 0.7;
+        if (kind === 1) for (let i = 0; i < 7; i++) v.burst(me.x + Math.sin(me.face) * i, me.y + 1.1, me.z + Math.cos(me.face) * i, c, 4, 1.6);
         if (kind === 2) {
           a.playImpact(1);
+          v.wave(me.x, me.y, me.z, 5.6, 0xffc27a);
           v.shake = Math.max(v.shake, 1.6);
           v.burst(me.x, me.y + 0.1, me.z, 0xe0c090, 60, 8);
           rumble(0.9, 240);
-        } else if (kind === 0) v.burst(me.x, me.y + 1, me.z, lightOf(ARMS[this.fight!.arm].dim), 34, 6);
+        } else if (kind === 0) v.wave(me.x, me.y + 0.9, me.z, 3.8, c), v.burst(me.x, me.y + 1, me.z, c, 34, 6);
         break;
       }
       case 'throw': a.playWhoosh(); a.playPulse(196, 0.09, 'triangle'); v.punch = 0.25; rumble(0.3, 80); if (!this.seen.has('axe')) this.seen.add('axe'), this.say(this.touching ? 'Fists until it is back. Tap Call axe, and it cuts its way home.' : 'Fists until it is back. Q, or right click, calls it home, through whoever is in between.', 6); break;
@@ -2191,12 +2204,12 @@ export class WorldRun {
           far = x ? Math.hypot(x.x - me.x, x.z - me.z) : 99;
         if (!x) break;
         a.playImpact(Math.max(0.12, 0.75 - far / 60));
-        v.burst(x.x, x.y, x.z, x.foe ? 0xffb070 : 0xd8c8a8, 14, 3);
+        v.burst(x.x, x.y, x.z, x.foe ? 0xffb070 : 0xd8c8a8, 22, 3);
         if (far < 14) v.shake = Math.max(v.shake, 0.35);
         break;
       }
       case 'call': a.playPulse(294, 0.1, 'triangle'); a.playWhoosh(); if (this.fight!.thrown) v.burst(this.fight!.thrown.x, this.fight!.thrown.y, this.fight!.thrown.z, 0xffffff, 12, 3); break;
-      case 'catch': a.playClang(true); a.playImpact(0.55); weigh(0.07, 0.75, 0.75); v.punch = 0.55; v.burst(me.x, me.y + 1.3, me.z, lightOf(ARMS[this.fight!.arm].dim), 20, 3.4); break;
+      case 'catch': a.playClang(true); a.playImpact(0.55); weigh(0.07, 0.75, 0.75); v.punch = 0.55; v.burst(me.x - Math.cos(me.face) * 0.5, me.y + 1.4, me.z + Math.sin(me.face) * 0.5, lightOf(ARMS[this.fight!.arm].dim), 20, 3.4); break;
       case 'game': {
         const b = this.fight!.game;
         if (!b) break;
@@ -2207,7 +2220,14 @@ export class WorldRun {
       }
       case 'maul': a.playImpact(0.7); a.playPulse(92, 0.16, 'sawtooth'); v.shake = Math.max(v.shake, 0.7); v.punch = 0.4; rumble(0.6, 200); break;
       case 'saved': a.playLockChime(3); v.burst(me.x, me.y + 0.8, me.z, 0xffe08a, 50, 5); v.warp = 0.6; this.save(); this.say('One drop of sanjīvanī. You stand up again.', 4); break;
-      case 'hit': a.playImpact(0.45); spark(0xffb070, 12, 3); weigh(0.05, 0.4, 0.35); break;
+      case 'hit':
+        // the great blow is told of once for each kind of weapon, when the fight in which it was first used is over
+        if (!this.fight!.bare && !this.seen.has('great' + ARMS[this.fight!.arm].family)) {
+          const { name, how } = GREAT[ARMS[this.fight!.arm].family];
+          this.seen.add('great' + ARMS[this.fight!.arm].family);
+          this.soon(`${name}. ${how}`, 6);
+        }
+        a.playImpact(0.45); spark(0xffb070, 12, 3); weigh(0.05, 0.4, 0.35); break;
       case 'heavy': a.playImpact(0.95); spark(0xffe0a0, 28, 5); weigh(0.1, 1, 0.8); v.punch = 0.6; break;
       case 'clang':
         a.playClang(false);
