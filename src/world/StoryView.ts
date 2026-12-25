@@ -47,6 +47,8 @@ export class StoryView {
   private childAsked = false;
   /** Where the picture is taken from: nobody stands about in front of it. */
   readonly eye = new THREE.Vector3();
+  /** The town a wyrm has just let go of, and until when it dances. */
+  glad = { town: -1, till: 0 };
   private feather = new THREE.Vector3(1e6, 0, 0);
   /** When each hidden bird was last still sitting. */
   private sat: number[] = [];
@@ -127,7 +129,7 @@ export class StoryView {
     this.mist.scale.y = 44;
     this.sails(b, t);
     if (!r.veiled) this.gate(b, dt);
-    this.stroll(dt);
+    this.stroll(dt, t);
     this.beat(b, dt, t, run);
   }
 
@@ -219,7 +221,7 @@ export class StoryView {
       if (this.free(tx, tz)) [w.tx, w.tz] = [tx, tz];
     }
   }
-  private stroll(dt: number): void {
+  private stroll(dt: number, t: number): void {
     const here = townAt(this.me.x, this.me.z),
       town = here ? TOWNS.indexOf(here) : -1,
       open = town >= 0 && (town !== 7 || this.realm.woken);
@@ -284,17 +286,20 @@ export class StoryView {
         if (!w.wait) this.goal(w);
       }
       const go = d >= 0.3 && (!by || aside);
+      // (with a wyrm at the edge of town they hurry from door to door, and crouch between)
+      const dread = this.realm.trouble(w.town) >= 0,
+        pace = dread ? PACE * 1.7 : PACE;
       if (go) {
-        w.x += (dx / d) * PACE * dt;
-        w.z += (dz / d) * PACE * dt;
+        w.x += (dx / d) * pace * dt;
+        w.z += (dz / d) * pace * dt;
       }
       const to = by ? Math.atan2(this.me.x - w.x, this.me.z - w.z) : go ? Math.atan2(dx, dz) : g.rotation.y,
         turn = to - g.rotation.y;
       g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 5);
       g.position.set(w.x, ground(w.x, w.z), w.z);
-      w.who!.play(go ? 'walk' : 'idle');
+      w.who!.play(go ? 'walk' : dread ? 'sneak' : this.glad.town === w.town && this.glad.till > t ? 'dance' : 'idle');
       w.who!.notice(far);
-      w.who!.update(dt, go ? PACE : 0); // (so the feet keep pace)
+      w.who!.update(dt, go ? pace : 0); // (so the feet keep pace)
     }
   }
 

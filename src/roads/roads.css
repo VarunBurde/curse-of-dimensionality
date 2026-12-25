@@ -478,6 +478,8 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world-hurt { background:radial-gradient(ellipse 46% 60% at var(--hx,50%) var(--hy,50%),#c81c14 0,#c81c1400 100%); } #world-hurt.low:not(.on,.near) { background:none; } #world-hurt.near:not(.on) { opacity:.6; box-shadow:none; }
 #world-boss { position:absolute; left:50%; top:3.4vh; transform:translateX(-50%); width:min(34vw,560px); text-align:center; font:500 19px var(--display); text-shadow:0 1px 5px #000; } #world-boss.hidden { display:none; }
 #world-boss div { height:9px; margin-top:5px; border-radius:2px; background:#14101acc; box-shadow:0 0 0 1px #ffffff33; } #world-boss i { display:block; height:100%; border-radius:2px; background:#ff5a4a; transition:width .2s; }
+/* one length for each of seven hoods */
+#world-boss.seven div { box-shadow:none; mask:repeating-linear-gradient(90deg,#000 0 calc(100%/7 - 4px),#0000 0 calc(100%/7)); }
 #world-message { position:absolute; left:50%; top:14vh; transform:translateX(-50%); max-width:min(74vw,680px); text-align:center; font-size:15px; line-height:1.45; }
 #world-message:not(:empty) { padding:8px 18px; border-radius:6px; background:#04101cc4; z-index:2; }
 #world-paper { position:absolute; left:50%; top:43%; width:min(46vw,64vh,560px); transform:translate(-50%,-42%) rotate(-4deg); opacity:0; visibility:hidden; transition:opacity .4s, transform .5s cubic-bezier(.2,.8,.2,1), visibility 0s .5s; pointer-events:none; }

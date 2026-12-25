@@ -26,7 +26,7 @@ import { Batch } from '../roads/Archipelago';
 import { Wild } from './Wild';
 import { Wilds } from './Wilds';
 import { WyrmBody } from '../render/WyrmBody';
-import { DREAD, MAUL, WYRMS } from '../core/world/Wyrms';
+import { DREAD, ECHO, LANES, MAUL, WYRMS } from '../core/world/Wyrms';
 import { HEARTHS, STALLS } from '../core/world/Larder';
 import type { Thrown } from '../core/world/Axe';
 import { PEOPLE } from '../core/world/People';
@@ -89,6 +89,9 @@ const GOLD = 0xffc65c;
 /** What hangs about a wyrm: its own breath, gone to smoke. */
 const haze = (hex: number): number => new THREE.Color(hex).lerp(new THREE.Color(0x4a4652), 0.72).getHex(),
   HAZE = WYRMS.map((w) => haze(w.breath));
+/** Seconds a wyrm that has yielded stays bowed, before it goes; and the lake that is Kāliya's. */
+const BOWS = 5.6,
+  LAKE = { x: 10, z: 180 };
 const UP = new THREE.Vector3(0, 1, 0);
 /** A riddle's three lamps: red, blue, gold. */
 /** (Their voices are not part of their looks.) */
@@ -357,6 +360,8 @@ export class WorldView {
       this.cam.updateProjectionMatrix();
     }
     if (!this.post) {
+      // (made now, and never on first sight: their bodies take a moment to put together)
+      WYRMS.forEach((_, n) => !this.realm.ally(n) && !this.wyrms[n] && this.long(n, n, 1.28).hide());
       this.post = new ArenaPost(renderer, this.scene, this.cam);
       this.post.warm(this.scene, this.cam);
     }
@@ -787,8 +792,12 @@ export class WorldView {
       who.speaking = i === this.speaking;
       who.notice(far);
       // (with one of those at the edge of town, nobody stands easy)
-      const dread = !who.speaking && WYRMS.some((w, n) => !this.realm.ally(n) && Math.hypot(w.x - p.x, w.z - p.z) < DREAD);
-      who.play(dread ? 'headShake' : going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
+      const near = WYRMS.findIndex((w) => Math.hypot(w.x - p.x, w.z - p.z) < DREAD),
+        dread = near >= 0 && !this.realm.ally(near),
+        glad = near >= 0 && (this.glad.get(WYRMS[near].town) ?? 0) > this.t;
+      // (they crouch and keep an eye on it, or hang their heads; the evening it is over, they dance)
+      if (dread && far >= 9 && !going) who.group.rotation.y = Math.atan2(WYRMS[near].x - p.x, WYRMS[near].z - p.z);
+      who.play(who.speaking ? (this.denying ? 'headShake' : 'agree') : dread && !going ? (i % 3 ? 'sneak' : 'sad') : glad && !going ? 'dance' : going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
       who.update(dt, going ? AMBLE : 0);
     });
     STALLS.forEach((s, i) => {
@@ -1123,7 +1132,10 @@ export class WorldView {
         n = Math.floor(i / 3),
         at = WYRMS.length + i;
       if (!f || Math.hypot(f.x - this.me.x, f.z - this.me.z) > 260) {
-        this.wyrms[at]?.hide();
+        const left = this.wyrms[at];
+        // (sent home, it goes as it came: in a breath of its own)
+        if (left?.group.visible && left.seat.distanceTo(this.cam.position) < 60) for (let k = 0; k < 8; k++) this.burst(left.back(k * 2).x, left.back(k * 2).y, left.back(k * 2).z, k % 3 ? HAZE[n] : WYRMS[n].breath, 5, 2);
+        left?.hide();
         continue;
       }
       const w = this.long(at, n, 0.78),
@@ -1131,7 +1143,7 @@ export class WorldView {
         bite = !!(f.aura & AURA.whirl),
         c = WYRMS[n];
       w.group.visible = true;
-      w.pose(dt, this.t, { x: f.x, y: f.y, z: f.z, face: f.face, speed: f.speed, pitch: f.pitch, fly: f.fly, charge: 0, strike: +bite, hurt: false, open: false, heads: 7, down: 0, lean: mine ? this.me.lean : 0 }, this.floor);
+      w.pose(dt, this.t, { x: f.x, y: f.y, z: f.z, face: f.face, speed: f.speed, pitch: f.pitch, fly: f.fly, charge: 0, strike: +bite, hurt: false, open: false, heads: 7, down: false, lean: mine ? this.me.lean : 0 }, this.floor);
       if (bite) {
         if (c.kind === 'dragon') this.breathe(b, w.mouth, f.face, f.fly ? -0.35 : -0.12, c.breath, MAUL.dragon.reach);
         else this.burst(w.mouth.x, w.mouth.y, w.mouth.z, c.breath, 3, 3);
@@ -1150,29 +1162,81 @@ export class WorldView {
       b.add('ember', i % 4 ? c : 0xfff4d8, from.x + Math.sin(a) * d, from.y + fall * d + Math.cos(i * 7.7) * u * 1.3, from.z + Math.cos(a) * d, k * (1 - u * 0.5), k * (1.1 - u * 0.4), k * (1 - u * 0.5), i + this.t * 6);
     }
   }
+  /** Lightning from one place to another, never twice the same way. */
+  private bolt(b: Batch, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: number, wide = 0.12): void {
+    const n = 7,
+      loose = Math.hypot(x1 - x0, y1 - y0, z1 - z0) * 0.07;
+    let [x, y, z] = [x0, y0, z0];
+    for (let i = 1; i <= n; i++) {
+      const u = i / n,
+        off = i < n ? loose : 0,
+        nx = x0 + (x1 - x0) * u + (Math.random() - 0.5) * off * 2,
+        ny = y0 + (y1 - y0) * u + (Math.random() - 0.5) * off * 2,
+        nz = z0 + (z1 - z0) * u + (Math.random() - 0.5) * off * 2,
+        l = Math.hypot(nx - x, ny - y, nz - z) || 1;
+      b.add('dash', i % 3 ? 0xffffff : c, (x + nx) / 2, (y + ny) / 2, (z + nz) / 2, wide, wide, l * 1.05, Math.atan2(nx - x, nz - z), 0, -Math.asin((ny - y) / l));
+      [x, y, z] = [nx, ny, nz];
+    }
+  }
+  private roars: number[] = [];
+  /** At half its strength it stops, and lets everybody know. */
+  roar(n: number): void {
+    this.roars[n] = 1.5;
+    this.shake = Math.max(this.shake, 2.2);
+    this.punch = 1;
+    const w = this.wyrms[n];
+    if (w) this.burst(w.mouth.x, w.mouth.y, w.mouth.z, WYRMS[n].breath, 80, 11);
+  }
+  /** Towns that have just been given back their sleep, and until when they dance about it. */
+  private glad = new Map<number, number>();
+  gladden(town: number): void {
+    this.glad.set(town, this.t + 45);
+    this.story.glad = { town, till: this.t + 45 };
+  }
+  /** It has bowed and spoken. Now it goes home: Kāliya back into the lake, the dragons up. */
+  private leave(dt: number, n: number, since: number, s: { x: number; z: number; face: number; speed: number }): number {
+    const naga = WYRMS[n].kind === 'naga',
+      to = naga ? Math.atan2(LAKE.x - s.x, LAKE.z - s.z) : Math.atan2(s.x - this.me.x, s.z - this.me.z),
+      d = to - s.face;
+    s.speed += ((naga ? 13 : 24) - s.speed) * (1 - Math.exp(-0.9 * dt));
+    s.face += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-1.6 * dt));
+    s.x += Math.sin(s.face) * s.speed * dt;
+    s.z += Math.cos(s.face) * s.speed * dt;
+    return naga ? 0 : 0.95 * since * since;
+  }
   /** One of them at its lair: how it stands, what it winds up, and how it bows. */
   private lair(b: Batch, dt: number, f: Foe, far: number): void {
     const c = this.realm.camps,
       n = wyrmOf(f),
       w = this.wyrms[n];
-    if (far > 230 || f.down > 7) return void w?.hide();
+    if (far > 230 || f.down > BOWS + 8 || (f.down && this.me.wyrm === WYRMS[n])) return void w?.hide();
     const body = this.long(n, n, 1.28),
       charge = c.charge(f),
       shape = c.shape(f),
       wy = WYRMS[n],
       ease = 1 - Math.exp(-14 * dt),
       s = this.stoodAt[n] ?? (this.stoodAt[n] = { x: f.x, z: f.z, face: f.face, speed: 0 }),
-      x = s.x + (f.x - s.x) * ease,
-      z = s.z + (f.z - s.z) * ease,
-      turn = f.face - s.face;
-    s.speed += (Math.min(12, Math.hypot(x - s.x, z - s.z) / Math.max(dt, 1e-3)) - s.speed) * Math.min(1, dt * 6);
+      since = f.down - BOWS,
+      off = since > 0 ? this.leave(dt, n, since, s) : 0,
+      x = since > 0 ? s.x : s.x + (f.x - s.x) * ease,
+      z = since > 0 ? s.z : s.z + (f.z - s.z) * ease,
+      turn = since > 0 ? 0 : (f.down ? Math.atan2(this.me.x - x, this.me.z - z) : f.face) - s.face;
+    if (since <= 0) s.speed += (Math.min(12, Math.hypot(x - s.x, z - s.z) / Math.max(dt, 1e-3)) - s.speed) * Math.min(1, dt * 6);
     [s.x, s.z] = [x, z];
-    s.face += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-    const leaping = f.state === 'strike' && shape === 'leap' ? Math.sin(Math.min(1, f.t / LASTS.leap) * Math.PI) * 1.8 : 0;
+    s.face += Math.atan2(Math.sin(turn), Math.cos(turn)) * (f.down ? dt * 2 : ease);
+    const naga = wy.kind === 'naga',
+      strikes = !f.down && f.state === 'strike',
+      through = strikes ? Math.min(1, f.t / c.lasts(f)) : 0,
+      angry = !f.down && c.angry(f),
+      roar = (this.roars[n] = Math.max(0, (this.roars[n] ?? 0) - dt)),
+      // all seven rise once more, and then they bow, one after another, the outermost first
+      heads = !f.down ? c.hoods(f) : f.down < 0.9 || since > 0 ? 7 : Math.max(0, Math.ceil(7 - (f.down - 0.9) / 0.42)),
+      floor = this.floor(x, z);
     body.group.visible = true;
-    body.pose(dt, this.t, { x, y: ground(x, z) + leaping, z, face: s.face, speed: s.speed, pitch: 0, fly: leaping > 0.3, charge, strike: +(f.state === 'strike'), hurt: f.hurt > 0, open: !f.down && c.open(f), heads: Math.ceil((7 * c.hp(f)) / f.most), down: f.down }, this.floor);
+    body.pose(dt, this.t, { x, y: floor + off, z, face: s.face, speed: s.speed, pitch: off ? 0.45 : 0, fly: off > 0.6, charge, strike: +strikes, shape, side: c.style(f) === 1 ? -1 : 1, through, roar: Math.min(1, roar), hurt: f.hurt > 0, open: !f.down && c.open(f), heads, down: f.down > (naga ? 0.9 : 0) && since <= 0, under: naga ? Math.max(0, since - 6) * 1.6 : 0 }, this.floor);
     if (f.down) {
-      for (let i = 0; i < 8; i++) b.add('ember', GOLD, x + Math.cos(this.t + i * 0.785) * 2.6, ground(x, z) + ((this.t * 0.7 + i / 8) % 1) * 3.4, z + Math.sin(this.t + i * 0.785) * 2.6, 0.1);
+      if (since > 0 && naga && since < 7 && Math.random() < 0.5) this.burst(x, floor + 0.1, z, ground(x, z) < SEA ? 0xd8f4ff : 0x9fb070, 3, 2);
+      if (since <= 0) for (let i = 0; i < 8; i++) b.add('ember', GOLD, x + Math.cos(this.t + i * 0.785) * 2.6, ground(x, z) + ((this.t * 0.7 + i / 8) % 1) * 3.4, z + Math.sin(this.t + i * 0.785) * 2.6, 0.1);
       return;
     }
     // smoke, spray or storm about it: it is seen from the town
@@ -1181,13 +1245,73 @@ export class WorldView {
         a = i * 2.4 + this.t * 0.3;
       b.add('ember', i % 3 ? HAZE[n] : wy.breath, x + Math.cos(a) * (2 + k * 5), ground(x, z) + 0.6 + k * 11, z + Math.sin(a) * (2 + k * 5), 0.28 * (1 - k), 0.42 * (1 - k), 0.28 * (1 - k), a);
     }
-    if (charge > 0.35 && shape === 'arrow') b.add('ember', wy.breath, body.mouth.x, body.mouth.y, body.mouth.z, 0.45 * charge, 0.45 * charge, 0.45 * charge, this.t * 9);
+    if (angry) {
+      // past half its strength: fire along the back, lightning about it, venom from every mouth that still stands
+      if (n === 1) for (let i = 0; i < 26; i++) {
+        const q = body.back(i % 18),
+          k = (this.t * 1.6 + i * 0.37) % 1;
+        b.add('ember', i % 3 ? wy.breath : 0xffd98a, q.x + Math.sin(i * 7.1) * 0.35, q.y + 0.5 + k * 1.7, q.z + Math.cos(i * 5.3) * 0.35, 0.24 * (1 - k), 0.5 * (1 - k), 0.24 * (1 - k), i + this.t * 4);
+      }
+      else if (n === 2) {
+        if (Math.sin(this.t * 23) > 0.2) {
+          const i = Math.floor(this.t * 9) % 14,
+            q = body.back(i),
+            o = body.back(i + 5);
+          this.bolt(b, q.x, q.y + 0.9, q.z, o.x, o.y + 0.7, o.z, wy.breath, 0.06);
+        }
+        const k = (this.t * 0.7) % 1;
+        if (k < 0.12) {
+          const a = Math.floor(this.t * 0.7) * 2.4,
+            px = x + Math.cos(a) * 9,
+            pz = z + Math.sin(a) * 9;
+          this.bolt(b, px, floor + 26, pz, px, ground(px, pz), pz, wy.breath, 0.16);
+        }
+      } else for (let i = 0; i < 12; i++) {
+        const k = (this.t * 0.9 + i / 12) % 1;
+        b.add('ember', wy.breath, body.mouth.x + Math.sin(i * 9.1) * 1.1, body.mouth.y - k * k * 3, body.mouth.z + Math.cos(i * 4.7) * 0.7, 0.07, 0.17, 0.07);
+      }
+    }
+    if (charge > 0.15 && shape === 'wave') for (let i = 0; i < 18; i++) {
+      // breathing in: it all goes toward the mouth
+      const k = 1 - ((this.t * 1.5 + i / 18) % 1),
+        a = i * 2.4,
+        r = 0.4 + k * 5;
+      b.add('ember', wy.breath, body.mouth.x + Math.cos(a) * r, body.mouth.y + 0.2 + k * 0.9, body.mouth.z + Math.sin(a) * r, 0.12 * charge, 0.12 * charge, 0.12 * charge, a);
+    }
+    if (charge > 0.2 && shape === 'arrow') b.add('ember', wy.breath, body.mouth.x, body.mouth.y, body.mouth.z, 0.45 * charge, 0.45 * charge, 0.45 * charge, this.t * 9);
     if (f.state === 'strike' && shape === 'arrow') {
-      const run = RUNS.arrow * f.t,
-        ax = f.x + Math.sin(f.face) * run,
-        az = f.z + Math.cos(f.face) * run,
-        ay = ground(ax, az) + 1.1;
-      for (let i = 0; i < 9; i++) b.add('ember', i ? wy.breath : 0xffffff, ax - Math.sin(f.face) * i * 0.42, ay + 0.12 * Math.sin(this.t * 20 + i), az - Math.cos(f.face) * i * 0.42, 0.55 - i * 0.05, 0.5 - i * 0.045, 0.55 - i * 0.05, i + this.t * 8);
+      const run = c.runs(f) * f.t;
+      for (let l = 0; l < c.lanes(f); l++) {
+        const sx = Math.sin(f.face + LANES[l]),
+          sz = Math.cos(f.face + LANES[l]),
+          ax = f.x + sx * run,
+          az = f.z + sz * run,
+          ay = ground(ax, az) + 1.1;
+        if (n === 2) {
+          this.bolt(b, body.mouth.x, body.mouth.y, body.mouth.z, ax, ay, az, wy.breath, 0.2);
+          b.add('ember', 0xffffff, ax, ay, az, 0.7, 0.7, 0.7, this.t * 30);
+        } else if (n === 1) for (let i = 0; i < 64; i++) {
+          // a wall of flame as wide as the ground said, and what follows it
+          const u = i < 24 ? 0 : ((i * 0.618) % 1) * 0.8,
+            d = run * (1 - u),
+            w = (((i * 0.381) % 1) * 2 - 1) * c.half(f, d),
+            px = f.x + sx * d + sz * w,
+            pz = f.z + sz * d - sx * w,
+            k = (0.3 + d * 0.022) * (1 - u * 0.6);
+          b.add('ember', i % 5 ? (i % 2 ? wy.breath : 0xffb03a) : 0xfff4d8, px, ground(px, pz) + 0.5 + ((i * 0.7) % 1) * 1.3, pz, k, k * 1.5, k, i + this.t * 9);
+        }
+        else for (let i = 0; i < 9; i++) b.add('ember', i ? wy.breath : 0xffffff, ax - sx * i * 0.42, ay + 0.12 * Math.sin(this.t * 20 + i), az - sz * i * 0.42, 0.55 - i * 0.05, 0.5 - i * 0.045, 0.55 - i * 0.05, i + this.t * 8);
+      }
+    }
+    if (strikes && shape === 'slam') {
+      const wide = slamOf(f) * Math.min(1, f.t / 0.16);
+      b.add('ring', wy.breath, f.x, floor + 0.12, f.z, wide);
+      if (n === 2) for (let i = 0; i < 6; i++) {
+        const a = i * 1.047 + f.blow,
+          px = f.x + Math.cos(a) * 5.4,
+          pz = f.z + Math.sin(a) * 5.4;
+        this.bolt(b, px, floor + 24, pz, px, ground(px, pz), pz, wy.breath, 0.18);
+      }
     }
     if (f.state === 'strike' && f.t < 0.05 && far < 30) this.shake = Math.max(this.shake, shape === 'slam' || shape === 'wave' ? 1.3 : 0.5);
   }
@@ -1426,11 +1550,26 @@ export class WorldView {
       // What is coming, on the ground where it will land; and the glint that says: now.
       const shape = c.shape(f),
         dir = { x: Math.sin(f.face), z: Math.cos(f.face) },
-        run = RUNS[shape] * f.t;
-      if (charge && (shape === 'leap' || shape === 'arrow')) {
+        run = c.runs(f) * f.t;
+      if (charge && wyrm && (shape === 'leap' || shape === 'arrow')) {
+        // (a wyrm's is as broad as what comes down it: rungs, from one edge to the other)
+        const long = shape === 'leap' ? 7.2 : 18;
+        for (let l = shape === 'arrow' ? c.lanes(f) : 1; l--; ) {
+          const way = f.face + LANES[l],
+            sx = Math.sin(way),
+            sz = Math.cos(way);
+          for (let at = 1.6; at < 1 + long * Math.min(1, charge * 1.3); at += 1.2) {
+            const px = f.x + sx * at,
+              pz = f.z + sz * at,
+              half = c.half(f, at) + (shape === 'leap' ? 1 : 0);
+            b.add('dash', charge > 0.75 ? 0xffffff : 0xff5a3a, px, ground(px, pz) + 0.1, pz, 0.12 + half * 2, 0.03, 0.14, way);
+            for (const e of [-half, half]) b.add('dash', charge > 0.75 ? 0xffffff : 0xff5a3a, px + sz * e, ground(px + sz * e, pz - sx * e) + 0.1, pz - sx * e, 0.12, 0.03, 0.9, way);
+          }
+        }
+      } else if (charge && (shape === 'leap' || shape === 'arrow')) {
         // a line on the ground: this way, and no wider
         const long = shape === 'leap' ? 7.2 : 18,
-          broad = wyrm ? 3.2 : 1;
+          broad = 1;
         for (let i = 0; i < long / 1.2; i++) {
           const at = 0.8 + i * 1.2,
             px = f.x + dir.x * at,
@@ -1449,15 +1588,22 @@ export class WorldView {
           b.add('ember', 0xff76ce, ax + dir.x * 0.6, ay, az + dir.z * 0.6, 0.11, 0.11, 0.24, f.face);
           b.add('dash', 0xff76ce, ax - dir.x * 1.6, ay, az - dir.z * 1.6, 0.025, 0.025, 2.2, f.face);
         } else if (shape === 'wave') {
-          for (let i = 0; i < 26; i++) {
-            const a = i * 0.2417 + f.id,
-              wx = f.x + Math.cos(a) * run,
-              wz = f.z + Math.sin(a) * run;
-            b.add('ember', i % 2 ? 0xffb45a : 0xff7a3a, wx, ground(wx, wz) + 0.3, wz, 0.16, 0.34 + 0.2 * Math.sin(i * 5 + t * 20), 0.16, a);
+          // (thunder comes twice)
+          for (let again = 0; again < (wyrm && wyrmOf(f) === 2 && f.t > ECHO ? 2 : 1); again++) {
+            const far = run - again * RUNS.wave * ECHO,
+              many = wyrm ? 44 : 26,
+              k = wyrm ? 1.9 : 1,
+              c0 = wyrm ? WYRMS[wyrmOf(f)].breath : 0xff7a3a;
+            for (let i = 0; i < many; i++) {
+              const a = (i / many) * Math.PI * 2 + f.id,
+                wx = f.x + Math.cos(a) * far,
+                wz = f.z + Math.sin(a) * far;
+              b.add('ember', i % 2 ? (wyrm && wyrmOf(f) === 2 ? 0xffffff : 0xffb45a) : c0, wx, ground(wx, wz) + 0.3, wz, 0.16 * k, (0.34 + 0.2 * Math.sin(i * 5 + t * 20)) * k, 0.16 * k, a);
+            }
+            b.add('ring', wyrm ? c0 : 0xffd8a0, f.x, y + 0.1, f.z, Math.max(0.2, far));
           }
-          b.add('ring', 0xffd8a0, f.x, y + 0.1, f.z, Math.max(0.2, run));
-          if (f.t < 0.05) (this.burst(f.x, y + 0.2, f.z, 0xffb070, 30, 6), (this.shake = Math.max(this.shake, far < 14 ? 0.7 : 0)));
-        } else if (shape === 'leap') for (let i = 1; i < 5; i++) b.add('ember', 0x8a4aff, f.x - dir.x * i * 0.7, y + 1, f.z - dir.z * i * 0.7, 0.34 - i * 0.05, 0.9 - i * 0.14, 0.34 - i * 0.05, f.face);
+          if (f.t < 0.05) (this.burst(f.x, y + 0.2, f.z, wyrm ? WYRMS[wyrmOf(f)].breath : 0xffb070, 30, 6), (this.shake = Math.max(this.shake, far < 14 ? 0.7 : 0)));
+        } else if (shape === 'leap') for (let i = 1; i < 5; i++) b.add('ember', wyrm ? WYRMS[wyrmOf(f)].breath : 0x8a4aff, f.x - dir.x * i * 0.7, y + 1, f.z - dir.z * i * 0.7, 0.34 - i * 0.05, 0.9 - i * 0.14, 0.34 - i * 0.05, f.face);
       }
       // the murmurer's bell, and a thread to everyone it guards
       if (f.kind === 7) {
@@ -1484,7 +1630,7 @@ export class WorldView {
         }
         for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xffa070, f.x, y + 0.08, f.z, slamOf(f) * Math.max(0.1, charge - i * 0.03));
       }
-      if (f.state === 'strike' && shape === 'slam' && f.t < 0.05) this.burst(f.x, y + 0.2, f.z, 0xffb070, 40, 8);
+      if (f.state === 'strike' && shape === 'slam' && f.t < 0.05) this.burst(f.x, y + 0.2, f.z, wyrm ? WYRMS[wyrmOf(f)].breath : 0xffb070, wyrm ? 70 : 40, 8);
       if (charge && shape === 'sweep') {
         // an arc on the ground, drawn from the side it will come from: stepping aside is not enough
         const from = c.style(f) === 1 ? -1 : 1,

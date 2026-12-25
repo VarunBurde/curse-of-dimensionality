@@ -10,7 +10,7 @@ import { BLOW, PER_DRUM, RHYTHM, LORE, STONES, WITH, plates } from '../core/worl
 import { WONDERS, countryAt, crownOf } from '../core/world/Countries';
 import { PAPERS, drawPaper, type Paper } from './Paper';
 import { ASCENT_SITES, TOWNS, WORLD_R, coast, ground, terrainAt, townAt } from '../core/world/Land';
-import { CAMPS, wyrmOf, type Rank, type Target } from '../core/world/Camps';
+import { CAMPS, wyrmOf, type Foe, type Rank, type Target } from '../core/world/Camps';
 import { BOUNTY, GOODS, HEARTHS, Larder, STALLS, stallAt } from '../core/world/Larder';
 import { SORTS, type Hunter } from '../core/world/Quarry';
 import { DREAD, WYRMS } from '../core/world/Wyrms';
@@ -397,6 +397,12 @@ export class WorldRun {
     this.say('Nobody would come yet. Three wyrms trouble three towns. Beat one, and it gives you its word.', 5);
   }
   private dreads(): void {
+    if (this.vowed && this.realm!.clock > this.vowed.at) {
+      const w = WYRMS[this.vowed.n];
+      this.vowed = null;
+      this.title(`${TOWNS[w.town].name.split(',')[0]} can sleep`, `${w.short} is your friend`);
+      this.say(`Press J, anywhere, to call ${w.short}. ${w.wing ? 'In the air, Space again and it flies.' : 'It goes over water as if it were road.'} Strike, and it strikes.`, 9);
+    }
     const n = this.wyrm(DREAD);
     if (n < 0 || this.seen.has('wyrm' + n) || this.fight!.down) return;
     this.seen.add('wyrm' + n);
@@ -404,6 +410,30 @@ export class WorldRun {
     this.title(`It troubles ${TOWNS[WYRMS[n].town].name.split(',')[0]}`, WYRMS[n].name);
     this.audio.playTwoTones(98, 147, 2.4, 0.12);
   }
+
+  /** One of Kāliya's hoods goes down, or any of them reaches half its strength and says so. */
+  private humbled(kind: 'roused' | 'hood', f: Foe): void {
+    const n = wyrmOf(f),
+      v = this.view!;
+    if (Math.hypot(f.x - this.me!.x, f.z - this.me!.z) > 60) return;
+    if (kind === 'hood') {
+      v.burst(f.x, ground(f.x, f.z) + 3, f.z, 0xffd98a, 26, 5);
+      this.audio.playTwoTones(330 - 24 * this.realm!.camps.hoods(f), 165, 0.5, 0.08);
+      if (!this.seen.has('hood')) {
+        this.seen.add('hood');
+        this.say('One hood bows. Bring one down while he winds up, and the blow never comes.', 5);
+      }
+      return;
+    }
+    v.roar(n);
+    this.audio.playHorn(0.9);
+    this.audio.playImpact(0.9);
+    rumble(0.7, 400);
+    this.subs.length = this.subT = this.voices.left = 0;
+    this.speak(WYRMS[n].turns);
+  }
+  /** Its word is given, and it is still bowed: what that means is said as it goes. */
+  private vowed: { n: number; at: number } | null = null;
 
   private freed = false;
   /** Give the mouse back on purpose. */
@@ -1926,6 +1956,12 @@ export class WorldRun {
       this.speak(`${who.name.split(',')[0]}: ${WYRMS[dread].plea}`);
       return this.shoot(i);
     }
+    const calm = WYRMS.findIndex((w, n) => w.who === i && r.ally(n));
+    if (calm >= 0 && !this.seen.has('thanks' + calm)) {
+      this.seen.add('thanks' + calm);
+      this.speak(WYRMS[calm].thanks);
+      return this.shoot(i);
+    }
     const wanted = BEATS[r.beat] as (typeof BEATS)[number] | undefined;
     if (this.journey!.waiting && wanted?.who === i) {
       this.speak(NOT_YET[wanted.chapter]);
@@ -2069,8 +2105,9 @@ export class WorldRun {
       this.paid(BOUNTY(4) * 2);
       this.subs.length = this.subT = this.voices.left = 0;
       this.speak(w.yields);
-      this.title(`${TOWNS[w.town].name.split(',')[0]} can sleep`, `${w.short} is your friend`);
-      return this.say(`Press J, anywhere, to call ${w.short}. ${w.wing ? 'In the air, Space again and it flies.' : 'It goes over water as if it were road.'} Strike, and it strikes.`, 9);
+      v.gladden(w.town);
+      this.vowed = { n: t.n, at: this.realm!.clock + 6 };
+      return;
     }
     if (t.kind === 'rally') {
       const c = CAMPS[t.camp];
@@ -2261,7 +2298,8 @@ export class WorldRun {
     this.warned = `${f.id} ${f.blow}`;
     this.audio.playPulse(196, 0.12, 'triangle');
   }
-  private battle(kind: 'felled' | 'camp', id: number): void {
+  private battle(kind: 'felled' | 'camp' | 'roused' | 'hood', id: number): void {
+    if (kind === 'roused' || kind === 'hood') return this.humbled(kind, this.realm!.camps.foes[id]);
     const v = this.view!,
       p = kind === 'camp' ? CAMPS[id] : this.realm!.camps.foes[id];
     v.burst(p.x, ground(p.x, p.z) + 1, p.z, kind === 'camp' ? 0xffd98a : 0xc86aff, kind === 'camp' ? 80 : 30, kind === 'camp' ? 7 : 3.5);
@@ -2332,7 +2370,7 @@ export class WorldRun {
         }
         break;
       }
-      case 'rush': this.lesson('wall', 'Ride at a wall, and you ride up it.', 'Ride at a wall, and you ride up it.'); a.playWhoosh(); a.playImpact(0.5); v.punch = 0.7; rumble(0.7, 200); break;
+      case 'rush': if (!me.wyrm) this.lesson('wall', 'Ride at a wall, and you ride up it.', 'Ride at a wall, and you ride up it.'); a.playWhoosh(); a.playImpact(0.5); v.punch = 0.7; rumble(0.7, 200); break;
       case 'behind': a.playFootstep(foot, 1); this.say('Your hands are free: strike or shoot. Jump or F to get off.', 5); break;
       case 'fly': this.lesson('fly', 'You go where you look. Space rises, C comes down.', 'You go where you look. Rise climbs, Come down sinks.'); a.playWhoosh(); puff(0x9ad8ff, 24, 4); v.punch = 0.5; break;
       case 'wheel': a.playFootstep('stone', 1); break;
@@ -2539,6 +2577,7 @@ export class WorldRun {
     const boss = r.camps.foes.find((f) => (f.kind === 4 || (f.kind === 8 && !r.ally(wyrmOf(f)))) && !f.down && Math.hypot(f.x - me.x, f.z - me.z) < 45);
     el('world-boss').classList.toggle('hidden', !boss);
     if (boss) {
+      el('world-boss').classList.toggle('seven', boss.kind === 8 && WYRMS[wyrmOf(boss)].kind === 'naga');
       this.text('world-boss-name', boss.kind === 8 ? WYRMS[wyrmOf(boss)].name : deed?.kind === 'champion' ? deed.name : this.clash ? this.journey!.beat!.goal.replace('.', '') : 'Saṃśaya’s champion');
       this.label('world-boss-left', `${Math.round((10 * r.camps.hp(boss)) / boss.most) * 10}% left`);
       el('world-boss-left').style.width = `${(100 * r.camps.hp(boss)) / boss.most}%`;

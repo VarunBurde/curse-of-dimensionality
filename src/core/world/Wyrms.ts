@@ -17,6 +17,10 @@ export interface Wyrm {
   /** What the town says while it is there. Whoever says it is a number in FOLK. */
   plea: string;
   who: number;
+  /** What it says at half its strength, when it stops playing. */
+  turns: string;
+  /** What the same one says, the next time you meet, once it is over. */
+  thanks: string;
   /** What it says when it has been beaten. */
   yields: string;
   /** Its colours: back, belly, and whatever it breathes. */
@@ -54,6 +58,8 @@ export const WYRMS: Wyrm[] = [
     blows: ['cut', 'sweep', 'arrow', 'cut', 'slam'],
     plea: 'He has come up out of the lake, all seven heads of him, and lies across the road to the water. The nets are black. The children sleep in the mill. Nobody will go near.',
     who: 3,
+    turns: 'Kāliya: Three of my heads you have made to bow. The other four were the ones holding back.',
+    thanks: 'Old Setu the fisherman: He lifted my boat over the sandbar this morning. With one head. The other six said good day. The nets are full, and I have nobody left to be afraid of.',
     yields: 'Kāliya: Enough. Seven heads, and you have made every one of them bow. The lake is theirs again. Call, small one, and I will carry you.',
     back: 0x1d4f52, belly: 0xd8c27a, breath: 0x8aff5a, pace: [23, 31], wing: null,
   },
@@ -62,6 +68,8 @@ export const WYRMS: Wyrm[] = [
     blows: ['arrow', 'cut', 'wave', 'sweep', 'leap'],
     plea: 'It lies on the caravan road and it breathes in, and the wells go down. Then it breathes out. We have not baked bread for nine days. The ovens are afraid.',
     who: 4,
+    turns: 'Azhdahā: Ah. You are still here. Then I need not be careful with the fire.',
+    thanks: 'Zahra of the caravans: We baked at dawn. Forty loaves, and it lit the ovens itself, one after another, like a guest who has brought something. Eat.',
     yields: 'Azhdahā: You did not run from the fire. Good. I was only guarding it. Take it: where you point, I will burn.',
     back: 0x9c2f1c, belly: 0xf0b04a, breath: 0xff7a2a, pace: [16, 21], wing: [29, 46],
   },
@@ -70,6 +78,8 @@ export const WYRMS: Wyrm[] = [
     blows: ['slam', 'arrow', 'leap', 'sweep', 'wave'],
     plea: 'Every night he goes round the roofs, and every night one more roof is gone. The bells ring by themselves. I have asked him to stop. He asked me what I said.',
     who: 5,
+    turns: 'Druk: You shout well. Now hear how it is done.',
+    thanks: 'Lama Tenzin: He put the roofs back. Not on the same houses. The bells ring by themselves still, but now it is only to say good night.',
     yields: 'Druk: It was so quiet up here. I only wanted someone to shout back. You will do. Call, and I will be the weather.',
     back: 0x2b5a9c, belly: 0xe4ecf6, breath: 0x9ad8ff, pace: [16, 21], wing: [31, 48],
   },
@@ -79,6 +89,13 @@ export const LAIR_R = WYRM_R;
 /** How far its shadow falls: people here are frightened. */
 export const DREAD = 95;
 export const REACHES_FOR: Record<Shape, number> = { cut: 5.6, sweep: 5.6, slam: 6.2, wave: 9, leap: 8, arrow: 17 };
+/** Kāliya's venom goes three ways at once while more than half his heads stand up: this far apart (radians). */
+export const LANES = [0, -0.42, 0.42];
+/** Azhdahā's fire spreads as it goes, by this much on each side for every metre. */
+export const SPREAD = 0.13;
+/** Druk's lightning is this much quicker than anybody else's shot, and his thunder comes twice: the second ring this many seconds after the first. */
+export const BOLT = 1.8;
+export const ECHO = 0.55;
 /** What its own strike does when it is yours: how far, how wide (the least cosine), how hard, and how long it rests. */
 export const MAUL: Record<Wyrm['kind'], { reach: number; wide: number; harm: number; rest: number }> = {
   naga: { reach: 7, wide: -0.1, harm: 4, rest: 0.7 },

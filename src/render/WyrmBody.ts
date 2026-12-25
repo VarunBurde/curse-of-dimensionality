@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Wyrm } from '../core/world/Wyrms';
+import type { Shape } from '../core/world/Sites';
 
 /**
  * The long ones. A body is a string of overlapping rings that each follow the one before, so it always lies along the way it
@@ -84,6 +85,13 @@ function maned(w: Wyrm): THREE.BufferGeometry {
   }
   return mergeGeometries(parts)!;
 }
+/** Its parts, made once for each wyrm and shared by every one of it there is (at its lair, and under each rider). */
+const moulds = new Map<Wyrm, { ring: THREE.BufferGeometry; head: THREE.BufferGeometry; eyes: THREE.BufferGeometry; leg?: THREE.BufferGeometry; wing?: THREE.BufferGeometry }>();
+function mould(w: Wyrm) {
+  let m = moulds.get(w);
+  if (!m) moulds.set(w, (m = { ring: ring(w), head: w.kind === 'naga' ? hooded(w) : maned(w), eyes: eyes(w), leg: w.kind === 'naga' ? undefined : leg(w), wing: w.town === 1 ? wing(w) : undefined }));
+  return m;
+}
 const eyes = (w: Wyrm): THREE.BufferGeometry => mergeGeometries([-1, 1].map((s) => (w.kind === 'naga' ? ball(0.042, 0.05, 0.05, s * 0.15, 0.17, 0.32, 8) : ball(0.075, 0.08, 0.1, s * 0.31, 0.2, 0.33, 8))))!;
 /** One leg with its claws, foot at y = 0, hip at y = 1. */
 function leg(w: Wyrm): THREE.BufferGeometry {
@@ -124,13 +132,21 @@ export interface WyrmPose {
   /** 0 → 1 as a blow is wound up; the blow itself, 1 → 0. */
   charge: number;
   strike: number;
+  /** Which blow it is, from which side a sweep comes (1 or −1), and how far through the blow is (0 → 1). None: a plain bite. */
+  shape?: Shape;
+  side?: number;
+  through?: number;
+  /** Roaring, 1 → 0: head thrown up, and everything spread. */
+  roar?: number;
   /** Struck just now; left open. */
   hurt: boolean;
   open: boolean;
   /** How many of its heads still stand up (7 for whoever has not been fought). */
   heads: number;
-  /** Seconds since it was beaten, or 0. */
-  down: number;
+  /** It has yielded, and bows. */
+  down: boolean;
+  /** How far it has gone under water, in metres. */
+  under?: number;
   lean?: number;
 }
 
@@ -153,6 +169,9 @@ export class WyrmBody {
   /** Each head's own height and reach, following what it should be. */
   private rise: number[];
   private reach: number[];
+  private lay: number[];
+  /** How far its chest is up off the ground (below nothing: crouched). */
+  private rear = 0;
   private chest = new THREE.Vector3();
   private seatAt = new THREE.Vector3();
   private stride = 0;
@@ -170,18 +189,18 @@ export class WyrmBody {
         this.group.add(i);
         return i;
       },
-      body = ring(wyrm);
+      cast = mould(wyrm);
     this.glow = new THREE.MeshBasicMaterial({ color: wyrm.breath, toneMapped: false });
-    this.rings = make(body, this.skin, RINGS);
-    this.necks = make(body, this.skin, n * NECK);
-    this.heads = make(n > 1 ? hooded(wyrm) : maned(wyrm), this.skin, n);
-    this.eyes = make(eyes(wyrm), this.glow, n);
+    this.rings = make(cast.ring, this.skin, RINGS);
+    this.necks = make(cast.ring, this.skin, n * NECK);
+    this.heads = make(cast.head, this.skin, n);
+    this.eyes = make(cast.eyes, this.glow, n);
     this.rise = Array(n).fill(1);
     this.reach = Array(n).fill(0);
-    if (n > 1) return;
-    this.legs = make(leg(wyrm), this.skin, 4);
-    if (wyrm.town !== 1) return;
-    const span = wing(wyrm);
+    this.lay = Array(n).fill(0);
+    if (cast.leg) this.legs = make(cast.leg, this.skin, 4);
+    const span = cast.wing;
+    if (!span) return;
     this.wings = [1, -1].map((s) => {
       const m = new THREE.Mesh(span, this.skin);
       m.scale.x = s;
@@ -201,12 +220,19 @@ export class WyrmBody {
     const { nodes, o, a, b, size } = this,
       n = this.rise.length,
       naga = n > 1,
-      sink = Math.max(0, p.down - 3.4) * 1.1,
+      sink = p.under ?? 0,
+      shape = p.shape,
+      leap = p.strike > 0 && shape === 'leap',
+      through = p.through ?? 0,
+      roar = p.roar ?? 0,
       sx = Math.sin(p.face),
       sz = Math.cos(p.face),
       lift = naga ? this.girth(0) * 0.92 : size * 0.95;
     this.stride += p.speed * dt;
-    this.chest.set(p.x, p.y + lift - (p.down ? Math.min(0.35, p.down * 0.3) * size : 0), p.z);
+    // up on its haunches before it slams, down on its belly before it leaps or bows
+    const rear = leap ? 1.7 * Math.sin(through * Math.PI) : p.down ? -0.35 : shape === 'slam' ? p.charge * (naga ? 0.75 : 1.25) : shape === 'leap' || shape === 'wave' ? p.charge * (naga ? 0 : -0.42) : roar * 0.5;
+    this.rear += (rear - this.rear) * (1 - Math.exp(-(p.strike ? 24 : 7) * dt));
+    this.chest.set(p.x, p.y + lift + this.rear * size, p.z);
     // Each ring goes after the one before it. (Arrived from elsewhere, it lies straight out behind.)
     if (this.lost || nodes[0].distanceTo(this.chest) > 9) nodes.forEach((q, i) => q.set(this.chest.x - sx * i * GAP * size, this.chest.y, this.chest.z - sz * i * GAP * size));
     this.lost = false;
@@ -216,8 +242,14 @@ export class WyrmBody {
         r = this.girth(i),
         low = floor(q.x, q.z) + r * 0.9;
       if (p.fly) q.y = Math.max(low, q.y - dt * 0.4);
-      else q.y += (low + (naga ? 0 : lift * 0.85 * Math.max(0, 1 - i / 16)) - q.y) * Math.min(1, dt * 9);
+      else q.y += (low + (naga ? 0 : lift * 0.85 * Math.max(0, 1 - i / 16)) + this.rear * size * Math.max(0, 1 - i / (leap ? 16 : 6)) - q.y) * Math.min(1, dt * (leap ? 26 : 9));
       a.subVectors(q, nodes[i - 1]);
+      // (turning where it stands, its shoulders come round with it, and it never rises out of its own back)
+      if (i < 8) {
+        const k = Math.min(1, dt * 11 * (1 - i / 8)) * a.length();
+        a.x -= sx * k;
+        a.z -= sz * k;
+      }
       const l = a.length() || 1;
       q.copy(nodes[i - 1]).addScaledVector(a, (GAP * size) / l);
     }
@@ -234,26 +266,64 @@ export class WyrmBody {
       b.copy(o.position).add(a);
       o.lookAt(b);
       if (p.lean) o.rotateZ(p.lean * 0.5 * Math.max(0, 1 - i / 9));
-      o.scale.setScalar(r);
+      // (the last of the tail is thin, but never a string of beads)
+      o.scale.set(r, r, Math.max(r, GAP * size * 0.62));
       o.updateMatrix();
       this.rings.setMatrixAt(i, o.matrix);
     }
 
     // ── what rises in front ──
-    const bowed = p.down > 0,
+    const bowed = p.down,
+      side = p.side ?? 1,
       flinch = p.hurt ? 0.35 : 0;
     for (let h = 0; h < n; h++) {
       const mid = (n - 1) / 2,
         off = h - mid,
         // they bow one by one, the outermost first
         rank = Math.abs(off) * 2 - +(off > 0),
-        down = bowed || (naga && rank >= p.heads) || (p.open && h % 2 === 0),
-        high = (naga ? 2.75 - Math.abs(off) * 0.24 : 1.35) * (down ? (naga ? 0.24 : 0.05) : 1),
-        tall = high + p.charge * (naga ? 0.45 : 0.55) - p.strike * (naga ? 1.45 : 0.75),
-        far = (naga ? 0.55 : 1.35) - p.charge * 0.75 + p.strike * (naga ? 2.4 - Math.abs(off) * 0.2 : 1.35) + (down ? 1 : 0) - flinch;
-      this.rise[h] += (tall - this.rise[h]) * (1 - Math.exp(-(p.strike ? 22 : 7) * dt));
-      this.reach[h] += (far - this.reach[h]) * (1 - Math.exp(-(p.strike ? 22 : 7) * dt));
-      const wide = naga ? off * (0.47 + 0.06 * p.charge) + 0.09 * Math.sin(t * 1.5 + h * 1.9) : 0.12 * Math.sin(t * 1.1),
+        down = naga ? rank >= p.heads || (p.open && h % 2 === 0) : bowed || p.open,
+        k = down ? 0 : p.charge,
+        s = down ? 0 : p.strike,
+        // the two or three heads in the middle do the biting
+        bites = !naga || Math.abs(off) <= 1;
+      let tall = naga ? (down ? 0.45 : 2.75 - Math.abs(off) * 0.24) : down ? 0.05 : 1.35,
+        far = naga ? (down ? 1.55 : 0.55) : down ? 2.1 : 1.35,
+        aside = naga ? off * (down ? 0.6 : 0.47) : 0;
+      // Every blow has a body of its own, so that it can be read without looking at the ground.
+      if (shape === 'sweep') {
+        // laid right over to the side it comes from, and all the way across
+        tall += k * (naga ? -0.55 : -0.3) - s * (naga ? 1.75 : 0.85);
+        far += k * (naga ? 0.3 : 0) + s * (0.2 + (naga ? 2 : 1.3) * Math.sin(through * Math.PI));
+        aside += side * (k * (naga ? 1.9 : 2.1) + s * 2.7 * Math.cos(through * Math.PI));
+      } else if (shape === 'slam') {
+        // as tall as it goes, then down: seven heads fall seven ways
+        tall += k * 0.6 - s * (naga ? 2.2 : 0.95);
+        far += k * -0.2 + s * (naga ? 3 * Math.cos(off * 0.85) - 0.55 : 1);
+        aside = naga ? aside * (1 - 0.35 * k) * (1 - s) + s * 3 * Math.sin(off * 0.85) : 0;
+      } else if (shape === 'wave') {
+        // nose to the ground, breathing in; then up, with everything it has
+        tall += k * -1.25 + s * 0.8;
+        far += k * 0.35 - s * 0.3;
+      } else if (shape === 'leap') {
+        // flat, and looking along the line it will take
+        tall += k * -0.95 + s * -0.2;
+        far += k * 0.75 + s * 0.7;
+      } else if (shape === 'arrow') {
+        // high and far back, a mouthful; then all of it, out
+        tall += k * 0.75 - s * (naga ? 0.35 : 0.25);
+        far += k * (naga ? -0.55 : -0.5) + s * 1;
+        aside *= 1 + 0.3 * k + 0.3 * s;
+      } else if (k || s) {
+        tall += bites ? k * (naga ? 0.35 : 0.4) - s * (naga ? 1.75 : 0.85) : -0.25 * s;
+        far += bites ? k * -0.6 + s * (naga ? 2.5 : 1.45) : 0.2 * s;
+      }
+      if (!down) (tall += roar * 0.5), (aside *= 1 + roar * 0.45);
+      far -= flinch;
+      const follow = 1 - Math.exp(-(p.strike ? 24 : bowed ? 3.2 : 7) * dt);
+      this.rise[h] += (tall - this.rise[h]) * follow;
+      this.reach[h] += (far - this.reach[h]) * follow;
+      this.lay[h] += (aside - this.lay[h]) * follow;
+      const wide = this.lay[h] + (naga ? 0.09 * Math.sin(t * 1.5 + h * 1.9) : 0.12 * Math.sin(t * 1.1)),
         y1 = this.rise[h] * size + 0.08 * Math.sin(t * 1.9 + h * 1.3),
         z1 = this.reach[h] * size + (naga ? -Math.abs(off) * 0.1 : 0) * size,
         x1 = wide * size;
@@ -263,7 +333,7 @@ export class WyrmBody {
           v = 1 - u,
           x = 2 * v * u * x1 * 0.75 + u * u * x1,
           y = 2 * v * u * y1 * (naga ? 0.95 : 0.55) + u * u * y1,
-          z = 2 * v * u * (naga ? -0.45 * size + z1 * 0.15 : z1 * 0.72) + u * u * z1,
+          z = 2 * v * u * (naga ? -0.45 * size + z1 * 0.15 : Math.max(z1 * 0.72, size * 1.05)) + u * u * z1,
           tip = p.fly || !naga ? Math.sin(p.pitch) * z : 0;
         a.set(this.chest.x + sz * x + sx * z, this.chest.y + y + tip - sink, this.chest.z - sx * x + sz * z);
         if (k) {
@@ -276,7 +346,8 @@ export class WyrmBody {
         b.copy(a);
       }
       o.position.copy(b);
-      o.rotation.set((down ? 0.7 : naga ? 0.12 - 0.3 * p.charge : -p.pitch * 0.7 + 0.08) - 0.35 * flinch, p.face + (naga ? off * 0.13 * (1 - p.strike) : 0) + 0.12 * Math.sin(t * 0.9 + h * 2.1), (p.lean ?? 0) * 0.35, 'YXZ');
+      const splay = shape === 'slam' && naga ? off * 0.85 * s : shape === 'sweep' ? side * (k * 0.45 + s * 0.8 * Math.cos(through * Math.PI)) : naga ? off * 0.13 * (1 - s) : 0;
+      o.rotation.set((down ? (naga ? 0.95 : 0.35) : (naga ? 0.12 - 0.3 * p.charge : -p.pitch * 0.7 + 0.08) + (shape === 'wave' ? k * 0.5 - s * 0.8 : 0) - roar * 0.75) - 0.35 * flinch, p.face + splay + 0.12 * Math.sin(t * 0.9 + h * 2.1), (p.lean ?? 0) * 0.35, 'YXZ');
       o.scale.setScalar(size * (naga ? 0.92 : 0.8));
       o.updateMatrix();
       this.heads.setMatrixAt(h, o.matrix);
@@ -284,7 +355,7 @@ export class WyrmBody {
       if (h === Math.floor(mid)) this.mouth.set(0, 0, naga ? 0.5 : 1.2).applyMatrix4(o.matrix);
     }
     // calm and spent, its eyes are only gold; winding up, they blaze
-    this.glow.color.setHex(bowed ? 0x8a7440 : this.wyrm.breath).multiplyScalar(1 + p.charge * 1.6);
+    this.glow.color.setHex(bowed ? 0x8a7440 : this.wyrm.breath).multiplyScalar(1 + p.charge * 1.6 + roar * 2);
 
     if (this.legs) {
       for (let i = 0; i < 4; i++) {
@@ -296,7 +367,7 @@ export class WyrmBody {
           step = this.stride * 1.5 + (i === 0 || i === 3 ? 0 : Math.PI),
           moving = Math.min(1, p.speed / 3) * +!p.fly;
         o.position.set(q.x + Math.cos(face) * s * 0.42 * size, p.fly ? q.y - 0.62 * size : Math.max(floor(q.x, q.z), q.y - 1.05 * size) + 0.16 * size * Math.max(0, Math.sin(step)) * moving - sink, q.z - Math.sin(face) * s * 0.42 * size);
-        o.rotation.set((p.fly ? 0.95 : 0) + Math.cos(step) * 0.5 * moving, face, 0, 'YXZ');
+        o.rotation.set((p.fly || leap ? 0.95 : i < 2 ? Math.max(0, this.rear) * -0.7 : 0) + Math.cos(step) * 0.5 * moving, face, 0, 'YXZ');
         o.scale.set(size * 0.95, size * 0.95, size * 0.95);
         o.updateMatrix();
         this.legs.setMatrixAt(i, o.matrix);
@@ -306,15 +377,19 @@ export class WyrmBody {
     this.wings?.forEach((m, i) => {
       const s = i ? -1 : 1,
         q = nodes[2],
-        beat = p.fly ? 0.15 + 0.62 * Math.sin(t * (4.6 + p.speed * 0.05)) : p.charge ? 0.9 : 1.05 + 0.05 * Math.sin(t * 1.3);
+        beat = p.fly ? 0.15 + 0.62 * Math.sin(t * (4.6 + p.speed * 0.05)) : leap ? 0.35 : roar || shape === 'wave' ? 0.45 + 0.5 * (1 - Math.max(p.charge, p.strike, roar)) : 1.05 - 0.35 * this.rear + 0.05 * Math.sin(t * 1.3);
       m.position.set(q.x + sz * s * 0.3 * size, q.y + 0.35 * size - sink, q.z - sx * s * 0.3 * size);
       m.rotation.set(0, p.face - (p.fly ? 0 : s * 0.55), s * beat, 'YXZ');
-      const k = size * (p.fly ? 1.05 : 0.62);
+      const k = size * (p.fly || leap ? 1.05 : 0.62 + 0.35 * Math.max(roar, shape === 'wave' ? p.charge : 0));
       m.scale.set(s * k, k, k);
     });
     for (const m of [this.rings, this.necks, this.heads, this.eyes]) m.instanceMatrix.needsUpdate = true;
     this.seatAt.copy(nodes[naga ? 2 : 3]);
     this.seatAt.y += this.girth(3) * 0.8;
+  }
+  /** A place along its back, from the chest (0) to the tip of the tail (25). */
+  back(i: number): THREE.Vector3 {
+    return this.nodes[i];
   }
   /** Where a rider sits: behind the heads, astride. */
   get seat(): THREE.Vector3 {
@@ -325,6 +400,7 @@ export class WyrmBody {
     this.lost = true;
   }
   dispose(): void {
+    // (what they are made of is kept for the next time, and only leaves the graphics card)
     for (const m of [this.rings, this.necks, this.heads, this.eyes, this.legs]) (m?.geometry.dispose(), m?.dispose());
     this.wings?.[0].geometry.dispose();
     this.skin.dispose();

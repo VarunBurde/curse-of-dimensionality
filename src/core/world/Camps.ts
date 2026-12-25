@@ -1,6 +1,6 @@
 import { ground } from './Land';
 import { CAMPS, CAMP_R, type Rank, type Shape } from './Sites';
-import { LAIR_R, REACHES_FOR, WYRMS } from './Wyrms';
+import { BOLT, ECHO, LAIR_R, LANES, REACHES_FOR, SPREAD, WYRMS } from './Wyrms';
 import { CHAMPIONS } from './Deeds';
 import { BANDS } from './Journey';
 export { CAMPS, CAMP_R, type Rank, type Shape };
@@ -33,6 +33,7 @@ export const WARD = 10;
 export const OPEN_FOR = 2.4;
 export const PER_FOE = 4;
 const ASLEEP = 1e6;
+const REEL = 0.45;
 
 export const STATES = ['camp', 'chase', 'wind', 'strike', 'after', 'reel', 'home', 'held', 'calm', 'lifted'] as const;
 export type State = (typeof STATES)[number];
@@ -62,6 +63,11 @@ export interface Foe {
   fury: number;
   /** Its whole strength this time. */
   most: number;
+  /** How long it reels this time. */
+  daze: number;
+  /** A wyrm: past half its strength, and how many hoods stood when last counted. */
+  roused: boolean;
+  hoods: number;
 }
 export interface Target {
   slot: number;
@@ -112,8 +118,8 @@ const GREAT: Shape[] = ['slam', 'leap', 'wave'];
  * striking together always count. Where they walk is decided by one player, the host, and told to the rest.
  */
 export class Camps {
-  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0, fury: 0, most: strength(f) }));
-  told: { kind: 'felled' | 'camp'; id: number }[] = [];
+  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0, fury: 0, most: strength(f), daze: REEL, roused: false, hoods: 7 }));
+  told: { kind: 'felled' | 'camp' | 'roused' | 'hood'; id: number }[] = [];
 
   /** A sound left behind, which they take for you. */
   echo: (Target & { left: number }) | null = null;
@@ -152,6 +158,8 @@ export class Camps {
     for (const f of this.foes) {
       f.seen = this.realm.harm(f.id);
       f.down = this.hp(f) <= 0 ? 99 : 0;
+      f.hoods = this.hoods(f);
+      f.roused = this.angry(f);
     }
   }
 
@@ -184,6 +192,7 @@ export class Camps {
           f.steady = 1.6;
         }
         if (f.state === 'camp') this.go(f, 'chase');
+        if (f.kind === 8 && this.hp(f) > 0) this.humbled(f, host);
         // shot from where none of them would look: they all come
         if (f.at < 0) for (const o of this.foes) if (o.camp === f.camp) o.fury = 7;
       }
@@ -205,11 +214,36 @@ export class Camps {
       }
       f.t += dt;
       // (left alone, a wyrm licks its wounds: it is beaten in one fight or not at all)
-      if (host && f.kind === 8 && f.state === 'camp' && f.t > 8 && this.hp(f) < f.most) this.realm.mendCamp(f.camp, f.id);
+      if (host && f.kind === 8 && f.state === 'camp' && f.t > 8 && this.hp(f) < f.most) {
+        this.realm.mendCamp(f.camp, f.id);
+        f.roused = false;
+        f.hoods = 7;
+      }
       if (host) this.think(f, dt, who);
     }
   }
 
+  /** How many of its seven heads still stand up. */
+  hoods(f: Foe): number {
+    return Math.ceil((7 * this.hp(f)) / f.most);
+  }
+  /** A wyrm below half its strength: quicker, and in pairs of blows. */
+  angry(f: Foe): boolean {
+    return f.kind === 8 && this.hp(f) * 2 < f.most;
+  }
+  /** What a blow has done to a wyrm: a hood goes down, and with it whatever he was winding up; at half its strength it stops to roar. */
+  private humbled(f: Foe, host: boolean): void {
+    const hoods = this.hoods(f),
+      bows = hoods < f.hoods && WYRMS[wyrmOf(f)].kind === 'naga',
+      roars = this.angry(f) && !f.roused;
+    f.hoods = hoods;
+    f.roused = this.angry(f);
+    if (bows) this.told.push({ kind: 'hood', id: f.id });
+    if (roars) this.told.push({ kind: 'roused', id: f.id });
+    if (!host || !(roars || bows) || (f.state === 'strike' && !roars)) return;
+    this.go(f, 'reel');
+    f.daze = roars ? 1.6 : 0.6;
+  }
   private go(f: Foe, s: State): void {
     f.state = s;
     f.t = 0;
@@ -267,7 +301,7 @@ export class Camps {
           return this.go(f, 'wind');
         }
         const s = f.id % 2 ? 1 : -1;
-        if (near > keep + 0.4) this.walk(f, dx, dz, f.kind === 8 ? 7.2 : near > 8 ? 5.4 : 3.8, dt);
+        if (near > keep + 0.4) this.walk(f, dx, dz, f.kind === 8 ? (this.angry(f) ? 9 : 7.2) : near > 8 ? 5.4 : 3.8, dt);
         else if (near < keep - 0.6) this.walk(f, -dx, -dz, f.kind === 7 ? 3.2 : 2.4, dt);
         else this.walk(f, -dz * s, dx * s, f.kind === 6 ? 4.2 : 1.5, dt);
         return;
@@ -280,16 +314,18 @@ export class Camps {
         {
           const shape = this.shape(f);
           if (shape !== 'arrow' && shape !== 'wave') this.walk(f, Math.sin(f.face), Math.cos(f.face), RUNS[shape], dt);
-          if (f.t > LASTS[shape] * (great(f) && shape === 'wave' ? 1.6 : 1)) this.go(f, 'after');
+          if (f.t > this.lasts(f)) this.go(f, 'after');
         }
         return;
       case 'after':
         // one blow leads into the next, unless whoever it was meant for has gone
         if (this.chains(f) && f.t > 0.3 && (great(f) || near < REACH[f.kind] * 1.7)) this.go(f, 'wind');
-        else if (f.t > REST[f.kind]) this.go(f, 'chase');
+        else if (f.t > REST[f.kind] * (this.angry(f) ? 0.8 : 1)) this.go(f, 'chase');
         return;
       case 'reel':
-        if (f.t > 0.45) this.go(f, 'chase');
+        if (f.t < f.daze) return;
+        f.daze = REEL;
+        this.go(f, 'chase');
     }
   }
   /** With nobody to fight, it goes round and round before the town, where everyone can see it. */
@@ -388,7 +424,7 @@ export class Camps {
   }
   /** Whether another blow follows this one at once: a champion's come in threes; a sword's or a spear's second leads into its third. */
   private chains(f: Foe): boolean {
-    if (f.kind === 8) return this.hp(f) * 2 < f.most && f.blow % 2 === 1; // (angrier at half its strength)
+    if (f.kind === 8) return this.angry(f) && f.blow % 2 === 1; // (angrier at half its strength)
     return f.kind === 4 ? f.blow % 3 > 0 : (f.kind === 0 || f.kind === 3) && f.blow % 3 === 2;
   }
   /** How the blow now coming (or landing) is swung: 0 straight, down or forward; 1 across; 2 back again. */
@@ -433,20 +469,46 @@ export class Camps {
   charge(f: Foe): number {
     return f.state === 'wind' ? Math.min(1, f.t / this.windOf(f)) : 0;
   }
+  /** How long the blow now landing lasts, and how fast it runs. */
+  lasts(f: Foe): number {
+    const shape = this.shape(f),
+      thunder = this.breath(f) === 2;
+    return LASTS[shape] * (great(f) && shape === 'wave' ? 1.6 : 1) + (thunder && shape === 'wave' ? ECHO : 0) - (thunder && shape === 'arrow' ? LASTS.arrow * (1 - 1 / BOLT) : 0);
+  }
+  runs(f: Foe): number {
+    const shape = this.shape(f);
+    return RUNS[shape] * (shape === 'arrow' && this.breath(f) === 2 ? BOLT : 1);
+  }
+  /** Which wyrm's breath: 0 venom, 1 fire, 2 lightning; −1 for anybody else. */
+  private breath(f: Foe): number {
+    return f.kind === 8 ? wyrmOf(f) : -1;
+  }
+  /** Which ways its shot goes, from where it faces. */
+  lanes(f: Foe): number {
+    return this.breath(f) === 0 && !this.angry(f) ? LANES.length : 1;
+  }
+  /** Half the width of a leap or a shot, so far along its line. */
+  half(f: Foe, along: number): number {
+    return 0.6 + girthOf(f) * 0.4 + (this.breath(f) === 1 && this.shape(f) === 'arrow' ? along * SPREAD : 0);
+  }
   /** Whether this foe's blow is landing on someone standing here. */
   lands(f: Foe, x: number, y: number, z: number, more = 0): boolean {
     const d = Math.hypot(x - f.x, z - f.z),
       shape = this.shape(f),
       going = f.state === 'strike',
-      run = RUNS[shape] * f.t;
-    if (shape === 'wave') return going ? Math.abs(d - run) < 0.7 + more * 0.5 && y - ground(x, z) < 0.8 : d < REACH[f.kind] + more;
+      run = this.runs(f) * f.t;
+    if (shape === 'wave') return going ? (Math.abs(d - run) < 0.7 + more * 0.5 || (this.breath(f) === 2 && f.t > ECHO && Math.abs(d - run + RUNS.wave * ECHO) < 0.7 + more * 0.5)) && y - ground(x, z) < 0.8 : d < REACH[f.kind] + more;
     if (shape === 'leap' || shape === 'arrow') {
-      const along = (x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face),
-        side = Math.abs((x - f.x) * Math.cos(f.face) - (z - f.z) * Math.sin(f.face));
       if (y - ground(x, z) > 1.7) return false;
-      if (!going) return along > 0 && along < RUNS[shape] * LASTS[shape] && side < 0.9 + girthOf(f) * 0.4 + more * 0.3;
-      const wide = girthOf(f) * 0.4;
-      return shape === 'leap' ? d < 1.35 + wide * 1.5 + more : side < 0.6 + wide + more * 0.3 && Math.abs(along - run) < 1.2 + more && !this.hid(f, x, z);
+      if (going && shape === 'leap') return d < 1.35 + girthOf(f) * 0.6 + more;
+      for (let i = this.lanes(f) * +(shape === 'arrow') || 1; i--; ) {
+        const way = f.face + LANES[i],
+          along = (x - f.x) * Math.sin(way) + (z - f.z) * Math.cos(way),
+          side = Math.abs((x - f.x) * Math.cos(way) - (z - f.z) * Math.sin(way)),
+          half = this.half(f, along) + more * 0.3;
+        if (going ? side < half && Math.abs(along - run) < 1.2 + more && !this.hid(f, x, z) : along > 0 && along < RUNS[shape] * LASTS[shape] && side < half + 0.3) return true;
+      }
+      return false;
     }
     if (shape === 'slam') return d < slamOf(f) + more && Math.abs(y - ground(f.x, f.z)) < 1.2;
     return !this.hid(f, x, z) && d < REACH[f.kind] + more && Math.abs(y - ground(f.x, f.z)) < 1.8 && (d < 0.8 || ((x - f.x) * Math.sin(f.face) + (z - f.z) * Math.cos(f.face)) / d > (shape === 'sweep' ? 0 : 0.6));
