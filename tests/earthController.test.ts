@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { AudioHooks, InputState } from '../src/core/types';
 import { Earth, EARTH_TOASTS } from '../src/earth/Earth';
 // the kit's own source text (vite ?raw import; the project has no node types for fs)
@@ -66,6 +66,10 @@ type Inner = {
 const inner = (e: Earth) => e as unknown as Inner;
 
 describe('Earth controller', () => {
+  // These synchronous simulations can take over a minute as a group on CI.
+  // Let Vitest process its worker messages between worlds.
+  afterEach(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+
   it('an early visit holds only the powers earned so far, and ignores the rest', () => {
     const scene = new THREE.Scene();
     const earth = new Earth(scene, new THREE.PerspectiveCamera(), { audio, onLeave: () => undefined, held: new Set(['pulse', 'ward', 'mauna'] as const) });
