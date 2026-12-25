@@ -386,7 +386,7 @@
           <div class="bag-keys"><span class="keys-only"><kbd>←</kbd> <kbd>→</kbd> look <kbd>Space</kbd> choose</span> <button id="world-later"><kbd>Esc</kbd> Later</button></div>
         </div>
         <div id="world-larder" class="hidden" role="dialog" aria-modal="true" aria-labelledby="world-larder-title">
-          <header><h2 id="world-larder-title">Larder</h2><span id="larder-coins" class="coins" role="img"></span><button data-press="KeyH"><kbd>H</kbd> Close</button></header>
+          <header><h2 id="world-larder-title">Larder</h2><span id="larder-hearts" role="img"></span><span id="larder-coins" class="coins" role="img"></span><button data-press="KeyH"><kbd>H</kbd> Close</button></header>
           <p id="larder-says"></p>
           <div id="larder-shelf">
             <div class="larder-bar"><div id="world-larder-tabs" role="group" aria-label="What to do"></div> <span class="keys-only"><kbd data-key="KeyZ">Z</kbd> <kbd data-key="KeyX">X</kbd> change</span></div>
@@ -396,19 +396,21 @@
                 <h3 id="larder-name"></h3>
                 <p id="larder-does"></p>
                 <p id="larder-text"></p>
+                <h4 id="larder-facts-word"></h4>
+                <ul id="larder-facts"></ul>
                 <p id="larder-note" role="status"></p>
-                <button id="larder-act"><kbd class="keys-only">Space</kbd> <span id="larder-act-word"></span></button>
+                <button id="larder-act"><kbd class="keys-only" data-key="Space">Space</kbd> <span id="larder-act-word"></span></button>
               </div>
             </div>
           </div>
           <div id="larder-fire" class="hidden">
-            <svg id="larder-pot" viewBox="0 0 120 110" aria-hidden="true"><g class="steam"><path d="M44 40c-7-9 7-14 0-24"/><path d="M60 38c-7-9 7-14 0-24"/><path d="M76 40c-7-9 7-14 0-24"/></g><path class="food" d="M27 52h66"/><path d="M22 52c0 24 12 36 38 36s38-12 38-36M16 52h88M16 52l-6 5M104 52l6 5"/><g class="flames"><path d="M40 106c-6-6 0-9-1-15 6 4 9 10 4 15"/><path d="M58 106c-6-6 1-10 0-15 6 4 9 10 4 15"/><path d="M76 106c-6-6 0-9-1-15 6 4 9 10 4 15"/></g></svg>
+            <svg id="larder-pot" viewBox="0 0 120 110" aria-hidden="true"><g class="steam"><path d="M44 40c-7-9 7-14 0-24"/><path d="M60 38c-7-9 7-14 0-24"/><path d="M76 40c-7-9 7-14 0-24"/></g><path class="food" d="M27 52h66"/><path d="M22 52c0 24 12 36 38 36s38-12 38-36M16 52h88M16 52l-6 5M104 52l6 5"/><g id="larder-toss"></g><g class="flames"><path d="M40 106c-6-6 0-9-1-15 6 4 9 10 4 15"/><path d="M58 106c-6-6 1-10 0-15 6 4 9 10 4 15"/><path d="M76 106c-6-6 0-9-1-15 6 4 9 10 4 15"/></g></svg>
             <h3 id="larder-dish"></h3>
             <p id="larder-word" role="status"></p>
             <div id="larder-heat" aria-hidden="true"><i></i></div>
-            <button id="larder-off"><kbd class="keys-only">Space</kbd> <span id="larder-off-word">Take it off</span></button>
+            <button id="larder-off"><kbd class="keys-only" data-key="Space">Space</kbd> <span id="larder-off-word">Take it off</span></button>
           </div>
-          <footer><button id="larder-rally"><kbd class="keys-only">G</kbd> Call the camp back</button><span id="larder-keys" class="keys-only"><kbd>Arrows</kbd> look <kbd>Space</kbd> choose</span></footer>
+          <footer><button id="larder-rally"><kbd class="keys-only" data-key="KeyG">G</kbd> Call the camp back</button><span id="larder-keys" class="keys-only"><kbd>Arrows</kbd> look <kbd data-key="Space">Space</kbd> choose</span></footer>
         </div>
         <div id="world-belt" role="group" aria-label="Weapons carried"></div>
         <canvas id="world-chart" width="200" height="200" aria-label="Map"></canvas>

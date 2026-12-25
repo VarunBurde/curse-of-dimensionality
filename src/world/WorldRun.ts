@@ -272,6 +272,8 @@ export class WorldRun {
       this.eat(false);
       this.rallies();
     },
+    say: (t) => this.say(t, 4),
+    fight: () => this.fight!,
     changed: () => this.save(),
   });
   }
@@ -2587,7 +2589,7 @@ export class WorldRun {
     el('world-ally').classList.toggle('hidden', next < 0 && !beast);
     this.text('world-ally-word', next >= 0 ? `Call ${WYRMS[next].short}` : 'Send it home');
     const spent = (s: number) => (s > 90 ? `${Math.round(s / 60)} min` : `${Math.ceil(s)} s`),
-      buffs = [this.fight!.fed > 0 ? `Two more hearts, ${spent(this.fight!.fed)}` : '', me.brisk > 0 ? `Tireless, ${spent(me.brisk)}` : '', this.fight!.twice > 0 ? `Doubled blows, ${spent(this.fight!.twice)}` : this.fight!.roused > 0 ? `Harder blows, ${spent(this.fight!.roused)}` : '', this.fight!.shield > 0 ? `${this.fight!.shield} blows turned` : ''].filter(Boolean).join(' · ');
+      buffs = [this.fight!.fed > 0 ? `Two more hearts, ${spent(this.fight!.fed)}` : '', me.brisk > 0 ? `Tireless, ${spent(me.brisk)}` : '', this.fight!.twice > 0 ? `Doubled blows, ${spent(this.fight!.twice)}` : this.fight!.roused > 0 ? `Harder blows, ${spent(this.fight!.roused)}` : '', this.fight!.shield > 0 ? `Next ${this.fight!.shield > 1 ? `${this.fight!.shield} blows` : 'blow'} turned, ${spent(this.fight!.shieldT)}` : ''].filter(Boolean).join(' · ');
     if (this.shown.get('coins') !== String(this.larder.coins)) {
       this.shown.set('coins', String(this.larder.coins));
       el('world-coins').replaceChildren(armIcon(COIN), String(this.larder.coins));

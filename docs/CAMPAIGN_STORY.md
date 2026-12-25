@@ -219,8 +219,8 @@ The bike pulls, brakes, leans, squats and lands with weight; all of that is sums
 
 **Game, food and coins.** Deer, boar, hares and junglefowl graze in herds (`Quarry.ts`): they run from whoever comes close, and a
 boar warns, then charges. Each traveller takes a share of whatever falls (E). Goats, steeds, Gaurī and the golden deer are friends and
-cannot be hunted. H opens the larder (`Larder.ts`, `Pantry.ts`) to eat, drink, or light a fire and cook: off the heat inside the
-gold band, a dish feeds two. Every town but the lost one has a stall that buys and sells. Coins come from doubts sent home, favours, quests and wyrms.
+cannot be hunted. H opens the larder (`Larder.ts`, `Pantry.ts`) to eat, drink, or light a fire and cook: each thing goes in at its mark, which widens the
+gold band, and off the heat inside that, a dish feeds two. Every town but the lost one has a stall that buys and sells. Coins come from doubts sent home, favours, quests and wyrms.
 Larder and purse are each player's own; the host moves the game, and each player's hurt to it is their own word.
 
 **Three wyrms** (`Wyrms.ts`, drawn by `WyrmBody.ts`) trouble three towns until they are beaten: Kāliya of the seven hoods by Tārā's lake,

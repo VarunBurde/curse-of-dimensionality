@@ -4,7 +4,7 @@ import { AXE, ARMS, GREAT, FAMILIES, RINGS_AT } from '../src/core/world/Arms';
 import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
 import { Fight, type Fought } from '../src/core/world/Fight';
 import { TOWNS, SEA, ground } from '../src/core/world/Land';
-import { DISHES, GOLDEN, GOODS, HEARTHS, Larder, STALLS, doneness, stallAt } from '../src/core/world/Larder';
+import { DISHES, GOLDEN, GOODS, HEARTHS, Larder, NEAR, Pot, STALLS, WIDER, doneness, moments, stallAt } from '../src/core/world/Larder';
 import { HERDS, Quarry, SORTS, type Hunter } from '../src/core/world/Quarry';
 import { MARKS, Realm } from '../src/core/world/Realm';
 import { outside } from '../src/core/world/Solid';
@@ -293,7 +293,8 @@ describe('the larder', () => {
     for (const s of STALLS) for (const i of s.stock) expect(GOODS[i].buy!, GOODS[i].name).toBeGreaterThan(GOODS[i].sell);
     for (const d of DISHES) {
       const cost = d.meat || d.needs.some((i) => !GOODS[i].buy) ? Infinity : d.needs.reduce((n, i) => n + GOODS[i].buy!, 0);
-      if (cost < Infinity) expect(2 * GOODS[d.makes].sell, GOODS[d.makes].name).toBeLessThan(cost * 2 + 1);
+      // (cooked perfectly, it feeds two)
+      if (cost < Infinity) expect(2 * GOODS[d.makes].sell, GOODS[d.makes].name).toBeLessThanOrEqual(cost);
     }
   });
   it('a dish taken off in time feeds two, too late is a crust', () => {
@@ -308,6 +309,48 @@ describe('the larder', () => {
       expect(l.has.every((n) => !n)).toBe(true);
       expect(l.finish(d, d.long + 0.1)).toMatchObject({ made: d.makes, many: 2 });
       expect(l.finish(d, 60).made).toBe(good('Burnt crust'));
+    }
+  });
+  it('the first coins buy a meal that feeds two, and cooking beats buying and selling raw', () => {
+    const l = new Larder(),
+      khichdi = DISHES.find((d) => d.makes === good('Khichdi'))!;
+    for (const i of khichdi.needs) expect(l.buy(i)).toBe(true);
+    expect(l.begin(khichdi)).toBe(true);
+    for (const d of DISHES) {
+      const g = GOODS[d.makes],
+        cost = d.needs.reduce((n, i) => n + (GOODS[i].buy ?? 0), 0),
+        raw = d.meat ? Math.max(...[0, 1, 2, 3].map((i) => GOODS[i].sell)) : d.needs.reduce((n, i) => n + (GOODS[i].buy ? 0 : GOODS[i].sell), 0);
+      if (g.buy) expect(cost, g.name).toBeLessThan(g.buy);
+      if (raw) expect(2 * g.sell - cost, g.name).toBeGreaterThan(raw);
+    }
+  });
+  it('whatever no stall sells says where it is found', () => {
+    for (const d of DISHES) for (const i of d.needs) expect(GOODS[i].buy || GOODS[i].from, GOODS[i].name).toBeTruthy();
+  });
+  it('each thing put in at its moment widens the gold; a pot left alone still cooks', () => {
+    for (const d of DISHES) {
+      const at = moments(d),
+        well = new Pot(d),
+        idle = new Pot(d),
+        rash = new Pot(d);
+      for (const m of at) {
+        well.step(m * d.long - well.t);
+        expect(well.ripe).toBe(true);
+        expect(well.press()).toBe('met');
+      }
+      expect(well.gold).toBeCloseTo(GOLDEN + WIDER * at.length);
+      well.step(d.long + well.gold - 0.01 - well.t);
+      expect([well.done, well.press()]).toEqual(['golden', 'off']);
+      expect(new Larder().finish(d, well.t, well.gold).many).toBe(2);
+      // nobody touched it: each thing falls in when its moment has gone, all of them before it is done
+      let fell = 0;
+      while (idle.t < d.long) fell += +idle.step(1 / 60);
+      expect([fell, idle.gold, idle.done, idle.press()]).toEqual([at.length, GOLDEN, 'golden', 'off']);
+      // hammered at once: all in, nothing gained, and it will not come off raw
+      for (const _ of at) expect(rash.press()).toBe('put');
+      expect([rash.gold, rash.press(), rash.next]).toEqual([GOLDEN, 'raw', 'off']);
+      // no two moments run together, or into the taking off
+      [...at, 1].forEach((m, i) => i && expect((m - at[i - 1]) * d.long, GOODS[d.makes].name).toBeGreaterThan(2 * NEAR));
     }
   });
   it('food mends, a feast lends two hearts for a while, and the drop stands you up', () => {

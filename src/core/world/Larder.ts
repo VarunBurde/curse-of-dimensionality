@@ -11,6 +11,8 @@ export interface Good {
   /** What it does, in the fewest words. */
   does: string;
   about: string;
+  /** Where to look for it, if no stall has it. */
+  from?: string;
   /** Coins, where it is sold, and what a stall gives for it. */
   buy?: number;
   sell: number;
@@ -25,26 +27,26 @@ export interface Good {
   /** Works by itself, when you fall. */
   saves?: boolean;
 }
-const raw = (name: string, about: string, sell: number, buy?: number): Good => ({ name, shelf: 'raw', does: 'For cooking', about, sell, buy, most: 30 });
+const raw = (name: string, about: string, sell: number, buy?: number, from?: string): Good => ({ name, shelf: 'raw', does: 'For cooking', about, from, sell, buy, most: 30 });
 export const GOODS: Good[] = [
-  raw('Venison', 'Lean and dark. Good over a fire, better with rice.', 6),
-  raw('Boar', 'It did not part with this willingly.', 7),
-  raw('Hare', 'Mostly speed. What is left makes a stew.', 4),
-  raw('Junglefowl', 'The grandmother of every hen there is.', 4),
+  raw('Venison', 'Lean and dark. Good over a fire, better with rice.', 6, undefined, 'From deer, in green country'),
+  raw('Boar', 'It did not part with this willingly.', 7, undefined, 'From boar, in open country'),
+  raw('Hare', 'Mostly speed. What is left makes a stew.', 4, undefined, 'From hares, in open country'),
+  raw('Junglefowl', 'The grandmother of every hen there is.', 4, undefined, 'From junglefowl, in green country'),
   { ...raw('Hide', 'No use in a pot. A stall will pay well for it.', 9), does: 'For selling' },
   raw('Rice', 'From the wet fields below the village.', 1, 3),
   raw('Greens', 'Mustard leaf and fenugreek, picked this morning.', 1, 3),
   raw('Spice', 'Pepper, cumin, long red chillies. Do not rub your eyes.', 2, 5),
   { name: 'Roast', shelf: 'meal', does: '3 hearts', about: 'Meat, fire, and patience.', sell: 8, most: 9, hearts: 3 },
-  { name: 'Khichdi', shelf: 'meal', does: '2 hearts, and a minute of tireless legs', about: 'Rice and greens, cooked soft. What you eat when you want someone to be kind to you.', buy: 13, sell: 6, most: 9, hearts: 2, swift: 60 },
+  { name: 'Khichdi', shelf: 'meal', does: '2 hearts, and a minute of tireless legs', about: 'Rice and greens, cooked soft. What you eat when you want someone to be kind to you.', buy: 13, sell: 3, most: 9, hearts: 2, swift: 60 },
   { name: 'Hare stew', shelf: 'meal', does: '4 hearts, and two minutes of tireless legs', about: 'Some of the hare’s hurry stays in it.', sell: 13, most: 9, hearts: 4, swift: 120 },
   { name: 'Fowl curry', shelf: 'meal', does: '4 hearts, and a minute of harder blows', about: 'Hot enough to make you brave.', buy: 24, sell: 14, most: 9, hearts: 4, roused: 60 },
   { name: 'Venison biryani', shelf: 'meal', does: 'All hearts, and two more for five minutes', about: 'Sealed with dough and left alone. Nobody has ever managed to leave it alone.', sell: 24, most: 9, hearts: 99, fed: 300 },
-  { name: 'Boar in embers', shelf: 'meal', does: '5 hearts, and two blows turned aside', about: 'Wrapped in leaves, buried in coals. You feel about as hard to knock over as it was.', sell: 24, most: 9, hearts: 5, shell: [2, 180] },
+  { name: 'Boar in embers', shelf: 'meal', does: '5 hearts, and two blows turned aside within three minutes', about: 'Wrapped in leaves, buried in coals. You feel about as hard to knock over as it was.', sell: 24, most: 9, hearts: 5, shell: [2, 180] },
   { name: 'Red draught', shelf: 'potion', does: '5 hearts at once', about: 'Pomegranate, and something she will not name.', buy: 14, sell: 5, most: 5, hearts: 5 },
   { name: 'Wind tonic', shelf: 'potion', does: 'All breath, and three minutes of tireless legs', about: 'Corked quickly. It keeps trying to leave.', buy: 16, sell: 6, most: 5, swift: 180 },
   { name: 'Thunder draught', shelf: 'potion', does: 'Every blow lands doubled for 20 seconds', about: 'Hums if you hold it to your ear. Do not hold it to your ear.', buy: 28, sell: 10, most: 5, twice: 20 },
-  { name: 'Tortoise tonic', shelf: 'potion', does: 'Three blows turned aside', about: 'Slow to pour. Slower to wear off.', buy: 22, sell: 8, most: 5, shell: [3, 90] },
+  { name: 'Tortoise tonic', shelf: 'potion', does: 'Three blows turned aside within a minute and a half', about: 'Slow to pour. Slower to wear off.', buy: 22, sell: 8, most: 5, shell: [3, 90] },
   { name: 'Sanjīvanī drop', shelf: 'potion', does: 'Stands you up again when you fall, by itself', about: 'From the herb a mountain was once carried for. One drop.', buy: 60, sell: 20, most: 2, saves: true },
   { name: 'Burnt crust', shelf: 'meal', does: '1 heart', about: 'You turned away for one moment.', sell: 0, most: 9, hearts: 1 },
 ];
@@ -76,7 +78,55 @@ export const GOLDEN = 0.42,
   LATE = 1;
 export type Done = 'raw' | 'plain' | 'golden' | 'burnt';
 /** What it is like if it comes off the fire now. */
-export const doneness = (d: Dish, t: number): Done => (t < d.long * 0.55 ? 'raw' : t < d.long ? 'plain' : t <= d.long + GOLDEN ? 'golden' : t < d.long + GOLDEN + LATE ? 'plain' : 'burnt');
+export const doneness = (d: Dish, t: number, gold = GOLDEN): Done => (t < d.long * 0.55 ? 'raw' : t < d.long ? 'plain' : t <= d.long + gold ? 'golden' : t < d.long + gold + LATE ? 'plain' : 'burnt');
+
+/** How near its moment a thing must go in, and how much longer the gold lasts for each that does. */
+export const NEAR = 0.26,
+  WIDER = 0.2;
+/** The moments, as shares of the cooking, for whatever follows the first thing in. A roast has nothing to follow: it is turned. */
+export const moments = (d: Dish): number[] => (d.needs.length > 2 ? [0.32, 0.64] : [0.5]);
+
+/** A dish over the fire. One button does it all: each thing goes in at its moment, and then it comes off. */
+export class Pot {
+  t = 0;
+  /** How many of the moments are past, and how many were met. */
+  put = 0;
+  met = 0;
+  private readonly at: number[];
+
+  constructor(readonly dish: Dish) {
+    this.at = moments(dish).map((m) => m * dish.long);
+  }
+  get gold(): number {
+    return GOLDEN + WIDER * this.met;
+  }
+  get done(): Done {
+    return doneness(this.dish, this.t, this.gold);
+  }
+  /** What the button would do now. */
+  get next(): 'put' | 'off' {
+    return this.put < this.at.length ? 'put' : 'off';
+  }
+  /** Whether what comes next should go in now. */
+  get ripe(): boolean {
+    return this.next === 'put' && Math.abs(this.t - this.at[this.put]) <= NEAR;
+  }
+  /** True when something fell in by itself, its moment gone. */
+  step(dt: number): boolean {
+    this.t += dt;
+    if (this.next === 'off' || this.t <= this.at[this.put] + NEAR) return false;
+    this.put++;
+    return true;
+  }
+  /** 'met' in its moment and 'put' before it; 'raw' if there is nothing yet worth taking off; or 'off'. */
+  press(): 'met' | 'put' | 'raw' | 'off' {
+    if (this.next === 'off') return this.done === 'raw' ? 'raw' : 'off';
+    const met = this.ripe;
+    this.put++;
+    if (met) this.met++;
+    return met ? 'met' : 'put';
+  }
+}
 
 /** Coins for sending a doubt home, by its kind; everyone near it gets them. */
 export const BOUNTY = (kind: number): number => (kind === 4 ? 30 : kind >= 5 ? 5 : 3);
@@ -143,18 +193,23 @@ export class Larder {
     return true;
   }
   /** Off the fire: two helpings if it is just right, charcoal if it was forgotten. */
-  finish(d: Dish, t: number): { done: Done; made: number; many: number } {
-    const done = doneness(d, t),
+  finish(d: Dish, t: number, gold = GOLDEN): { done: Done; made: number; many: number } {
+    const done = doneness(d, t, gold),
       made = done === 'burnt' ? BURNT : d.makes;
     return { done, made, many: this.add(made, done === 'golden' ? 2 : 1) };
   }
 
   // ── inside you ─────────────────────────────────────────────────────────
+  /** Nothing in it for you now: it only mends, and you are whole. */
+  idle(i: number, fight: Fight): boolean {
+    const g = GOODS[i];
+    return !!g.hearts && !g.swift && !g.roused && !g.fed && !g.shell && fight.hp >= fight.most;
+  }
   /** Eaten or drunk. False when there is none, or it would do nothing now. */
   use(i: number, fight: Fight, me: Explorer): boolean {
     const g = GOODS[i];
     if (!this.has[i] || g.shelf === 'raw' || g.saves || fight.down) return false;
-    if (g.hearts && !g.swift && !g.roused && !g.fed && !g.shell && fight.hp >= fight.most) return false;
+    if (this.idle(i, fight)) return false;
     this.has[i]--;
     if (g.fed) fight.fed = g.fed;
     if (g.hearts) fight.hp = Math.min(fight.most, fight.hp + g.hearts);
