@@ -302,6 +302,7 @@ export class HumanCharacter {
   }
   /** Remaining drop in metres, zero through the landing, null outside a plunge. */
   plunge: number | null = null;
+  parrying = false;
 
   /** `speed`: how fast the feet are going; −1 when they are not on the ground to be stood on. */
   private wieldNow(dt: number, speed: number): void {
@@ -331,7 +332,7 @@ export class HumanCharacter {
       end = hit * 1.4,
       late = Math.max(end + 0.06, 0.66),
       u = w.swing > 0 ? 1 - w.swing / w.full : 0,
-      busy = this.plunge !== null || w.swing > 0 || w.ready || w.winds || w.calls || w.caught > 0,
+      busy = this.parrying || this.plunge !== null || w.swing > 0 || w.ready || w.winds || w.calls || w.caught > 0,
       whirl = this.plunge === null && !!way.whirls && i === 2;
     let draw = 0,
       cutting = false,
@@ -353,6 +354,9 @@ export class HumanCharacter {
         body.toward(CHOP[2], 34, dt, CHOP_FEET[1]);
         flash = (w.swing - 0.18) / 0.18;
       } else body.toward(way.rest, 11, dt, way.stand);
+    } else if (this.parrying) {
+      body.toward(GUARD, 36, dt, way.stand);
+      flash = 1;
     } else if (w.raised) body.toward(LIFT, 9, dt, way.stand);
     else if (!busy) body.toward(way.rest, 9, dt, way.stand);
     else if (!w.swing && w.calls) body.toward(CALLING, 15, dt, way.stand);
@@ -462,7 +466,7 @@ export class HumanCharacter {
     this.pose?.restore();
     this.model.rotation.y = 0;
     this.mixer.update(dt);
-    if (this.pose) this.pose.attacking = this.plunge !== null || !!(s?.swing || s?.guard || this.wield?.swing || this.wield?.ready || this.wield?.winds);
+    if (this.pose) this.pose.attacking = this.parrying || this.plunge !== null || !!(s?.swing || s?.guard || this.wield?.swing || this.wield?.ready || this.wield?.winds);
     const turn = this.pose?.update(dt, speed, cast, airborne, hanging, climbing) ?? 0;
     this.contact?.apply(this.group, stride, this.floor);
     if (s && !this.sheathed) {

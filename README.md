@@ -35,6 +35,8 @@ the scarf and the ring at each traveller’s feet to tell players apart.
 - Move with **WASD** and hold **Shift** to sprint. Run straight at a low ledge to vault it and keep your momentum. Try the two wooden beams west of the banyan in Tārā’s village.
 - Push into a taller wall to climb. **Space** leaps up, **C** lets go. Press **Space** near the end of a pull-up to jump as your boots reach the top.
 - With a melee weapon drawn or on your back, press **R** or click as you fall to plunge. This costs one point of stamina. A harder landing sends a wider shockwave through nearby enemies. Shields can block the hit.
+- Face a cut or sweep with a sword, spear or mace. Tap **right click** or **P** (**LT** on a pad, **Parry** on touch) as the timing bar turns white. Hold to keep a target in sight. Dodge with **C** or **B** on a pad, and jump over ground waves.
+- After a parry or last-second dodge, press **R** or click (**RT** or **Counter**) while the blue bar lasts. You lunge back at the attacker with a heavy blow. Friends can strike the same opening for double damage.
 
 ## Story mode
 

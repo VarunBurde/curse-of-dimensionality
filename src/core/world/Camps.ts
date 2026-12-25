@@ -511,6 +511,10 @@ export class Camps {
   charge(f: Foe): number {
     return f.state === 'wind' ? Math.min(1, f.t / this.windOf(f)) : 0;
   }
+  /** Seconds to impact, including the quicker swings inside a chain. */
+  windLeft(f: Foe): number {
+    return f.state === 'wind' ? Math.max(0, this.windOf(f) - f.t) : Infinity;
+  }
   /** How long the blow now landing lasts, and how fast it runs. */
   lasts(f: Foe): number {
     const shape = this.shape(f),

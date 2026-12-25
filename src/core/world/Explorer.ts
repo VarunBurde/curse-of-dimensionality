@@ -107,7 +107,7 @@ export class Explorer {
   pace = Infinity;
   /** Aiming: the way to keep facing, whichever way the feet go. */
   gaze: number | null = null;
-  dash = { x: 0, z: 0, t: 0 };
+  dash: { x: number; z: number; t: number; stop?: boolean } = { x: 0, z: 0, t: 0 };
   /** Seconds left of lasting gifts: on another sheet, great, falling upward; and of a drum's rhythm in the legs. */
   ghost = 0;
   /** Someone is after me: only then, and on an ascent, does running cost breath. */
@@ -200,6 +200,7 @@ export class Explorer {
     this.y = y;
     this.z = z;
     this.vx = this.vy = this.vz = 0;
+    this.dash.t = 0;
     this.mode = 'walk';
     this.grounded = true;
     this.on = this.hold = null;
@@ -331,10 +332,14 @@ export class Explorer {
       this.vz += (w.z * top - this.vz) * k;
     }
     this.throwT -= dt;
+    const plant = this.dash.stop && this.dash.t > 0 && this.dash.t <= dt;
     if (this.dash.t > 0) {
-      this.dash.t -= dt;
-      this.vx = this.dash.x;
-      this.vz = this.dash.z;
+      // A lunge ends at sword's reach. Integrate the last fraction of a
+      // step so a slow frame cannot carry us through the other player.
+      const part = plant ? this.dash.t / dt : 1;
+      this.dash.t = Math.max(0, this.dash.t - dt);
+      this.vx = this.dash.x * part;
+      this.vz = this.dash.z * part;
     } else if (this.gaze !== null && !riding) this.turn(this.gaze, dt, 18);
     else if (wish > 0.1 && this.pace > 3 && !bike) this.turn(Math.atan2(w.x, w.z), dt, riding ? 4 : 13);
 
@@ -420,6 +425,7 @@ export class Explorer {
     this.z += this.vz * along * dt;
     this.shore();
     this.bump(near, was);
+    if (plant) this.vx = this.vz = 0;
     if (bike && !this.wyrm) this.knock(w, wish);
     if (bike && onEarth && this.grounded) this.crest(along, dt);
     if (!riding && this.grounded && this.dash.t <= 0) this.makeWay();

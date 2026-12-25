@@ -16,7 +16,7 @@ import { BOUNTY, GOODS, HEARTHS, Larder, STALLS, stallAt } from '../core/world/L
 import { SORTS, type Hunter } from '../core/world/Quarry';
 import { DREAD, WYRMS } from '../core/world/Wyrms';
 import { Pantry } from './Pantry';
-import { helps, Fight, PLUNGE, type Fought } from '../core/world/Fight';
+import { helps, Fight, PLUNGE, PARRY, COUNTER, type Fought } from '../core/world/Fight';
 import { ALLY, BIKE, FOLK, QUESTS, RIDES, SEEDS, wyrmRidden } from '../core/world/Towns';
 import { outside } from '../core/world/Solid';
 import { ARMS, AXE, BEAT, BELT, FAMILIES, FEEL, GREAT, RINGS_AT, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
@@ -84,7 +84,7 @@ const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(
 
 /** The open world: one land, twelve ascents, alone or with friends. */
 const CROWNS = WONDERS.map(crownOf);
-const RING = 'Masks like these are doubts, sent by Saṃśaya. The ring on the ground is where the blow will fall: when it turns white, dodge (C), or be outside it.';
+const RING = 'Watch the white glint. Face a cut and tap Parry, or dodge (C). Strike straight back to counter.';
 const MEET: Partial<Record<Rank, string>> = {
   0: RING,
   3: RING,
@@ -827,7 +827,7 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT ? AURA.rings : 0) | (this.fight!.charge > 0.12 ? AURA.winds : 0);
+    return (this.fight!.guard ? AURA.guard : 0) | (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT ? AURA.rings : 0) | (this.fight!.charge > 0.12 ? AURA.winds : 0);
   }
   private horn = 0;
   /** The errand that runs against the clock just now, or −1. */
@@ -1191,7 +1191,14 @@ export class WorldRun {
     // A captured mouse strikes; a finger on the glass only looks around.
     const calls = free && !!fight.thrown && fight.thrown.state !== 'back' && (jp.has('KeyQ') || (jp.has('MouseRight') && fight.bare));
     if (calls) w.back = false;
-    fight.update(dt, { x: w.x, z: w.z, strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)), held: free && (input!.keys.has('KeyR') || (input!.mouseDown && this.held)), call: calls, dodge: free && jp.has('KeyC') && me.mode === 'walk', aim: this.view.look, eye: free && input!.keys.has('MouseRight') ? this.view.cam.position : null });
+    fight.update(dt, {
+      x: w.x, z: w.z, aim: this.view.look, call: calls,
+      strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)),
+      held: free && (input!.keys.has('KeyR') || (input!.mouseDown && this.held)),
+      parry: free && (jp.has('MouseRight') || jp.has('KeyP')),
+      dodge: free && jp.has('KeyC') && me.mode === 'walk',
+      eye: free && (input!.keys.has('MouseRight') || input!.keys.has('KeyP')) ? this.view.cam.position : null,
+    });
     this.view.locked = fight.locked;
     this.view.sighting = fight.aiming && fight.hurls;
     el('world-cross').classList.toggle('hidden', !this.view.sighting);
@@ -2364,6 +2371,18 @@ export class WorldRun {
         else this.say(me.friends.length ? `The ${this.fight!.struck?.kind === 4 ? 'champion' : 'captain'} guards whoever is in front. One of you hold its eye, the other go round.` : `The ${this.fight!.struck?.kind === 4 ? 'champion' : 'captain'} guards its front. Dodge (C) through its blow and it is left open.`, 4);
         break;
       case 'dodge': a.playWhoosh(); v.burst(me.x, me.y + 0.1, me.z, 0xd8c8a8, 8, 1.6); break;
+      case 'parry':
+        a.playClang(true);
+        a.playPulse(880, 0.13, 'triangle');
+        v.burst(me.x + Math.sin(me.face) * 0.65, me.y + 1.25, me.z + Math.cos(me.face) * 0.65, 0xb0f6ff, 26, 5);
+        weigh(0.065, 0.45, 0.5);
+        this.slow = 0.32;
+        this.say('Parried! Strike to counter.', 1.1);
+        break;
+      case 'counter':
+        v.burst(me.x, me.y + 0.2, me.z, 0xffda86, 17, 3.5);
+        a.playPulse(330, 0.12, 'triangle');
+        break;
       case 'swap': {
         a.playImpact(0.6);
         a.playWhoosh();
@@ -2414,16 +2433,46 @@ export class WorldRun {
     return ahead < 0.45;
   }
   private warned = '';
-  /** A blow being wound up behind you is heard, and shows at that edge. */
+  /** Prefer the first attack that can actually reach us, including a
+   * sweep meant for a friend. A second attacker can be out of view. */
   private heed(): void {
-    const me = this.me!,
-      c = this.realm!.camps,
-      f = c.foes.find((o) => !o.down && o.at === me.slot && o.state === 'wind' && Math.hypot(o.x - me.x, o.z - me.z) < 20),
-      hidden = !!f && this.from(f.x - me.x, f.z - me.z);
-    el('world-hurt').classList.toggle('near', hidden);
-    if (!f || !hidden || this.warned === `${f.id} ${f.blow}`) return;
-    this.warned = `${f.id} ${f.blow}`;
-    this.audio.playPulse(196, 0.12, 'triangle');
+    const m = this.me!, fight = this.fight!, c = this.realm!.camps;
+    let next: Foe | null = null, behind: Foe | null = null;
+    if (!fight.down) for (const f of c.foes) {
+      if (f.down || f.state !== 'wind' || Math.hypot(f.x - m.x, f.z - m.z) > 20) continue;
+      const close = c.lands(f, m.x, m.y, m.z, 0.4);
+      if (close && (!next || c.windLeft(f) < c.windLeft(next))) next = f;
+      if (!behind && (close || f.at === m.slot) && this.from(f.x - m.x, f.z - m.z)) behind = f;
+    }
+    el('world-hurt').classList.toggle('near', !!behind);
+    if (behind && this.warned !== `${behind.id} ${behind.blow}`) {
+      this.warned = `${behind.id} ${behind.blow}`;
+      this.audio.playPulse(196, 0.12, 'triangle');
+    }
+    const cue = el('world-timing'), counter = fight.counter;
+    let label = '', phase = '', fill = 0;
+    if (counter) {
+      label = 'Counter';
+      phase = 'counter';
+      fill = fight.counterTime / COUNTER;
+    } else if (next && fight.able && m.grounded && m.mode === 'walk' && !fight.roll) {
+      const shape = c.shape(next), parry = (fight.canParry || fight.guard) && fight.parryable(next);
+      const now = c.windLeft(next) < (parry ? PARRY : 0.25);
+      label = shape === 'wave' ? 'Jump' : parry ? 'Parry' : 'Dodge';
+      if (fight.guard && parry) label = 'Guard up';
+      else if (now) label += ' now';
+      phase = now ? 'now' : 'wind';
+      fill = c.charge(next);
+    } else if (fight.charge > 0.12) {
+      label = fight.charge >= RINGS_AT ? 'Release' : GREAT[ARMS[fight.arm].family].name;
+      phase = fight.charge >= RINGS_AT ? 'now' : 'charge';
+      fill = Math.min(1, fight.charge / RINGS_AT);
+    }
+    if (cue.className !== (phase || 'hidden')) cue.className = phase || 'hidden';
+    if (label) {
+      this.text('world-move', label);
+      cue.style.setProperty('--fill', String(Math.round(fill * 100) / 100));
+    }
   }
   private battle(kind: 'felled' | 'camp' | 'roused' | 'hood', id: number): void {
     if (kind === 'roused' || kind === 'hood') return this.humbled(kind, this.realm!.camps.foes[id]);
@@ -2810,13 +2859,16 @@ export class WorldRun {
     el('world-back').classList.toggle('hidden', !away && (!a || me.rest?.[0] !== a.dim));
     this.text('world-back-word', away ? 'Call axe' : 'Last resting place');
     this.text('world-leap', me.fly || out || carpet ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded && (!beast || beast.wing) ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
-    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !carpet && !own && !out && camp < 0 && fell < 0 && deed?.kind !== 'champion' && !this.clash && !r.quarry.angry(me.x, me.z));
+    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !carpet && !own && !out && !fighting && camp < 0 && fell < 0 && deed?.kind !== 'champion' && !this.clash && !r.quarry.angry(me.x, me.z));
     this.text('world-drop-word', me.skims ? 'Step off' : carpet ? 'Come down' : me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : own ? (me.hold ? 'Let go' : 'Slide') : me.pillion ? 'Get off' : 'Dodge');
     this.heed();
     const fight = this.fight!;
-    el('world-strike').classList.toggle('hidden', carpet || (me.mode === 'ride' && !own && !me.pillion) || (camp < 0 && !wild && !away && !fight.canDive && !fight.diving && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
-    this.text('world-strike-word', beast ? (beast.kind === 'naga' ? 'Seven strikes' : 'Breathe') : own ? 'Spin' : fight.canDive || fight.diving ? 'Plunge' : fight.charge >= RINGS_AT ? `${GREAT[ARMS[fight.arm].family].name}: let go` : fight.aiming && fight.hurls && !fight.with.flies ? 'Throw axe' : fight.bare ? 'Punch' : 'Strike');
+    el('world-strike').classList.toggle('hidden', carpet || (me.mode === 'ride' && !own && !me.pillion) || (!fighting && camp < 0 && !wild && !away && !fight.canDive && !fight.diving && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
+    this.text('world-strike-word', beast ? (beast.kind === 'naga' ? 'Seven strikes' : 'Breathe') : own ? 'Spin' : fight.counter ? 'Counter' : fight.canDive || fight.diving ? 'Plunge' : fight.charge >= RINGS_AT ? `${GREAT[ARMS[fight.arm].family].name}: let go` : fight.aiming && fight.hurls && !fight.with.flies ? 'Throw axe' : fight.bare ? 'Punch' : 'Strike');
     el('world-aim').classList.toggle('hidden', !!out || carpet || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
+    const parry = !fight.hurls && !fight.bare && me.mode === 'walk' && !me.small && !me.flip;
+    this.text('world-aim-word', parry ? this.touching ? 'Parry' : 'Parry · hold to aim' : 'Aim');
+    el('world-aim').classList.toggle('parry', parry && fighting && !fight.down && el('world-ride').parentElement!.classList.contains('hidden'));
     el('world-wheel').classList.toggle('hidden', fight.belt.length < 2);
     for (let i = 0; i < BELT; i++) {
       const b = (el('world-belt').children[i] ?? el('world-belt').appendChild(this.strap(i))) as HTMLButtonElement,

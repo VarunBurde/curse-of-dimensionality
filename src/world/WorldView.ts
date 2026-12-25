@@ -77,7 +77,7 @@ export interface Figure {
 }
 const RIDING = MODES.indexOf('ride'),
   DUST: Record<string, number> = { snow: 0xffffff, desert: 0xe2c48a };
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288, guard: 1048576 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -922,6 +922,7 @@ export class WorldView {
     hero.lotus = out || carpet;
     hero.carpet = carpet;
     hero.rolling = f.roll > 0;
+    hero.parrying = !!(f.aura & AURA.guard);
     hero.plunge = mode === 'air' && f.pitch === -1 ? Math.max(0, f.spin) : mode === 'walk' && f.pitch >= PLUNGE.min && f.swing ? 0 : null;
     hero.wall(climbing ? f.spin : Infinity, climbing ? THREE.MathUtils.clamp(f.pitch, 0, 1) : 0);
     hero.swimming = mode === 'swim';
@@ -944,7 +945,7 @@ export class WorldView {
     hero.gesture(deed, act.since);
     if (deed >= 0) this.shown(f, deed, act.since);
     // A threat or an attack draws the weapon. Keep it out between blows.
-    this.out[i] = hero.plunge !== null || f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
+    this.out[i] = hero.parrying || hero.plunge !== null || f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
       steel = !f.down && !f.roll && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && !carpet && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
     hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare, !!f.winds, !!f.bare && this.hails(i, f));

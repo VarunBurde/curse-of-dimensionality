@@ -9,10 +9,12 @@ import { SORTS, type Beast } from './Quarry';
 import { MAUL, WYRMS } from './Wyrms';
 import { BIKE, wyrmRidden } from './Towns';
 
-export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved' | 'plunge';
+export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved' | 'plunge' | 'parry' | 'counter';
 export const ROLL = 0.46;
 export const PLUNGE = { speed: 11.5, min: 2.7, max: 4.35, recovery: 0.36 } as const;
 const SAFE = 0.36;
+export const PARRY = 0.22;
+export const COUNTER = 1.15;
 /** Seconds lying down before you wake by yourself: at once when alone, later when a friend could come. */
 const ALONE = 2.4;
 const HELPED = 12;
@@ -91,6 +93,11 @@ export class Fight {
   private safe = 0;
   private calm = 0;
   private clever = false;
+  /** A tap raises the blade once. Holding it keeps the target in sight. */
+  guard = 0;
+  private guardRest = 0;
+  private opening: Foe | null = null;
+  counterTime = 0;
   private seen = new Map<number, number>();
 
   constructor(
@@ -111,8 +118,33 @@ export class Fight {
     return this.realm.camps.foes.some((f) => !f.down && f.at === this.me.slot);
   }
 
+  get canParry(): boolean {
+    return this.able && this.me.mode === 'walk' && this.me.grounded && !this.me.tired &&
+      !this.hurls && !this.bare && !this.roll && !this.charge && !this.guardRest &&
+      (!this.swing || (this.bitten && !this.shock && !this.lunge));
+  }
+  /** Only a blade met head-on can be turned. The wyrms are too large. */
+  parryable(f: Foe): boolean {
+    const m = this.me, shape = this.realm.camps.shape(f);
+    const dx = f.x - m.x, dz = f.z - m.z;
+    return f.kind !== 8 && (shape === 'cut' || shape === 'sweep') &&
+      dx * Math.sin(m.face) + dz * Math.cos(m.face) > 0.25 * Math.hypot(dx, dz);
+  }
+  /** Keep the actual attacker, even when the roll ends closer to another foe. */
+  get counter(): Foe | null {
+    const f = this.opening, m = this.me, c = this.realm.camps;
+    if (!f || !this.counterTime || f.down || !this.able || !m.grounded || m.mode !== 'walk' || this.swing ||
+        this.with.flies || this.bare || (this.aiming && this.hurls) || !c.open(f)) return null;
+    return Math.hypot(f.x - m.x, f.z - m.z) - girthOf(f) <= this.reach + 5 &&
+      Math.abs(this.realm.floor(f.x, f.z) - m.y) < 1.8 && !c.hid(f, m.x, m.z) ? f : null;
+  }
+  private offerCounter(f: Foe): void {
+    this.opening = f;
+    this.counterTime = COUNTER;
+  }
+
   /** Before the body moves. `x`/`z`: where the player is steering. */
-  update(dt: number, w: { x: number; z: number; strike: boolean; dodge: boolean; held?: boolean; call?: boolean; aim?: { x: number; y: number; z: number }; eye?: { x: number; y: number; z: number } | null }): void {
+  update(dt: number, w: { x: number; z: number; strike: boolean; dodge: boolean; parry?: boolean; held?: boolean; call?: boolean; aim?: { x: number; y: number; z: number }; eye?: { x: number; y: number; z: number } | null }): void {
     const m = this.me;
     m.chased = this.hunted;
     this.roused = Math.max(0, this.roused - dt);
@@ -132,6 +164,10 @@ export class Fight {
     this.flights(dt);
     this.axe(dt, !!w.call);
     this.safe = Math.max(0, this.safe - dt);
+    this.guardRest = Math.max(0, this.guardRest - dt);
+    this.guard = Math.max(0, this.guard - dt);
+    this.counterTime = Math.max(0, this.counterTime - dt);
+    if (!this.able || m.mode !== 'walk') this.guard = this.counterTime = 0;
     this.primed = Math.max(0, this.primed - dt);
     this.ember = Math.max(0, this.ember - dt);
     if (this.down) return this.lie(dt);
@@ -166,6 +202,12 @@ export class Fight {
     }
     if (this.whirl > 0 && m.mode === 'ride') ally ? this.maul(MAUL[ally.kind]) : this.sweep();
     if (w.dodge && this.able && m.grounded && !this.roll && !m.tired) this.tumble(w.x, w.z);
+    else if (w.parry && !w.strike && this.canParry) {
+      this.guard = PARRY;
+      this.guardRest = 0.55;
+      this.swing = 0;
+      this.queued = false;
+    }
     if (this.roll) {
       // a blow asked for in a roll comes as you rise; after a perfect one, at once
       this.queued ||= w.strike;
@@ -184,7 +226,7 @@ export class Fight {
       if ((this.linger -= dt) < 0) this.combo = 0;
     }
     if (!this.swing || this.combo !== 3) this.shock = 0;
-    this.gather(dt, !!w.held);
+    this.gather(dt, !!w.held && !this.guard);
     this.piercing(dt);
     m.pace = this.swing ? this.with.pace : this.charge > 0.12 ? 3.4 : this.aiming && !this.locked && !this.hunted && this.wild() ? 3.2 : this.aiming && this.with.flies ? 4.4 : Infinity;
     this.ram();
@@ -538,6 +580,7 @@ export class Fight {
     this.arm = arm;
     this.diving = false;
     this.shock = 0;
+    this.guard = this.counterTime = 0;
     this.swing = this.combo = this.charge = 0;
     this.toss = -1;
     this.grand = this.queued = false;
@@ -549,27 +592,33 @@ export class Fight {
   }
   private cut(): void {
     const m = this.me,
+      counter = this.counter,
       far = this.with.flies,
       span = this.reach + (this.trait === 7 ? 7 : 2.1),
       held = this.locked,
-      f = far || this.grand ? (this.aiming ? held : this.sighted()) : held ? (Math.hypot(held.x - m.x, held.z - m.z) - girthOf(held) < span ? held : null) : this.nearest(span),
+      f = counter ?? (far || this.grand ? (this.aiming ? held : this.sighted()) : held ? (Math.hypot(held.x - m.x, held.z - m.z) - girthOf(held) < span ? held : null) : this.nearest(span)),
       prey = f ? null : this.hunt(far ? this.reach : span);
     // (straight out of the catch, it is already the great one)
-    this.combo = this.ready > 0 && !this.bare && ARMS[this.arm].family === AXE ? 3 : (this.combo % 3) + 1;
+    this.combo = counter || (this.ready > 0 && !this.bare && ARMS[this.arm].family === AXE) ? 3 : (this.combo % 3) + 1;
+    this.guard = this.counterTime = 0;
     this.ready = 0;
     this.grand = false;
     this.toss = -1;
     this.swing = this.with.swing[this.combo - 1];
     this.bitten = this.queued = false;
-    // The blade finds whoever is closest, and the feet follow it.
-    if (f) {
-      m.face = Math.atan2(f.x - m.x, f.z - m.z);
-      const gap = Math.hypot(f.x - m.x, f.z - m.z) - girthOf(f) - (this.reach - 1.2);
-      if (!far && gap > 0.1 && m.grounded && !m.pillion) m.dash = { x: Math.sin(m.face) * (gap / 0.14), z: Math.cos(m.face) * (gap / 0.14), t: 0.14 };
-    } else if (prey) {
-      const gap = Math.hypot(prey.x - m.x, prey.z - m.z) - (this.reach - 1.2);
-      m.face = Math.atan2(prey.x - m.x, prey.z - m.z);
-      if (!far && gap > 0.1 && m.grounded && !m.pillion) m.dash = { x: Math.sin(m.face) * (gap / 0.14), z: Math.cos(m.face) * (gap / 0.14), t: 0.14 };
+    if (counter) {
+      this.locked = this.aiming ? counter : null;
+      this.did.push('counter');
+    }
+    const target = f ?? prey;
+    if (target) {
+      const dx = target.x - m.x, dz = target.z - m.z, distance = Math.hypot(dx, dz);
+      m.face = Math.atan2(dx, dz);
+      const gap = distance - (f ? girthOf(f) : 0) - (this.reach - 1.2);
+      if (!far && gap > 0.1 && m.grounded && !m.pillion) {
+        const t = counter ? Math.max(0.1, this.with.bite - 0.04) : 0.14;
+        m.dash = { x: dx / distance * gap / t, z: dz / distance * gap / t, t, stop: true };
+      }
     } else if (far && this.aim) m.face = Math.atan2(this.aim.x, this.aim.z);
     this.did.push('swing');
   }
@@ -799,6 +848,7 @@ export class Fight {
     if (l > 0.1) m.face = Math.atan2(dx, dz);
     m.spend(1.1);
     this.roll = ROLL;
+    this.guard = this.counterTime = 0;
     this.safe = SAFE;
     this.swing = this.charge = 0;
     this.toss = -1;
@@ -829,6 +879,7 @@ export class Fight {
       by = f;
     }
     if (!by) return;
+    this.offerCounter(by);
     if (this.swapped(by)) this.roll = 0;
     else this.did.push('perfect');
   }
@@ -836,6 +887,8 @@ export class Fight {
   /** The blow has found a coat, and nobody in it. */
   private swapped(f: Foe): boolean {
     if (!this.swap(f)) return false;
+    this.offerCounter(f);
+    this.guard = 0;
     this.diving = false;
     this.shock = 0;
     this.me.dash.t = 0;
@@ -860,6 +913,15 @@ export class Fight {
       if (f.down || f.state !== 'strike' || this.seen.get(f.id) === f.blow || !c.lands(f, m.x, m.y, m.z)) continue;
       this.seen.set(f.id, f.blow);
       if (this.safe) continue;
+      if (this.guard && this.parryable(f)) {
+        this.guard = 0;
+        this.safe = 0.26;
+        this.struck = f;
+        this.realm.unguard(f.id);
+        this.offerCounter(f);
+        this.did.push('parry');
+        return;
+      }
       // an arrow met by a swing goes back where it came from
       if (this.swing && c.shape(f) === 'arrow' && ((f.x - m.x) * Math.sin(m.face) + (f.z - m.z) * Math.cos(m.face)) / (Math.hypot(f.x - m.x, f.z - m.z) || 1) > 0.3) {
         this.realm.wound(f.id, m.slot, 4);
@@ -887,6 +949,7 @@ export class Fight {
     if (this.stay) this.hp = Math.max(1, this.hp);
     this.calm = 0;
     this.safe = 0.7;
+    this.guard = this.counterTime = 0;
     this.diving = false;
     this.shock = 0;
     this.swing = this.charge = 0;
