@@ -71,5 +71,23 @@ export const WAYS: Way[] = [
   { hold: { bow: true }, rest: ARCHER, blows: [SHOOT, SHOOT, SHOOT], stand: STAND, steps: [SHOOT_FEET, SHOOT_FEET, SHOOT_FEET], light: null, back: slung(0, -0.02, -0.17, -0.55, 0.83, 0) },
   { hold: {}, rest: WHEEL, blows: [FLING, FLING, FLING], stand: STAND, steps: [FLING_FEET, FLING_FEET, FLING_FEET], light: null, back: slung(0.02, -0.25, -0.17, 0, 1, 0) },
 ];
+/** Two bare hands, while the axe is somewhere else. (The left stays just shy of the weight that would have it take hold of the shaft.) */
+const GUARD_UP: Stance = [-0.35, -0.85, 0.3, 0.2, 0.5, 0.85, 0.4, -0.7, 0.5, -0.25, 0.55, 0.8, 0, 0.2, 1, 0.25, 0.1, 0.95, 0.74],
+  JAB: readonly Stance[] = [
+    [-0.5, -0.6, -0.35, 0.05, 0.25, 0.95, 0.35, -0.55, 0.65, -0.3, 0.5, 0.8, 0, 0, 1, -0.45, 0.04, 1, 0.74],
+    [-0.2, -0.05, 0.96, 0.05, 0.05, 1, 0.45, -0.65, 0.3, -0.3, 0.6, 0.7, 0, 0, 1, 0.45, 0.16, 1, 0.74],
+    [-0.1, 0, 1, 0.15, 0.02, 1, 0.45, -0.7, 0.2, -0.3, 0.6, 0.7, 0, 0, 1, 0.6, 0.18, 1, 0.74],
+  ],
+  CROSS: readonly Stance[] = [
+    [-0.35, -0.6, 0.6, 0.3, 0.5, 0.8, 0.5, -0.6, -0.35, -0.05, 0.25, 0.95, 0, 0.2, 1, 0.5, 0.06, 1, 0.74],
+    [-0.45, -0.65, 0.3, 0.3, 0.6, 0.7, 0.2, -0.05, 0.96, -0.05, 0.05, 1, 0, 0.2, 1, -0.4, 0.16, 1, 0.74],
+    [-0.45, -0.7, 0.2, 0.3, 0.6, 0.7, 0.1, 0, 1, -0.15, 0.02, 1, 0, 0.2, 1, -0.55, 0.18, 1, 0.74],
+  ],
+  UPPER: readonly Stance[] = [
+    [-0.45, -0.85, -0.2, 0.05, -0.4, 0.9, 0.35, -0.6, 0.6, -0.3, 0.5, 0.8, 0, 0, 1, -0.7, 0.3, 1, 0.74],
+    [-0.3, -0.4, 0.85, 0.05, 0.7, 0.7, 0.45, -0.7, 0.2, -0.2, 0.5, 0.8, 0, 0.6, 0.8, 0.3, 0.08, 1, 0.74],
+    [-0.15, 0.55, 0.8, 0.1, 0.98, 0.15, 0.5, -0.75, 0, -0.2, 0.4, 0.8, 0, 1, 0.2, 0.7, -0.06, 1, 0.74],
+  ];
+export const BARE: Way = { hold: {}, rest: GUARD_UP, blows: [JAB, CROSS, UPPER], stand: STAND, steps: [THRUST_FEET, BACK_FEET, CHOP_FEET], light: null, back: slung(0, 0, 0, 0, 1, 0) };
 /** Held high: this is yours now. */
 export const LIFT: Stance = [-0.25, 0.95, 0.2, 0.02, 1, 0.12, 0.7, -0.75, 0.1, 0.3, -0.6, 0.6, 0.02, 1, 0.05, 0, -0.1, 1, 0.7];

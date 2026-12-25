@@ -2,11 +2,14 @@ import { BEATS, CHAPTERS } from './Journey';
 import type { Explorer } from './Explorer';
 import type { Realm } from './Realm';
 import { outside } from './Solid';
-import type { Foe } from './Camps';
-import { ARMS, stretch, BOW, FAMILIES, fly, loose, type Family, type Shot, BELT } from './Arms';
-import { BIKE } from './Towns';
+import { girthOf, heightOf, type Foe } from './Camps';
+import { ARMS, AXE, stretch, BOW, CHAKRA, FAMILIES, FISTS, RINGS_AT, fly, loose, type Family, type Shot, BELT } from './Arms';
+import { LEASH, call, homeward, hurl, soar, stick, type Thrown } from './Axe';
+import { SORTS, type Beast } from './Quarry';
+import { MAUL, WYRMS } from './Wyrms';
+import { BIKE, wyrmRidden } from './Towns';
 
-export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned';
+export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved';
 export const ROLL = 0.46;
 const SAFE = 0.36;
 /** Seconds lying down before you wake by yourself: at once when alone, later when a friend could come. */
@@ -42,6 +45,22 @@ export class Fight {
   shieldT = 0;
   twice = 0;
   stay = 0;
+  /** Seconds left of a good meal: two hearts more than you have. */
+  fed = 0;
+  /** The axe, while it is not in the hand. */
+  thrown: Thrown | null = null;
+  /** The throw is under way, but the axe has not left yet; how hard it will be. */
+  private toss = -1;
+  /** Seconds since it came back to the hand in which the next blow is a great one. */
+  private ready = 0;
+  /** Strike has been held for this long, and the great blow being struck. */
+  charge = 0;
+  private grand = false;
+  private lunge: { t: number; hit: Set<number>; game: Set<number> } | null = null;
+  /** Something that stands you up again when you fall, if you carry it. */
+  rescue: () => boolean = () => false;
+  /** What of the wild game the last blow touched. */
+  game: Beast | null = null;
   private echoes: { f: Foe; t: number; much: number }[] = [];
   /** Seconds left of the conch's call: blows land harder. */
   roused = 0;
@@ -64,7 +83,7 @@ export class Fight {
 
   /** Four hearts, and one more for every camp sent home and every chapter of the story told, up to twelve. */
   get most(): number {
-    return Math.min(12, 4 + this.realm.camps.won + (BEATS[this.realm.beat]?.chapter ?? CHAPTERS.length));
+    return Math.min(12, 4 + this.realm.camps.won + (BEATS[this.realm.beat]?.chapter ?? CHAPTERS.length)) + (this.fed > 0 ? 2 : 0);
   }
   get able(): boolean {
     const m = this.me;
@@ -76,12 +95,14 @@ export class Fight {
   }
 
   /** Before the body moves. `x`/`z`: where the player is steering. */
-  update(dt: number, w: { x: number; z: number; strike: boolean; dodge: boolean; aim?: { x: number; y: number; z: number }; eye?: { x: number; y: number; z: number } | null }): void {
+  update(dt: number, w: { x: number; z: number; strike: boolean; dodge: boolean; held?: boolean; call?: boolean; aim?: { x: number; y: number; z: number }; eye?: { x: number; y: number; z: number } | null }): void {
     const m = this.me;
     m.chased = this.hunted;
     this.roused = Math.max(0, this.roused - dt);
     this.twice = Math.max(0, this.twice - dt);
     this.stay = Math.max(0, this.stay - dt);
+    if (this.fed && (this.fed = Math.max(0, this.fed - dt)) === 0) this.hp = Math.min(this.hp, this.most);
+    this.ready -= dt;
     if ((this.shieldT -= dt) <= 0) this.shield = 0;
     for (let i = this.echoes.length - 1; i >= 0; i--) {
       const e = this.echoes[i];
@@ -92,6 +113,7 @@ export class Fight {
     if (w.aim) this.aim = w.aim;
     this.focus(w.eye ?? null);
     this.flights(dt);
+    this.axe(dt, !!w.call);
     this.safe = Math.max(0, this.safe - dt);
     if (this.down) return this.lie(dt);
     this.calm += dt;
@@ -101,12 +123,14 @@ export class Fight {
     }
     if (!this.able) this.swing = this.roll = 0;
     // On your own motorbike the blow is the machine's: it spins about its front wheel.
-    this.whirl = Math.max(-0.5, this.whirl - dt);
-    if (w.strike && m.mode === 'ride' && m.steed >= BIKE && !m.hold && this.whirl <= -0.5) {
+    const ally = WYRMS[wyrmRidden(m.steed)],
+      rest = ally ? MAUL[ally.kind].rest : 0.5;
+    this.whirl = Math.max(-rest, this.whirl - dt);
+    if (w.strike && m.mode === 'ride' && m.steed >= BIKE && !m.hold && this.whirl <= -rest) {
       this.whirl = WHIRL;
-      this.did.push('swing');
+      this.did.push(ally ? 'maul' : 'swing');
     }
-    if (this.whirl > 0 && m.mode === 'ride') this.sweep();
+    if (this.whirl > 0 && m.mode === 'ride') ally ? this.maul(MAUL[ally.kind]) : this.sweep();
     if (w.dodge && this.able && m.grounded && !this.roll && !m.tired) this.tumble(w.x, w.z);
     if (this.roll) {
       // a blow asked for in a roll comes as you rise; after a perfect one, at once
@@ -117,7 +141,7 @@ export class Fight {
         this.cut();
       }
     } else if (w.strike && this.able) {
-      if (!this.swing) this.cut();
+      if (!this.swing) this.aiming && this.with === FAMILIES[AXE] ? this.throwing(0) : this.cut();
       else if (this.swing < 0.3) this.queued = true;
     }
     if (this.swing) this.swinging(dt);
@@ -125,7 +149,9 @@ export class Fight {
       this.biting = false;
       if ((this.linger -= dt) < 0) this.combo = 0;
     }
-    m.pace = this.swing ? this.with.pace : this.aiming && this.with.flies ? 4.4 : Infinity;
+    this.gather(dt, !!w.held);
+    this.piercing(dt);
+    m.pace = this.swing ? this.with.pace : this.charge > 0.12 ? 3.4 : this.aiming && this.with.flies ? 4.4 : Infinity;
     this.ram();
     this.suffer();
   }
@@ -141,13 +167,223 @@ export class Fight {
     this.aiming = !!eye && !!a && !this.down && this.able;
     this.eye = eye;
     m.gaze = null;
+    this.sees = null;
     if (!this.aiming) return void (this.locked = null);
     const was = this.locked;
-    if (this.with.flies) this.locked = this.onLine();
+    if (this.hurls) {
+      this.locked = this.onLine();
+      if (!this.locked) this.sees = this.hunt(this.span);
+    }
     else if (!was || was.down || Math.hypot(was.x - m.x, was.z - m.z) > LOCK + 6) this.locked = this.sighted(LOCK);
-    const f = this.with.flies ? null : this.locked;
+    const f = this.hurls ? null : this.locked;
     m.gaze = f ? Math.atan2(f.x - m.x, f.z - m.z) : Math.atan2(a!.x, a!.z);
   }
+  // ── the great blows ────────────────────────────────────────────────────
+  /** Strike held on after a blow: the weapon gathers, rings, and is let go. */
+  private gather(dt: number, held: boolean): void {
+    if (!this.able || this.roll || this.bare) return void (this.charge = 0);
+    if (this.swing) return;
+    if (held) {
+      const was = this.charge;
+      this.charge += dt;
+      if (was < RINGS_AT && this.charge >= RINGS_AT) this.did.push('rings');
+      return;
+    }
+    if (this.charge >= RINGS_AT) this.great();
+    this.charge = 0;
+  }
+  private great(): void {
+    if (ARMS[this.arm].family === AXE) return this.throwing(1);
+    this.combo = 2;
+    this.cut();
+    this.grand = true;
+    this.did.push('great');
+  }
+  /** What the great blow does as it lands. True if the ordinary one still follows. */
+  private greatly(): boolean {
+    const m = this.me,
+      family = ARMS[this.arm].family;
+    this.grand = false;
+    if (this.with.flies) return true;
+    if (family === 1 && !m.pillion) {
+      m.dash = { x: Math.sin(m.face) * 27, z: Math.cos(m.face) * 27, t: 0.26 };
+      this.lunge = { t: 0.28, hit: new Set(), game: new Set() };
+      return false;
+    }
+    const quake = family === 2,
+      wide = quake ? 5.6 : this.reach + 1.1;
+    for (const f of this.realm.camps.foes) {
+      if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > wide + girthOf(f) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2) continue;
+      if (quake && this.realm.camps.opens(f)) this.realm.unguard(f.id);
+      this.harm(f, quake ? 3 : 2, true, m.x, m.z);
+      this.realm.camps.shove(f, f.x - m.x, f.z - m.z);
+    }
+    this.quarry(m.x, m.z, wide, quake ? 5 : 3);
+    return false;
+  }
+  private piercing(dt: number): void {
+    const l = this.lunge,
+      m = this.me;
+    if (!l) return;
+    if ((l.t -= dt) <= 0) return void (this.lunge = null);
+    for (const f of this.realm.camps.foes) {
+      if (f.down || l.hit.has(f.id) || Math.hypot(f.x - m.x, f.z - m.z) > 1.7 + girthOf(f)) continue;
+      l.hit.add(f.id);
+      this.harm(f, 4, true, m.x - Math.sin(m.face), m.z - Math.cos(m.face));
+    }
+    for (const b of this.realm.quarry.beasts) if (!l.game.has(b.id) && this.realm.quarry.alive(b) && Math.hypot(b.x - m.x, b.z - m.z) < 1.9) (l.game.add(b.id), this.fell(b, 4));
+  }
+
+  // ── the axe ────────────────────────────────────────────────────────────
+  /** The axe this hand would hold is somewhere else. */
+  get bare(): boolean {
+    return this.thrown?.arm === this.arm;
+  }
+  private throwing(might: number): void {
+    this.toss = might;
+    this.combo = 1;
+    this.swing = this.with.swing[0];
+    this.bitten = this.queued = false;
+    if (this.aim) this.me.face = Math.atan2(this.aim.x, this.aim.z);
+  }
+  private readonly hand = { x: 0, y: 0, z: 0 };
+  private palm(): { x: number; y: number; z: number } {
+    const m = this.me,
+      h = this.hand;
+    h.x = m.x - Math.cos(m.face) * 0.35;
+    h.y = m.y + 1.3;
+    h.z = m.z + Math.sin(m.face) * 0.35;
+    return h;
+  }
+  private axe(dt: number, called: boolean): void {
+    const a = this.thrown;
+    if (!a) return;
+    const m = this.me,
+      to = this.palm(),
+      far = Math.hypot(a.x - m.x, a.z - m.z);
+    // carried off, or fallen: it is simply at your side again
+    if (far > LEASH * 2 || this.down) return void (this.thrown = null);
+    if (a.state !== 'back' && (called || far > LEASH || (m.mode === 'ride' && !m.pillion))) {
+      const f = a.foe;
+      call(a, to);
+      this.did.push('call');
+      // torn out of whoever it stood in, it leaves them reeling
+      if (f && !f.down) {
+        if (this.realm.camps.opens(f)) this.realm.unguard(f.id);
+        a.hit.add(f.id);
+        this.harm(f, 2, true, m.x, m.z, a.dim);
+      }
+    }
+    if (a.state === 'stuck') {
+      a.t += dt;
+      if (!a.foe) return;
+      if (a.foe.down) return this.drop(a);
+      a.x = a.foe.x;
+      a.z = a.foe.z;
+      return;
+    }
+    const { x, z } = a,
+      live = a.state === 'out' ? soar(a, dt) : !homeward(a, dt, to);
+    if (a.state === 'back' && !live) {
+      this.thrown = null;
+      this.ready = 0.45;
+      return void this.did.push('catch');
+    }
+    const dx = a.x - x,
+      dz = a.z - z,
+      l = dx * dx + dz * dz || 1;
+    for (const f of this.realm.camps.foes) {
+      if (f.down || a.hit.has(f.id)) continue;
+      const u = Math.max(0, Math.min(1, ((f.x - x) * dx + (f.z - z) * dz) / l)),
+        y = this.realm.floor(f.x, f.z);
+      if (Math.hypot(x + dx * u - f.x, z + dz * u - f.z) > 0.95 + girthOf(f) || a.y < y - 0.3 || a.y > y + heightOf(f)) continue;
+      a.hit.add(f.id);
+      const fends = a.dim !== 2 && this.realm.camps.guarded(f, x - dx, z - dz);
+      this.harm(f, 2 + a.might, true, x - dx, z - dz, a.dim);
+      if (a.state === 'back') continue;
+      if (fends) return this.drop(a);
+      // it stays in whoever is still standing, and goes on through whoever is not
+      if (this.realm.camps.hp(f) > 0) {
+        stick(a, f);
+        a.y = y + 1.35;
+        return void this.did.push('stick');
+      }
+    }
+    for (const b of this.realm.quarry.beasts) {
+      if (!this.realm.quarry.alive(b) || a.hit.has(-1 - b.id)) continue;
+      const u = Math.max(0, Math.min(1, ((b.x - x) * dx + (b.z - z) * dz) / l)),
+        s = SORTS[b.sort],
+        y = this.realm.floor(b.x, b.z);
+      if (Math.hypot(x + dx * u - b.x, z + dz * u - b.z) > s.girth + 0.25 || a.y > y + s.tall + 0.5 || a.y < y - 0.3) continue;
+      a.hit.add(-1 - b.id);
+      this.fell(b, 4 + a.might);
+    }
+    if (a.state === 'back') return;
+    if (this.realm.near(a.x, a.z).some((w) => !w.off && a.y > w.y0 && a.y < w.y1 && outside(w, a.x, a.z, this.n) < 0)) {
+      // (its edge in the wall, its handle outside)
+      a.x -= dx * 0.6;
+      a.z -= dz * 0.6;
+      stick(a);
+      return void this.did.push('stick');
+    }
+    const y = this.realm.floor(a.x, a.z);
+    if (a.y < y + 0.2) {
+      a.y = y + 0.2;
+      stick(a);
+      this.did.push('stick');
+    } else if (!live) this.drop(a);
+  }
+  /** Down to the ground where it is. */
+  private drop(a: Thrown): void {
+    stick(a);
+    a.y = this.realm.floor(a.x, a.z) + 0.2;
+    this.did.push('stick');
+  }
+
+  // ── the wild game ──────────────────────────────────────────────────────
+  private fell(b: Beast, much: number): void {
+    this.realm.quarry.strike(b, this.me.slot, much);
+    this.game = b;
+    this.did.push('game');
+  }
+  /** A blow on everything wild within reach; with `wide`, only before you. */
+  private quarry(x: number, z: number, reach: number, much: number, wide = -1): void {
+    const q = this.realm.quarry,
+      m = this.me;
+    for (const b of q.beasts) {
+      const dx = b.x - x,
+        dz = b.z - z,
+        d = Math.hypot(dx, dz);
+      if (!q.alive(b) || d > reach + SORTS[b.sort].girth * 0.6 || Math.abs(this.realm.floor(b.x, b.z) - m.y) > 2 || (d > 0.8 && (dx * Math.sin(m.face) + dz * Math.cos(m.face)) / d < wide)) continue;
+      this.fell(b, much);
+    }
+  }
+  /** Whatever wild thing the middle of the view is on, or (with no eye) is nearest before you. */
+  sees: Beast | null = null;
+  private hunt(within: number): Beast | null {
+    const m = this.me,
+      a = this.aim,
+      e = this.eye;
+    let best: Beast | null = null,
+      least = e ? 1.2 : within;
+    for (const b of this.realm.quarry.beasts) {
+      if (!this.realm.quarry.alive(b)) continue;
+      const far = Math.hypot(b.x - m.x, b.z - m.z);
+      if (far > within) continue;
+      let off = far;
+      if (e && a) {
+        const l = Math.hypot(a.x, a.y ?? 0, a.z) || 1,
+          dx = b.x - e.x,
+          dy = this.realm.floor(b.x, b.z) + SORTS[b.sort].tall * 0.6 - e.y,
+          dz = b.z - e.z,
+          on = (dx * a.x + dy * (a.y ?? 0) + dz * a.z) / l;
+        off = on > 0 ? Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - on * on)) : 99;
+      } else if (a && (a.x * (b.x - m.x) + a.z * (b.z - m.z)) / ((Math.hypot(a.x, a.z) || 1) * (far || 1)) < 0.5) continue;
+      if (off < least) (least = off), (best = b);
+    }
+    return best;
+  }
+
   /** Whoever the middle of the view is on. */
   private onLine(): Foe | null {
     const a = this.aim!,
@@ -156,23 +392,31 @@ export class Fight {
     let best: Foe | null = null,
       off = 1.1;
     for (const f of this.realm.camps.foes) {
-      if (f.down || Math.hypot(f.x - this.me.x, f.z - this.me.z) > this.reach) continue;
+      if (f.down || Math.hypot(f.x - this.me.x, f.z - this.me.z) > this.span) continue;
       const dx = f.x - e.x,
-        dy = this.realm.floor(f.x, f.z) + 1.2 - e.y,
+        dy = this.realm.floor(f.x, f.z) + (f.kind === 8 ? 2.4 : 1.2) - e.y,
         dz = f.z - e.z,
         on = (dx * a.x + dy * (a.y ?? 0) + dz * a.z) / l,
-        d = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - on * on));
+        d = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - on * on)) - girthOf(f);
       if (on > 0 && d < off) (off = d), (best = f);
     }
     return best;
   }
   get with(): Family {
-    return FAMILIES[ARMS[this.arm].family];
+    return this.bare ? FISTS : FAMILIES[ARMS[this.arm].family];
+  }
+  /** Whether it is aimed over the shoulder: what flies, and an axe in the hand. */
+  get hurls(): boolean {
+    return !!this.with.flies || this.with === FAMILIES[AXE];
+  }
+  /** How far that goes. */
+  private get span(): number {
+    return this.with.flies ? this.reach : 30;
   }
   /** The moment a blow lands, for things that are not doubts. */
   biting = false;
   get trait(): number {
-    return ARMS[this.arm].dim;
+    return this.bare ? -1 : ARMS[this.arm].dim;
   }
   get reach(): number {
     return this.with.reach * (this.trait === 1 || this.with.flies ? stretch(this.trait) : 1);
@@ -181,8 +425,9 @@ export class Fight {
   take(arm: number, place = this.belt.length < BELT ? this.belt.length : this.belt.indexOf(this.arm)): void {
     if (!this.belt.includes(arm)) this.belt[Math.min(place, this.belt.length)] = arm;
     this.arm = arm;
-    this.swing = this.combo = 0;
-    this.queued = false;
+    this.swing = this.combo = this.charge = 0;
+    this.toss = -1;
+    this.grand = this.queued = false;
   }
   /** The next weapon carried, or the one before. */
   after(by: number): number {
@@ -194,14 +439,23 @@ export class Fight {
       far = this.with.flies,
       span = this.reach + (this.trait === 7 ? 7 : 2.1),
       held = this.locked,
-      f = far ? (this.aiming ? held : this.sighted()) : held ? (Math.hypot(held.x - m.x, held.z - m.z) < span ? held : null) : this.nearest(span);
-    this.combo = (this.combo % 3) + 1;
+      f = far || this.grand ? (this.aiming ? held : this.sighted()) : held ? (Math.hypot(held.x - m.x, held.z - m.z) - girthOf(held) < span ? held : null) : this.nearest(span),
+      prey = f ? null : this.hunt(far ? this.reach : span);
+    // (straight out of the catch, it is already the great one)
+    this.combo = this.ready > 0 && !this.bare && ARMS[this.arm].family === AXE ? 3 : (this.combo % 3) + 1;
+    this.ready = 0;
+    this.grand = false;
+    this.toss = -1;
     this.swing = this.with.swing[this.combo - 1];
     this.bitten = this.queued = false;
     // The blade finds whoever is closest, and the feet follow it.
     if (f) {
       m.face = Math.atan2(f.x - m.x, f.z - m.z);
-      const gap = Math.hypot(f.x - m.x, f.z - m.z) - (this.reach - 1.2);
+      const gap = Math.hypot(f.x - m.x, f.z - m.z) - girthOf(f) - (this.reach - 1.2);
+      if (!far && gap > 0.1 && m.grounded && !m.pillion) m.dash = { x: Math.sin(m.face) * (gap / 0.14), z: Math.cos(m.face) * (gap / 0.14), t: 0.14 };
+    } else if (prey) {
+      const gap = Math.hypot(prey.x - m.x, prey.z - m.z) - (this.reach - 1.2);
+      m.face = Math.atan2(prey.x - m.x, prey.z - m.z);
       if (!far && gap > 0.1 && m.grounded && !m.pillion) m.dash = { x: Math.sin(m.face) * (gap / 0.14), z: Math.cos(m.face) * (gap / 0.14), t: 0.14 };
     } else if (far && this.aim) m.face = Math.atan2(this.aim.x, this.aim.z);
     this.did.push('swing');
@@ -225,7 +479,7 @@ export class Fight {
   private nearest(within: number): Foe | null {
     let best: Foe | null = null;
     for (const f of this.realm.camps.foes) {
-      const d = Math.hypot(f.x - this.me.x, f.z - this.me.z);
+      const d = Math.hypot(f.x - this.me.x, f.z - this.me.z) - girthOf(f);
       if (!f.down && d < within) (within = d), (best = f);
     }
     return best;
@@ -246,9 +500,12 @@ export class Fight {
     const m = this.me,
       camps = this.realm.camps,
       arm = this.with,
-      heavy = this.combo === 3 && !arm.flies;
-    if (arm.flies) {
-      const f = this.aiming ? this.locked : this.sighted(),
+      heavy = this.combo === 3 && !arm.flies,
+      full = this.grand;
+    if (this.grand && !this.greatly()) return;
+    if (arm.flies || this.toss >= 0) {
+      const f = this.aiming ? this.locked : this.sighted(this.span),
+        prey = f ? null : this.aiming ? this.sees : this.hunt(this.span),
         x = m.x + Math.sin(m.face) * 0.5,
         z = m.z + Math.cos(m.face) * 0.5,
         y = m.y + 1.3;
@@ -257,7 +514,15 @@ export class Fight {
         dz = Math.cos(m.face);
       if (f) {
         const d = Math.hypot(f.x - x, f.z - z) || 1;
-        [dx, dy, dz] = [(f.x - x) / d, (this.realm.floor(f.x, f.z) + 1.2 - y) / d, (f.z - z) / d];
+        [dx, dy, dz] = [(f.x - x) / d, (this.realm.floor(f.x, f.z) + (f.kind === 8 ? 1.9 : 1.2) - y) / d, (f.z - z) / d];
+        m.face = Math.atan2(dx, dz);
+      } else if (prey) {
+        // (a little ahead of whatever is running)
+        const far = Math.hypot(prey.x - x, prey.z - z) / 37,
+          px = prey.x + Math.sin(prey.face) * prey.speed * far - x,
+          pz = prey.z + Math.cos(prey.face) * prey.speed * far - z,
+          d = Math.hypot(px, pz) || 1;
+        [dx, dy, dz] = [px / d, (this.realm.floor(prey.x, prey.z) + SORTS[prey.sort].tall * 0.6 - y) / d, pz / d];
         m.face = Math.atan2(dx, dz);
       } else if (this.aiming) {
         // to where the middle of the view meets the far distance, not beside it
@@ -268,18 +533,29 @@ export class Fight {
           d = Math.hypot(...to);
         [dx, dy, dz] = [to[0] / d, to[1] / d, to[2] / d];
       }
-      this.shots.push(loose(ARMS[this.arm].family, this.trait, x, y, z, dx, dy, dz));
+      if (this.toss >= 0) {
+        this.thrown = hurl(this.arm, this.trait, x, y, z, dx, dy, dz, this.toss);
+        this.toss = -1;
+        return void this.did.push('throw');
+      }
+      const family = ARMS[this.arm].family,
+        shot = loose(family, this.trait, x, y, z, dx, dy, dz);
+      this.shots.push(shot);
+      if (!full) return;
+      if (family === BOW) return void Object.assign(shot, { full: true, vx: shot.vx * 1.5, vy: shot.vy * 1.5, vz: shot.vz * 1.5 });
+      for (const a of [-0.34, 0.34]) this.shots.push(loose(CHAKRA, this.trait, x, y, z, dx * Math.cos(a) + dz * Math.sin(a), dy, dz * Math.cos(a) - dx * Math.sin(a)));
       return;
     }
     for (const f of camps.foes) {
       const dx = f.x - m.x,
         dz = f.z - m.z,
-        d = Math.hypot(dx, dz);
-      if (f.down || d > this.reach + (m.pillion ? 0.8 : 0) + (heavy ? 0.4 : 0) + (m.great ? 0.9 : 0) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2 || (d > 0.8 && !m.pillion && (dx * Math.sin(m.face) + dz * Math.cos(m.face)) / d < (heavy ? 0.1 : arm.wide))) continue;
+        d = Math.max(0, Math.hypot(dx, dz) - girthOf(f));
+      if (f.down || d > this.reach + (m.pillion ? 0.8 : 0) + (heavy ? 0.4 : 0) + (m.great ? 0.9 : 0) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2 || (d > 0.8 && !m.pillion && (dx * Math.sin(m.face) + dz * Math.cos(m.face)) / Math.hypot(dx, dz) < (heavy ? 0.1 : arm.wide))) continue;
       if (camps.hid(f, m.x, m.z)) continue;
       if (heavy && arm.breaks && camps.guarded(f, m.x, m.z) && camps.opens(f)) this.realm.unguard(f.id);
       this.harm(f, arm.harm[this.combo - 1], heavy, m.x, m.z);
     }
+    this.quarry(m.x, m.z, this.reach + (heavy ? 0.4 : 0), arm.harm[this.combo - 1] + (heavy ? 1 : 0), heavy ? 0.1 : arm.wide);
   }
   /** One blow on one doubt, coming from x, z. */
   private harm(f: Foe, much: number, heavy: boolean, x: number, z: number, trait = this.trait): void {
@@ -312,21 +588,49 @@ export class Fight {
         if (f.down || s.hit.has(f.id)) continue;
         const u = Math.max(0, Math.min(1, ((f.x - x) * dx + (f.z - z) * dz) / l)),
           y = this.realm.floor(f.x, f.z);
-        if (Math.hypot(x + dx * u - f.x, z + dz * u - f.z) > 0.85 || s.y < y - 0.2 || s.y > y + 2.6) continue;
+        if (Math.hypot(x + dx * u - f.x, z + dz * u - f.z) > 0.85 + girthOf(f) || s.y < y - 0.2 || s.y > y + heightOf(f)) continue;
         s.hit.add(f.id);
-        this.harm(f, FAMILIES[s.family].harm[0], false, x - s.vx, z - s.vz, s.dim);
-        if (s.family === BOW && s.dim !== 1) {
+        this.harm(f, FAMILIES[s.family].harm[0] + (s.full ? 3 : 0), !!s.full, x - s.vx, z - s.vz, s.dim);
+        if (s.family === BOW && s.dim !== 1 && !s.full) {
           live = false;
           break;
         }
+      }
+      for (const b of this.realm.quarry.beasts) {
+        if (!live || !this.realm.quarry.alive(b) || s.hit.has(-1 - b.id)) continue;
+        const u = Math.max(0, Math.min(1, ((b.x - x) * dx + (b.z - z) * dz) / l)),
+          g = SORTS[b.sort],
+          y = this.realm.floor(b.x, b.z);
+        if (Math.hypot(x + dx * u - b.x, z + dz * u - b.z) > g.girth || s.y < y - 0.3 || s.y > y + g.tall + 0.35) continue;
+        s.hit.add(-1 - b.id);
+        this.fell(b, s.full ? 6 : 2);
+        if (s.family === BOW && !s.full) live = false;
       }
       if (s.family === BOW && s.y < this.realm.floor(s.x, s.z)) live = false;
       if (this.realm.near(s.x, s.z).some((w) => w.a < 0 && !w.off && s.y > w.y0 && s.y < w.y1 && outside(w, s.x, s.z, this.n) < 0)) live = false;
       if (!live) this.shots.splice(i, 1);
     }
   }
+  /** Seven mouths, or one breath: everything before the wyrm you ride, once. */
+  private maul(w: (typeof MAUL)['naga']): void {
+    const m = this.me,
+      now = this.realm.clock;
+    for (const f of this.realm.camps.foes) {
+      const d = Math.hypot(f.x - m.x, f.z - m.z);
+      if (f.down || d > w.reach + girthOf(f) || this.ahead(f, d) < w.wide || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 14 || now - (this.rammed.get(f.id) ?? -9) < WHIRL + 0.1) continue;
+      this.rammed.set(f.id, now);
+      this.harm(f, w.harm, true, m.x, m.z, 2); // (no shield is any use against it)
+    }
+    for (const b of this.realm.quarry.beasts) {
+      const d = Math.hypot(b.x - m.x, b.z - m.z);
+      if (this.realm.quarry.alive(b) && d < w.reach && this.ahead(b, d) > w.wide && Math.abs(this.realm.floor(b.x, b.z) - m.y) < 14) this.fell(b, 9);
+    }
+  }
+  private ahead(o: { x: number; z: number }, d: number): number {
+    return d < 1 ? 1 : ((o.x - this.me.x) * Math.sin(this.me.face) + (o.z - this.me.z) * Math.cos(this.me.face)) / d;
+  }
   /** Seconds left of the motorbike's spin, then below nothing until it can spin again. */
-  whirl = -0.5;
+  whirl = -9;
   private sweep(): void {
     const m = this.me,
       now = this.realm.clock;
@@ -341,8 +645,9 @@ export class Fight {
     const m = this.me;
     if (m.mode !== 'ride' || m.steed < BIKE || m.speed < 11) return;
     const now = this.realm.clock;
+    for (const b of this.realm.quarry.beasts) if (this.realm.quarry.alive(b) && Math.hypot(b.x - m.x, b.z - m.z) < 1.5 && Math.abs(this.realm.floor(b.x, b.z) - m.y) < 1.5 && b.hurt > 0.8) this.fell(b, 4);
     for (const f of this.realm.camps.foes) {
-      if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > 1.7 || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 1.5 || now - (this.rammed.get(f.id) ?? -9) < 1.2) continue;
+      if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > 1.7 + girthOf(f) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 1.5 || now - (this.rammed.get(f.id) ?? -9) < 1.2) continue;
       this.rammed.set(f.id, now);
       // the faster, the harder; a rush goes through a guard, and what is light is thrown out of the way
       if (m.rush && this.realm.camps.opens(f)) this.realm.unguard(f.id);
@@ -368,7 +673,8 @@ export class Fight {
     m.spend(1.1);
     this.roll = ROLL;
     this.safe = SAFE;
-    this.swing = 0;
+    this.swing = this.charge = 0;
+    this.toss = -1;
     this.queued = this.clever = false;
     this.did.push('dodge');
   }
@@ -401,6 +707,12 @@ export class Fight {
     const m = this.me,
       c = this.realm.camps;
     if (m.ghost > 0 || m.mode === 'flat' || this.away) return;
+    // a boar comes straight at you, and once
+    for (const b of this.realm.quarry.beasts) {
+      if (b.mood !== 'charge' || this.safe || Math.hypot(b.x - m.x, b.z - m.z) > 1.35 || Math.abs(this.realm.floor(b.x, b.z) - m.y) > 1.2) continue;
+      this.wounded(1, b.face);
+      return;
+    }
     for (const f of c.foes) {
       if (f.down || f.state !== 'strike' || this.seen.get(f.id) === f.blow || !c.lands(f, m.x, m.y, m.z)) continue;
       this.seen.set(f.id, f.blow);
@@ -412,27 +724,34 @@ export class Fight {
         this.did.push('returned');
         continue;
       }
-      if (this.shield > 0) {
-        this.shield--;
-        this.safe = 0.4;
-        this.did.push('turned');
-        continue;
-      }
-      this.hp = Math.max(0, this.hp - (c.heavy(f) ? 2 : 1));
-      if (this.stay) this.hp = Math.max(1, this.hp);
-      this.calm = 0;
-      this.safe = 0.7;
-      this.swing = 0;
-      if (m.mode === 'ride') m.dismount();
-      m.dash = { x: Math.sin(f.face) * 6, z: Math.cos(f.face) * 6, t: 0.16 };
-      this.did.push(this.hp ? 'hurt' : 'down');
-      if (!this.hp) {
-        this.down = 0.001;
-        this.lift = this.roll = 0;
-        m.pace = 0;
-      }
-      return;
+      if (this.wounded(c.heavy(f) ? 2 : 1, f.face)) return;
     }
+  }
+  /** A blow that has found me, going this way. False if something turned it aside. */
+  private wounded(much: number, way: number): boolean {
+    const m = this.me;
+    if (this.shield > 0) {
+      this.shield--;
+      this.safe = 0.4;
+      this.did.push('turned');
+      return false;
+    }
+    this.hp = Math.max(0, this.hp - much);
+    if (this.stay) this.hp = Math.max(1, this.hp);
+    this.calm = 0;
+    this.safe = 0.7;
+    this.swing = this.charge = 0;
+    this.toss = -1;
+    this.lunge = null;
+    if (m.mode === 'ride') m.dismount();
+    m.dash = { x: Math.sin(way) * 6, z: Math.cos(way) * 6, t: 0.16 };
+    this.did.push(this.hp ? 'hurt' : 'down');
+    if (!this.hp) {
+      this.down = 0.001;
+      this.lift = this.roll = 0;
+      m.pace = 0;
+    }
+    return true;
   }
   /** Seconds before one who lies here wakes elsewhere: longer while somebody could still come. */
   get left(): number {
@@ -443,6 +762,8 @@ export class Fight {
     const m = this.me;
     this.down += dt;
     m.pace = 0;
+    // (long enough to know that you fell)
+    if (this.down > 0.9 && this.down - dt <= 0.9 && this.rescue()) return this.rise(5, 'saved');
     // A friend standing by lifts you; one on a motorbike has you up behind them in a third of the time, from further off.
     let near = 0;
     for (const f of m.friends) if (!f.down && Math.hypot(f.x - m.x, f.y - m.y, f.z - m.z) < helps(f.mode === 'ride')) near = Math.max(near, f.mode === 'ride' ? 3 : 1);

@@ -1,0 +1,508 @@
+import { describe, expect, it } from 'vitest';
+import { FOES, girthOf, type Foe } from '../src/core/world/Camps';
+import { AXE, ARMS, GREAT, FAMILIES, RINGS_AT } from '../src/core/world/Arms';
+import { Explorer, still, type Did, type Wish } from '../src/core/world/Explorer';
+import { Fight, type Fought } from '../src/core/world/Fight';
+import { TOWNS, SEA, ground } from '../src/core/world/Land';
+import { DISHES, GOLDEN, GOODS, HEARTHS, Larder, STALLS, doneness, stallAt } from '../src/core/world/Larder';
+import { HERDS, Quarry, SORTS, type Hunter } from '../src/core/world/Quarry';
+import { MARKS, Realm } from '../src/core/world/Realm';
+import { outside } from '../src/core/world/Solid';
+import { ALLY, BIKE, RIDES, wyrmRidden } from '../src/core/world/Towns';
+import { MAUL, WYRMS } from '../src/core/world/Wyrms';
+
+const DT = 1 / 60,
+  axeArm = ARMS.findIndex((a) => a.family === AXE),
+  good = (name: string) => GOODS.findIndex((g) => g.name === name);
+type Press = { strike?: boolean; held?: boolean; call?: boolean; eye?: boolean; aim?: { x: number; y: number; z: number }; dodge?: boolean };
+class Player {
+  me: Explorer;
+  fight: Fight;
+  log: Fought[] = [];
+  did: Did[] = [];
+  constructor(readonly realm = new Realm(), slot = 0) {
+    this.me = new Explorer(realm, slot);
+    this.fight = new Fight(realm, this.me);
+  }
+  at(x: number, z: number, face = 0): this {
+    this.me.put(x, ground(x, z), z);
+    this.me.face = face;
+    return this;
+  }
+  step(p: Press = {}, w: Partial<Wish> = {}): void {
+    this.realm.update(DT);
+    const aim = p.aim ?? { x: Math.sin(this.me.face), y: 0, z: Math.cos(this.me.face) };
+    this.fight.update(DT, { x: w.x ?? 0, z: w.z ?? 0, strike: !!p.strike, held: p.held, call: p.call, dodge: !!p.dodge, aim, eye: p.eye ? { x: this.me.x, y: this.me.y + 1.6, z: this.me.z } : null });
+    this.me.update(DT, { ...still(), ...w });
+    this.log.push(...this.fight.did.splice(0));
+    this.did.push(...this.me.did.splice(0));
+  }
+  run(secs: number, p: Press = {}, w: Partial<Wish> = {}): this {
+    for (let t = 0; t < secs; t += DT) this.step(p, w);
+    return this;
+  }
+}
+/** A stretch of open, level ground with nobody on it. */
+const OPEN = (() => {
+  for (let x = -240; x < 260; x += 7) for (let z = -240; z < 260; z += 7) {
+    const y = ground(x, z);
+    if (y < SEA + 2 || TOWNS.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 40) || FOES.some((f) => Math.hypot(f.x - x, f.z - z) < 70) || HERDS.some((h) => Math.hypot(h.x - x, h.z - z) < 40)) continue;
+    let flat = true;
+    for (let a = 0; a < 6.2 && flat; a += 0.5) for (const r of [6, 14, 24]) flat &&= Math.abs(ground(x + Math.cos(a) * r, z + Math.sin(a) * r) - y) < 0.9;
+    if (flat) return { x, z };
+  }
+  throw new Error('no open ground');
+})();
+/** Put one plain doubt here, awake to nobody. */
+const foeAt = (r: Realm, x: number, z: number, kind = 0): Foe => {
+  const f = r.camps.foes.find((o) => o.kind === kind)!;
+  [f.x, f.z] = [x, z];
+  return f;
+};
+
+describe('the axe', () => {
+  const armed = () => {
+    const p = new Player().at(OPEN.x, OPEN.z);
+    p.fight.take(axeArm);
+    return p;
+  };
+  it('leaves the hand when thrown, stays where it lands, and is caught when it is called', () => {
+    const p = armed();
+    p.step({ eye: true });
+    p.step({ eye: true, strike: true });
+    p.run(0.6, { eye: true });
+    expect(p.log).toContain('throw');
+    expect(p.fight.bare).toBe(true);
+    expect(p.fight.with.name).toBe('Fists');
+    p.run(3, {});
+    expect(p.log).toContain('stick');
+    const a = p.fight.thrown!;
+    expect(a.state).toBe('stuck');
+    expect(Math.hypot(a.x - p.me.x, a.z - p.me.z)).toBeGreaterThan(8);
+    p.step({ call: true });
+    expect(p.fight.thrown!.state).toBe('back');
+    p.run(2.5);
+    expect([p.fight.thrown, p.fight.bare]).toEqual([null, false]);
+    expect(p.log.slice(-1)).toEqual(['catch']);
+  });
+  it('hurts whoever it meets going out, stays in them, and hurts them again as it is torn out', () => {
+    const p = armed(),
+      f = foeAt(p.realm, OPEN.x, OPEN.z + 9),
+      most = p.realm.camps.hp(f);
+    p.step({ eye: true });
+    p.step({ eye: true, strike: true });
+    p.run(0.9, { eye: true });
+    const left = p.realm.camps.hp(f);
+    expect(left).toBeLessThanOrEqual(most - 2);
+    expect(p.fight.thrown).toMatchObject({ state: 'stuck', foe: f });
+    f.x += 3; // (it goes where they go)
+    p.step();
+    expect(p.fight.thrown!.x).toBeCloseTo(f.x);
+    p.step({ call: true });
+    expect(p.realm.camps.hp(f)).toBeLessThanOrEqual(left - 2);
+  });
+  it('comes back by itself to someone who walks too far, and is at the side of someone who travels', () => {
+    const p = armed();
+    p.step({ eye: true });
+    p.step({ eye: true, strike: true });
+    p.run(3);
+    const a = p.fight.thrown!;
+    a.x += 75;
+    p.step();
+    expect(p.fight.thrown!.state).toBe('back');
+    p.at(OPEN.x + 260, OPEN.z).run(0.1);
+    expect(p.fight.bare).toBe(false);
+  });
+});
+
+describe('great blows', () => {
+  it('every family has one, and it rings only after it has been held', () => {
+    expect(GREAT.length).toBe(FAMILIES.length);
+    for (const [family, g] of GREAT.entries()) {
+      const p = new Player().at(OPEN.x, OPEN.z);
+      p.fight.take(ARMS.findIndex((a) => a.family === family));
+      p.step({ strike: true, held: true });
+      p.run(0.2, { held: true });
+      p.run(0.8);
+      expect(p.log, g.name).not.toContain('great');
+      p.step({ strike: true, held: true });
+      p.run(RINGS_AT + 1.2, { held: true });
+      expect(p.log.filter((d) => d === 'rings').length, g.name).toBe(1);
+      p.run(0.8);
+      expect(p.log.some((d) => d === (family === AXE ? 'throw' : 'great')), g.name).toBe(true);
+    }
+  });
+  it('a sword turns on everyone round about, and a spear goes through a line', () => {
+    for (const [family, spots] of [[0, [[0, 2.4], [2.4, 0], [0, -2.4]]], [1, [[0, 2.6], [0, 4.4]]]] as const) {
+      const p = new Player().at(OPEN.x, OPEN.z);
+      p.fight.take(ARMS.findIndex((a) => a.family === family));
+      p.step({ strike: true, held: true });
+      p.run(1.4, { held: true });
+      const foes = p.realm.camps.foes.filter((f) => f.kind === 0).slice(0, spots.length);
+      foes.forEach((f, i) => ([f.x, f.z] = [p.me.x + spots[i][0], p.me.z + spots[i][1]]));
+      p.me.face = 0;
+      const before = foes.map((f) => p.realm.camps.hp(f));
+      p.run(0.9);
+      foes.forEach((f, i) => expect(p.realm.camps.hp(f), `${family}:${i}`).toBeLessThan(before[i]));
+    }
+  });
+});
+
+describe('the motorbike has weight', () => {
+  const rider = () => {
+    const p = new Player().at(OPEN.x, OPEN.z);
+    p.me.callBike();
+    return p;
+  };
+  it('pulls hardest from a stand, rolls to a stop by itself, and brakes harder than it rolls', () => {
+    const p = rider();
+    p.run(0.5, {}, { z: 1 });
+    const early = p.me.speed;
+    p.run(0.5, {}, { z: 1 });
+    expect(p.me.speed - early).toBeLessThan(early);
+    const from = p.me.speed;
+    p.run(0.5);
+    const rolled = from - p.me.speed;
+    p.run(6);
+    expect(p.me.speed).toBeLessThan(0.1);
+    const q = rider();
+    q.run(1, {}, { z: 1 });
+    const fast = q.me.speed;
+    q.run(0.5, {}, { z: -1 });
+    expect(fast - q.me.speed).toBeGreaterThan(rolled * 2);
+  });
+  it('leans into a bend, one way and the other, and comes upright on the straight', () => {
+    const lean = (x: number) => {
+      const p = rider();
+      p.run(1, {}, { z: 1 });
+      p.run(0.25, {}, { x, z: 0.6 });
+      const l = p.me.lean;
+      p.run(1.5, {}, { x: Math.sin(p.me.face), z: Math.cos(p.me.face) });
+      expect(Math.abs(p.me.lean)).toBeLessThan(0.12);
+      return l;
+    };
+    const [a, b] = [lean(0.8), lean(-0.8)];
+    expect(Math.abs(a)).toBeGreaterThan(0.2);
+    expect(Math.sign(a)).toBe(-Math.sign(b));
+  });
+  it('sits down on its springs when it lands, and they settle', () => {
+    const p = rider();
+    p.run(0.3);
+    p.step({}, { jump: true });
+    let low = 0;
+    for (let t = 0; t < 2.2; t += DT) p.step(), (low = Math.min(low, p.me.squat));
+    expect(low).toBeLessThan(-0.03);
+    p.run(1);
+    expect(Math.abs(p.me.squat)).toBeLessThan(0.01);
+  });
+  it('gives the same ride at thirty frames a second as at a hundred and twenty', () => {
+    const far = (dt: number) => {
+      const p = rider(),
+        z = p.me.z;
+      for (let t = 0; t < 1.5 - 1e-6; t += dt) p.me.update(dt, { ...still(), z: 1 });
+      return p.me.z - z;
+    };
+    expect(Math.abs(far(1 / 30) - far(1 / 120))).toBeLessThan(1.5);
+  });
+});
+
+describe('game', () => {
+  const near = (b: { x: number; z: number }, d: number, speed = 0): Hunter => ({ x: b.x + d, y: ground(b.x + d, b.z), z: b.z, speed });
+  const run = (q: Quarry, secs: number, who: () => Hunter[], host = true) => {
+    for (let t = 0; t < secs; t += DT) q.update(DT, who(), host);
+  };
+  it('grazes in open country, and runs from whoever comes close', () => {
+    expect(new Set(HERDS.map((h) => h.sort)).size).toBe(SORTS.length);
+    const q = new Realm().quarry,
+      deer = q.beasts.find((b) => b.sort === 0)!,
+      h = near(deer, 40);
+    run(q, 1, () => [h]);
+    expect(deer.mood).toBe('graze');
+    const by = near(deer, 6, 6);
+    run(q, 1.5, () => [by]);
+    expect(deer.mood).toBe('flee');
+    expect(Math.hypot(deer.x - by.x, deer.z - by.z)).toBeGreaterThan(9);
+  });
+  it('a struck boar warns, charges and tires; its charge takes one heart', () => {
+    const p = new Player(),
+      q = p.realm.quarry,
+      boar = q.beasts.find((b) => b.sort === 1)!;
+    p.at(boar.x + 6, boar.z);
+    const seen = new Set<string>(),
+      hp = p.fight.hp;
+    q.strike(boar, 0, 1);
+    for (let t = 0; t < 5; t += DT) (q.update(DT, [{ x: p.me.x, y: p.me.y, z: p.me.z, speed: 0 }]), p.step(), seen.add(boar.mood));
+    for (const m of ['warn', 'charge', 'spent']) expect(seen).toContain(m);
+    expect(p.fight.hp).toBeLessThan(hp);
+  });
+  it('falls to arrow, blade and thrown axe, and gives each traveller one share', () => {
+    const p = new Player(),
+      q = p.realm.quarry,
+      hare = q.beasts.find((b) => b.sort === 2)!;
+    p.at(hare.x, hare.z - 1.6);
+    p.step({ strike: true });
+    p.run(0.6);
+    expect(p.log).toContain('game');
+    expect(hare.mood).toBe('dead');
+    expect(q.lying(hare.x, ground(hare.x, hare.z), hare.z)).toBe(hare);
+    expect(q.take(hare).length).toBeGreaterThan(0);
+    expect(q.lying(hare.x, ground(hare.x, hare.z), hare.z)).toBe(null);
+  });
+  it('two travellers wound one beast: the host hears of both, and both see it fall', () => {
+    const [host, friend] = [new Realm().quarry, new Realm().quarry],
+      id = host.beasts.findIndex((b) => b.sort === 1),
+      hp = SORTS[1].hp;
+    host.strike(host.beasts[id], 0, hp - 2);
+    friend.strike(friend.beasts[id], 1, 2);
+    host.struck(1, friend.blows(1));
+    host.struck(1, friend.blows(1)); // (said twice, counted once)
+    expect(host.beasts[id].mood).toBe('dead');
+    friend.struck(0, host.blows(0));
+    friend.hear(host.report());
+    expect(friend.beasts[id].mood).toBe('dead');
+    friend.take(friend.beasts[id]);
+    expect([friend.mine(friend.beasts[id]), host.mine(host.beasts[id])]).toEqual([false, true]);
+  });
+  it('comes to nothing on nonsense from the network', () => {
+    const q = new Realm().quarry;
+    q.hear([1, 2, 3]);
+    q.hear([999, 0, 0, 0, 0, 0, 0, 0]);
+    q.hear([0, 0, NaN, 0, 0, 0, 0, 0]);
+    q.struck(1, [0, -1, 4]);
+    q.struck(7, [0, 0, 4]);
+    expect(q.beasts.every((b) => Number.isFinite(b.x) && q.alive(b))).toBe(true);
+  });
+});
+
+describe('the larder', () => {
+  it('buys and sells, and never for more than you have or can carry', () => {
+    const l = new Larder(),
+      rice = good('Rice'),
+      drop = good('Sanjīvanī drop');
+    expect(l.cannot(drop)).toBe('coins');
+    expect(l.buy(drop)).toBe(false);
+    expect(l.buy(rice)).toBe(true);
+    expect([l.coins, l.has[rice]]).toEqual([12 - GOODS[rice].buy!, 1]);
+    expect(l.sell(rice)).toBe(true);
+    expect(l.sell(rice)).toBe(false);
+    l.earn(5000);
+    while (l.buy(drop));
+    expect([l.has[drop], l.cannot(drop)]).toEqual([GOODS[drop].most, 'full']);
+  });
+  it('no stall sells anything for less than it gives for it, so coins cannot be spun out of nothing', () => {
+    for (const s of STALLS) for (const i of s.stock) expect(GOODS[i].buy!, GOODS[i].name).toBeGreaterThan(GOODS[i].sell);
+    for (const d of DISHES) {
+      const cost = d.meat || d.needs.some((i) => !GOODS[i].buy) ? Infinity : d.needs.reduce((n, i) => n + GOODS[i].buy!, 0);
+      if (cost < Infinity) expect(2 * GOODS[d.makes].sell, GOODS[d.makes].name).toBeLessThan(cost * 2 + 1);
+    }
+  });
+  it('a dish taken off in time feeds two, too late is a crust', () => {
+    for (const d of DISHES) {
+      expect([doneness(d, 0.2), doneness(d, d.long - 0.05), doneness(d, d.long + GOLDEN / 2), doneness(d, 60)]).toEqual(['raw', 'plain', 'golden', 'burnt']);
+      const l = new Larder();
+      expect(l.begin(d)).toBe(false);
+      d.needs.forEach((i) => l.add(i));
+      if (d.meat) l.add(good('Hare'));
+      expect(l.wants(d)).toEqual([]);
+      expect(l.begin(d)).toBe(true);
+      expect(l.has.every((n) => !n)).toBe(true);
+      expect(l.finish(d, d.long + 0.1)).toMatchObject({ made: d.makes, many: 2 });
+      expect(l.finish(d, 60).made).toBe(good('Burnt crust'));
+    }
+  });
+  it('food mends, a feast lends two hearts for a while, and the drop stands you up', () => {
+    const p = new Player().at(OPEN.x, OPEN.z),
+      l = new Larder();
+    l.add(good('Roast'));
+    expect(l.use(good('Roast'), p.fight, p.me)).toBe(false); // (nothing to mend: it is kept)
+    p.fight.hp = 1;
+    expect(l.use(good('Roast'), p.fight, p.me)).toBe(true);
+    expect(p.fight.hp).toBe(Math.min(p.fight.most, 4));
+    const most = p.fight.most;
+    l.add(good('Venison biryani'));
+    l.use(good('Venison biryani'), p.fight, p.me);
+    expect([p.fight.most, p.fight.hp]).toEqual([most + 2, most + 2]);
+    p.fight.fed = 0.01;
+    p.step();
+    expect([p.fight.most, p.fight.hp]).toEqual([most, most]);
+    l.add(good('Sanjīvanī drop'));
+    p.fight.rescue = () => l.rescue();
+    p.fight.hp = 0;
+    p.fight.down = 0.001;
+    p.run(1.2);
+    expect([p.fight.down, p.fight.hp > 0, l.has[good('Sanjīvanī drop')]]).toEqual([0, true, 0]);
+    expect(p.log).toContain('saved');
+  });
+  it('is kept, and a spoiled save is only an empty one', () => {
+    const l = new Larder(),
+      m = new Larder();
+    l.earn(40);
+    l.add(good('Hide'), 3);
+    m.load(JSON.parse(JSON.stringify(l.save())));
+    expect(m.save()).toEqual(l.save());
+    m.load([-5, 'x', 1e9, null]);
+    expect([m.coins, m.has.every((n, i) => n >= 0 && n <= GOODS[i].most)]).toEqual([0, true]);
+  });
+  it('every city but the lost one has a stall on firm ground, with room before it and a fire beside it', () => {
+    const n = { nx: 0, nz: 0 },
+      r = new Realm();
+    expect(STALLS.length).toBe(7);
+    STALLS.forEach((s, i) => {
+      expect(ground(s.x, s.z), s.keeper).toBeGreaterThan(SEA);
+      const x = s.x + Math.sin(s.face) * 1.9,
+        z = s.z + Math.cos(s.face) * 1.9;
+      expect(stallAt(x, z), s.keeper).toBe(i);
+      for (const p of [{ x, z }, HEARTHS[i]]) expect(r.near(p.x, p.z).every((w) => w.y0 > ground(p.x, p.z) + 2 || outside(w, p.x, p.z, n) > 0.3), s.keeper).toBe(true);
+    });
+  });
+});
+
+describe('the wyrms', () => {
+  const lairOf = (r: Realm, i: number) => r.camps.foes.filter((f) => f.kind === 8)[i];
+  const beat = (r: Realm, i: number) => {
+    const f = lairOf(r, i);
+    r.wound(f.id, 0, 999);
+    r.camps.update(DT, [{ slot: 0, x: f.x + 4, y: ground(f.x + 4, f.z), z: f.z, down: false }], true);
+    r.update(DT);
+  };
+  it('three of them, each before a town it troubles until it is beaten', () => {
+    const r = new Realm();
+    WYRMS.forEach((w, i) => {
+      expect(r.trouble(w.town), w.name).toBe(i);
+      const f = lairOf(r, i);
+      expect([girthOf(f) > 1, r.camps.hp(f)]).toEqual([true, w.hp]);
+      beat(r, i);
+      expect([r.ally(i), r.trouble(w.town)]).toEqual([true, -1]);
+      expect(r.told.some((t) => t.kind === 'ally' && t.n === i)).toBe(true);
+    });
+  });
+  it('wake to whoever comes, wind up a blow that can be seen, and land it on whoever stands there', () => {
+    const r = new Realm(),
+      f = lairOf(r, 0),
+      p = new Player(r).at(f.x + 4.5, f.z);
+    const hp = p.fight.hp;
+    let most = 0;
+    for (let t = 0; t < 12 && p.fight.hp === hp; t += DT) (r.camps.update(DT, [{ slot: 0, x: p.me.x, y: p.me.y, z: p.me.z, down: false }], true), p.step(), (most = Math.max(most, r.camps.charge(f))));
+    expect(most).toBeGreaterThan(0.6);
+    expect(p.fight.hp).toBeLessThan(hp);
+  });
+  it('its word is kept with the world, goes with a guest, and is known to a friend', () => {
+    const r = new Realm();
+    beat(r, 1);
+    const kept = r.save(),
+      again = new Realm();
+    again.load(kept);
+    expect([again.ally(0), again.ally(1)]).toEqual([false, true]);
+    const home = new Realm().save();
+    const mine = new Realm();
+    mine.load(r.gained(home, new Realm().save()));
+    expect(mine.ally(1)).toBe(true);
+    const friend = new Realm();
+    friend.merge(r.marks.slice());
+    expect(friend.ally(1)).toBe(true);
+    expect(r.marks.length).toBe(MARKS);
+  });
+  it('an old save, from before there were any, still opens', () => {
+    const r = new Realm();
+    r.light(0);
+    const old = r.save().slice(0, -WYRMS.length),
+      again = new Realm();
+    again.load(old);
+    expect([again.lit(0), WYRMS.some((_, i) => again.ally(i))]).toEqual([true, false]);
+  });
+  it('only a friend comes when called; dragons fly, and Kāliya crosses water', () => {
+    const p = new Player().at(OPEN.x, OPEN.z);
+    p.me.callAlly(1);
+    expect(p.me.mode).toBe('walk');
+    WYRMS.forEach((w, i) => p.realm.befriend(i));
+    p.me.callAlly(1);
+    expect([p.me.mode, wyrmRidden(p.me.steed), p.me.wyrm?.short]).toEqual(['ride', 1, WYRMS[1].short]);
+    p.run(0.3);
+    p.step({}, { jump: true });
+    p.run(0.2);
+    p.step({}, { jump: true });
+    p.run(2, {}, { lift: true, z: 1 });
+    expect(p.me.fly).toBe(true);
+    expect(p.me.y - ground(p.me.x, p.me.z)).toBeGreaterThan(8);
+    const parked = p.me.steed;
+    p.me.dismount();
+    expect(Math.hypot(p.me.steeds[parked].x, p.me.steeds[parked].z)).toBeGreaterThan(5000);
+    const k = new Player(p.realm).at(OPEN.x, OPEN.z);
+    k.me.callAlly(0);
+    k.run(0.3);
+    k.step({}, { jump: true });
+    k.run(0.2);
+    k.step({}, { jump: true });
+    k.run(1.5);
+    expect([k.me.fly, k.me.grounded]).toEqual([false, true]);
+    k.me.dismount();
+    k.me.put(10, SEA - 0.95, 180);
+    k.run(0.3);
+    k.me.callAlly(0);
+    k.run(1, {}, { z: 1 });
+    expect([k.me.mode, k.me.y >= SEA - 0.01]).toEqual(['ride', true]);
+  });
+  it('strike for whoever rides them, as far as they reach and no farther', () => {
+    for (const [i, w] of WYRMS.entries()) {
+      const r = new Realm();
+      r.befriend(i);
+      const p = new Player(r).at(OPEN.x, OPEN.z);
+      p.me.callAlly(i);
+      p.run(0.2);
+      p.me.face = 0;
+      const [near, far] = r.camps.foes.filter((f) => f.kind === 0),
+        m = MAUL[w.kind];
+      [near.x, near.z, far.x, far.z] = [p.me.x, p.me.z + m.reach - 1, p.me.x, p.me.z + m.reach + 4];
+      const [a, b] = [r.camps.hp(near), r.camps.hp(far)];
+      p.step({ strike: true });
+      p.run(0.5);
+      expect(r.camps.hp(near), w.name).toBeLessThan(a);
+      expect(r.camps.hp(far), w.name).toBe(b);
+    }
+  });
+  it('each player has their own of each to call', () => {
+    expect(RIDES.length).toBe(ALLY + WYRMS.length * 3);
+    expect(ALLY).toBe(BIKE + 3);
+    const r = new Realm();
+    r.befriend(2);
+    const [a, b] = [new Player(r, 0).at(OPEN.x, OPEN.z), new Player(r, 1).at(OPEN.x + 6, OPEN.z)];
+    a.me.callAlly(2);
+    b.me.callAlly(2);
+    expect(a.me.steed).not.toBe(b.me.steed);
+    expect([wyrmRidden(a.me.steed), wyrmRidden(b.me.steed)]).toEqual([2, 2]);
+  });
+  /** Somebody with a plain sword and four hearts, who sees this many blows in time, against each. */
+  const bout = (n: number, skill: number, k: number): { won: boolean; secs: number } => {
+    let seed = k * 7919 + n * 31 + 1;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
+      p = new Player(),
+      c = p.realm.camps,
+      w = lairOf(p.realm, n);
+    p.at(w.x + 9, w.z);
+    let t = 0,
+      last = -1,
+      will = 9;
+    for (; t < 200 && !p.realm.ally(n) && !p.fight.down; t += DT) {
+      const d = Math.hypot(w.x - p.me.x, w.z - p.me.z) || 1,
+        near = d < 4.2,
+        go = { x: near ? 0 : (w.x - p.me.x) / d, z: near ? 0 : (w.z - p.me.z) / d };
+      if (w.state === 'wind' && last !== w.blow) (last = w.blow), (will = rnd() < skill ? 0.72 + rnd() * 0.26 : 9);
+      p.step({ strike: near && (w.state !== 'wind' || c.charge(w) < 0.35) && rnd() < 0.5, dodge: !p.fight.roll && c.charge(w) > will && c.lands(w, p.me.x, p.me.y, p.me.z, 0.8) }, go);
+      c.update(DT, [{ slot: 0, x: p.me.x, y: p.me.y, z: p.me.z, down: false }], true);
+    }
+    return { won: p.realm.ally(n), secs: t };
+  };
+  it('can be beaten with a plain sword and four hearts, by whoever watches; not by whoever does not', () => {
+    const rate = (n: number, skill: number) => {
+      const all = Array.from({ length: 10 }, (_, k) => bout(n, skill, k)),
+        won = all.filter((b) => b.won);
+      return { won: won.length, secs: won.reduce((s, b) => s + b.secs, 0) / (won.length || 1) };
+    };
+    WYRMS.forEach((w, n) => {
+      const good = rate(n, 0.9);
+      expect(good.won, w.name).toBeGreaterThanOrEqual(7);
+      expect(good.secs, w.name).toBeGreaterThan(25);
+      expect(rate(n, 0).won, w.name).toBeLessThanOrEqual(3);
+    });
+  });
+});

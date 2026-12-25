@@ -1,5 +1,7 @@
-/** 0 a sword, 1 a bow, 2 a captain, 3 a spear, 4 a champion, 5 a great mace, 6 a shade that leaps, 7 a murmurer whose bell guards the rest. */
-export type Rank = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** 0 a sword, 1 a bow, 2 a captain, 3 a spear, 4 a champion, 5 a great mace, 6 a shade that leaps, 7 a murmurer whose bell guards the rest, 8 a wyrm. */
+export type Rank = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+/** The shapes a blow can have: before you; wide, from one side to the other; all round at once; a ring running outward; a leap along a line; an arrow. */
+export type Shape = 'cut' | 'sweep' | 'slam' | 'wave' | 'leap' | 'arrow';
 /** Where Saṃśaya's doubts have set up camp, and who stands there. Each camp asks something
  * else of you. (Old saves remember blows by place: never put someone stronger where a weaker one stood.) */
 export const CAMPS: { name: string; x: number; z: number; who: Rank[] }[] = [

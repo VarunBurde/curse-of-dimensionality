@@ -4,7 +4,6 @@ import { ASCENT_SITES, SEA, TOWNS, ground, terrainAt } from '../core/world/Land'
 import * as THREE from 'three';
 import type { Batch } from '../roads/Archipelago';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { beast } from '../render/Fauna';
 
 const open = (x: number, z: number): boolean =>
   terrainAt(x, z) === 'village' && ground(x, z) > SEA + 1.4 && !TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r + 8) && !ASCENT_SITES.some((t) => Math.hypot(x - t.x, z - t.z) < t.r + 6) && !CAMPS.some((t) => Math.hypot(x - t.x, z - t.z) < 34);
@@ -35,13 +34,10 @@ const birdWing = (): THREE.BufferGeometry =>
   ])!;
 
 /**
- * What lives in the open: herds that run from you, birds that go up as you come near, moths by day, fireflies by
+ * What lives in the open besides the game (see Wilds): birds that go up as you come near, moths by day, fireflies by
  * night, and whatever the trees let fall. shortcut: every player's screen has its own, share them if they ever matter to play.
  */
 export class Wild {
-  private herd = Array.from({ length: 5 }, (_, i) => ({ g: beast('deer', [0x9a6a42, 0xa87a50, 0x8a5c3a][i % 3]), x: 0, z: 0, face: i * 1.3, run: 0, pause: i }));
-  private there = false;
-  private look = 0;
   private flocks = Array.from({ length: 2 }, () => ({ x: 1e9, z: 0, y: 0, a: 0, up: 0 }));
 
   /** Flat shading, so the mirrored wing is lit from the same side as the other. */
@@ -59,15 +55,9 @@ export class Wild {
       for (let i = 0; i < m.count; i++) m.setColorAt(i, c.setHex(i < m.count / 2 ? 0xd9d4c6 : 0x5c4c40));
       scene.add(m);
     }
-    this.herd.forEach((d, i) => {
-      d.g.scale.setScalar(i ? 1.1 + (i % 2) * 0.2 : 1.45);
-      d.g.visible = false;
-      scene.add(d.g);
-    });
   }
 
   draw(b: Batch, dt: number, t: number, me: { x: number; y: number; z: number }, night: number): void {
-    this.graze(dt, t, me);
     this.bodies.visible = this.wings.visible = night < 0.6;
     if (night < 0.6) this.fly(dt, t, me);
     const { land, much } = countryAt(me.x, me.z),
@@ -96,45 +86,6 @@ export class Wild {
           ry = t * 0.6 + i;
         for (const s of [-1, 1]) b.add('dash', colours[i % colours.length], x + Math.cos(ry) * s * 0.045, y + Math.abs(flap) * 0.03, z - Math.sin(ry) * s * 0.045, 0.1, 0.008, 0.09, ry, s * flap);
       }
-    }
-  }
-
-  private graze(dt: number, t: number, me: { x: number; z: number }): void {
-    const far = Math.hypot(this.herd[0].x - me.x, this.herd[0].z - me.z);
-    if (!this.there || far > 170) {
-      // try now and then to put them somewhere ahead, out in the open
-      if (this.there) for (const d of this.herd) d.g.visible = false;
-      this.there = false;
-      if ((this.look -= dt) > 0) return;
-      this.look = 1.5;
-      const a = Math.random() * 6.283,
-        x = me.x + Math.cos(a) * 85,
-        z = me.z + Math.sin(a) * 85;
-      if (!open(x, z)) return;
-      this.herd.forEach((d, i) => ((d.x = x + Math.cos(i * 2.4) * 2.2 * Math.sqrt(i)), (d.z = z + Math.sin(i * 2.4) * 2.2 * Math.sqrt(i)), (d.run = 0), (d.g.visible = true)));
-      this.there = true;
-    }
-    for (const [i, d] of this.herd.entries()) {
-      const dx = d.x - me.x,
-        dz = d.z - me.z,
-        near = Math.hypot(dx, dz);
-      if (near < 15) for (const o of this.herd) o.run = Math.max(o.run, 2.4);
-      d.run -= dt;
-      let speed = 0;
-      if (d.run > 0) {
-        const to = Math.atan2(dx, dz) + 0.25 * Math.sin(i * 3 + t) - d.face;
-        d.face += Math.atan2(Math.sin(to), Math.cos(to)) * Math.min(1, dt * 6);
-        speed = 12;
-      } else if ((d.pause -= dt) < 0) {
-        speed = 0.8;
-        if (d.pause < -3) (d.pause = 2 + ((i * 1.7 + t) % 5)), (d.face += Math.sin(t * 3 + i) * 1.4);
-      }
-      const x = d.x + Math.sin(d.face) * speed * dt,
-        z = d.z + Math.cos(d.face) * speed * dt;
-      if (open(x, z)) (d.x = x), (d.z = z);
-      else d.face += dt * 5;
-      d.g.position.set(d.x, ground(d.x, d.z) + (speed > 5 ? 0.45 * Math.abs(Math.sin(t * 9 + i)) : 0), d.z);
-      d.g.rotation.set(0, d.face - Math.PI / 2, speed > 5 ? 0.16 * Math.sin(t * 9 + i) : 0);
     }
   }
 
@@ -200,6 +151,5 @@ export class Wild {
   dispose(): void {
     for (const m of [this.bodies, this.wings]) (m.geometry.dispose(), m.dispose());
     this.feathers.dispose();
-    for (const { g } of this.herd) g.traverse((o) => o instanceof THREE.Mesh && (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
   }
 }

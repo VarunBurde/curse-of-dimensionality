@@ -89,6 +89,10 @@ its villagers and errands are in `Towns.ts`). The older rail climbs below are st
 The doubts who keep the camps are Ajita’s own forgetting, so nobody is inside: they wear blank clay masks.
 A champion who beats you sleeps off what you did to it; it has to be beaten in one fight.
 
+Three wyrms lie before three towns, and none of them is wicked. Kāliya is the nāga of the Yamunā on whose hoods Kṛṣṇa danced:
+beaten, he bows and is sent on his way, never slain, and so it is here. Azhdahā is the dragon of Persian tales, who guards a fire;
+Druk is the thunder dragon of Bhutan, who only wants somebody to shout back. Each yields, and is a friend after.
+
 Hanumān’s Mountain is three walls. The last is taller than one breath: a ledge breaks it on the east side, or
 the wind that rises off the second ledge carries a glider over the top. With friends, the drums of the Drum
 Hill are struck in turn, never twice running by the same hand. In the Swelling Tower a blue floor will not

@@ -1,16 +1,17 @@
 import { buildWarrior } from '../entities/Warrior';
 import { DOUBT } from '../entities/DoubtArmour';
 import type { FoeRig } from '../entities/FoeModels';
-import { REACH, CAMPS, LASTS, RUNS, TENTS, type Foe } from '../core/world/Camps';
+import { REACH, CAMPS, LASTS, RUNS, TENTS, slamOf, wyrmOf, type Foe, type Rank } from '../core/world/Camps';
 import { ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { SEA, ground, terrainAt } from '../core/world/Land';
 import { lightAt } from '../core/world/Sun';
 import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
-import { BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
+import { ALLY, BIKE, FOLK, QUESTS, SEEDS, STEEDS, wyrmRidden } from '../core/world/Towns';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, type Deer } from '../core/world/Deeds';
-import { lightOf } from '../entities/Smithy';
+import { forge, lightOf } from '../entities/Smithy';
+import { disposeMeshes } from '../entities/Swordplay';
 import { Motorbike } from '../render/Motorbike';
 import { MODES, type Explorer } from '../core/world/Explorer';
 import type { Solid } from '../core/world/Solid';
@@ -23,6 +24,11 @@ import { RiggedPerson } from '../earth/EarthHumans';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { Batch } from '../roads/Archipelago';
 import { Wild } from './Wild';
+import { Wilds } from './Wilds';
+import { WyrmBody } from '../render/WyrmBody';
+import { DREAD, MAUL, WYRMS } from '../core/world/Wyrms';
+import { HEARTHS, STALLS } from '../core/world/Larder';
+import type { Thrown } from '../core/world/Axe';
 import { PEOPLE } from '../core/world/People';
 import { WONDERS, crownOf } from '../core/world/Countries';
 import { WorldArt } from './WorldArt';
@@ -53,12 +59,17 @@ export interface Figure {
   pitch: number;
   spin: number;
   fly: boolean;
+  /** Their axe, while it is out of the hand: which it is, how (0 out, 1 stuck, 2 coming back), and where. */
+  axe?: { arm: number; how: number; x: number; y: number; z: number; face: number } | null;
+  /** The hand it should be in is empty; strike is held, and the weapon rings. */
+  bare?: boolean;
+  rings?: boolean;
   /** The astral body, while it is out of the other. */
   spirit?: { x: number; y: number; z: number; face: number } | null;
 }
 const RIDING = MODES.indexOf('ride'),
   DUST: Record<string, number> = { snow: 0xffffff, desert: 0xe2c48a };
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -75,6 +86,9 @@ const CLOTH = new Set(TENTS.map((t) => t.solid));
 export const SHEETS = [0xff8a6a, 0x6fd8ff, 0xc89aff];
 const FOLDS = [0xff6a5a, 0x5ad0ff, 0xffd25a, 0xd88aff];
 const GOLD = 0xffc65c;
+/** What hangs about a wyrm: its own breath, gone to smoke. */
+const haze = (hex: number): number => new THREE.Color(hex).lerp(new THREE.Color(0x4a4652), 0.72).getHex(),
+  HAZE = WYRMS.map((w) => haze(w.breath));
 const UP = new THREE.Vector3(0, 1, 0);
 /** A riddle's three lamps: red, blue, gold. */
 /** (Their voices are not part of their looks.) */
@@ -102,6 +116,13 @@ export class WorldView {
   private t = 0;
   private art: WorldArt;
   private wild: Wild;
+  readonly wilds: Wilds;
+  /** The wyrms at their lairs, then those who carry somebody (three for each player). */
+  private wyrms: (WyrmBody | undefined)[] = [];
+  private keepers: (RiggedPerson | undefined)[] = [];
+  /** My own axe, and one for each friend's. */
+  axe: Thrown | null = null;
+  private hewn: { arm: number; g: THREE.Group; turn: number }[] = [];
   private crowns = WONDERS.map(crownOf);
   private story: StoryView;
   private rock = new Batch(this.scene);
@@ -181,6 +202,7 @@ export class WorldView {
     this.art = new WorldArt(me);
     this.story = new StoryView(this.scene, realm, me);
     this.wild = new Wild(this.scene);
+    this.wilds = new Wilds(this.scene, realm);
     this.sky = paintedSky(HOURS[0], 900);
     this.sky.material.uniforms.uDir.value = new THREE.Vector3(); // (its own: the arenas share theirs)
     this.live.seeThrough(this.art.focus);
@@ -293,6 +315,8 @@ export class WorldView {
     this.ascents(b);
     this.marks(b);
     this.wild.draw(b, dt, this.t, me, this.sky.material.uniforms.uStars.value as number);
+    b.eye = this.yaw;
+    this.wilds.draw(b, dt, this.t, me, this.realm.quarry);
     this.lamps(b);
     this.herd(dt, figures);
     this.crowd(dt);
@@ -303,7 +327,9 @@ export class WorldView {
     this.story.draw(b, dt, this.t, this.journey, this.fog.color);
     this.ridden(dt, figures);
     this.headlight(figures[slot]!);
+    this.mounts(b, dt, figures);
     this.loosed(b, dt, figures, slot);
+    this.axes(b, dt, figures, slot);
     this.heroes.forEach((h) => h && (h.group.visible = false));
     this.wings.forEach((w) => (w.visible = false));
     this.mine = figures[slot]!;
@@ -315,9 +341,10 @@ export class WorldView {
     this.pointer(b, figures[slot]!);
     if (this.locked) {
       const f = this.locked,
-        y = this.realm.floor(f.x, f.z);
-      b.add('ring', 0xff5a3a, f.x, y + 0.08, f.z, 1.05 + 0.06 * Math.sin(this.t * 7));
-      for (let i = 0; i < 4; i++) b.add('ember', 0xff5a3a, f.x + Math.cos(this.t * 1.5 + i * 1.571) * 1.05, y + 0.12, f.z + Math.sin(this.t * 1.5 + i * 1.571) * 1.05, 0.09, 0.22, 0.09);
+        y = this.realm.floor(f.x, f.z),
+        w = f.kind === 8 ? 2.6 : 1.05;
+      b.add('ring', 0xff5a3a, f.x, y + 0.08, f.z, w + 0.06 * Math.sin(this.t * 7));
+      for (let i = 0; i < 4; i++) b.add('ember', 0xff5a3a, f.x + Math.cos(this.t * 1.5 + i * 1.571) * w, y + 0.12, f.z + Math.sin(this.t * 1.5 + i * 1.571) * w, 0.09, 0.22, 0.09);
     }
     this.dust(b, dt);
     b.commit();
@@ -759,11 +786,41 @@ export class WorldView {
       who.group.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 4);
       who.speaking = i === this.speaking;
       who.notice(far);
-      who.play(going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
+      // (with one of those at the edge of town, nobody stands easy)
+      const dread = !who.speaking && WYRMS.some((w, n) => !this.realm.ally(n) && Math.hypot(w.x - p.x, w.z - p.z) < DREAD);
+      who.play(dread ? 'headShake' : going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
       who.update(dt, going ? AMBLE : 0);
+    });
+    STALLS.forEach((s, i) => {
+      const far = Math.hypot(s.x - this.me.x, s.z - this.me.z),
+        who = this.keepers[i],
+        out = !(s.town > 0 && this.realm.trouble(s.town) >= 0);
+      if (who) who.group.visible = out && far < 130;
+      if (far > 80 || !out) return;
+      const x = s.x - Math.sin(s.face) * 0.35,
+        z = s.z - Math.cos(s.face) * 0.35;
+      if (!who) {
+        if (this.loading.has('keeper' + i)) return;
+        this.loading.add('keeper' + i);
+        void loadHumanAssets().then((assets) => {
+          if (!this.alive) return;
+          const r = new RiggedPerson(assets, { height: 1.66, dye: s.dye, who: FACES[s.dye] }, i * 2);
+          r.group.position.set(x, ground(x, z), z);
+          r.group.rotation.y = s.face;
+          this.keepers[i] = r;
+          this.scene.add(r.group);
+        }).catch(this.again('keeper' + i));
+        return;
+      }
+      who.speaking = this.serving === i;
+      who.notice(far);
+      who.play(this.serving === i ? 'agree' : 'idle');
+      who.update(dt, 0);
     });
   }
 
+  /** Whose stall is open on the screen, or −1. */
+  serving = -1;
   private figure(i: number, f: Figure, dt: number): void {
     const hero = this.heroes[i],
       mode = MODES[f.mode];
@@ -791,6 +848,8 @@ export class WorldView {
       behind = !!(f.aura & AURA.pillion),
       bike = riding ? this.bikes[behind ? f.pitch : f.steed - BIKE] : undefined,
       steed = riding ? this.steeds[f.steed] : undefined,
+      mount = behind ? f.pitch - 3 : f.steed - ALLY,
+      wyrm = riding && mount >= 0 ? this.wyrms[WYRMS.length + mount] : undefined,
       ease = Math.min(1, dt * 14);
     g.visible = true;
     const back = steed ? { deer: 0.52, cow: 0.5, yak: 0.5, camel: 1.1 }[STEEDS[f.steed].kind] : 0;
@@ -813,7 +872,7 @@ export class WorldView {
     hero.swimming = mode === 'swim';
     if (out) g.position.y -= 0.74;
     const act = this.acts[i],
-      deed = Math.floor(f.aura / AURA.deed) - 1,
+      deed = (Math.floor(f.aura / AURA.deed) & 15) - 1,
       again = f === this.mine && this.me.acting > act.left;
     if (deed !== act.deed || again) (act.deed = deed), (act.since = 0);
     else act.since += dt;
@@ -824,7 +883,8 @@ export class WorldView {
     this.out[i] = f.swing || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
       steel = !f.down && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
-    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim));
+    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare);
+    if (f.rings) for (let k = 0; k < 3; k++) this.live.add('ember', lightOf(ARMS[f.arm].dim), f.x + Math.cos(this.t * 7 + k * 2.1) * 0.62, f.y + 1.05 + 0.35 * Math.sin(this.t * 5 + k), f.z + Math.sin(this.t * 7 + k * 2.1) * 0.62, 0.07, 0.16, 0.07);
     if (f.tune >= 0) {
       const beat = this.realm.clock / BEAT;
       hero.perform(f.tune, beat, noteAt(f.tune, Math.floor(beat)) > 0);
@@ -837,6 +897,13 @@ export class WorldView {
       g.position.copy(bike.group.position).add(this.seat.set(0, behind ? 0.0 : -0.1, behind ? -0.66 : -0.3).applyQuaternion(g.quaternion));
       g.position.add(this.seat.copy(bike.shift).applyAxisAngle(UP, f.face));
       if (!behind) g.rotateX(0.3);
+    }
+    if (wyrm) {
+      // astride, just behind the heads (and a friend behind that)
+      g.position.copy(wyrm.seat);
+      g.position.x -= Math.sin(f.face) * (behind ? 0.7 : 0);
+      g.position.z -= Math.cos(f.face) * (behind ? 0.7 : 0);
+      g.position.y -= 0.42;
     }
     if (f.roll > 0) {
       // Head over heels, about the middle of the body.
@@ -1016,7 +1083,9 @@ export class WorldView {
         rush = !!(a & AURA.rush),
         skid = !!(a & AURA.skid),
         whirl = !!(a & AURA.whirl);
-      k.pose(dt, this.t, f?.speed ?? 0, f?.pitch ?? 0, f?.spin ?? 0, !!f?.fly, !!f, rush, skid, whirl);
+      k.pose(dt, this.t, f?.speed ?? 0, f?.pitch ?? 0, f?.spin ?? 0, !!f?.fly, !!f, rush, skid, whirl, f && f === figures[this.slot] ? this.me : null);
+      // sparks off the foot rest, laid right over
+      if (f && f === figures[this.slot] && !f.fly && Math.abs(this.me.lean) > 0.8 && f.speed > 17 && Math.random() < 0.5) this.burst(f.x - Math.cos(f.face) * 0.45 * Math.sign(-this.me.lean), f.y + 0.08, f.z + Math.sin(f.face) * 0.45 * Math.sign(-this.me.lean), 0xffc070, 1, 2.2);
       if (f && !f.fly && (skid || whirl || rush)) this.burst(f.x - Math.sin(f.face) * 0.7, f.y + 0.1, f.z - Math.cos(f.face) * 0.7, rush ? 0xff8a30 : 0xb8b0a4, 2, rush ? 2.5 : 1.4);
       // what the back wheel throws up: snow, sand or dust, more of it the faster it goes
       else if (f && !f.fly && f.mode === RIDING && f.speed > 9 && f.y > -1.1 && f.y - ground(f.x, f.z) < 0.4 && Math.random() < f.speed / 40) this.burst(f.x - Math.sin(f.face) * 0.8, f.y + 0.05, f.z - Math.cos(f.face) * 0.8, DUST[terrainAt(f.x, f.z)] ?? 0xa89878, 1, 1.1);
@@ -1027,7 +1096,7 @@ export class WorldView {
   /** The lamp of the motorbike I am on: a beam by night. */
   private beam = new THREE.SpotLight(0xfff0d0, 0, 60, 0.42, 0.7, 0.45);
   private headlight(f: Figure): void {
-    const on = MODES[f.mode] === 'ride' && f.steed >= BIKE,
+    const on = MODES[f.mode] === 'ride' && f.steed >= BIKE && f.steed < ALLY,
       night = this.sky.material.uniforms.uStars.value as number,
       sx = Math.sin(f.face),
       sz = Math.cos(f.face);
@@ -1038,6 +1107,128 @@ export class WorldView {
     this.beam.target.updateMatrixWorld();
   }
 
+  private readonly floor = (x: number, z: number): number => Math.max(SEA, ground(x, z));
+  private long(i: number, n: number, size: number): WyrmBody {
+    let w = this.wyrms[i];
+    if (!w) {
+      w = this.wyrms[i] = new WyrmBody(WYRMS[n], size);
+      this.scene.add(w.group);
+    }
+    return w;
+  }
+  /** Wyrms who have given their word, under whoever called them. */
+  private mounts(b: Batch, dt: number, figures: (Figure | null)[]): void {
+    for (let i = 0; i < WYRMS.length * 3; i++) {
+      const f = figures.find((q) => q && MODES[q.mode] === 'ride' && q.steed === ALLY + i),
+        n = Math.floor(i / 3),
+        at = WYRMS.length + i;
+      if (!f || Math.hypot(f.x - this.me.x, f.z - this.me.z) > 260) {
+        this.wyrms[at]?.hide();
+        continue;
+      }
+      const w = this.long(at, n, 0.78),
+        mine = f === figures[this.slot],
+        bite = !!(f.aura & AURA.whirl),
+        c = WYRMS[n];
+      w.group.visible = true;
+      w.pose(dt, this.t, { x: f.x, y: f.y, z: f.z, face: f.face, speed: f.speed, pitch: f.pitch, fly: f.fly, charge: 0, strike: +bite, hurt: false, open: false, heads: 7, down: 0, lean: mine ? this.me.lean : 0 }, this.floor);
+      if (bite) {
+        if (c.kind === 'dragon') this.breathe(b, w.mouth, f.face, f.fly ? -0.35 : -0.12, c.breath, MAUL.dragon.reach);
+        else this.burst(w.mouth.x, w.mouth.y, w.mouth.z, c.breath, 3, 3);
+      }
+      if (f.fly) for (let k = 0; k < 3; k++) b.add('ember', c.breath, f.x - Math.sin(f.face) * (2 + k * 2.2) + Math.sin(this.t * 3 + k) * 0.8, f.y + 0.6 + 0.4 * Math.sin(this.t * 4 + k * 2), f.z - Math.cos(f.face) * (2 + k * 2.2), 0.08);
+      else if (f.speed > 6 && Math.random() < 0.4) this.burst(f.x, f.y + 0.05, f.z, f.y < -1.1 ? 0xd8f4ff : (DUST[terrainAt(f.x, f.z)] ?? 0xa89878), 1, 1.4);
+    }
+  }
+  /** Fire (or lightning) out of a mouth: a cone that widens as it goes. */
+  private breathe(b: Batch, from: THREE.Vector3, face: number, fall: number, c: number, far: number): void {
+    for (let i = 0; i < 46; i++) {
+      const u = (this.t * 1.9 + i / 46) % 1,
+        d = u * far,
+        a = face + Math.sin(i * 12.9) * 0.34,
+        k = 0.12 + u * 0.75;
+      b.add('ember', i % 4 ? c : 0xfff4d8, from.x + Math.sin(a) * d, from.y + fall * d + Math.cos(i * 7.7) * u * 1.3, from.z + Math.cos(a) * d, k * (1 - u * 0.5), k * (1.1 - u * 0.4), k * (1 - u * 0.5), i + this.t * 6);
+    }
+  }
+  /** One of them at its lair: how it stands, what it winds up, and how it bows. */
+  private lair(b: Batch, dt: number, f: Foe, far: number): void {
+    const c = this.realm.camps,
+      n = wyrmOf(f),
+      w = this.wyrms[n];
+    if (far > 230 || f.down > 7) return void w?.hide();
+    const body = this.long(n, n, 1.28),
+      charge = c.charge(f),
+      shape = c.shape(f),
+      wy = WYRMS[n],
+      ease = 1 - Math.exp(-14 * dt),
+      s = this.stoodAt[n] ?? (this.stoodAt[n] = { x: f.x, z: f.z, face: f.face, speed: 0 }),
+      x = s.x + (f.x - s.x) * ease,
+      z = s.z + (f.z - s.z) * ease,
+      turn = f.face - s.face;
+    s.speed += (Math.min(12, Math.hypot(x - s.x, z - s.z) / Math.max(dt, 1e-3)) - s.speed) * Math.min(1, dt * 6);
+    [s.x, s.z] = [x, z];
+    s.face += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+    const leaping = f.state === 'strike' && shape === 'leap' ? Math.sin(Math.min(1, f.t / LASTS.leap) * Math.PI) * 1.8 : 0;
+    body.group.visible = true;
+    body.pose(dt, this.t, { x, y: ground(x, z) + leaping, z, face: s.face, speed: s.speed, pitch: 0, fly: leaping > 0.3, charge, strike: +(f.state === 'strike'), hurt: f.hurt > 0, open: !f.down && c.open(f), heads: Math.ceil((7 * c.hp(f)) / f.most), down: f.down }, this.floor);
+    if (f.down) {
+      for (let i = 0; i < 8; i++) b.add('ember', GOLD, x + Math.cos(this.t + i * 0.785) * 2.6, ground(x, z) + ((this.t * 0.7 + i / 8) % 1) * 3.4, z + Math.sin(this.t + i * 0.785) * 2.6, 0.1);
+      return;
+    }
+    // smoke, spray or storm about it: it is seen from the town
+    for (let i = 0; i < 16; i++) {
+      const k = (this.t * 0.16 + i / 16) % 1,
+        a = i * 2.4 + this.t * 0.3;
+      b.add('ember', i % 3 ? HAZE[n] : wy.breath, x + Math.cos(a) * (2 + k * 5), ground(x, z) + 0.6 + k * 11, z + Math.sin(a) * (2 + k * 5), 0.28 * (1 - k), 0.42 * (1 - k), 0.28 * (1 - k), a);
+    }
+    if (charge > 0.35 && shape === 'arrow') b.add('ember', wy.breath, body.mouth.x, body.mouth.y, body.mouth.z, 0.45 * charge, 0.45 * charge, 0.45 * charge, this.t * 9);
+    if (f.state === 'strike' && shape === 'arrow') {
+      const run = RUNS.arrow * f.t,
+        ax = f.x + Math.sin(f.face) * run,
+        az = f.z + Math.cos(f.face) * run,
+        ay = ground(ax, az) + 1.1;
+      for (let i = 0; i < 9; i++) b.add('ember', i ? wy.breath : 0xffffff, ax - Math.sin(f.face) * i * 0.42, ay + 0.12 * Math.sin(this.t * 20 + i), az - Math.cos(f.face) * i * 0.42, 0.55 - i * 0.05, 0.5 - i * 0.045, 0.55 - i * 0.05, i + this.t * 8);
+    }
+    if (f.state === 'strike' && f.t < 0.05 && far < 30) this.shake = Math.max(this.shake, shape === 'slam' || shape === 'wave' ? 1.3 : 0.5);
+  }
+  private stoodAt: ({ x: number; z: number; face: number; speed: number } | undefined)[] = [];
+
+  /** Axes that are out of the hand: the thing itself, turning over and over. */
+  private axes(b: Batch, dt: number, figures: (Figure | null)[], slot: number): void {
+    figures.forEach((f, i) => {
+      const a = i === slot && this.axe ? { arm: this.axe.arm, how: ['out', 'stuck', 'back'].indexOf(this.axe.state), x: this.axe.x, y: this.axe.y, z: this.axe.z, face: this.axe.face } : i === slot ? null : f?.axe;
+      let h = this.hewn[i];
+      if (!a) return void (h && (h.g.visible = false));
+      if (h?.arm !== a.arm) {
+        h?.g.removeFromParent();
+        if (h) disposeMeshes(h.g);
+        h = this.hewn[i] = { arm: a.arm, g: forge(a.arm), turn: 0 };
+        h.g.rotation.order = 'YXZ';
+        this.scene.add(h.g);
+      }
+      const c = lightOf(ARMS[a.arm].dim),
+        g = h.g,
+        fresh = !g.visible,
+        x = fresh ? a.x : g.position.x,
+        y = fresh ? a.y : g.position.y,
+        z = fresh ? a.z : g.position.z;
+      g.visible = true;
+      h.turn += dt * (a.how === 0 ? 21 : a.how === 2 ? -26 : 0);
+      // forged along +z, its edge toward −y: thrown it turns over its own shaft, stuck it stands by its edge
+      if (a.how === 1) g.rotation.set(-0.95, a.face, 0);
+      else g.rotation.set(h.turn, a.face, 0);
+      g.position.set(a.x, a.y, a.z);
+      if (a.how === 1) {
+        b.add('ember', c, a.x, a.y + 1.1 + 0.08 * Math.sin(this.t * 3), a.z, 0.07, 0.16, 0.07, this.t);
+        return;
+      }
+      for (let k = 0; k < 6; k++) {
+        const u = k / 6;
+        b.add('blade', k % 2 ? 0xffffff : c, a.x + (x - a.x) * u * 1.6, a.y + (y - a.y) * u * 1.6, a.z + (z - a.z) * u * 1.6, 0.05, 0.75 - u * 0.4, 0.75 - u * 0.4, a.face, 0, h.turn - k * 0.5);
+      }
+    });
+  }
+
   /** Arrows and wheels in the air, mine and my friends'. */
   private loosed(b: Batch, dt: number, figures: (Figure | null)[], slot: number): void {
     figures.forEach((f, i) => {
@@ -1045,7 +1236,7 @@ export class WorldView {
       const kind = FAMILIES[ARMS[f.arm].family],
         left = f.swing % 10,
         at = kind.swing[0] - kind.bite;
-      if (kind.flies && this.was[i] > at && left > 0 && left <= at) this.flying.push({ who: i, shot: loose(ARMS[f.arm].family, ARMS[f.arm].dim, f.x + Math.sin(f.face) * 0.5, f.y + 1.3, f.z + Math.cos(f.face) * 0.5, Math.sin(f.face), 0, Math.cos(f.face)) });
+      if (kind.flies && !f.bare && this.was[i] > at && left > 0 && left <= at) this.flying.push({ who: i, shot: loose(ARMS[f.arm].family, ARMS[f.arm].dim, f.x + Math.sin(f.face) * 0.5, f.y + 1.3, f.z + Math.cos(f.face) * 0.5, Math.sin(f.face), 0, Math.cos(f.face)) });
       this.was[i] = left;
     });
     for (let i = this.flying.length - 1; i >= 0; i--) {
@@ -1190,17 +1381,19 @@ export class WorldView {
     for (const f of c.foes) {
       const far = Math.hypot(f.x - me.x, f.z - me.z),
         rig = this.foes[f.id],
+        wyrm = f.kind === 8,
         gone = f.down > 2.6;
       if (rig) rig.group.visible = far < 95 && !gone;
+      if (wyrm) this.lair(b, dt, f, far);
       if (far > 80 || gone) continue;
-      if (!rig) {
+      if (!rig && !wyrm) {
         if (this.loading.has('foe' + f.id)) continue;
         this.loading.add('foe' + f.id);
         void loadHumanAssets().then((assets) => {
           if (!this.alive) return;
           const boss = f.kind === 4,
-            r = boss ? buildWarrior(assets, [2, 3, 0][f.camp % 3], BOSSES[CHAMPIONS[f.camp - CAMPS.length]?.dim] ?? 0xb8b4ac, DOUBT) : buildWarrior(assets, f.kind, { 0: 0x6e1f22, 1: 0x8a3a62, 2: 0x2a1a2e, 3: 0x1f4a52, 4: 0, 5: 0xa85a20, 6: 0x453768, 7: 0xb08a40 }[f.kind], DOUBT);
-          r.group.scale.setScalar({ 0: 1, 1: 1, 2: 1.18, 3: 1, 4: 1, 5: 1.36, 6: 0.93, 7: 1.04 }[f.kind]);
+            r = boss ? buildWarrior(assets, [2, 3, 0][f.camp % 3], BOSSES[CHAMPIONS[f.camp - CAMPS.length]?.dim] ?? 0xb8b4ac, DOUBT) : buildWarrior(assets, f.kind, { 0: 0x6e1f22, 1: 0x8a3a62, 2: 0x2a1a2e, 3: 0x1f4a52, 4: 0, 5: 0xa85a20, 6: 0x453768, 7: 0xb08a40 }[f.kind as Exclude<Rank, 8>], DOUBT);
+          r.group.scale.setScalar({ 0: 1, 1: 1, 2: 1.18, 3: 1, 4: 1, 5: 1.36, 6: 0.93, 7: 1.04 }[f.kind as Exclude<Rank, 8>]);
           if (boss) r.group.scale.setScalar(1.55);
           r.group.position.set(f.x, ground(f.x, f.z), f.z);
           this.foes[f.id] = r;
@@ -1210,12 +1403,13 @@ export class WorldView {
       }
       const y = ground(f.x, f.z),
         ease = 1 - Math.exp(-16 * dt),
-        g = rig.group,
         open = !f.down && c.open(f),
         charge = c.charge(f);
       const up = f.state === 'lifted' ? 3.4 * Math.sin(Math.min(1, f.t / 1.6) * Math.PI) : 0;
       if (f.state === 'held') b.add('ring', 0xc07aff, f.x, y + 1.1, f.z, 1, 1, 1, 0, 0.4);
       if (f.state === 'calm') for (let i = 0; i < 3; i++) b.add('ember', 0x6affb0, f.x + Math.sin(t * 2 + i * 2) * 0.5, y + 2.4 + ((t * 0.6 + i / 3) % 1) * 0.6, f.z, 0.07);
+      if (rig) {
+      const g = rig.group;
       g.position.set(g.position.x + (f.x - g.position.x) * ease, y + up, g.position.z + (f.z - g.position.z) * ease);
       const turn = f.face - g.rotation.y;
       g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
@@ -1227,6 +1421,7 @@ export class WorldView {
         if (d < near) (near = d), (from = o);
       }
       rig.update({ charge, hit: f.hurt, t, speed: 0, seed: f.id, broken: open ? 1 : 0, down: f.down, push: Math.atan2(f.x - from.x, f.z - from.z), style: c.style(f) });
+      }
       if (f.down) continue;
       // What is coming, on the ground where it will land; and the glint that says: now.
       const shape = c.shape(f),
@@ -1234,18 +1429,19 @@ export class WorldView {
         run = RUNS[shape] * f.t;
       if (charge && (shape === 'leap' || shape === 'arrow')) {
         // a line on the ground: this way, and no wider
-        const long = shape === 'leap' ? 7.2 : 18;
+        const long = shape === 'leap' ? 7.2 : 18,
+          broad = wyrm ? 3.2 : 1;
         for (let i = 0; i < long / 1.2; i++) {
           const at = 0.8 + i * 1.2,
             px = f.x + dir.x * at,
             pz = f.z + dir.z * at;
-          if (at < 1 + long * Math.min(1, charge * 1.3)) b.add('dash', charge > 0.75 ? 0xffffff : shape === 'leap' ? 0xb06aff : 0xff76ce, px, ground(px, pz) + 0.09, pz, shape === 'leap' ? 0.34 : 0.13, 0.03, 0.75, f.face);
+          if (at < 1 + long * Math.min(1, charge * 1.3)) b.add('dash', charge > 0.75 ? 0xffffff : shape === 'leap' ? 0xb06aff : 0xff76ce, px, ground(px, pz) + 0.09, pz, (shape === 'leap' ? 0.34 : 0.13) * broad, 0.03, 0.75, f.face);
         }
         if (charge > 0.75) b.add('ember', 0xffffff, f.x, y + 2.3, f.z, 0.34, 0.5, 0.34, t * 9);
       }
-      if (charge && shape === 'wave') for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xff9a3a, f.x, y + 0.08, f.z, (RUNS.wave * LASTS.wave * (f.kind === 4 ? 1.6 : 1) * (1 + ((i + charge * 3) % 3))) / 4); // (as far as the fire will run)
+      if (charge && shape === 'wave') for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xff9a3a, f.x, y + 0.08, f.z, (RUNS.wave * LASTS.wave * (f.kind === 4 || wyrm ? 1.6 : 1) * (1 + ((i + charge * 3) % 3))) / 4); // (as far as the fire will run)
       if (f.state === 'strike') {
-        if (shape === 'arrow') {
+        if (shape === 'arrow' && !wyrm) {
           const ax = f.x + dir.x * run,
             az = f.z + dir.z * run,
             ay = ground(ax, az) + 1.25;
@@ -1282,11 +1478,11 @@ export class WorldView {
         // (laid along the ground piece by piece: on a slope half of one flat ring is under the grass)
         for (let i = 0; i < 40; i++) {
           const a = (i / 40) * Math.PI * 2,
-            px = f.x + Math.cos(a) * 4.55,
-            pz = f.z + Math.sin(a) * 4.55;
+            px = f.x + Math.cos(a) * (slamOf(f) - 0.25),
+            pz = f.z + Math.sin(a) * (slamOf(f) - 0.25);
           b.add('dash', charge > 0.8 ? 0xffffff : 0xff5a3a, px, ground(px, pz) + 0.1, pz, 0.5, 0.04, 0.74, -a);
         }
-        for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xffa070, f.x, y + 0.08, f.z, 4.8 * Math.max(0.1, charge - i * 0.03));
+        for (let i = 0; i < 3; i++) b.add('ring', charge > 0.8 ? 0xffffff : 0xffa070, f.x, y + 0.08, f.z, slamOf(f) * Math.max(0.1, charge - i * 0.03));
       }
       if (f.state === 'strike' && shape === 'slam' && f.t < 0.05) this.burst(f.x, y + 0.2, f.z, 0xffb070, 40, 8);
       if (charge && shape === 'sweep') {
@@ -1312,7 +1508,7 @@ export class WorldView {
       if (open) for (let i = 0; i < 4; i++) b.add('ember', GOLD, f.x + Math.cos(t * 4 + i * 1.57) * 0.55, y + 2.35, f.z + Math.sin(t * 4 + i * 1.57) * 0.55, 0.1);
       const hp = c.hp(f),
         most = f.most;
-      if (f.kind === 4 || (f.at < 0 && hp === most)) continue; // (a champion's is at the top of the screen)
+      if (f.kind === 4 || wyrm || (f.at < 0 && hp === most)) continue; // (a champion's is at the top of the screen)
       if (Math.hypot(this.cam.position.x - f.x, this.cam.position.z - f.z) < 2.5) continue; // (it would hang across the view)
       const w = f.kind === 2 || f.kind === 5 ? 1.5 : 1,
         k = hp / most,
@@ -1328,7 +1524,7 @@ export class WorldView {
     let best: Foe | null = null,
       near = 11;
     for (const f of this.realm.camps.foes) {
-      const d = Math.hypot(f.x - this.me.x, f.z - this.me.z);
+      const d = Math.hypot(f.x - this.me.x, f.z - this.me.z) * (f.kind === 8 ? 0.5 : 1);
       if (!f.down && f.at === this.me.slot && d < near) (near = d), (best = f);
     }
     return best;
@@ -1412,7 +1608,7 @@ export class WorldView {
       k = 1 - Math.exp(-11 * dt);
     // Height follows softly on foot, at once in a fall.
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
-    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55;
+    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.wyrm ? 3.1 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55;
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
     else this.want.set(me.x, this.eased + up, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.
@@ -1451,7 +1647,7 @@ export class WorldView {
       this.pitch += (this.lift - this.pitch) * (1 - Math.exp(-2 * dt));
       if (Math.abs(this.lift - this.pitch) < 0.02) this.lift = null;
     }
-    const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
+    const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
       solids = this.close;
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z, back + 1)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)
@@ -1478,6 +1674,9 @@ export class WorldView {
     const own = this.heroes[this.slot];
     if (own && !out && d < 1.15) own.group.visible = false;
     this.cam.lookAt(this.look);
+    // on the motorbike the horizon goes over a little with you
+    this.tipped = THREE.MathUtils.damp(this.tipped, bike && !calm ? me.lean * 0.13 : 0, 6, dt);
+    if (Math.abs(this.tipped) > 0.001) this.cam.rotateZ(this.tipped);
     this.cam.getWorldDirection(this.look);
     const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 && !calm ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
     if (Math.abs(fov - this.cam.fov) > 0.05) {
@@ -1486,6 +1685,7 @@ export class WorldView {
     }
   }
 
+  private tipped = 0;
   /** Extra tip of the view, to look over a wall behind. */
   private above = 0;
   /** How much of the way back to the eye is free with the view tipped this much further over you (0.03–1). */
@@ -1523,6 +1723,10 @@ export class WorldView {
     this.art.dispose();
     this.story.dispose();
     this.wild.dispose();
+    this.wilds.dispose();
+    this.wyrms.forEach((w) => w?.dispose());
+    this.keepers.forEach((k) => k?.dispose());
+    this.hewn.forEach((h) => h && disposeMeshes(h.g));
     this.rock.dispose();
     this.live.dispose();
     this.sky.geometry.dispose();

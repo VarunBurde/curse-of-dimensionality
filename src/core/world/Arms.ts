@@ -26,6 +26,20 @@ export const FAMILIES: Family[] = [
   { name: 'Bow', swing: [0.72, 0.72, 0.72], bite: 0.4, reach: 28, wide: 0.75, harm: [1, 1, 1], pace: 2.4, flies: true },
   { name: 'Chakra', swing: [0.8, 0.8, 0.8], bite: 0.24, reach: 10, wide: 0.6, harm: [1, 1, 1], pace: 3, flies: true },
 ];
+/** With the axe away there are still two hands. */
+export const FISTS: Family = { name: 'Fists', swing: [0.3, 0.3, 0.48], bite: 0.1, reach: 2.1, wide: 0.2, harm: [1, 1, 2], pace: 3, breaks: true };
+export const AXE = 3;
+/** Strike held until the weapon rings, then let go: each family's great blow. */
+export const GREAT = [
+  { name: 'Whirl', how: 'Hold strike until it rings, then let go: a cut all the way round.' },
+  { name: 'Lunge', how: 'Hold strike until it rings, then let go: through everyone in a line.' },
+  { name: 'Quake', how: 'Hold strike until it rings, then let go: the ground jumps, and guards fall open.' },
+  { name: 'Throw', how: 'Aim and strike to throw it. It stays where it lands. Call it back (Q) and it cuts its way home.' },
+  { name: 'Full draw', how: 'Hold strike until it rings, then let go: an arrow that goes through everything.' },
+  { name: 'Three wheels', how: 'Hold strike until it rings, then let go: one becomes three.' },
+];
+/** Seconds of holding until it rings. */
+export const RINGS_AT = 0.6;
 /** How each family fights, in a few words. */
 export const FEEL = ['Quick cuts in threes.', 'Long reach: they fall before they are near you.', 'Slow and heavy. Breaks a guard.', 'Wide and heavy. The third blow is the great one.', 'Shoots from afar.', 'Thrown wide, and always ready again.'];
 export const BOW = 4;
@@ -116,6 +130,8 @@ export interface Shot {
   t: number;
   back: boolean;
   hit: Set<number>;
+  /** Fully drawn: harder, and through everyone. */
+  full?: boolean;
 }
 /** How much further a dimension's thrown weapons go: 1D is one long line, 7D folds the ground. */
 export const stretch = (dim: number): number => (dim === 1 ? 1.35 : dim === 7 ? 1.5 : 1);

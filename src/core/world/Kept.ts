@@ -16,6 +16,8 @@ export interface Save {
   lead?: unknown;
   owed?: unknown;
   half?: unknown;
+  /** What I carry to eat and drink, and my coins: mine alone, in whoever's world I am. */
+  larder?: unknown;
 }
 /** My own world, and those I have shared with friends: each of us keeps the whole of it, and can carry it on. */
 const OWN = 'cod.world',

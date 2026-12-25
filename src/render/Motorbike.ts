@@ -273,12 +273,16 @@ export class Motorbike {
   }
 
   /** `pitch`: nose above level. `spin`: heading on a wall. `rush`, `skid`, `whirl`: what it is up to. */
-  pose(dt: number, t: number, speed: number, pitch: number, spin: number, fly: boolean, ridden: boolean, rush = false, skid = false, whirl = false): void {
+  pose(dt: number, t: number, speed: number, pitch: number, spin: number, fly: boolean, ridden: boolean, rush = false, skid = false, whirl = false, ride: { lean: number; squat: number; pull: number } | null = null): void {
     const y = this.group.rotation.y,
       d = Math.atan2(Math.sin(y - (this.yaw ?? y)), Math.cos(y - (this.yaw ?? y))) / Math.max(dt, 1e-3),
       damp = THREE.MathUtils.damp;
     this.yaw = y;
-    this.lean = damp(this.lean, THREE.MathUtils.clamp(-d * Math.min(1, speed / 14) * 0.36, -0.8, 0.8), 7, dt);
+    // (my own is told how it leans and sits; a friend's is read from how it turns)
+    this.lean = ride ? damp(this.lean, ride.lean, 20, dt) : damp(this.lean, THREE.MathUtils.clamp(-d * Math.min(1, speed / 14) * 0.36, -0.8, 0.8), 7, dt);
+    const sit = ride?.squat ?? 0,
+      // it rears a little as it pulls, and dives on its fork as it brakes
+      dive = ride ? THREE.MathUtils.clamp(ride.pull, -30, 26) * 0.0046 : 0;
     this.open = damp(this.open, +fly, 7, dt);
     this.reared = damp(this.reared, +(rush && !fly) * REARED, rush ? 9 : 5, dt);
     this.skid = damp(this.skid, +skid, 8, dt);
@@ -287,11 +291,11 @@ export class Motorbike {
     this.whirl = Math.max(0, this.whirl - dt / 0.6);
     // slows on the last of the turn
     const round = Math.PI * 2 * (1 - this.whirl * this.whirl) * +(this.whirl > 0);
-    this.body.rotation.set(-pitch - this.reared, 0, 0);
+    this.body.rotation.set(-pitch - this.reared - dive, 0, 0);
     this.body.rotateY(spin + round);
     this.body.rotateZ(this.lean * (1 + 0.35 * this.skid) + (ridden ? 0 : 0.2));
     // (reared up, it stands on its back wheel; spinning, it turns about the front one)
-    this.body.position.set(0, (fly ? 0.12 * Math.sin(t * 2.3) : 0) - REAR * Math.sin(this.reared), REAR * (1 - Math.cos(this.reared)));
+    this.body.position.set(0, (fly ? 0.12 * Math.sin(t * 2.3) : 0) - REAR * Math.sin(this.reared) + sit * 0.8, REAR * (1 - Math.cos(this.reared)));
     this.fork.rotation.y = THREE.MathUtils.clamp(-this.lean * (0.5 - 1.3 * this.skid), -0.5, 0.5);
     this.spun += (speed / HUB) * dt;
     this.wheels.forEach((w, i) => {

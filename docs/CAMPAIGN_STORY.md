@@ -212,6 +212,22 @@ to strike and shoot.
 Hold right click to aim: a blade, spear, mace or axe keeps to one enemy, a bow or chakra shoots where the crosshair points.
 The wheel changes weapon (− and = zoom). E uses the selected power, after people and quests; Z and X step through the powers held.
 
+Strike held until it rings lets go a great blow, one for each family (`GREAT` in `Arms.ts`): a cut all round, a lunge
+through a line, a quake that opens guards, an arrow through everything, three wheels. The axe's is a throw (`Axe.ts`): it
+stays in whatever it hits, you fight with your fists meanwhile, and Q or right click calls it back through whoever is in between.
+The bike pulls, brakes, leans, squats and lands with weight; all of that is sums in `Explorer.ts`, the same at any frame rate.
+
+**Game, food and coins.** Deer, boar, hares and junglefowl graze in herds (`Quarry.ts`): they run from whoever comes close, and a
+boar warns, then charges. Each traveller takes a share of whatever falls (E). Goats, steeds, Gaurī and the golden deer are friends and
+cannot be hunted. H opens the larder (`Larder.ts`, `Pantry.ts`) to eat, drink, or light a fire and cook: off the heat inside the
+gold band, a dish feeds two. Every town but the lost one has a stall that buys and sells. Coins come from doubts sent home, favours, quests and wyrms.
+Larder and purse are each player's own; the host moves the game, and each player's hurt to it is their own word.
+
+**Three wyrms** (`Wyrms.ts`, drawn by `WyrmBody.ts`) trouble three towns until they are beaten: Kāliya of the seven hoods by Tārā's lake,
+Azhdahā the ember dragon on the caravan road, Druk the thunder dragon over the snow roofs. They strike in rounds of five, rest after
+each, and are quicker below half strength. None is killed: it yields, and from then on comes when called (J, and J again for the next),
+to be ridden like the bike. Kāliya crosses water, the dragons fly, and strike makes them bite or breathe. Each player has their own of each.
+
 ## The forgotten city (the open world's own story)
 
 `src/core/world/Journey.ts` holds it: seven chapters, twenty-five parts, in eight towns (`Land.ts`, `Cities.ts`). Tārā

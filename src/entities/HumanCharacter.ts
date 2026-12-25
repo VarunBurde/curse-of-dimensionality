@@ -4,9 +4,9 @@ import { dressFriend, dressTraveller, dyedWardrobe } from './Traveller';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { WindSash } from './WindSash';
 import { Band } from './Band';
-import { LIFT, WAYS } from './Armoury';
+import { BARE, LIFT, WAYS } from './Armoury';
 import { drawBow, forge, lightOf } from './Smithy';
-import { ARMS, FAMILIES } from '../core/world/Arms';
+import { ARMS, AXE, FAMILIES, FISTS } from '../core/world/Arms';
 import { BladeTrail, CUTS, disposeMeshes, forgeSword, GUARD, REST, SlashArc, SwordBody } from './Swordplay';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -202,7 +202,7 @@ export class HumanCharacter {
   private costume?: THREE.SkinnedMesh;
   private sword?: { body: SwordBody; blade: THREE.Group; arc: SlashArc; last: number; total: number; count: number; kind: number; swing: number; guard: boolean };
   /** In the open world: any of the arms, made when first taken up. */
-  private wield?: { arm: number; family: number; body: SwordBody; trail?: BladeTrail; glow?: THREE.MeshBasicMaterial; light: THREE.Color; swing: number; blow: number; drawn: boolean; raised: boolean; ready: boolean; full: number };
+  private wield?: { arm: number; family: number; body: SwordBody; trail?: BladeTrail; glow?: THREE.MeshBasicMaterial; light: THREE.Color; swing: number; blow: number; drawn: boolean; raised: boolean; ready: boolean; bare: boolean; full: number };
   private racks = new Map<number, NonNullable<HumanCharacter['wield']>>();
   private spine: THREE.Object3D | null = null;
   private band?: Band;
@@ -261,7 +261,7 @@ export class HumanCharacter {
   }
 
   /** Take up one of the open world's arms. `drawn`: in hand, else on the back. `swing` is what is left of blow 1–3. */
-  carry(arm: number, drawn: boolean, blow: number, swing: number, raised: boolean, hidden = false, ready = false): void {
+  carry(arm: number, drawn: boolean, blow: number, swing: number, raised: boolean, hidden = false, ready = false, bare = false): void {
     if (this.wield?.arm !== arm) {
       this.wield?.body.restore();
       if (this.wield) {
@@ -273,27 +273,28 @@ export class HumanCharacter {
         const { family, dim } = ARMS[arm];
         const item = forge(arm),
           light = WAYS[family].light;
-        w = { arm, family, body: new SwordBody(this.group, this.model, item, WAYS[family].hold), trail: light ? new BladeTrail(this.group, item, lightOf(dim), light) : undefined, glow: (item.getObjectByName('glow') as THREE.Mesh | undefined)?.material as THREE.MeshBasicMaterial | undefined, light: new THREE.Color(lightOf(dim)), swing: 0, blow: 1, drawn: false, raised: false, ready: false, full: 1 };
+        w = { arm, family, body: new SwordBody(this.group, this.model, item, WAYS[family].hold), trail: light ? new BladeTrail(this.group, item, lightOf(dim), light) : undefined, glow: (item.getObjectByName('glow') as THREE.Mesh | undefined)?.material as THREE.MeshBasicMaterial | undefined, light: new THREE.Color(lightOf(dim)), swing: 0, blow: 1, drawn: false, raised: false, ready: false, bare: false, full: 1 };
         this.racks.set(arm, w);
       }
       this.wield = w;
     }
     const w = this.wield!;
     if (swing > w.swing + 0.02) {
-      w.full = Math.max(swing, FAMILIES[w.family].swing[Math.max(0, blow - 1)]);
+      w.full = Math.max(swing, (bare ? FISTS : FAMILIES[w.family]).swing[Math.max(0, blow - 1)]);
       w.body.brace();
     }
     w.swing = swing;
     w.blow = blow || w.blow;
     w.drawn = drawn;
     w.raised = raised;
-    w.ready = ready && !swing && !!FAMILIES[w.family].flies;
-    w.body.weapon.visible = !hidden;
+    w.ready = ready && !swing && !bare && (!!FAMILIES[w.family].flies || w.family === AXE);
+    w.bare = bare;
+    w.body.weapon.visible = !hidden && !bare;
   }
   /** `speed`: how fast the feet are going; −1 when they are not on the ground to be stood on. */
   private wieldNow(dt: number, speed: number): void {
     const w = this.wield!,
-      way = WAYS[w.family],
+      way = w.bare ? BARE : WAYS[w.family],
       item = w.body.weapon;
     if (!w.drawn) {
       w.trail?.clear();
@@ -311,7 +312,7 @@ export class HumanCharacter {
       keys = way.blows[i],
       steps = way.steps[i],
       body = w.body,
-      hit = FAMILIES[w.family].bite / w.full,
+      hit = (w.bare ? FISTS : FAMILIES[w.family]).bite / w.full,
       // the wind-up, the blow itself, and how long it is held before the body gathers itself again
       start = hit * 0.5,
       end = hit * 1.4,

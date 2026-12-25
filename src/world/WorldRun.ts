@@ -10,11 +10,15 @@ import { BLOW, PER_DRUM, RHYTHM, LORE, STONES, WITH, plates } from '../core/worl
 import { WONDERS, countryAt, crownOf } from '../core/world/Countries';
 import { PAPERS, drawPaper, type Paper } from './Paper';
 import { ASCENT_SITES, TOWNS, WORLD_R, coast, ground, terrainAt, townAt } from '../core/world/Land';
-import { CAMPS, STAMINA_OF, type Rank, type Target } from '../core/world/Camps';
+import { CAMPS, wyrmOf, type Rank, type Target } from '../core/world/Camps';
+import { BOUNTY, GOODS, HEARTHS, Larder, STALLS, stallAt } from '../core/world/Larder';
+import { SORTS, type Hunter } from '../core/world/Quarry';
+import { DREAD, WYRMS } from '../core/world/Wyrms';
+import { Pantry } from './Pantry';
 import { helps, Fight, type Fought } from '../core/world/Fight';
-import { BIKE, FOLK, QUESTS, RIDES, SEEDS } from '../core/world/Towns';
+import { ALLY, BIKE, FOLK, QUESTS, RIDES, SEEDS, wyrmRidden } from '../core/world/Towns';
 import { outside } from '../core/world/Solid';
-import { ARMS, BEAT, BELT, FAMILIES, FEEL, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
+import { ARMS, AXE, BEAT, BELT, FAMILIES, FEEL, GREAT, RINGS_AT, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
 import { DEEDS, DO, howTo } from '../core/world/Deeds';
 import { TEAM, company, mine, needs, teamErrand } from '../core/world/Team';
 import { isId, joined, keep, keepOwn, met, newId, own, shared, type Save } from '../core/world/Kept';
@@ -34,7 +38,7 @@ import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { placeLabels, towards, trace, type Label, type Mark } from '../core/world/Chart';
-import { POWER, TUNE, armIcon } from '../ui/ArmIcons';
+import { COIN, FIST, POWER, TUNE, armIcon } from '../ui/ArmIcons';
 import { mapSpan, paintMap } from './WorldArt';
 
 interface Hooks {
@@ -69,7 +73,9 @@ const FOR_FOES = [0, 1, 5, 12, 19, 20, 22];
 /** Seconds in a menu, with friends playing on, before the doubts look past you. */
 const SAFE_AWAY = 2;
 const none: { x: number; y?: number; z: number }[] = [];
-const FIELDS = 24 + STONES * 3;
+/** (nobody lights a fire out here) */
+const NOWHERE = 9999;
+const FIELDS = 32 + STONES * 3;
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** The open world: one land, twelve ascents, alone or with friends. */
@@ -82,6 +88,7 @@ const MEET: Partial<Record<Rank, string>> = {
   5: 'A great mace. It cannot be hurried and does not flinch. Jump the ring of fire, then strike while it rests.',
   6: 'A shade. It leaps along the violet line. Step aside, and it lands with its back to you.',
   7: 'A murmurer. Its bell guards all the others. Go for the bell first.',
+  8: 'It strikes in a round of five, and rests after each. Dodge through, strike while it rests, and use the great blow: hold strike until it rings, then let go.',
 };
 /** The whole land from the south, with every light burning. */
 const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }];
@@ -89,8 +96,8 @@ const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
 const RISE: [string, boolean][] = [['[data-press="Space"]', false], ['#world-drop', false], ['#world-auto', false]];
-const HANDS: [string, boolean][] = [['[data-press="KeyE"]', false], ['#world-auto', false], ['[data-press="KeyF"]', false], ['#world-strike', false], ['#world-drop', false], ['#world-aim', false], ['[data-press="Space"]', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-back', false], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]],
-  THUMB: [string, boolean][] = [['[data-press="Space"]', false], ['#world-strike', false], ['#world-drop', false], ['[data-press="KeyE"]', false], ['[data-press="KeyF"]', false], ['#world-aim', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-back', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]];
+const HANDS: [string, boolean][] = [['[data-press="KeyE"]', false], ['#world-auto', false], ['[data-press="KeyF"]', false], ['#world-strike', false], ['#world-back', false], ['#world-drop', false], ['#world-aim', false], ['[data-press="Space"]', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-ally', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]],
+  THUMB: [string, boolean][] = [['[data-press="Space"]', false], ['#world-strike', false], ['#world-back', false], ['#world-drop', false], ['[data-press="KeyE"]', false], ['[data-press="KeyF"]', false], ['#world-aim', true], ['[data-press="ShiftLeft"]', true], [BIKE_KEY, true], ['#world-ally', true], ['#world-horn', true], ['#world-next', true], ['#world-wheel', true], ['[data-press="KeyG"]', true]];
 
 /** In the air, how to go up and down comes before anything else. */
 const ALOFT = [...RISE, ...HANDS.filter(([id]) => !RISE.some(([up]) => up === id))];
@@ -102,7 +109,7 @@ export function lightsLit(): number {
 }
 /** Friends come after every place in the list of where one can go. */
 const PLACES = 12 + TOWNS.length + WONDERS.length;
-const LEGEND: [Mark, string, string][] = [['gem', '#6fdcff', 'A light, ready'], ['gem', '#ffc65c', 'A light that burns'], ['gem', '#5a6474', 'A light asleep'], ['home', '#fff6df', 'City'], ['star', '#ffe2a0', 'Wonder'], ['disc', '#ffffff', 'Your story'], ['disc', '#ffe08a', 'Someone who needs help'], ['spike', '#c89aff', 'Weapon or power quest'], ['spike', '#ffffff', 'The quest you follow, or the one under way'], ['tent', '#ff5a4a', 'Camp'], ['hoof', '#c89a68', 'Animal to ride'], ['flag', '#ff9ad5', 'Your marker']];
+const LEGEND: [Mark, string, string][] = [['gem', '#6fdcff', 'A light, ready'], ['gem', '#ffc65c', 'A light that burns'], ['gem', '#5a6474', 'A light asleep'], ['home', '#fff6df', 'City'], ['star', '#ffe2a0', 'Wonder'], ['disc', '#ffffff', 'Your story'], ['disc', '#ffe08a', 'Someone who needs help'], ['spike', '#c89aff', 'Weapon or power quest'], ['spike', '#ffffff', 'The quest you follow, or the one under way'], ['tent', '#ff5a4a', 'Camp'], ['wyrm', '#ff5a4a', 'A wyrm that troubles a town'], ['stall', '#8fd0a0', 'Food and potions'], ['hoof', '#d98a72', 'Game'], ['hoof', '#c89a68', 'Animal to ride'], ['flag', '#ff9ad5', 'Your marker']];
 
 /** What a singing stone hums. */
 const SONG = [264, 330, 396, 352];
@@ -189,11 +196,12 @@ export class WorldRun {
     canvas: HTMLElement
   ) {
     this.canvas = canvas;
+    this.pantry = this.kitchens();
     el('world-menu').onclick = hooks.onMenu;
     el('world-carry').onclick = () => this.hooks.onChain();
     this.handleMap(el('world-chart'));
     // Space and Enter reach the satchel through the game's own keys; the button under them must not press as well.
-    for (const kind of ['keydown', 'keyup'] as const) for (const id of ['world-bag', 'world-choose', 'world-atlas']) el(id).addEventListener(kind, (e) => ['Space', 'Enter'].includes(e.code) && e.preventDefault());
+    for (const kind of ['keydown', 'keyup'] as const) for (const id of ['world-bag', 'world-choose', 'world-atlas', 'world-larder']) el(id).addEventListener(kind, (e) => ['Space', 'Enter'].includes(e.code) && e.preventDefault());
     el('world-calls').append(
       ...CALLS.map(([, says], i) => {
         const b = document.createElement('button');
@@ -228,8 +236,173 @@ export class WorldRun {
     });
     // A click takes the mouse for looking about; Esc gives it back.
     canvas.addEventListener('click', () => {
-      if (this.active && !this.big && !this.bag && this.offer < 0 && matchMedia('(pointer:fine)').matches) void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
+      if (this.active && !this.big && !this.bag && !this.pantry.shown && this.offer < 0 && matchMedia('(pointer:fine)').matches) void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
     });
+  }
+
+  // ── food, game and coins ───────────────────────────────────────────────
+  private larder = new Larder();
+  private readonly pantry: Pantry;
+  private kitchens(): Pantry {
+    return new Pantry(this.larder, {
+    audio: this.audio,
+    worded: (t) => this.worded(t),
+    where: () => this.kitchen(),
+    use: (i) => {
+      const me = this.me!,
+        done = this.larder.use(i, this.fight!, me);
+      if (done) {
+        this.audio.playPulse(GOODS[i].shelf === 'potion' ? 700 : 420, 0.1, 'sine');
+        this.view!.burst(me.x, me.y + 1.2, me.z, GOODS[i].shelf === 'potion' ? 0x9ad8ff : 0xffc070, 18, 2);
+      }
+      return done;
+    },
+    light: () => {
+      const me = this.me!,
+        r = this.realm!;
+      if (me.mode !== 'walk' || !me.grounded || me.on || me.small || r.ascentAt(me.x, me.z)) return 'Not here. A fire wants firm, open ground.';
+      const x = me.x + Math.sin(me.face) * 1.6,
+        z = me.z + Math.cos(me.face) * 1.6;
+      if (Math.abs(ground(x, z) - me.y) > 0.7 || r.near(x, z).some((s) => outside(s, x, z, { nx: 0, nz: 0 }) < 0.9)) return 'Not here. A fire wants firm, open ground.';
+      this.fire = { x, z };
+      this.hearths();
+      return '';
+    },
+    rally: () => {
+      this.eat(false);
+      this.rallies();
+    },
+    changed: () => this.save(),
+  });
+  }
+  /** The fire I lit last, and all that burn now. */
+  private fire: { x: number; z: number } | null = null;
+  private hearths(): void {
+    const all = this.view!.wilds.fires;
+    all.length = 0;
+    if (this.fire) all.push(this.fire);
+    for (let i = 0; i < 3; i++) {
+      const m = this.messages[i],
+        n = 30 + STONES * 3;
+      if (i !== this.slot && this.figures[i] && m[n] < NOWHERE) all.push({ x: m[n], z: m[n + 1] });
+    }
+  }
+  private spot3 = { stall: -1, fire: false, camp: -1 };
+  /** What there is to cook on and buy from, right here. */
+  private kitchen(): { stall: number; fire: boolean; camp: number } {
+    const me = this.me!,
+      r = this.realm!,
+      out = this.spot3,
+      by = (f: { x: number; z: number }) => Math.hypot(f.x - me.x, f.z - me.z) < 2.7 && Math.abs(ground(f.x, f.z) - me.y) < 1.5;
+    out.stall = out.camp = -1;
+    out.fire = false;
+    if (me.mode !== 'walk' || !me.grounded || me.small) return out;
+    const s = stallAt(me.x, me.z);
+    // (with a dragon before the town the shutters are down; the first stall keeps open, whatever comes out of the lake)
+    if (s >= 0 && (!STALLS[s].town || r.trouble(STALLS[s].town) < 0)) out.stall = s;
+    out.camp = r.camps.ashes(me.x, me.z);
+    out.fire = out.stall >= 0 || out.camp >= 0 || HEARTHS.some(by) || this.view!.wilds.fires.some(by);
+    return out;
+  }
+  private eat(on: boolean): void {
+    if (on) {
+      this.free();
+      this.playing = false;
+    }
+    this.pantry.open(on);
+    el('world').classList.toggle('busy', on || this.bag || this.offer >= 0);
+    this.view!.serving = on ? this.kitchen().stall : -1;
+  }
+  /** E at something of the wild, a stall or a fire. */
+  private fed(): boolean {
+    const me = this.me!,
+      q = this.realm!.quarry,
+      b = this.fight!.down || me.mode !== 'walk' ? null : q.lying(me.x, me.y, me.z);
+    if (b) {
+      const got = q.take(b).map(([i, n]): [number, number] => [i, this.larder.add(i, n)]),
+        in_ = got.filter(([, n]) => n);
+      this.audio.playPulse(392, 0.09, 'triangle');
+      this.view!.burst(b.x, ground(b.x, b.z) + 0.6, b.z, 0xffd9a0, 16, 2);
+      this.say(in_.length ? `${in_.map(([i, n]) => `${GOODS[i].name}${n > 1 ? ` × ${n}` : ''}`).join(', ')}.${this.seen.has('cook') ? '' : ' Cook it by any fire, or light your own (H).'}` : 'You can carry no more of it.', 4);
+      this.seen.add('cook');
+      this.save();
+      return true;
+    }
+    const k = this.kitchen();
+    if (this.fight!.down || (k.stall < 0 && !k.fire)) return false;
+    this.eat(true);
+    return true;
+  }
+  /** Coins, and where they came from. */
+  private paid(n: number): void {
+    this.larder.earn(n);
+    this.audio.playPulse(1180, 0.05, 'sine');
+  }
+  private hunters: Hunter[] = [];
+  private hunt(dt: number): void {
+    const me = this.me!,
+      q = this.realm!.quarry;
+    this.hunters.length = 0;
+    for (let i = 0; i < 3; i++) {
+      const f = i === this.slot ? me : this.figures[i];
+      if (!f) continue;
+      const steed = i === this.slot ? (me.mode === 'ride' ? me.steed : -1) : MODES[this.figures[i]!.mode] === 'ride' ? this.figures[i]!.steed : -1,
+        h = (this.stalkers[i] ??= { x: 0, y: 0, z: 0, speed: 0 });
+      [h.x, h.y, h.z, h.speed, h.loud] = [f.x, f.y, f.z, f.speed, steed >= BIKE];
+      h.gone = i === this.slot ? me.veil > 0 || this.awayFor > SAFE_AWAY : !!(this.figures[i]!.aura & AURA.veil) || this.absent[i] > SAFE_AWAY;
+      this.hunters.push(h);
+    }
+    q.update(dt, this.hunters, !this.slot || !this.hooks.here(0));
+    for (const b of q.fell) {
+      if (Math.hypot(b.x - me.x, b.z - me.z) > 60) continue;
+      this.view!.burst(b.x, ground(b.x, b.z) + 0.6, b.z, 0xd8c8a8, 14, 2.2);
+      this.audio.playImpact(0.3);
+      if (!this.seen.has('game')) {
+        this.seen.add('game');
+        this.say('Yours. Stand by it and take what it gives (E).', 5);
+      }
+    }
+    q.fell.length = 0;
+    if (q.beasts.some((b) => b.mood === 'warn' && Math.hypot(b.x - me.x, b.z - me.z) < 22) && !this.seen.has('boar')) {
+      this.seen.add('boar');
+      this.say('A boar does not run away. It scrapes the ground, then comes straight. Dodge (C), and it is spent for a moment.', 6);
+    }
+  }
+  private stalkers: Hunter[] = [];
+
+  // ── the wyrms ──────────────────────────────────────────────────────────
+  /** The one still unbeaten and nearest, within this far, or −1. */
+  private wyrm(within: number): number {
+    const me = this.me!;
+    let best = -1;
+    WYRMS.forEach((w, i) => {
+      const d = Math.hypot(w.x - me.x, w.z - me.z);
+      if (!this.realm!.ally(i) && d < within) (within = d), (best = i);
+    });
+    return best;
+  }
+  /** The next friend among them to call: after the one you ride, or −1 when there is none after it. */
+  private nextAlly(): number {
+    const me = this.me!,
+      on = me.mode === 'ride' ? wyrmRidden(me.steed) : -1;
+    for (let i = on + 1; i < WYRMS.length; i++) if (this.realm!.ally(i)) return i;
+    return -1;
+  }
+  private callAlly(): void {
+    const me = this.me!,
+      on = me.mode === 'ride' && wyrmRidden(me.steed) >= 0,
+      n = this.nextAlly();
+    if (n >= 0) return me.callAlly(n);
+    if (on) return me.dismount();
+    this.say('Nobody would come yet. Three wyrms trouble three towns. Beat one, and it gives you its word.', 5);
+  }
+  private dreads(): void {
+    const n = this.wyrm(DREAD);
+    if (n < 0 || this.seen.has('wyrm' + n) || this.fight!.down) return;
+    this.seen.add('wyrm' + n);
+    this.speak(`${FOLK[WYRMS[n].who].name.split(',')[0]}: ${WYRMS[n].plea}`);
+    this.title(`It troubles ${TOWNS[WYRMS[n].town].name.split(',')[0]}`, WYRMS[n].name);
+    this.audio.playTwoTones(98, 147, 2.4, 0.12);
   }
 
   private freed = false;
@@ -256,14 +429,14 @@ export class WorldRun {
     if (!this.realm || !this.me) return;
     try {
       const marks = this.realm.save(),
-        now = { id: this.id, with: [...this.known], when: Date.now(), marks, at: [Math.round(this.me.x), Math.round(this.me.z)] as [number, number], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() };
+        now = { id: this.id, with: [...this.known], when: Date.now(), marks, at: [Math.round(this.me.x), Math.round(this.me.z)] as [number, number], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, larder: this.larder.save(), owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() };
       if (!this.guest) return keepOwn(this.store, now);
       const { kept, base } = this.guest;
       if (!base) return;
       // My own world, carried on by a friend: all of it is mine. Any other is kept beside my own, which gains what is won here.
       if (this.id === kept.id) return keepOwn(this.store, { ...now, marks: joined(kept.marks, marks) });
       if (this.id) keep(this.store, now);
-      keepOwn(this.store, { ...kept, marks: this.realm.gained(kept.marks, base) });
+      keepOwn(this.store, { ...kept, larder: this.larder.save(), marks: this.realm.gained(kept.marks, base) });
     } catch {
       /* private mode: progress lasts the session */
     }
@@ -310,6 +483,10 @@ export class WorldRun {
       if (this.guest) this.guest.base = r.save();
     }
     this.fight = new Fight(r, me);
+    // what a traveller carries goes with them, whoever's world it is
+    this.larder.load(home.larder ?? [12]);
+    this.fight.rescue = () => this.larder.rescue();
+    this.fire = null;
     this.gifts = new Gifts(r, me, this.fight);
     this.deed = new DeedRun(r, me, this.fight);
     this.journey = new JourneyRun(r, me);
@@ -370,6 +547,7 @@ export class WorldRun {
     el('world').classList.remove('more');
     this.seen.clear();
     this.openBag(false);
+    this.eat(false);
     this.bigMap(false);
     document.body.classList.add('on-road');
     el('world').classList.remove('hidden');
@@ -469,7 +647,7 @@ export class WorldRun {
       if (!f && !this.rows[i]) continue;
       const r = (this.rows[i] ??= this.friendRow(i));
       r.row.hidden = !f;
-      const over = f && !this.film && !this.big && !this.bag ? this.view!.toward(f.x, f.y + (f.small ? 0.5 : 2.15), f.z) : null,
+      const over = f && !this.film && !this.big && !this.bag && !this.pantry.shown ? this.view!.toward(f.x, f.y + (f.small ? 0.5 : 2.15), f.z) : null,
         far = f ? Math.hypot(f.x - me.x, f.z - me.z) : 0;
       r.tag.hidden = !over;
       if (!f) continue;
@@ -569,13 +747,15 @@ export class WorldRun {
   }
   private report(): void {
     const m = this.me!,
-      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pillion ? m.pillion.steed - BIKE : m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit },
+      f: Figure = { x: m.x, y: m.y, z: m.z, face: m.face, mode: MODES.indexOf(m.mode), speed: m.speed, small: m.small, flip: m.flip, layer: m.layer, steed: m.steed, swing: this.fight!.swing ? this.fight!.combo * 10 + this.fight!.swing : 0, roll: this.fight!.roll, down: this.fight!.down > 0, arm: this.fight!.arm, tune: this.playing ? this.tune : -1, aura: this.aura(), pitch: m.pillion ? m.pillion.steed - BIKE : m.pitch, spin: m.spin, fly: m.fly, spirit: this.gifts!.spirit, bare: this.fight!.bare, rings: this.fight!.charge >= RINGS_AT },
+      axe = this.fight!.thrown,
       stones = this.realm!.stones[this.slot],
       out = [this.serial, f.x, f.y, f.z, f.face, f.mode, f.speed, +f.small, +f.flip, f.layer, f.steed];
     this.figures[this.slot] = f;
     for (let i = 0; i < STONES; i++) out.push(stones[i]?.x ?? 0, stones[i]?.y0 ?? -999, stones[i]?.z ?? 0);
     // (seconds left on the ground, or −1 while in a menu)
     out.push(f.swing, f.roll, f.down ? 0.1 + this.fight!.left : -this.aside, f.arm, f.tune, f.aura, f.pitch, f.spin, +f.fly, f.spirit?.x ?? 0, f.spirit?.y ?? 0, f.spirit?.z ?? 0, f.spirit?.face ?? 0);
+    out.push(axe?.arm ?? -1, axe ? ['out', 'stuck', 'back'].indexOf(axe.state) : 0, axe?.x ?? 0, axe?.y ?? 0, axe?.z ?? 0, axe?.face ?? 0, this.fire?.x ?? NOWHERE, this.fire?.z ?? NOWHERE);
     this.messages[this.slot] = out;
     this.signs[this.slot] = [+!!this.flag, this.flag?.x ?? 0, this.flag?.z ?? 0, this.pings, this.pointed.x, this.pointed.z];
   }
@@ -589,7 +769,7 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0);
+    return (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT ? AURA.rings : 0);
   }
   private horn = 0;
   /** The errand that runs against the clock just now, or −1. */
@@ -606,7 +786,7 @@ export class WorldRun {
     if (me.auto) return me.rideTo(null);
     if (!to) return this.say('Nowhere to ride to. Click the map (Tab) to set a marker.', 4);
     if (Math.hypot(to.x - me.x, to.z - me.z) < 20) return this.say('You are there already.', 3);
-    if (me.mode !== 'ride' || me.steed !== BIKE + me.slot) me.callBike();
+    if (me.mode !== 'ride' || me.steed !== BIKE + me.slot) me.callBike(); // (a wyrm goes where it is pointed: only the machine is told the way)
     if (me.mode !== 'ride') return;
     me.rideTo(to);
     this.say('The motorbike knows the way. Shift hurries it. Steer, and it is yours again.', 5);
@@ -684,6 +864,17 @@ export class WorldRun {
         s.z += (m[more + 11] - s.z) * e;
         s.face = m[more + 12];
       } else f.spirit = null;
+      f.bare = !!(f.aura & AURA.bare);
+      f.rings = !!(f.aura & AURA.rings);
+      if (m[more + 13] < 0) f.axe = null;
+      else {
+        const x = (f.axe ??= { arm: 0, how: 0, x: m[more + 15], y: m[more + 16], z: m[more + 17], face: 0 }),
+          e = 1 - Math.exp(-18 * dt);
+        [x.arm, x.how, x.face] = [m[more + 13], m[more + 14], m[more + 18]];
+        x.x += (m[more + 15] - x.x) * e;
+        x.y += (m[more + 16] - x.y) * e;
+        x.z += (m[more + 17] - x.z) * e;
+      }
       if (f.steed >= 0 && f.steed === me.steed && i < this.slot) me.dismount();
       this.figures[i] = f;
       // Judged by where they said they are, not by where the picture has caught up to.
@@ -750,7 +941,7 @@ export class WorldRun {
         set: (v) => {
           if (i === this.slot || !Array.isArray(v) || v.length !== FIELDS || !v.every(Number.isFinite)) return;
           const m = v as number[];
-          if (MODES[m[5]] && [0, 1, 2].includes(m[9]) && Number.isInteger(m[10]) && m[10] >= -1 && m[10] < RIDES.length && ARMS[m[14 + STONES * 3]] && (m[15 + STONES * 3] === -1 || TUNES[m[15 + STONES * 3]])) this.messages[i] = m;
+          if (MODES[m[5]] && [0, 1, 2].includes(m[9]) && Number.isInteger(m[10]) && m[10] >= -1 && m[10] < RIDES.length && ARMS[m[14 + STONES * 3]] && (m[15 + STONES * 3] === -1 || TUNES[m[15 + STONES * 3]]) && (m[24 + STONES * 3] === -1 || ARMS[m[24 + STONES * 3]]?.family === AXE) && [0, 1, 2].includes(m[25 + STONES * 3])) this.messages[i] = m;
         },
       })
     );
@@ -791,7 +982,25 @@ export class WorldRun {
         if (this.slot && Array.isArray(v)) this.deed?.quarry?.hear(v as number[]);
       },
     };
-    return [which, world, marks, wheels, foes, deer, ...players, ...signs];
+    const game: SharedField = {
+      key: 'worldHunt',
+      kind: 'host',
+      get: () => this.realm?.quarry.report() ?? [],
+      set: (v) => {
+        if (this.slot && this.realm && Array.isArray(v)) this.realm.quarry.hear(v as number[]);
+      },
+    };
+    const blows = [0, 1, 2].map(
+      (i): SharedField => ({
+        key: 'worldHunt' + i,
+        kind: 'any',
+        get: () => this.realm?.quarry.blows(i) ?? [],
+        set: (v) => {
+          if (i !== this.slot && this.realm && Array.isArray(v)) this.realm.quarry.struck(i, v as number[]);
+        },
+      })
+    );
+    return [which, world, marks, wheels, foes, deer, game, ...players, ...signs, ...blows];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -838,18 +1047,21 @@ export class WorldRun {
     this.faced[1] = pitch;
     this.aside = +(!input || this.idle > 30);
     this.awayFor = this.aside ? this.awayFor + dt : 0;
+    const real = dt; // (what is on the fire does not wait)
     if (!me.friends.length) {
       if ((this.freeze -= dt) > 0) dt *= 0.06;
       else if ((this.slow -= dt) > 0) dt *= 0.32;
     }
     const mapping = this.big; // (the press that picks a light must not also jump there)
-    const bagged = this.bag || this.offer >= 0;
+    const bagged = this.bag || this.offer >= 0 || this.pantry.shown;
+    if (this.pantry.shown && (fight.down || filmed || this.pantry.browse(jp, real))) this.eat(false);
+    else if (this.pantry.shown) jp.delete('KeyT'), jp.delete('Tab');
     if (this.offer >= 0) this.weigh(jp, dt);
-    else if (this.offering > 0 && !this.bag && !this.big && !this.film && !this.vista && this.trial < 0 && this.settled() && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
+    else if (this.offering > 0 && !this.bag && !this.pantry.shown && !this.big && !this.film && !this.vista && this.trial < 0 && this.settled() && (this.offering -= dt) <= 0) this.choosing(this.realm.lights ? this.owed : -1);
     else if (jp.has('KeyT') && !this.big) this.openBag(!this.bag);
     else if (this.bag) this.browse(jp);
     if (!filmed) this.calls(jp, dt);
-    if ((this.bag || this.big || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
+    if ((this.bag || this.big || this.pantry.shown || this.offer >= 0) && !me.friends.length) dt *= 0.12; // alone, the world waits while you look
     if (jp.has('Tab') && !this.bag && this.offer < 0) this.bigMap(!this.big);
     else if (this.big) this.choose(jp);
     // the arrow keys look about, for whoever has no mouse in hand
@@ -857,10 +1069,10 @@ export class WorldRun {
       lookX = (held('ArrowRight') - held('ArrowLeft')) * 520 * dt,
       lookY = (held('ArrowDown') - held('ArrowUp')) * 330 * dt;
     if (input && this.novice) this.turnedBy += Math.abs(input.mouseDelta.x) + Math.abs(lookX);
-    if (input && !filmed && !this.bag && this.offer < 0) this.view.turn(input.mouseDelta.x + (mapping || this.big ? 0 : lookX), input.mouseDelta.y + (mapping || this.big ? 0 : lookY), +jp.has('Minus') - +jp.has('Equal'));
+    if (input && !filmed && !this.bag && !this.pantry.shown && this.offer < 0) this.view.turn(input.mouseDelta.x + (mapping || this.big ? 0 : lookX), input.mouseDelta.y + (mapping || this.big ? 0 : lookY), +jp.has('Minus') - +jp.has('Equal'));
     this.meet(dt);
     r.update(dt);
-    const able = !!input && !filmed && !mapping && !this.big && !bagged && !this.bag && this.offer < 0,
+    const able = !!input && !filmed && !mapping && !this.big && !bagged && !this.bag && !this.pantry.shown && this.offer < 0,
       w = able ? this.wish(input!.keys, jp) : still(),
       gifts = this.gifts!,
       out = !!gifts.spirit,
@@ -874,13 +1086,15 @@ export class WorldRun {
     if (w.power) {
       const who = this.beside();
       if (who >= 0 && !fight.down) this.talk(who);
-      if (who >= 0 || this.storied() || this.quested() || this.rallies() || this.gifted()) w.power = false;
+      if (who >= 0 || this.storied() || this.quested() || this.fed() || this.gifted()) w.power = false;
     }
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
+    if (free && jp.has('KeyJ') && !fight.down) this.callAlly();
     if (free && jp.has('KeyV') && !fight.down) this.rideThere();
+    if (free && jp.has('KeyH') && me.mode !== 'ride' && !fight.down) this.eat(true);
     this.horn -= dt;
     this.sound();
-    if (free && jp.has('KeyH') && me.mode === 'ride' && me.steed >= BIKE && this.horn <= 0) {
+    if (free && jp.has('KeyH') && me.mode === 'ride' && me.steed >= BIKE && me.steed < ALLY && this.horn <= 0) {
       this.horn = 0.4;
       this.honk(me.x, me.z);
     }
@@ -908,11 +1122,13 @@ export class WorldRun {
     this.play(dt, free && jp.has('KeyG'), w);
     fight.away = this.awayFor > SAFE_AWAY;
     // A captured mouse strikes; a finger on the glass only looks around.
-    fight.update(dt, { x: w.x, z: w.z, strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)), dodge: free && jp.has('KeyC') && me.mode === 'walk', aim: this.view.look, eye: free && input!.keys.has('MouseRight') ? this.view.cam.position : null });
+    const calls = free && !!fight.thrown && fight.thrown.state !== 'back' && (jp.has('KeyQ') || (jp.has('MouseRight') && fight.bare));
+    if (calls) w.back = false;
+    fight.update(dt, { x: w.x, z: w.z, strike: free && (jp.has('KeyR') || (!!input?.mouseJustClicked && this.held)), held: free && (input!.keys.has('KeyR') || (input!.mouseDown && this.held)), call: calls, dodge: free && jp.has('KeyC') && me.mode === 'walk', aim: this.view.look, eye: free && input!.keys.has('MouseRight') ? this.view.cam.position : null });
     this.view.locked = fight.locked;
-    this.view.sighting = fight.aiming && !!fight.with.flies;
+    this.view.sighting = fight.aiming && fight.hurls;
     el('world-cross').classList.toggle('hidden', !this.view.sighting);
-    el('world-cross').classList.toggle('on', !!fight.locked);
+    el('world-cross').classList.toggle('on', !!(fight.locked ?? fight.sees));
     this.held = document.pointerLockElement === this.canvas;
     if (fight.down) Object.assign(w, still());
     me.update(dt, w);
@@ -942,6 +1158,8 @@ export class WorldRun {
     this.figures.forEach((f, i) => f && i !== this.slot && this.targets.push({ slot: i, x: f.x, y: f.y, z: f.z, down: f.down, hidden: MODES[f.mode] === 'flat' || !!(f.aura & AURA.veil) || this.absent[i] > SAFE_AWAY, small: f.small }));
     // (while the host is out of reach, somebody must still move them)
     r.camps.update(dt, this.targets, !this.slot || !this.hooks.here(0));
+    this.hunt(dt);
+    this.dreads();
     for (const d of fight.did) this.fought(d);
     fight.did.length = 0;
     for (const t of r.camps.told) this.battle(t.kind, t.id);
@@ -971,7 +1189,9 @@ export class WorldRun {
       this.save();
     }
     this.hud(dt);
-    const riding = me.mode === 'ride' && me.steed >= BIKE;
+    const riding = me.mode === 'ride' && me.steed >= BIKE && me.steed < ALLY;
+    this.hearths();
+    this.view.axe = fight.thrown;
     this.audio.setEngine(riding ? 0.12 + 0.88 * Math.min(1, Math.hypot(me.speed, me.vy) / 32) : 0, me.fly);
     this.listen(dt);
     this.view.shots = fight.shots;
@@ -1226,7 +1446,7 @@ export class WorldRun {
     const arm = (i: number) => {
       const a = ARMS[i],
         kind = FAMILIES[a.family].name;
-      return { name: a.name, under: fight.belt.includes(i) ? `${kind} · carried as ${fight.belt.indexOf(i) + 1}` : kind, about: `${kind}. ${FEEL[a.family]}${a.dim < 0 ? '' : ' ' + TRAITS[a.dim]}`, icon: a.family, has: hasArm(r, i), held: fight.belt.includes(i), deed: deedOf(i), hue: lightOf(a.dim), take: () => fight.take(i), arm: i };
+      return { name: a.name, under: fight.belt.includes(i) ? `${kind} · carried as ${fight.belt.indexOf(i) + 1}` : kind, about: `${kind}. ${FEEL[a.family]}${a.dim < 0 ? '' : ' ' + TRAITS[a.dim]} ${GREAT[a.family].name}: ${GREAT[a.family].how.replace(/^./, (c) => c.toLowerCase())}`, icon: a.family, has: hasArm(r, i), held: fight.belt.includes(i), deed: deedOf(i), hue: lightOf(a.dim), take: () => fight.take(i), arm: i };
     };
     if (!row) return [arm(0), ...TUNES.map((t, i) => ({ name: t.name, under: 'Instrument', about: hasTune(r, i) ? `${t.how} Press G to play.` : `Given after ${t.after} favours for the townsfolk. You have done ${errands(r)}.`, has: hasTune(r, i), held: this.tune === i, deed: -1, hue: 0xc8ff8a, icon: TUNE, take: () => void (this.tune = i), arm: -1 }))];
     const d = row - 1;
@@ -1237,7 +1457,8 @@ export class WorldRun {
   }
   /** Escape: put away the satchel or the map, if either is open. */
   dismiss(): boolean {
-    const was = this.bag || this.big || this.offer >= 0;
+    const was = this.bag || this.big || this.offer >= 0 || this.pantry.shown;
+    if (this.pantry.shown) this.eat(false);
     if (this.offer >= 0) (this.offering = 0), this.choosing(-1);
     if (this.bag) this.openBag(false);
     if (this.big) this.bigMap(false);
@@ -1507,6 +1728,7 @@ export class WorldRun {
     } else this.gifts!.take(p.gift);
     const gone = ARMS[before.find((i) => !this.fight!.belt.includes(i)) ?? -1];
     if (this.track === id) this.track = -1;
+    this.paid(30);
     v.burst(me.x, me.y + 1.6, me.z, lightOf(d.dim), 80, 6);
     v.punch = 1;
     this.slow = 0.6;
@@ -1568,7 +1790,7 @@ export class WorldRun {
       p = FOLK[who],
       rides = halt && me.mode === 'ride' && !me.pillion;
     // (only somebody standing idle: nobody is pulled out of a fight or a climb, nor out of the saddle for small talk)
-    if ((!p && !view) || !me.grounded || (me.mode !== 'walk' && !rides) || me.small || me.great > 0 || this.gifts!.spirit || this.fight!.hunted || this.fight!.down || this.bag || this.big || this.offer >= 0) return;
+    if ((!p && !view) || !me.grounded || (me.mode !== 'walk' && !rides) || me.small || me.great > 0 || this.gifts!.spirit || this.fight!.hunted || this.fight!.down || this.bag || this.pantry.shown || this.big || this.offer >= 0) return;
     if (typeof view === 'object') {
       const [from, to] = view;
       this.film = { cut: () => {} };
@@ -1698,6 +1920,12 @@ export class WorldRun {
       return;
     }
     if (stage === 1) return this.speak(`${who.name.split(",")[0]}: ${QUESTS[q].limit ? 'Go, go! It will not wait.' : 'Not yet? No hurry. Some hurry.'}`);
+    const dread = WYRMS.findIndex((w, n) => w.who === i && !r.ally(n));
+    if (dread >= 0 && !this.seen.has('plea' + dread)) {
+      this.seen.add('plea' + dread);
+      this.speak(`${who.name.split(',')[0]}: ${WYRMS[dread].plea}`);
+      return this.shoot(i);
+    }
     const wanted = BEATS[r.beat] as (typeof BEATS)[number] | undefined;
     if (this.journey!.waiting && wanted?.who === i) {
       this.speak(NOT_YET[wanted.chapter]);
@@ -1827,6 +2055,23 @@ export class WorldRun {
       me = this.me!;
     if (t.kind === 'beat') return this.turned(t.beat, t.last);
     if (t.kind === 'bit') return this.found(t.n);
+    if (t.kind === 'ally') {
+      const w = WYRMS[t.n],
+        near = Math.hypot(w.x - me.x, w.z - me.z) < 90;
+      this.save();
+      if (!near) return this.soon(`${w.short} has given its word. Press J to call it.`, 6);
+      this.fight!.hp = this.fight!.most;
+      this.slow = 0.9;
+      v.punch = 1;
+      v.burst(w.x, ground(w.x, w.z) + 2, w.z, 0xffd98a, 90, 8);
+      this.audio.playBreakoutRiser(6);
+      rumble(0.8, 500);
+      this.paid(BOUNTY(4) * 2);
+      this.subs.length = this.subT = this.voices.left = 0;
+      this.speak(w.yields);
+      this.title(`${TOWNS[w.town].name.split(',')[0]} can sleep`, `${w.short} is your friend`);
+      return this.say(`Press J, anywhere, to call ${w.short}. ${w.wing ? 'In the air, Space again and it flies.' : 'It goes over water as if it were road.'} Strike, and it strikes.`, 9);
+    }
     if (t.kind === 'rally') {
       const c = CAMPS[t.camp];
       if (Math.hypot(c.x - me.x, c.z - me.z) > 60) return;
@@ -1867,7 +2112,8 @@ export class WorldRun {
       if (t.stage === 1) this.soon(`New errand: ${q.name}`, 4);
       if (t.stage === 2) this.say(`${q.spots.length > 1 ? 'All found' : 'Done'}. Go back to ${FOLK[q.who].name}.`, 5);
       if (t.stage === 3) {
-        this.say(`Errand done: ${q.name}`, 5);
+        this.paid(20);
+        this.say(`Errand done: ${q.name}. They press 20 coins on you.`, 5);
         this.audio.playLockChime(3);
       }
     } else if (t.kind === 'late') {
@@ -1923,6 +2169,41 @@ export class WorldRun {
       };
     switch (d) {
       case 'swing': a.playWhoosh(); break;
+      case 'rings': a.playPulse(1568, 0.09, 'sine'); v.burst(me.x, me.y + 1.2, me.z, lightOf(ARMS[this.fight!.arm].dim), 10, 1.6); rumble(0.25, 60); break;
+      case 'great': {
+        const kind = ARMS[this.fight!.arm].family;
+        a.playWhoosh();
+        v.punch = 0.7;
+        if (kind === 2) {
+          a.playImpact(1);
+          v.shake = Math.max(v.shake, 1.6);
+          v.burst(me.x, me.y + 0.1, me.z, 0xe0c090, 60, 8);
+          rumble(0.9, 240);
+        } else if (kind === 0) v.burst(me.x, me.y + 1, me.z, lightOf(ARMS[this.fight!.arm].dim), 34, 6);
+        break;
+      }
+      case 'throw': a.playWhoosh(); a.playPulse(196, 0.09, 'triangle'); v.punch = 0.25; rumble(0.3, 80); if (!this.seen.has('axe')) this.seen.add('axe'), this.say(this.touching ? 'Fists until it is back. Tap Call axe, and it cuts its way home.' : 'Fists until it is back. Q, or right click, calls it home, through whoever is in between.', 6); break;
+      case 'stick': {
+        const x = this.fight!.thrown,
+          far = x ? Math.hypot(x.x - me.x, x.z - me.z) : 99;
+        if (!x) break;
+        a.playImpact(Math.max(0.12, 0.75 - far / 60));
+        v.burst(x.x, x.y, x.z, x.foe ? 0xffb070 : 0xd8c8a8, 14, 3);
+        if (far < 14) v.shake = Math.max(v.shake, 0.35);
+        break;
+      }
+      case 'call': a.playPulse(294, 0.1, 'triangle'); a.playWhoosh(); if (this.fight!.thrown) v.burst(this.fight!.thrown.x, this.fight!.thrown.y, this.fight!.thrown.z, 0xffffff, 12, 3); break;
+      case 'catch': a.playClang(true); a.playImpact(0.55); weigh(0.07, 0.75, 0.75); v.punch = 0.55; v.burst(me.x, me.y + 1.3, me.z, lightOf(ARMS[this.fight!.arm].dim), 20, 3.4); break;
+      case 'game': {
+        const b = this.fight!.game;
+        if (!b) break;
+        a.playImpact(0.35);
+        v.burst(b.x, ground(b.x, b.z) + SORTS[b.sort].tall * 0.7, b.z, 0xe8b890, 10, 2.4);
+        weigh(0.03, 0.25, 0.3);
+        break;
+      }
+      case 'maul': a.playImpact(0.7); a.playPulse(92, 0.16, 'sawtooth'); v.shake = Math.max(v.shake, 0.7); v.punch = 0.4; rumble(0.6, 200); break;
+      case 'saved': a.playLockChime(3); v.burst(me.x, me.y + 0.8, me.z, 0xffe08a, 50, 5); v.warp = 0.6; this.save(); this.say('One drop of sanjīvanī. You stand up again.', 4); break;
       case 'hit': a.playImpact(0.45); spark(0xffb070, 12, 3); weigh(0.05, 0.4, 0.35); break;
       case 'heavy': a.playImpact(0.95); spark(0xffe0a0, 28, 5); weigh(0.1, 1, 0.8); v.punch = 0.6; break;
       case 'clang':
@@ -1984,7 +2265,11 @@ export class WorldRun {
     const v = this.view!,
       p = kind === 'camp' ? CAMPS[id] : this.realm!.camps.foes[id];
     v.burst(p.x, ground(p.x, p.z) + 1, p.z, kind === 'camp' ? 0xffd98a : 0xc86aff, kind === 'camp' ? 80 : 30, kind === 'camp' ? 7 : 3.5);
-    if (kind === 'felled') return;
+    if (kind === 'felled') {
+      const f = this.realm!.camps.foes[id];
+      if (f.kind !== 8 && Math.hypot(f.x - this.me!.x, f.z - this.me!.z) < 30) this.paid(BOUNTY(f.kind));
+      return;
+    }
     this.fight!.hp = this.fight!.most;
     this.audio.playBreakoutRiser(4);
     this.slow = 0.7;
@@ -2033,6 +2318,20 @@ export class WorldRun {
           this.say(this.touching ? 'Tap Jump to hop. Tap it again in the air, and it flies.' : 'Space hops. Space again in the air, and it flies.', 6);
         }
         break;
+      case 'crest': a.playWhoosh(); puff(0xcab48c, 10, 2); break;
+      case 'ally': {
+        const w = me.wyrm;
+        if (!w) break;
+        a.playTwoTones(w.kind === 'naga' ? 110 : 82, w.kind === 'naga' ? 165 : 123, 1.6, 0.14);
+        puff(w.breath, 50, 6);
+        v.punch = 0.6;
+        v.shake = Math.max(v.shake, 0.6);
+        if (!this.seen.has('ally')) {
+          this.seen.add('ally');
+          this.say(w.wing ? (this.touching ? 'Tap Jump, and again in the air: it flies. Strike, and it breathes.' : 'Space, and Space again in the air: it flies. Click, and it breathes.') : 'He crosses water as if it were road. Strike, and seven mouths strike.', 6);
+        }
+        break;
+      }
       case 'rush': this.lesson('wall', 'Ride at a wall, and you ride up it.', 'Ride at a wall, and you ride up it.'); a.playWhoosh(); a.playImpact(0.5); v.punch = 0.7; rumble(0.7, 200); break;
       case 'behind': a.playFootstep(foot, 1); this.say('Your hands are free: strike or shoot. Jump or F to get off.', 5); break;
       case 'fly': this.lesson('fly', 'You go where you look. Space rises, C comes down.', 'You go where you look. Rise climbs, Come down sinks.'); a.playWhoosh(); puff(0x9ad8ff, 24, 4); v.punch = 0.5; break;
@@ -2126,6 +2425,7 @@ export class WorldRun {
       beside = '',
       to: { x: number; z: number; y?: number } | null = null;
     const deed = DEEDS[r.deed];
+    const fell = this.wyrm(48);
     const camp = CAMPS.findIndex((c, i) => Math.hypot(c.x - me.x, c.z - me.z) < 32 && !r.camps.cleared(i));
     const way = (p: { x: number; z: number }) => `${Math.round(Math.hypot(p.x - eye.x, p.z - eye.z) / 5) * 5} m ${this.compass(p.x - eye.x, p.z - eye.z)}`,
       hurry = this.hurry(),
@@ -2193,6 +2493,7 @@ export class WorldRun {
         }
       }
     } else if (led !== STORY && camp >= 0) (to = CAMPS[camp]), (goal = `Beat ${CAMPS[camp].name.replace('The', 'the')}: ${r.camps.foes.filter((f) => f.camp === camp && !f.down).length} left`);
+    else if (led !== STORY && fell >= 0) (to = WYRMS[fell]), (goal = WYRMS[fell].kind === 'naga' ? `Make all seven heads of ${WYRMS[fell].short} bow` : `Beat ${WYRMS[fell].short}, and ${TOWNS[WYRMS[fell].town].name.split(',')[0]} can sleep`);
     else {
       let best = -1,
         d0 = 1e9;
@@ -2235,12 +2536,12 @@ export class WorldRun {
       this.seen.add('sweep');
       this.say('An arc on the ground is a wide cut. A step aside is not enough: step back, or dodge (C) through it.', 6);
     }
-    const boss = r.camps.foes.find((f) => f.kind === 4 && !f.down && Math.hypot(f.x - me.x, f.z - me.z) < 45);
+    const boss = r.camps.foes.find((f) => (f.kind === 4 || (f.kind === 8 && !r.ally(wyrmOf(f)))) && !f.down && Math.hypot(f.x - me.x, f.z - me.z) < 45);
     el('world-boss').classList.toggle('hidden', !boss);
     if (boss) {
-      this.text('world-boss-name', deed?.kind === 'champion' ? deed.name : this.clash ? this.journey!.beat!.goal.replace('.', '') : 'Saṃśaya’s champion');
-      this.label('world-boss-left', `${Math.round((10 * r.camps.hp(boss)) / STAMINA_OF[4]) * 10}% left`);
-      el('world-boss-left').style.width = `${(100 * r.camps.hp(boss)) / STAMINA_OF[4]}%`;
+      this.text('world-boss-name', boss.kind === 8 ? WYRMS[wyrmOf(boss)].name : deed?.kind === 'champion' ? deed.name : this.clash ? this.journey!.beat!.goal.replace('.', '') : 'Saṃśaya’s champion');
+      this.label('world-boss-left', `${Math.round((10 * r.camps.hp(boss)) / boss.most) * 10}% left`);
+      el('world-boss-left').style.width = `${(100 * r.camps.hp(boss)) / boss.most}%`;
     }
     // In a fight nothing hangs over your head or asks for you elsewhere.
     const fighting = this.fight!.hunted || this.fight!.down > 0 || r.camps.foes.some((f) => !f.down && f.at >= 0 && Math.hypot(f.x - me.x, f.z - me.z) < 16);
@@ -2253,7 +2554,7 @@ export class WorldRun {
     const plain = (shared?.goal ?? goal).replace(/[,.·:]? *\d.*$/, '');
     if (plain !== this.announced) (this.announced = plain), (el('world-said').textContent = this.worded(plain));
     const under = (beside || this.thread()).trim();
-    this.text('world-story', fighting || under === goal ? '' : under);
+    this.text('world-story', fighting || !!boss || under === goal ? '' : under);
     this.chapter();
     const out = this.gifts!.spirit,
       who = out ? -1 : this.beside(),
@@ -2263,10 +2564,11 @@ export class WorldRun {
       lore = a && r.open(a.dim) ? LORE[a.dim] : null,
       ready = me.mode === 'ride' && !GIFTS[this.gifts!.ready]?.riding ? -1 : this.gifts!.ready,
       stone = this.deed!.near(),
-      ashes = r.camps.ashes(me.x, me.z),
+      here = this.kitchen(),
+      lying = me.mode === 'walk' ? r.quarry.lying(me.x, me.y, me.z) : null,
       reply = this.deed!.lamp(),
       lent = lore && me.lent(this.view!.look) ? (me.mates.length && WITH[a!.dim]?.power) || lore.power : '',
-      power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : reply >= 0 ? `Answer ${['red', 'blue', 'gold'][reply]}` : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : ashes >= 0 ? 'Call the camp back' : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
+      power = out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? (part!.act === 'align' ? 'Turn the ring' : 'Wake the bird')) : reply >= 0 ? `Answer ${['red', 'blue', 'gold'][reply]}` : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : lying ? `Take the ${SORTS[lying.sort].name.toLowerCase()}` : here.stall >= 0 ? `Trade with ${STALLS[here.stall].keeper.split(' ')[0]}` : here.fire ? (here.camp >= 0 ? 'Cook, or call the camp back' : 'Cook') : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
     // Who can be spoken to says so over their own head.
     const p = FOLK[who],
       over = p && !this.film ? this.view!.onGlass(p.x, ground(p.x, p.z) + (p.tall ?? 1.66) + 0.5, p.z) : null,
@@ -2279,34 +2581,52 @@ export class WorldRun {
     this.text('world-power', who >= 0 ? `Talk to ${p.name}` : power);
     el('world-power').parentElement!.classList.toggle('hidden', !!over || (who < 0 && !power));
     el('world-next').classList.toggle('hidden', ready < 0 || !!out || GIFTS.filter((_, i) => this.gifts!.has(i)).length < 2);
-    this.text('world-bike', me.mode === 'ride' && me.steed >= BIKE ? 'Get off' : 'Motorbike');
+    const beast = me.wyrm,
+      next = this.nextAlly();
+    this.text('world-bike', me.mode === 'ride' && me.steed >= BIKE && !beast ? 'Get off' : 'Motorbike');
+    el('world-ally').classList.toggle('hidden', next < 0 && !beast);
+    this.text('world-ally-word', next >= 0 ? `Call ${WYRMS[next].short}` : 'Send it home');
+    const spent = (s: number) => (s > 90 ? `${Math.round(s / 60)} min` : `${Math.ceil(s)} s`),
+      buffs = [this.fight!.fed > 0 ? `Two more hearts, ${spent(this.fight!.fed)}` : '', me.brisk > 0 ? `Tireless, ${spent(me.brisk)}` : '', this.fight!.twice > 0 ? `Doubled blows, ${spent(this.fight!.twice)}` : this.fight!.roused > 0 ? `Harder blows, ${spent(this.fight!.roused)}` : '', this.fight!.shield > 0 ? `${this.fight!.shield} blows turned` : ''].filter(Boolean).join(' · ');
+    if (this.shown.get('coins') !== String(this.larder.coins)) {
+      this.shown.set('coins', String(this.larder.coins));
+      el('world-coins').replaceChildren(armIcon(COIN), String(this.larder.coins));
+      this.label('world-coins', `${this.larder.coins} coins`);
+    }
+    this.text('world-buffs', buffs);
     this.text('world-tune', this.playing ? 'Stop playing' : `Play ${TUNES[this.tune].name}`);
     const own = me.mode === 'ride' && me.steed >= BIKE,
+      axe = this.fight!.thrown,
+      away = !!axe && axe.state !== 'back',
+      wild = fell >= 0 || r.quarry.beasts.some((b) => r.quarry.alive(b) && Math.hypot(b.x - me.x, b.z - me.z) < 34),
       lift = this.lift() >= 0;
-    el('world-horn').classList.toggle('hidden', !own);
-    el('world-auto').classList.toggle('hidden', !own || (!to && !me.auto));
+    el('world-horn').classList.toggle('hidden', me.mode === 'ride' && (!own || !!beast));
+    this.text('world-horn-word', own ? 'Horn' : 'Food');
+    el('world-auto').classList.toggle('hidden', !own || !!beast || (!to && !me.auto));
     this.text('world-auto-word', me.auto ? 'Take over' : 'Ride there');
-    this.dial(own);
+    this.dial(own && !beast);
     this.text('world-ride', me.mode === 'ride' ? 'Get down' : lift ? 'Ride behind your friend' : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
     el('world-ride').parentElement!.classList.toggle('hidden', me.mode !== 'ride' && steed < 0 && !lift);
-    el('world-back').classList.toggle('hidden', !a || me.rest?.[0] !== a.dim);
-    this.text('world-leap', me.fly || out ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
-    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !own && !out && camp < 0 && deed?.kind !== 'champion' && !this.clash);
+    el('world-back').classList.toggle('hidden', !away && (!a || me.rest?.[0] !== a.dim));
+    this.text('world-back-word', away ? 'Call axe' : 'Last resting place');
+    this.text('world-leap', me.fly || out ? 'Rise' : me.mode === 'ride' && me.steed >= BIKE && !me.grounded && (!beast || beast.wing) ? 'Fly' : me.mode === 'climb' ? 'Leap up' : me.mode === 'air' ? 'Glide' : me.mode === 'glide' ? 'Fold wings' : 'Jump');
+    el('world-drop').classList.toggle('hidden', me.mode !== 'climb' && me.mode !== 'glide' && !me.fly && !own && !out && camp < 0 && fell < 0 && deed?.kind !== 'champion' && !this.clash);
     this.text('world-drop-word', me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : own ? (me.hold ? 'Let go' : 'Slide') : me.pillion ? 'Get off' : 'Dodge');
     this.heed();
-    el('world-strike').classList.toggle('hidden', (me.mode === 'ride' && !own && !me.pillion) || (camp < 0 && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
-    this.text('world-strike-word', own ? 'Spin' : 'Strike');
     const fight = this.fight!;
+    el('world-strike').classList.toggle('hidden', (me.mode === 'ride' && !own && !me.pillion) || (camp < 0 && !wild && !away && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
+    this.text('world-strike-word', beast ? (beast.kind === 'naga' ? 'Seven strikes' : 'Breathe') : own ? 'Spin' : fight.charge >= RINGS_AT ? `${GREAT[ARMS[fight.arm].family].name}: let go` : fight.aiming && fight.hurls && !fight.with.flies ? 'Throw axe' : fight.bare ? 'Punch' : 'Strike');
     el('world-aim').classList.toggle('hidden', !!out || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
     el('world-wheel').classList.toggle('hidden', fight.belt.length < 2);
     for (let i = 0; i < BELT; i++) {
       const b = (el('world-belt').children[i] ?? el('world-belt').appendChild(this.strap(i))) as HTMLButtonElement,
         arm = fight.belt[i],
-        name = ARMS[arm]?.name ?? 'empty';
+        gone = !!axe && axe.arm === arm,
+        name = (ARMS[arm]?.name ?? 'empty') + (gone ? ', thrown' : '');
       if (b.dataset.arm !== name) {
         b.dataset.arm = b.lastChild!.textContent = name;
         b.querySelector('svg')?.remove();
-        if (arm !== undefined) b.lastChild!.before(armIcon(ARMS[arm].family));
+        if (arm !== undefined) b.lastChild!.before(armIcon(gone ? FIST : ARMS[arm].family));
         b.hidden = arm === undefined;
         b.style.setProperty('--hue', arm === undefined ? '#555' : '#' + lightOf(ARMS[arm].dim).toString(16).padStart(6, '0'));
       }
@@ -2314,7 +2634,7 @@ export class WorldRun {
     }
     this.text('world-hearts', '♥'.repeat(fight.hp) + '♡'.repeat(Math.max(0, fight.most - fight.hp)));
     this.label('world-hearts', `${fight.hp} of ${fight.most} hearts`);
-    el('world-hearts').classList.toggle('on', camp >= 0 || this.clash || deed?.kind === 'champion' || fight.hp < fight.most);
+    el('world-hearts').classList.toggle('on', camp >= 0 || fell >= 0 || this.fight!.fed > 0 || this.clash || deed?.kind === 'champion' || fight.hp < fight.most);
     el('world-hurt').classList.toggle('low', fight.down > 0 || fight.hp === 1);
     const hurt = me.friends.find((f) => f.down);
     if (fight.down) this.say(fight.lift ? `Your friend is lifting you up… ${Math.round(fight.lift * 100)}%` : `You are down. ${fight.left > 3 ? 'A friend standing by you can lift you up. If nobody comes, you' : 'You'} wake at a resting place in ${Math.ceil(fight.left)} s.`, 0.3);
@@ -2378,7 +2698,7 @@ export class WorldRun {
       this.novice = this.walked < 9 || (this.turnedBy < 260 && this.walked < 40);
     }
     el('world-walk').classList.toggle('hidden', !this.novice || this.touching || this.fight!.hunted || down);
-    if (own && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
+    if (own && !me.wyrm && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
     let left = down ? 0 : this.touching ? 5 : 4;
     for (const [id, basic] of this.touching ? THUMB : me.fly || this.gifts!.spirit ? ALOFT : HANDS) {
       const b = (this.keys[id] ??= document.querySelector<HTMLElement>(`#world .exp-keys ${id}`)!);
@@ -2456,7 +2776,7 @@ export class WorldRun {
   private dragged = 0;
   private handleMap(c: HTMLElement): void {
     c.onclick = (e) => {
-      if (!this.big) return void (this.active && !this.bag && this.offer < 0 && this.bigMap(true));
+      if (!this.big) return void (this.active && !this.bag && !this.pantry.shown && this.offer < 0 && this.bigMap(true));
       if (this.dragged >= 8) return;
       const i = this.under(e);
       if (i >= 0) this.travelTo(i);
@@ -2751,6 +3071,9 @@ export class WorldRun {
     CAMPS.forEach((c, i) => !r.camps.cleared(i) && dot(c.x, c.z, '#ff5a4a', this.big ? 7 : 5, '', false, 'tent'));
     DEEDS.forEach((d, i) => !r.deedDone(i) && r.open(d.dim) && (i === this.track || i === r.deed || this.big) && dot(d.x, d.z, i === this.track || i === r.deed ? '#ffffff' : '#c89aff', this.big ? (i === this.track ? 9 : 4) : 6, i === this.track || i === r.deed ? d.name : '', i === this.track || i === r.deed, 'spike', 1));
     if (r.deed >= 0) DEEDS[r.deed].spots.forEach((s, i) => !r.hasPiece(i) && DEEDS[r.deed].kind !== 'relics' && dot(s.x, s.z, i === this.deed!.next() ? '#ffffff' : '#c89aff', this.big ? 5 : 4));
+    WYRMS.forEach((w, i) => !r.ally(i) && (this.big || Math.hypot(w.x - me.x, w.z - me.z) < 130) && dot(w.x, w.z, '#ff5a4a', this.big ? 9 : 6, w.short, false, 'wyrm', 2));
+    STALLS.forEach((t) => (!this.big || r.visited(t.town) || !t.town) && dot(t.x, t.z, '#8fd0a0', this.big ? 5 : 5, '', false, 'stall'));
+    if (!this.big) for (const b of r.quarry.beasts) r.quarry.alive(b) && dot(b.x, b.z, '#d98a72', 3.6, '', false, 'hoof');
     me.steeds.forEach((s) => dot(s.x, s.z, '#c89a68', this.big ? 5 : 3, '', false, 'hoof'));
     this.figures.forEach((f, i) => f?.spirit && i !== this.slot && dot(f.spirit.x, f.spirit.z, '#ffffff', this.big ? 6 : 4));
     if (this.flag) dot(this.flag.x, this.flag.z, '#ff9ad5', this.big ? 9 : 6, 'Your marker', true, 'flag', 1);

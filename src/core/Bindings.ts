@@ -13,16 +13,17 @@ export const REBINDABLE: { code: string; label: string; world: string }[] = [
   { code: 'KeyR', label: 'Recall · next', world: 'Strike (or click)' },
   { code: 'KeyC', label: 'Turn · next', world: 'Roll · slide · come down' },
   { code: 'KeyE', label: 'Power · interact', world: 'Power · talk' },
-  { code: 'KeyQ', label: 'Turn back time · power', world: 'Last resting place' },
+  { code: 'KeyQ', label: 'Turn back time · power', world: 'Call the axe back · last resting place' },
   { code: 'KeyF', label: 'Shadow strike', world: 'Ride · get down' },
   { code: 'KeyB', label: 'Story Book', world: 'Call the motorbike' },
   { code: 'KeyG', label: 'Guard', world: 'Play your instrument' },
   { code: 'KeyZ', label: 'Turn back · grow small', world: 'Previous power' },
   { code: 'KeyX', label: 'Grow large', world: 'Next power' },
   { code: 'KeyT', label: 'Rewind · tune', world: 'Satchel' },
-  { code: 'KeyH', label: 'Hint · show the way', world: 'Horn' },
+  { code: 'KeyH', label: 'Hint · show the way', world: 'Food · horn' },
   { code: 'KeyY', label: 'Call to friends', world: 'Call to friends' },
   { code: 'KeyV', label: 'Not used in chapters', world: 'Motorbike rides to your goal' },
+  { code: 'KeyJ', label: 'Not used in chapters', world: 'Call a wyrm that is your friend' },
 ];
 
 /** Keys that can never be bound: menus and the browser need them. */

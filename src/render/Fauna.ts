@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * skirt of hair, the camel's hump, antlers, horns, a beard, a tail with its tuft). Feet on y = 0, facing +x.
  */
 
-export type Beast = 'cow' | 'goat' | 'snowgoat' | 'dog' | 'camel' | 'yak' | 'deer' | 'bird';
+export type Beast = 'cow' | 'goat' | 'snowgoat' | 'dog' | 'camel' | 'yak' | 'deer' | 'bird' | 'boar' | 'hare' | 'fowl';
 
 interface Plan {
   len: number; // body length
@@ -21,7 +21,7 @@ interface Plan {
   hoof: number;
 }
 
-const PLANS: Record<Exclude<Beast, 'bird'>, Plan> = {
+const PLANS: Record<Exclude<Beast, 'bird' | 'fowl'>, Plan> = {
   cow: { len: 1.05, girth: 0.32, leg: 0.62, neck: 0.32, lift: 0.5, head: 0.42, coat: 0xece4d4, belly: 0xf6f0e4, hoof: 0x2a2420 },
   goat: { len: 0.62, girth: 0.2, leg: 0.42, neck: 0.26, lift: 0.9, head: 0.28, coat: 0xcfc2a6, belly: 0xe8dcc4, hoof: 0x2a2420 },
   snowgoat: { len: 0.66, girth: 0.24, leg: 0.42, neck: 0.24, lift: 0.85, head: 0.27, coat: 0xf2f0ea, belly: 0xffffff, hoof: 0x3a3028 },
@@ -29,6 +29,8 @@ const PLANS: Record<Exclude<Beast, 'bird'>, Plan> = {
   camel: { len: 1.15, girth: 0.34, leg: 1.05, neck: 0.85, lift: 0.75, head: 0.4, coat: 0xd2a868, belly: 0xe2bc84, hoof: 0x5a4430 },
   yak: { len: 1.1, girth: 0.4, leg: 0.5, neck: 0.22, lift: 0.25, head: 0.4, coat: 0x33281f, belly: 0x2a201a, hoof: 0x1a1410 },
   deer: { len: 0.75, girth: 0.2, leg: 0.62, neck: 0.4, lift: 1.05, head: 0.3, coat: 0xa8703c, belly: 0xf0e0c8, hoof: 0x2a2018 },
+  boar: { len: 0.72, girth: 0.31, leg: 0.34, neck: 0.14, lift: 0.02, head: 0.46, coat: 0x3b2e27, belly: 0x54443a, hoof: 0x181210 },
+  hare: { len: 0.24, girth: 0.105, leg: 0.19, neck: 0.07, lift: 0.95, head: 0.17, coat: 0xa88a64, belly: 0xf0e6d4, hoof: 0x8a6e50 },
 };
 
 const mat = (c: number, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
@@ -63,7 +65,7 @@ function joined(g: THREE.Group): THREE.Group {
 
 export function beast(kind: Beast, coat?: number): THREE.Group {
   const g = new THREE.Group();
-  if (kind === 'bird') return joined(bird(g, coat ?? 0x3a7fd0));
+  if (kind === 'bird' || kind === 'fowl') return joined(bird(g, coat ?? 0x3a7fd0, kind === 'fowl'));
   const p = PLANS[kind],
     fur = mat(coat ?? p.coat, kind === 'yak' || kind === 'snowgoat' ? 1 : 0.75),
     pale = mat(p.belly),
@@ -142,6 +144,17 @@ export function beast(kind: Beast, coat?: number): THREE.Group {
     }
     for (let i = 0; i < 6; i++) put(g, new THREE.SphereGeometry(p.girth * 0.1, 6, 5), pale, (i % 3) * 0.18 - 0.15, y + p.girth * 0.85, (i < 3 ? -1 : 1) * p.girth * 0.35); // spots
   }
+  if (kind === 'boar') {
+    for (const s of [-1, 1]) put(head, new THREE.ConeGeometry(p.head * 0.055, p.head * 0.34, 6), horn, p.head * 0.8, p.head * 0.02, s * p.head * 0.2, s * 0.35, 0, -0.35);
+    // a ridge of bristles, tall at the shoulder
+    for (let i = 0; i < 9; i++) put(g, new THREE.ConeGeometry(0.045, 0.24 - i * 0.012, 5), dark, p.len * 0.55 - i * 0.12, y + p.girth * 1.0, 0, 0, 0, 0.55);
+    put(g, new THREE.SphereGeometry(p.girth * 0.95, 14, 10), fur, p.len * 0.3, y + p.girth * 0.12, 0).scale.set(1, 1.05, 0.95);
+  }
+  if (kind === 'hare') {
+    for (const s of [-1, 1]) put(head, new THREE.SphereGeometry(0.03, 8, 8), fur, -0.035, 0.17, s * 0.035, s * 0.18, 0, 0.35).scale.set(0.7, 4.2, 0.9);
+    put(g, new THREE.SphereGeometry(0.05, 8, 6), mat(0xffffff, 1), -p.len * 0.9, y + 0.03, 0);
+    for (const s of [-1, 1]) put(g, new THREE.SphereGeometry(0.085, 10, 8), fur, -p.len * 0.45, y - 0.05, s * 0.07).scale.set(1.2, 1.1, 0.7);
+  }
   // tail with a tuft
   const tailRoot = new THREE.Vector3(-p.len * 0.6, y + p.girth * 0.2, 0),
     tailTip = tailRoot.clone().add(kind === 'dog' ? new THREE.Vector3(-0.15, 0.25, 0) : new THREE.Vector3(-0.08, -p.leg * (kind === 'deer' || kind === 'goat' || kind === 'snowgoat' ? 0.15 : 0.7), 0));
@@ -151,7 +164,7 @@ export function beast(kind: Beast, coat?: number): THREE.Group {
 }
 
 /** A little bird: a plump body, folded wings, a fanned tail, a beak and bright eyes. Feet at y = 0. */
-function bird(g: THREE.Group, coat: number): THREE.Group {
+function bird(g: THREE.Group, coat: number, cock = false): THREE.Group {
   const plume = mat(coat, 0.6),
     breast = mat(new THREE.Color(coat).lerp(new THREE.Color(0xf4e4c8), 0.6).getHex(), 0.7),
     beakM = mat(0xf0a030, 0.4),
@@ -166,5 +179,15 @@ function bird(g: THREE.Group, coat: number): THREE.Group {
     put(g, new THREE.CylinderGeometry(0.008, 0.008, 0.12, 4), beakM, 0.02, 0.06, s * 0.05);
   }
   put(g, new THREE.ConeGeometry(0.09, 0.26, 8), plume, -0.26, 0.28, 0, 0, 0, -Math.PI / 2 - 0.35).scale.set(1, 1, 0.3);
+  if (cock) {
+    // a comb, wattles, a golden neck and a sickle tail
+    const red = mat(0xc8281e, 0.6),
+      gold = mat(0xe09a30, 0.6),
+      sickle = mat(0x1c3a34, 0.35);
+    for (let i = 0; i < 3; i++) put(g, new THREE.SphereGeometry(0.03, 7, 6), red, 0.13 + i * 0.045, 0.465 - Math.abs(i - 1) * 0.012, 0).scale.set(0.9, 1.3, 0.4);
+    put(g, new THREE.SphereGeometry(0.026, 7, 6), red, 0.25, 0.3, 0).scale.set(0.7, 1.5, 0.6);
+    put(g, new THREE.SphereGeometry(0.1, 12, 8), gold, 0.12, 0.3, 0).scale.set(1, 1.25, 0.95);
+    for (let i = 0; i < 4; i++) put(g, new THREE.TorusGeometry(0.17 + i * 0.02, 0.018, 5, 10, 1.9), sickle, -0.27, 0.3, (i - 1.5) * 0.035, 0, 0, 0.7 + i * 0.1);
+  }
   return g;
 }

@@ -2,7 +2,8 @@ import { BEATS, MIST } from './Journey';
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
 import { budOver, BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, STONES, STONES_WITH, LINGER, COILS, plates, shivers, serpentAt } from './Ascents';
 import { CAMPS, CAMP_R } from './Sites';
-import { BIKE, FOLK, RIDES } from './Towns';
+import { ALLY, BIKE, FOLK, RIDES, wyrmRidden } from './Towns';
+import { WYRMS, type Wyrm } from './Wyrms';
 import { outside, type Solid } from './Solid';
 import type { Realm } from './Realm';
 
@@ -30,7 +31,7 @@ export const still = (): Wish => ({ x: 0, z: 0, sprint: false, jump: false, powe
 
 export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat'] as const;
 export type Mode = (typeof MODES)[number];
-export type Did = 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind';
+export type Did = 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind' | 'crest' | 'ally';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
@@ -112,6 +113,15 @@ export class Explorer {
   fly = false;
   pitch = 0;
   spin = 0;
+  /** How far the machine leans into its bend, how far its springs are pressed down, and how hard it pulls or brakes (all of
+   * it felt by the steering, and seen in the picture). */
+  lean = 0;
+  squat = 0;
+  pull = 0;
+  private springs = 0;
+  /** How fast it is coming round, and how fast the ground under it is rising. */
+  private swerve = 0;
+  private climb = 0;
   /** Seconds this slide has lasted, and seconds left of the rush it earned. */
   skid = 0;
   rush = 0;
@@ -207,7 +217,7 @@ export class Explorer {
     this.restHere();
     if (this.mode !== 'ride') this.pitch = this.spin = 0;
     if (this.mode !== 'ride' || !this.grounded) this.skid = 0;
-    if (this.mode !== 'ride') this.rush = 0;
+    if (this.mode !== 'ride') this.rush = this.lean = this.squat = this.springs = this.pull = this.swerve = 0;
     const breathing = this.grounded || this.mode === 'swim' || this.mode === 'ride';
     if (breathing && !(w.sprint && this.speed > RUN)) this.stamina = Math.min(this.most, this.stamina + dt * (this.mode === 'swim' ? 0.8 : 3.6));
     if (this.tired && this.stamina > this.most * 0.35) this.tired = false;
@@ -304,13 +314,14 @@ export class Explorer {
       jump = false;
     } else if (this.early > 0 && this.grounded) jump = true;
     this.coyote = this.grounded ? 0.12 : this.coyote - dt;
-    if (bike && jump && !this.grounded && this.coyote <= 0 && !this.barred()) {
+    if (bike && jump && !this.grounded && this.coyote <= 0 && !this.barred() && this.wings) {
       this.fly = this.sky = true;
       this.vy = Math.max(this.vy, 5);
       return void this.did.push('fly');
     }
     if (jump && (this.coyote > 0 || swimming)) {
-      this.vy = dir * (this.small ? 4.2 : riding ? 9.4 : JUMP);
+      this.vy = dir * (this.small ? 4.2 : riding ? (this.wyrm ? 11 : 9.4) : JUMP);
+      if (bike) this.springs += 1.6;
       if (this.on?.dy && dt) this.vy += Math.max(0, this.on.dy * 20);
       this.grounded = false;
       this.on = null;
@@ -377,6 +388,7 @@ export class Explorer {
     this.z += this.vz * along * dt;
     this.shore();
     this.bump(near, was);
+    if (bike && onEarth && this.grounded) this.crest();
     if (!riding && this.grounded && this.dash.t <= 0) this.makeWay();
 
     // what holds me up
@@ -406,12 +418,14 @@ export class Explorer {
     if (gap <= (this.grounded ? 0.4 : 0) && this.vy * dir <= 0.01) {
       if (!this.grounded) {
         this.did.push(Math.abs(this.vy) > 17 ? 'thud' : 'land');
+        if (bike) this.springs -= Math.min(20, Math.abs(this.vy)) * 0.17;
         if (Math.abs(this.vy) > 24) this.spend(3);
         if (bike && this.aloft > LONG && !this.barred() && Math.hypot(this.vx, this.vz) > 8) {
           this.rush = Math.max(this.rush, 1);
           this.did.push('rush');
         }
       }
+      if (bike) this.climb += (((this.grounded && !under ? floor - was : 0) / dt - this.climb) * (1 - Math.exp(-22 * dt)));
       this.aloft = 0;
       this.y = floor;
       this.vy = 0;
@@ -430,10 +444,11 @@ export class Explorer {
       if (this.mode === 'walk' || this.mode === 'swim') this.mode = 'air';
     }
 
-    if (bike) this.nose(Math.atan((ground(this.x + Math.sin(this.face), this.z + Math.cos(this.face)) - ground(this.x - Math.sin(this.face), this.z - Math.cos(this.face))) / 2) * +(this.grounded && !this.on), dt);
+    // (on the ground its nose follows the slope; off it, the way it is falling)
+    if (bike) this.nose(this.grounded ? (this.on ? 0 : Math.atan(this.grade())) : Math.atan2(this.vy, Math.max(9, this.speed)) * 0.55, dt);
     // Into a wall, on purpose: take hold of it.
     const { s, nx, nz } = this.wall;
-    if (bike && s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && s.y1 > this.y + 1 && this.free(s)) {
+    if (bike && !this.wyrm && s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && s.y1 > this.y + 1 && this.free(s)) {
       this.hold = s;
       this.grounded = false;
       this.on = null;
@@ -451,12 +466,50 @@ export class Explorer {
     }
   }
 
-  /** The motorbike goes where it points: it gathers speed, leans round, slides a little, and brakes before it turns back. */
+  /** The wyrm under you, if it is one. */
+  get wyrm(): Wyrm | undefined {
+    return this.mode === 'ride' ? WYRMS[wyrmRidden(this.steed)] : undefined;
+  }
+  /** Whether what you ride can fly. */
+  private get wings(): boolean {
+    return !this.wyrm || !!this.wyrm.wing;
+  }
+  /** How steeply the ground rises the way it points. */
+  private grade(): number {
+    const sx = Math.sin(this.face),
+      sz = Math.cos(this.face);
+    return (ground(this.x + sx, this.z + sz) - ground(this.x - sx, this.z - sz)) / 2;
+  }
+  /** Over the top of a rise at speed, the ground falls away faster than the wheels can: they leave it. */
+  private crest(): void {
+    if (this.auto || this.skid || this.speed < 15 || this.climb < 1.2) return;
+    const t = 0.3,
+      y = this.y + this.climb * t - (GRAVITY / 2) * t * t;
+    if (y - Math.max(SEA, ground(this.x + this.vx * t, this.z + this.vz * t)) < 0.35) return;
+    this.grounded = false;
+    this.vy = Math.min(11, this.climb + 1.2);
+    this.y += 0.05;
+    this.springs += 1.2;
+    this.did.push('crest');
+  }
+  /** Weight on two springs: whatever pulls, brakes, lands or leans is felt in them. */
+  private sprung(dt: number): void {
+    this.springs += (-210 * this.squat - 17 * this.springs) * dt;
+    this.squat = Math.max(-0.2, Math.min(0.14, this.squat + this.springs * dt));
+  }
+  /**
+   * The motorbike goes where it points. Turning is leaning: it takes a moment to go over and a moment to come up, and the
+   * faster it goes the wider it swings. The tyres hold only so much; past that the back steps out, sooner on snow and sand.
+   * Hills pull at it, and it gathers, coasts and brakes with its own weight.
+   */
   private drive(dt: number, w: Wish, wish: number): void {
     const sx = Math.sin(this.face),
       sz = Math.cos(this.face);
     let v = this.vx * sx + this.vz * sz,
-      slide = this.vx * sz - this.vz * sx;
+      slide = this.vx * sz - this.vz * sx,
+      pull = 0;
+    const was = v,
+      wyrm = this.wyrm;
     if (this.grounded) {
       // On an ascent's own stones it goes no faster than feet: those are for climbing.
       const own = !!this.on && !this.free(this.on),
@@ -471,21 +524,47 @@ export class Explorer {
         this.skid = 0;
       }
       this.rush = own ? 0 : Math.max(0, this.rush - dt);
-      const full = own ? RUN : this.rush ? 38 : w.sprint ? 30 : 21,
+      const full = own ? RUN : wyrm ? wyrm.pace[+w.sprint] * (this.rush ? 1.25 : 1) : this.rush ? 38 : w.sprint ? 30 : 21,
         // (taking you somewhere, it slows as it comes in)
         top = this.auto ? Math.min(full, 5 + Math.hypot(this.auto.x - this.x, this.auto.z - this.z) * 0.8) : full;
+      const land = this.on ? 'village' : terrainAt(this.x, this.z);
+      let turn = 0;
       if (wish > 0.1) {
         const to = Math.atan2(w.x, w.z) - this.face,
           d = Math.atan2(Math.sin(to), Math.cos(to));
-        if (Math.abs(d) > 2.3 && v > 5) v = Math.max(0, v - 30 * dt);
+        if (Math.abs(d) > 2.3 && v > 5) v = Math.max(0, v - 32 * dt);
         else {
-          const most = dt * (4.6 - 2.5 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1);
-          this.face += Math.max(-most, Math.min(most, d));
-          v += (top * Math.max(0.3, Math.cos(d)) - v) * (1 - Math.exp(-(v > top ? 2.5 : this.rush ? 4 : 1.15 + 0.9 * Math.max(0, 1 - Math.abs(v) / 20)) * dt)); // (it pulls hardest from a stand)
+          const most = (4.7 - 2.6 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1),
+            want = top * Math.max(0.3, Math.cos(d));
+          turn = Math.max(-most, Math.min(most, d * 9));
+          // the engine: hardest from a stand, and less and less toward the top; too fast for the bend, and it eases off
+          if (v > want) v += (want - v) * (1 - Math.exp(-2.4 * dt));
+          else v = Math.min(want, v + (this.rush ? 62 : w.sprint ? 27 : 23) * (1 - 0.88 * Math.max(0, v / want) ** 2) * dt);
         }
-      } else v *= Math.exp(-0.9 * dt);
-      slide *= Math.exp(-(sliding ? 1.8 : terrainAt(this.x, this.z) === 'snow' ? 2.6 : 7) * dt);
+      } else v -= Math.sign(v) * Math.min(Math.abs(v), (2.6 + 0.42 * Math.abs(v)) * dt); // (engine and wind: it rolls to a stand, and stops)
+      // coming round takes a moment: quick at a walk, heavier at speed
+      this.swerve += (turn - this.swerve) * (1 - Math.exp(-(17 - 8 * Math.min(1, Math.abs(v) / 30)) * dt));
+      this.face += this.swerve * dt;
+      // a hill pulls it back, or down
+      if (!this.on && !own) v -= Math.max(-9, Math.min(9, this.grade() * 11)) * dt * (wish > 0.1 ? 0.55 : Math.abs(v) > 1.5 ? 1 : 0);
+      // what the tyres can hold back in a second, and no more
+      const slip = slide * (1 - Math.exp(-(sliding ? 1.8 : land === 'snow' ? 2.9 : land === 'desert' ? 5 : 7.5) * dt)),
+        hold = (land === 'snow' ? 26 : land === 'desert' ? 44 : 64) * dt;
+      slide -= Math.max(-hold, Math.min(hold, slip));
+      pull = (v - was) / Math.max(dt, 1e-4);
+    } else {
+      // In the air it cannot push, only turn a little on itself; how it comes down is how it goes on.
+      const to = Math.atan2(w.x, w.z) - this.face;
+      this.swerve += ((wish > 0.1 ? Math.max(-1.5, Math.min(1.5, Math.atan2(Math.sin(to), Math.cos(to)) * 3)) : 0) - this.swerve) * (1 - Math.exp(-5 * dt));
+      this.face += this.swerve * dt;
+      this.pull *= Math.exp(-6 * dt);
+      this.sprung(dt);
+      this.lean += (-this.swerve * 0.12 - this.lean) * (1 - Math.exp(-4 * dt));
+      return; // (and its flight does not change with the way it points)
     }
+    this.pull += (Math.max(-34, Math.min(34, pull)) - this.pull) * (1 - Math.exp(-10 * dt));
+    this.lean += (Math.max(-0.92, Math.min(0.92, -Math.atan((v * this.swerve) / GRAVITY))) - this.lean) * (1 - Math.exp(-11 * dt));
+    this.sprung(dt);
     this.vx = v * sx + slide * sz;
     this.vz = v * sz - slide * sx;
   }
@@ -630,7 +709,7 @@ export class Explorer {
   private flyStep(dt: number, w: Wish, near: Solid[]): void {
     const l = Math.hypot(w.aim.x, w.aim.z) || 1,
       ahead = (w.x * w.aim.x + w.z * w.aim.z) / l,
-      top = w.sprint ? 40 : 25,
+      top = this.wyrm?.wing ? this.wyrm.wing[+w.sprint] : w.sprint ? 40 : 25,
       k = 1 - Math.exp(-2.6 * dt),
       level = 1 - Math.abs(ahead) * (1 - l),
       rise = w.aim.y * ahead * top + (w.lift ? 13 : 0) - (w.sink ? 15 : 0),
@@ -638,7 +717,10 @@ export class Explorer {
     this.vx += (w.x * top * level - this.vx) * k;
     this.vz += (w.z * top * level - this.vz) * k;
     this.vy += (rise - this.vy) * (1 - Math.exp(-4 * dt));
+    const from = this.face;
     if (Math.hypot(w.x, w.z) > 0.1) this.turn(Math.atan2(w.x, w.z), dt, 4);
+    this.lean += (Math.max(-0.85, Math.min(0.85, (-(this.face - from) / Math.max(dt, 1e-4)) * 0.42)) - this.lean) * (1 - Math.exp(-7 * dt));
+    this.sprung(dt);
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     this.y = Math.min(this.y + this.vy * dt, 170);
@@ -920,7 +1002,13 @@ export class Explorer {
   }
   /** Your motorbike, under you: on foot, in the air, on a wall or in the water. Again to get off. */
   callBike(): void {
-    const mine = BIKE + this.slot;
+    this.summon(BIKE + this.slot);
+  }
+  /** A wyrm that has given its word, the same way. */
+  callAlly(kind: number): void {
+    if (this.realm.ally(kind)) this.summon(ALLY + kind * 3 + this.slot);
+  }
+  private summon(mine: number): void {
     if (this.mode === 'ride' && this.steed === mine) return this.dismount();
     if ((this.mode === 'flat' && !this.hold) || this.cramped() || this.taken(mine)) return void this.did.push('no');
     if (this.mode === 'ride') this.dismount();
@@ -932,8 +1020,8 @@ export class Explorer {
     this.mode = 'ride';
     this.fly = false;
     // Called in mid-air, it comes flying.
-    if (!this.grounded && !this.barred()) this.fly = this.sky = this.y - ground(this.x, this.z) > 3;
-    this.did.push('bike');
+    if (!this.grounded && !this.barred() && this.wings) this.fly = this.sky = this.y - ground(this.x, this.z) > 3;
+    this.did.push(mine >= ALLY ? 'ally' : 'bike');
   }
 
   /** In the painting: left, right and up are all there is. */
@@ -1224,6 +1312,8 @@ export class Explorer {
       s.x = this.x;
       s.z = this.z;
       s.face = this.face;
+      // (a wyrm does not wait about: it is gone until it is called)
+      if (this.steed >= ALLY) s.x = s.z = 9999;
       this.x += Math.cos(this.face) * 1.1;
       this.z -= Math.sin(this.face) * 1.1;
     }

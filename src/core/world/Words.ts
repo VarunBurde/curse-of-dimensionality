@@ -1,6 +1,6 @@
 /** Words that name keys, said again for a phone: there the buttons carry names, not letters. */
 const SAID: [RegExp, string][] = [
-  [/ ?\([ECFGTB]\)/g, ''],
+  [/ ?\([ECFGTBJHQ]\)/g, ''],
   [/\(E, /g, '('],
   [/Press E\./g, 'Its button is on the right.'],
   [/Press G to play\./g, 'Open More, and play.'],
@@ -13,6 +13,6 @@ const SAID: [RegExp, string][] = [
 export const forTouch = (text: string): string => SAID.reduce((t, [from, to]) => t.replace(from, to), text);
 
 /** Keys named in a sentence, as this player has them: moved to another key, or on a pad. */
-const KEY = /(?<!\p{L})(Space|Shift|Tab|[BCEFGHQTVXYZ])(?!\p{L})/gu;
+const KEY = /(?<!\p{L})(Space|Shift|Tab|[BCEFGHJQTVXYZ])(?!\p{L})/gu;
 export const forKeys = (text: string, name: (code: string) => string): string =>
   text.replace(KEY, (k) => name(k === 'Shift' ? 'ShiftLeft' : k.length === 1 ? 'Key' + k : k));

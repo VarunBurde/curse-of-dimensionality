@@ -7,7 +7,10 @@ import {
 import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
 import { CHAMPIONS, DEEDS } from './Deeds';
-import { CAMPS, Camps, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from './Camps';
+import { CAMPS, Camps, LAIR, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from './Camps';
+import { WYRMS } from './Wyrms';
+import { Quarry } from './Quarry';
+import { STALLS } from './Larder';
 
 /**
  * What every friend shares of the world: a clock, and a row of marks that only ever grow. (A lamp lit, a drum
@@ -48,19 +51,21 @@ const BEAT = DONE + DEEDS.length,
 const LAMP = VISIT + TOWNS.length;
 // …and, for each camp called back to its fire, how much strength that has added in all, in tenths. Not saved.
 const RALLY = LAMP + WONDERS.length;
-// …and, for each champion, all the harm it had taken when it last got its breath back.
+// …and, for each champion, band and wyrm, all the harm it had taken when it last got its breath back.
 const MEND = RALLY + CAMPS.length;
 // …and when each player last struck a drum.
-const PALM = MEND + CHAMPIONS.length;
+const PALM = MEND + LAIR + WYRMS.length - CAMPS.length;
 // …and when each player last held 5D's wheel.
 const HELD = PALM + 3;
 // …and when each player last took one of a quest's things.
 const TOOK = HELD + 3;
-export const MARKS = TOOK + 3;
+// …and which wyrms have given their word.
+const WORD = TOOK + 3;
+export const MARKS = WORD + WYRMS.length;
 /** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
  * would be saved, and read back as none. */
 const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
-  i < DRUM || (i >= SEED && i < HUM) || (i >= DONE && i < BEAT) || (i >= VISIT && i < RALLY) ? 1 : i >= QUEST && i < SPOT && (i - QUEST) % 2 === 0 ? 3 : i === BEAT ? BEATS.length : i === ANSWERED ? 2 : 1e9
+  i < DRUM || (i >= SEED && i < HUM) || (i >= DONE && i < BEAT) || (i >= VISIT && i < RALLY) || i >= WORD ? 1 : i >= QUEST && i < SPOT && (i - QUEST) % 2 === 0 ? 3 : i === BEAT ? BEATS.length : i === ANSWERED ? 2 : 1e9
 );
 /** What the first saves held of each list. Anything since is kept after them, so old saves still read. */
 const OLD = { quests: 6, seeds: 21, camps: 6 };
@@ -75,6 +80,7 @@ export type Told =
   | { kind: 'seed' }
   | { kind: 'wonder'; n: number }
   | { kind: 'rally'; camp: number }
+  | { kind: 'ally'; n: number }
   | { kind: 'piece'; n: number }
   /** `last`: what was found in the very moment that ended the part before. */
   | { kind: 'beat'; beat: number; last?: number }
@@ -97,6 +103,7 @@ export class Realm {
   /** …and the blue floors', which runs only then. */
   blue = 0;
   readonly camps = new Camps(this);
+  readonly quarry = new Quarry((x, z) => this.near(x, z));
   private near_: Solid[] = [];
   private last: number[] = [...this.marks];
 
@@ -211,6 +218,20 @@ export class Realm {
     const i = CHAMPIONS.findIndex((c) => c.deed === this.deed),
       f = this.camps.foes.find((o) => o.camp === CAMPS.length + i);
     if (i >= 0 && f && this.camps.hp(f) > 0) this.marks[MEND + i] = this.harm(f.id);
+  }
+  mendCamp(camp: number, foe: number): void {
+    this.marks[MEND + camp - CAMPS.length] = this.harm(foe);
+  }
+  /** Whether this wyrm has given its word: it troubles nobody now, and comes when it is called. */
+  ally(i: number): boolean {
+    return this.marks[WORD + i] > 0;
+  }
+  befriend(i: number): void {
+    this.marks[WORD + i] = 1;
+  }
+  /** The wyrm that lies before this town, or −1. */
+  trouble(town: number): number {
+    return WYRMS.findIndex((w, i) => w.town === town && !this.ally(i));
   }
   /** How strong a camp has been in all, in tenths of what it was at first. */
   rallied(camp: number): number {
@@ -414,7 +435,7 @@ export class Realm {
       camps = CAMPS.map((_, c) => +this.camps.beaten(c));
     return [
       ...this.marks.slice(0, 12), ...quests.slice(0, OLD.quests), ...seeds.slice(0, OLD.seeds), ...camps.slice(0, OLD.camps), ...this.marks.slice(DONE, BEAT),
-      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, this.beat, ...this.marks.slice(LAMP, RALLY),
+      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, this.beat, ...this.marks.slice(LAMP, RALLY), ...this.marks.slice(WORD, MARKS),
     ];
   }
   /** What is begun and not finished: the story's part, and errands (a timed one only once all of it is found). */
@@ -461,7 +482,7 @@ export class Realm {
     own.load(mine);
     const was = own.save(),
       now = this.save(),
-      beat = now.length - WONDERS.length - 1,
+      beat = now.length - WYRMS.length - WONDERS.length - 1,
       told = was[beat] >= base[beat]; // (a story further on than theirs is not theirs yet)
     return now.map((v, i) => (i === beat ? (told ? Math.max(was[i], v) : was[i]) : i === beat - 1 ? was[i] || (told ? v : 0) : was[i] || (v > base[i] ? v : 0)));
   }
@@ -491,6 +512,7 @@ export class Realm {
     this.marks[ANSWERED] = whole(v[story], 2);
     this.marks[BEAT] = whole(v[story + 1], BEATS.length);
     WONDERS.forEach((_, i) => (this.marks[LAMP + i] = yes(story + 2 + i)));
+    WYRMS.forEach((_, i) => (this.marks[WORD + i] = yes(story + 2 + WONDERS.length + i)));
     this.marks[BEGUN] = this.now();
     this.camps.settle();
     this.last = [...this.marks];
@@ -564,6 +586,7 @@ export class Realm {
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
       else if (i >= BEAT) {
         if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i], last: ended });
+        else if (i >= WORD) this.told.push({ kind: 'ally', n: i - WORD });
         else if (i >= MEND) continue;
         else if (i >= RALLY) this.told.push({ kind: 'rally', camp: i - RALLY });
         else if (i >= LAMP) this.told.push({ kind: 'wonder', n: i - LAMP });
@@ -602,6 +625,7 @@ export class Realm {
     for (const s of this.towns) if (Math.abs(s.x - x) < 24 && Math.abs(s.z - z) < 24) out.push(s);
     const a = this.ascentAt(x, z);
     for (const t of TENTS) if (Math.abs(t.solid.x - x) < 6 && Math.abs(t.solid.z - z) < 6) out.push(t.solid);
+    for (const t of STALLS) if (Math.abs(t.solid.x - x) < 6 && Math.abs(t.solid.z - z) < 6) out.push(t.solid);
     if (a) for (const s of a.solids) if (Math.abs(s.x - x) < s.hx + reach && Math.abs(s.z - z) < s.hz + reach) out.push(s);
     for (const mine of this.stones) for (const s of mine) out.push(s);
     return out;

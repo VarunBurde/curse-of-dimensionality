@@ -1,6 +1,7 @@
 import { SEA, TOWNS, ground } from './Land';
 import { BELL, HOUSES, MILLS, OBSERVATORY, WORKS, type House, type Build } from './Cities';
 import { box, type Solid } from './Solid';
+import { WYRMS } from './Wyrms';
 export { HOUSES, type House, type Build };
 
 export const townSolids = (): Solid[] => [...HOUSES.map((b) => box(-1, 'house', b.x, ground(b.x, b.z) + b.h, b.z, b.hx, b.hz, b.h + 2)), ...WORKS.map((w) => ({ ...w }))];
@@ -65,7 +66,12 @@ export const STEEDS: Steed[] = [
 
 /** Everything that can be ridden: the beasts, then one motorbike for each player, which comes when it is called. */
 export const BIKE = STEEDS.length;
-export const RIDES: Omit<Steed, 'kind'>[] = [...STEEDS, ...[0, 1, 2].map(() => ({ name: 'the motorbike', x: 9999, z: 9999, speed: 21, home: 'village' as const }))];
+const called = (name: string, speed: number) => [0, 1, 2].map(() => ({ name, x: 9999, z: 9999, speed, home: 'village' as const }));
+/** …then the wyrms who have given their word: one of each for each player, for a wyrm can be in more than one place. */
+export const ALLY = BIKE + 3;
+export const RIDES: Omit<Steed, 'kind'>[] = [...STEEDS, ...called('the motorbike', 21), ...WYRMS.flatMap((w) => called(w.short, w.pace[0]))];
+/** Which wyrm this mount is, or −1. */
+export const wyrmRidden = (steed: number): number => (steed >= ALLY ? Math.floor((steed - ALLY) / 3) : -1);
 
 export interface Quest {
   name: string;
