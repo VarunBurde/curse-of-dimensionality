@@ -13,6 +13,7 @@ import { CHAMPIONS, DEEDS, type Deer } from '../core/world/Deeds';
 import { forge, lightOf } from '../entities/Smithy';
 import { disposeMeshes } from '../entities/Swordplay';
 import { Motorbike } from '../render/Motorbike';
+import { SEAT } from '../entities/WindSash';
 import { MODES, type Explorer } from '../core/world/Explorer';
 import type { Solid } from '../core/world/Solid';
 import type { Realm } from '../core/world/Realm';
@@ -863,6 +864,7 @@ export class WorldView {
       steed = riding ? this.steeds[f.steed] : undefined,
       mount = behind ? f.pitch - 3 : f.steed - ALLY,
       wyrm = riding && mount >= 0 ? this.wyrms[WYRMS.length + mount] : undefined,
+      carpet = mode === 'carpet',
       ease = Math.min(1, dt * 14);
     g.visible = true;
     const back = steed ? { deer: 0.52, cow: 0.5, yak: 0.5, camel: 1.1 }[STEEDS[f.steed].kind] : 0;
@@ -870,8 +872,8 @@ export class WorldView {
     g.rotation.order = 'YXZ';
     const turn = Math.atan2(Math.sin(f.face - g.rotation.y), Math.cos(f.face - g.rotation.y));
     g.rotation.y += turn * Math.min(1, dt * 16);
-    g.rotation.z += ((f.flip ? Math.PI : 0) - g.rotation.z) * Math.min(1, dt * 9);
-    g.rotation.x += ((mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.12 : 0) - g.rotation.x) * ease;
+    g.rotation.z += ((f.flip ? Math.PI : carpet ? THREE.MathUtils.clamp(-turn * 1.6, -0.4, 0.4) : 0) - g.rotation.z) * Math.min(1, dt * 9);
+    g.rotation.x += ((mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.12 : carpet ? -f.pitch * 0.6 : 0) - g.rotation.x) * ease;
     const k = f.small ? 0.42 : f.aura & AURA.great ? 1.75 : 1;
     // A figure in the painting has no depth at all.
     g.scale.set(THREE.MathUtils.damp(g.scale.x, mode === 'flat' ? 0.05 : k, 12, dt), THREE.MathUtils.damp(g.scale.y, k, 12, dt), THREE.MathUtils.damp(g.scale.z, k, 12, dt));
@@ -879,11 +881,21 @@ export class WorldView {
     const hanging = mode === 'glide',
       climbing = mode === 'climb';
     const out = !!(f.aura & AURA.astral);
-    hero.seated = riding || out;
-    hero.lotus = out;
+    hero.seated = riding || out || carpet;
+    hero.lotus = out || carpet;
+    hero.carpet = carpet;
     hero.rolling = f.roll > 0;
     hero.swimming = mode === 'swim';
     if (out) g.position.y -= 0.74;
+    if (carpet) {
+      // cross-legged on the scarf, which breathes a little under the weight
+      g.position.y += 0.05 * Math.sin(this.t * 2.1 + i) - SEAT * g.scale.y;
+      if (f.speed > 4) for (let n = 0; n < 3; n++) {
+        const u = (this.t * 1.3 + n / 3) % 1,
+          s = n - 1;
+        this.live.add('ember', 0xffcf69, f.x - Math.sin(f.face) * (1.2 + u * 1.8) + Math.cos(f.face) * s * 0.6, f.y - 0.05 + 0.12 * Math.sin(this.t * 5 + n * 2), f.z - Math.cos(f.face) * (1.2 + u * 1.8) - Math.sin(f.face) * s * 0.6, 0.05 * (1.1 - u));
+      }
+    }
     const act = this.acts[i],
       deed = (Math.floor(f.aura / AURA.deed) & 15) - 1,
       again = f === this.mine && this.me.acting > act.left;
@@ -895,7 +907,7 @@ export class WorldView {
     // The sword is out while anyone is after you, and only then.
     this.out[i] = f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
-      steel = !f.down && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
+      steel = !f.down && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && !carpet && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
     hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare, !!f.winds, !!f.bare && this.hails(i, f));
     // what it gathers comes in from round about, and once it rings stays close
     if (f.winds && !f.rings) for (let k = 0; k < 4; k++) {
@@ -937,7 +949,7 @@ export class WorldView {
       g.position.y += 0.2;
       this.live.add('ring', 0xff6a5e, f.x, f.y + 0.08, f.z, 1.2 + 0.15 * Math.sin(this.t * 4));
     }
-    hero.update(dt, riding || hanging || climbing ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging, hanging, climbing);
+    hero.update(dt, carpet || riding || hanging || climbing ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging, hanging, climbing);
     const wing = this.wings[i];
     wing.visible = hanging;
     if (hanging) {
@@ -1843,7 +1855,7 @@ export class WorldView {
       this.pitch += (this.lift - this.pitch) * (1 - Math.exp(-2 * dt));
       if (Math.abs(this.lift - this.pitch) < 0.02) this.lift = null;
     }
-    const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : ride ? 1.35 : me.mode === 'glide' ? 1.35 : 1),
+    const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
       solids = this.close;
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z, back + 1)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)

@@ -401,6 +401,10 @@ export class HumanCharacter {
   set swimming(on: boolean) {
     if (this.pose) this.pose.swimming = on;
   }
+  /** The scarf spread out under them, to fly on. */
+  set carpet(on: boolean) {
+    if (this.sash) this.sash.spread = on;
+  }
   set seated(on: boolean) {
     if (this.pose) this.pose.seated = on;
   }

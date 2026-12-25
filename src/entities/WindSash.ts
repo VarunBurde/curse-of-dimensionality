@@ -2,6 +2,10 @@ import * as THREE from 'three';
 
 const LINKS = 15;
 const WIDTH = 12;
+/** Spread out as a carpet: how high above the feet's height it lies for one who sits on it, and its size. */
+export const SEAT = 0.74;
+const BROAD = 1.5;
+const LONG = 2.3;
 
 /** A strip of saffron cloth anchored at the moving shoulder. Verlet particles
  * in body space keep the strip the same length when the runner changes pace. */
@@ -22,6 +26,9 @@ export class WindSash {
   private elapsed = 0;
   private travel = 0;
   private accent = '';
+  /** Whether it is a carpet to sit on, and how far it has opened (0–1). */
+  spread = false;
+  private open = 0;
   private collar = new THREE.MeshStandardMaterial({ roughness: 0.76 });
 
   constructor(
@@ -106,19 +113,29 @@ export class WindSash {
         }
       }
     }
-    const pos = this.cloth.attributes.position;
+    this.open = THREE.MathUtils.damp(this.open, this.spread ? 1 : 0, this.spread ? 7 : 11, dt);
+    if (this.open < 0.002) this.open = 0;
+    const pos = this.cloth.attributes.position,
+      scale = this.group.scale.x;
     for (let i = 0; i <= LINKS; i++) {
       const p = this.nodes[i];
       const tilt = 0.55 * Math.sin(t * 3.6 - i * 0.38);
       for (let j = 0; j <= WIDTH; j++) {
         const w = (j / WIDTH - 0.5) * (0.2 - (0.04 * i) / LINKS);
         const flute = Math.sin(j * 0.91 + i * 0.35 + t * 2) * 0.012;
-        pos.setXYZ(
-          i * (WIDTH + 1) + j,
-          p.x + w * Math.cos(tilt),
-          p.y + w * Math.sin(tilt) + flute * this.travel,
-          p.z + flute + w * 0.25
-        );
+        let x = p.x + w * Math.cos(tilt),
+          y = p.y + w * Math.sin(tilt) + flute * this.travel,
+          z = p.z + flute + w * 0.25;
+        if (this.open) {
+          // opening, it goes from the neck down and out to lie flat under whoever sits there, a wave running back along it
+          const u = i / LINKS,
+            side = j / WIDTH - 0.5,
+            loose = Math.min(1, Math.abs(u - 0.45) * 2.2) + Math.abs(side) * 0.6;
+          x += ((side * BROAD - this.anchor.x) / scale - x) * this.open;
+          y += ((SEAT - 0.03 + 0.07 * loose * Math.sin(t * 5.5 - u * 9 + side * 2) - this.anchor.y) / scale - y) * this.open;
+          z += (((0.45 - u) * LONG - this.anchor.z) / scale - z) * this.open;
+        }
+        pos.setXYZ(i * (WIDTH + 1) + j, x, y, z);
       }
     }
     pos.needsUpdate = true;

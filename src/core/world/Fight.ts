@@ -818,6 +818,7 @@ export class Fight {
     this.toss = -1;
     this.lunge = null;
     if (m.mode === 'ride') m.dismount();
+    m.furl();
     m.dash = { x: Math.sin(way) * 6, z: Math.cos(way) * 6, t: 0.16 };
     this.did.push(this.hp ? 'hurt' : 'down');
     if (!this.hp) {

@@ -2,7 +2,7 @@ import { SEA, WORLD_R, ground, steep } from './Land';
 import { MIST } from './Journey';
 import { outside } from './Solid';
 import { BOW, loose } from './Arms';
-import type { Explorer, Wish } from './Explorer';
+import { borne, type Explorer, type Wish } from './Explorer';
 import type { Fight } from './Fight';
 import type { Realm } from './Realm';
 
@@ -147,7 +147,7 @@ export class Gifts {
   use(aim: { x: number; y: number; z: number }): boolean {
     const g = this.ready,
       m = this.me;
-    if (g < 0 || this.rest[g] > 0 || (this.fight.down && g !== 6) || (m.mode === 'ride' && !GIFTS[g].riding) || !this.act(g, aim)) return false;
+    if (g < 0 || this.rest[g] > 0 || (this.fight.down && g !== 6) || (borne(m.mode) && !GIFTS[g].riding) || !this.act(g, aim)) return false;
     this.rest[g] = GIFTS[g].rest;
     this.realm.cast(m.slot, g);
     return true;

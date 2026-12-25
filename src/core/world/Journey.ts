@@ -270,7 +270,7 @@ export class JourneyRun {
   /** Which place E would act on now, or −1. */
   get near(): number {
     const b = this.beat;
-    if (!b || !['order', 'align', 'choose'].includes(b.act) || this.me.mode === 'ride') return -1;
+    if (!b || !['order', 'align', 'choose'].includes(b.act) || this.me.mode === 'ride' || this.me.mode === 'carpet') return -1;
     const n = b.spots.findIndex((p, i) => this.by(p, 2.6) && !(b.act === 'align' && i === 3) && !(b.act === 'order' && this.realm.hasBit(i)));
     return n;
   }

@@ -209,6 +209,11 @@ longer rush, twice the blow when it hits). Strike spins it round and knocks back
 goats and passers-by get out of the way. By night it has a lamp. A friend can get on behind (F) and has both hands free
 to strike and shoot.
 
+The scarf is a flying carpet (K, from the start): its own cloth opens under whoever sits on it (`WindSash.spread`), in their
+colour. It goes where you look, hangs still when left alone and never lands by itself; C at the bottom, F or K folds it. It is
+slower than the motorbike, both hands are busy holding on (no striking), a blow folds it, and like the motorbike it is turned
+back from an ascent whose light is out.
+
 Hold right click to aim: a blade, spear, mace or axe keeps to one enemy, a bow or chakra shoots where the crosshair points.
 The wheel changes weapon (− and = zoom). E uses the selected power, after people and quests; Z and X step through the powers held.
 
