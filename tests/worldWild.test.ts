@@ -7,7 +7,7 @@ import { TOWNS, SEA, ground } from '../src/core/world/Land';
 import { DISHES, GOLDEN, GOODS, HEARTHS, Larder, STALLS, doneness, stallAt } from '../src/core/world/Larder';
 import { HERDS, Quarry, SORTS, type Hunter } from '../src/core/world/Quarry';
 import { MARKS, Realm } from '../src/core/world/Realm';
-import { outside } from '../src/core/world/Solid';
+import { box, outside } from '../src/core/world/Solid';
 import { ALLY, BIKE, RIDES, wyrmRidden } from '../src/core/world/Towns';
 import { MAUL, WYRMS } from '../src/core/world/Wyrms';
 
@@ -203,6 +203,114 @@ describe('the motorbike has weight', () => {
       return p.me.z - z;
     };
     expect(Math.abs(far(1 / 30) - far(1 / 120))).toBeLessThan(1.5);
+  });
+  it('bends, slides and stops in the same place at thirty, sixty and a hundred and twenty', () => {
+    const end = (fps: number, wish: (t: number) => Partial<Wish>) => {
+      const p = rider();
+      for (let i = 0; i < 2.5 * fps; i++) p.me.update(1 / fps, { ...still(), ...wish(i / fps) });
+      return p.me;
+    };
+    for (const wish of [
+      (t: number) => (t < 1 ? { z: 1 } : { x: 1 }),
+      (t: number) => (t < 1 ? { z: 1, sprint: true } : { z: -1 }),
+      (t: number) => ({ x: Math.sin(t * 1.2), z: Math.cos(t * 1.2), sink: t > 1 && t < 2 })
+    ]) {
+      const [a, b, c] = [30, 60, 120].map((fps) => end(fps, wish));
+      for (const o of [a, c]) expect(Math.hypot(o.x - b.x, o.z - b.z)).toBeLessThan(0.8);
+    }
+  });
+  it('comes round to where it is pointed without swinging past', () => {
+    for (const v of [10, 20, 30]) {
+      const p = rider();
+      p.me.vz = v;
+      let most = 0;
+      for (let t = 0; t < 1.6; t += DT) p.step({}, { x: 1, sprint: v > 21 }), (most = Math.max(most, p.me.face));
+      expect(p.me.face, `${v}`).toBeCloseTo(Math.PI / 2, 1);
+      expect(most, `${v}`).toBeLessThan(Math.PI / 2 + 0.02);
+    }
+  });
+  it('pulled back, comes to a stand before it turns about', () => {
+    const p = rider();
+    p.run(1, {}, { z: 1 });
+    let least = 99;
+    for (let t = 0; t < 2 && Math.abs(p.me.face) < 0.3; t += DT) p.step({}, { z: -1 }), (least = Math.min(least, p.me.speed));
+    expect(least).toBeLessThan(0.1);
+    p.run(1, {}, { z: -1 });
+    expect(p.me.vz).toBeLessThan(-3);
+  });
+  it('sits lower in a bend than on the straight', () => {
+    const p = rider();
+    p.run(1.5, {}, { z: 1 });
+    const straight = p.me.squat;
+    for (let t = 0; t < 1; t += DT) p.step({}, { x: Math.sin(p.me.face + 0.6), z: Math.cos(p.me.face + 0.6) });
+    expect(straight - p.me.squat).toBeGreaterThan(0.01);
+  });
+  /** A wall of its own, ahead of the rider or beside them. */
+  const walled = (x: number, z: number, hx: number, hz: number, y1 = 6) => {
+    const p = rider(),
+      y = p.me.y;
+    p.realm.near = () => [box(-1, 'stone', OPEN.x + x, y + y1, OPEN.z + z, hx, hz, y1 + 3)];
+    return p;
+  };
+  it('is turned along a wall it brushes, and loses little by it', () => {
+    const p = walled(4, 30, 1, 60, 20);
+    p.me.vz = 20;
+    p.run(2, {}, { x: 0.29, z: 0.96 });
+    expect(p.me.hold).toBe(null);
+    expect(Math.abs(p.me.face)).toBeLessThan(0.06);
+    expect(p.me.speed).toBeGreaterThan(19);
+  });
+  it('is thrown back a little by a wall it runs into with nobody steering, and carries its speed up one it means to climb', () => {
+    const p = walled(0, 9, 8, 1);
+    p.me.vz = 20;
+    p.run(0.6);
+    expect(p.did).toContain('thud');
+    expect(p.me.vz).toBeLessThan(0);
+    const q = walled(0, 9, 8, 1, 30);
+    q.me.vz = 20;
+    for (let t = 0; t < 1 && !q.me.hold; t += DT) q.step({}, { z: 1 });
+    expect(q.me.hold).not.toBe(null);
+    expect(q.me.vy).toBeGreaterThan(9);
+  });
+  it('is seen coming up a kerb, not jumping onto it', () => {
+    const p = walled(0, 25, 8, 20, 0.5);
+    p.me.vz = 12;
+    let last = p.me.y,
+      jolt = 0;
+    for (let t = 0; t < 0.8; t += DT) {
+      p.step({}, { z: 1 });
+      jolt = Math.max(jolt, Math.abs(p.me.y + p.me.hang - last));
+      last = p.me.y + p.me.hang;
+    }
+    expect(p.me.on).not.toBe(null);
+    expect(jolt).toBeLessThan(0.2);
+    expect(Math.abs(p.me.hang)).toBeLessThan(0.01);
+  });
+  it('keeps its wheels down over rolling country, and never bounces off the ground it has just come down on', () => {
+    let air = 0,
+      all = 0,
+      again = 0;
+    for (let k = 0; k < 8; k++) {
+      const p = new Player(),
+        x = Math.cos(k) * 240,
+        z = Math.sin(k) * 240;
+      p.at(x, z).me.callBike();
+      let a = k,
+        since = 9;
+      for (let t = 0; t < 12 && p.me.mode === 'ride'; t += DT) {
+        a += Math.sin(t * 0.8 + k) * 0.5 * DT;
+        p.did.length = 0;
+        const was = p.me.grounded;
+        p.step({}, { x: Math.sin(a), z: Math.cos(a), sprint: true });
+        since += DT;
+        if (was && !p.me.grounded && since < 0.12) again++;
+        if (p.did.includes('land') || p.did.includes('thud')) since = 0;
+        all++;
+        air += +!p.me.grounded;
+      }
+    }
+    expect(air / all).toBeLessThan(0.12);
+    expect(again).toBe(0);
   });
 });
 

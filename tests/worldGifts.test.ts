@@ -331,6 +331,14 @@ describe('the motorbike', () => {
     p.run(8, { sink: true }, false, false);
     expect([p.me.fly, p.me.grounded]).toEqual([false, true]);
   });
+  it('stays up with the eye where it rests, a little above and behind, and comes down when you look down', () => {
+    const p = call(new One().at(60, 5)).run(0.2, {}, false, false);
+    p.run(DT, { jump: true }, false, false).run(0.3, {}, false, false).run(DT, { jump: true }, false, false);
+    p.run(3, { x: 1, aim: { x: 0.97, y: -0.24, z: 0 } }, false, false);
+    expect(p.me.fly).toBe(true);
+    p.run(3, { x: 1, aim: { x: 0.8, y: -0.6, z: 0 } }, false, false);
+    expect(p.me.fly).toBe(false);
+  });
   it('slides in a bend, and a slide long enough earns a rush', () => {
     const go = (secs: number) => {
       const p = call(new One().at(60, 5));

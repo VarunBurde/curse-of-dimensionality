@@ -75,6 +75,9 @@ export class Motorbike {
   /** Turned by speed, pitch and lean, about the wheels. */
   private body = new THREE.Group();
   private fork = new THREE.Group();
+  /** What stays on the ground while the springs work: the lower fork with its wheel, and the back wheel on its arm. */
+  private slider = new THREE.Group();
+  private arm = new THREE.Group();
   private wheels: THREE.Group[] = [];
   private hubs: THREE.Group[] = [];
   private jets: THREE.Mesh[] = [];
@@ -116,11 +119,12 @@ export class Motorbike {
       flat.translate(x, y, z);
       mine.get(m)?.push(flat) ?? mine.set(m, [flat]);
     };
-    const { body, fork } = this;
+    const { body, fork, slider, arm } = this;
     this.group.add(body);
     body.rotation.order = 'YXZ';
     fork.position.set(0, 0.84, 0.42);
-    body.add(fork);
+    body.add(fork, arm);
+    fork.add(slider);
     const wheel = (to: THREE.Object3D, z: number, y: number, wide: number): THREE.Group => {
       const pivot = new THREE.Group(),
         w = new THREE.Group();
@@ -143,11 +147,11 @@ export class Motorbike {
     };
 
     // ── behind ──
-    const back = wheel(body, REAR, HUB, 0.062);
+    const back = wheel(arm, REAR, HUB, 0.062);
     add(back, engine, pin(0.076, 0.09), -0.012);
     add(back, steel, pin(0.088, 0.008), 0.075);
     for (const s of [-1, 1]) {
-      add(body, matt, tube([[s * 0.092, HUB, REAR], [s * 0.1, 0.33, -0.35], [s * 0.09, 0.37, -0.1]], 0.021));
+      add(arm, matt, tube([[s * 0.092, HUB, REAR], [s * 0.1, 0.33, -0.35], [s * 0.09, 0.37, -0.1]], 0.021));
       // gas shocks, with their springs
       const foot = new THREE.Vector3(s * 0.112, 0.36, REAR + 0.05),
         head = new THREE.Vector3(s * 0.105, 0.68, -0.42),
@@ -161,8 +165,8 @@ export class Motorbike {
       add(body, steel, tube([[foot.x, foot.y, foot.z], [head.x, head.y, head.z]], 0.011));
       add(body, matt, tube([[s * 0.108, 0.57, -0.49], [head.x, head.y, head.z]], 0.02));
     }
-    add(body, matt, box(0.018, 0.05, 0.5), 0.1, 0.36, -0.36); // the chain, covered
-    add(body, matt, new THREE.CylinderGeometry(0.345, 0.345, 0.11, 24, 1, true, Math.PI * 0.42, Math.PI * 0.4).rotateZ(Math.PI / 2), 0, HUB, REAR);
+    add(arm, matt, box(0.018, 0.05, 0.5), 0.1, 0.36, -0.36); // the chain, covered
+    add(arm, matt, new THREE.CylinderGeometry(0.345, 0.345, 0.11, 24, 1, true, Math.PI * 0.42, Math.PI * 0.4).rotateZ(Math.PI / 2), 0, HUB, REAR);
 
     // ── frame and engine ──
     add(body, matt, tube([[0, 0.84, 0.42], [0, 0.76, 0.2], [0, 0.7, -0.15], [0, 0.72, -0.5]], 0.026));
@@ -222,14 +226,14 @@ export class Motorbike {
     add(body, gloss, box(0.17, 0.09, 0.006).rotateX(0.6), 0, 0.62, -0.92);
 
     // ── fork, bars, lamp ── (about the head of the frame)
-    const front = wheel(fork, FRONT - 0.42, HUB - 0.84, 0.05),
+    const front = wheel(slider, FRONT - 0.42, HUB - 0.84, 0.05),
       fy = HUB - 0.84,
       fz = FRONT - 0.42;
     add(front, steel, petals(), 0.062);
     add(front, matt, pin(0.085, 0.008), 0.064);
-    add(fork, orange, box(0.035, 0.085, 0.045).rotateX(-0.3), 0.078, fy + 0.07, fz - 0.115);
+    add(slider, orange, box(0.035, 0.085, 0.045).rotateX(-0.3), 0.078, fy + 0.07, fz - 0.115);
     for (const s of [-1, 1]) {
-      add(fork, matt, tube([[s * 0.092, fy, fz], [s * 0.092, fy + 0.27, fz - 0.115]], 0.024));
+      add(slider, matt, tube([[s * 0.092, fy, fz], [s * 0.092, fy + 0.27, fz - 0.115]], 0.024));
       add(fork, steel, tube([[s * 0.092, fy + 0.25, fz - 0.105], [s * 0.092, 0.13, -0.035]], 0.0165));
       add(fork, matt, tube([[s * 0.092, 0.115, -0.03], [s * 0.2, 0.13, -0.045], [s * 0.34, 0.125, -0.115]], 0.013));
       add(fork, rubber, pin(0.0185, 0.12, 12).rotateY(s * 0.42), s * 0.32, 0.127, -0.103);
@@ -254,8 +258,8 @@ export class Motorbike {
     add(fork, matt, box(0.15, 0.06, 0.03).rotateX(-0.7), 0, 0.17, 0.02);
     add(fork, eye, box(0.05, 0.022, 0.004).rotateX(-0.7), 0.03, 0.182, 0.0);
     // mudguard
-    add(fork, gloss, arch(HUB + 0.018, 0.055, -0.75, 1.0), 0, fy, fz);
-    add(fork, orange, arch(HUB + 0.024, 0.014, -0.7, 0.92), 0, fy, fz);
+    add(slider, gloss, arch(HUB + 0.018, 0.055, -0.75, 1.0), 0, fy, fz);
+    add(slider, orange, arch(HUB + 0.024, 0.014, -0.7, 0.92), 0, fy, fz);
 
     // what burns when it flies or rushes
     for (const s of [-1, 1]) {
@@ -291,6 +295,10 @@ export class Motorbike {
     this.whirl = Math.max(0, this.whirl - dt / 0.6);
     // slows on the last of the turn
     const round = Math.PI * 2 * (1 - this.whirl * this.whirl) * +(this.whirl > 0);
+    // (reared up or flying, there is no ground for the wheels to keep to)
+    const keep = (1 - this.open) * (1 - this.reared / REARED);
+    this.slider.position.y = THREE.MathUtils.clamp(-(sit * 0.8 + FRONT * dive) * keep, -0.1, 0.1);
+    this.arm.position.y = THREE.MathUtils.clamp(-(sit * 0.8 + REAR * dive) * keep, -0.1, 0.1);
     this.body.rotation.set(-pitch - this.reared - dive, 0, 0);
     this.body.rotateY(spin + round);
     this.body.rotateZ(this.lean * (1 + 0.35 * this.skid) + (ridden ? 0 : 0.2));
