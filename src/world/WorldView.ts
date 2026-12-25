@@ -795,9 +795,11 @@ export class WorldView {
       const near = WYRMS.findIndex((w) => Math.hypot(w.x - p.x, w.z - p.z) < DREAD),
         dread = near >= 0 && !this.realm.ally(near),
         glad = near >= 0 && (this.glad.get(WYRMS[near].town) ?? 0) > this.t;
-      // (they crouch and keep an eye on it, or hang their heads; the evening it is over, they dance)
+      // (they stoop and shiver and keep an eye on it; the evening it is over, they dance)
+      who.group.rotation.order = 'YXZ';
+      who.group.rotation.x = dread && !going ? 0.2 + 0.018 * Math.sin(this.t * 31 + i) : 0;
       if (dread && far >= 9 && !going) who.group.rotation.y = Math.atan2(WYRMS[near].x - p.x, WYRMS[near].z - p.z);
-      who.play(who.speaking ? (this.denying ? 'headShake' : 'agree') : dread && !going ? (i % 3 ? 'sneak' : 'sad') : glad && !going ? 'dance' : going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
+      who.play(who.speaking ? (this.denying ? 'headShake' : 'agree') : dread && !going ? (i % 3 ? 'headShake' : 'sad') : glad && !going ? 'dance' : going ? 'walk' : !who.speaking ? 'idle' : this.denying ? 'headShake' : 'agree');
       who.update(dt, going ? AMBLE : 0);
     });
     STALLS.forEach((s, i) => {
@@ -1220,8 +1222,11 @@ export class WorldView {
       s = this.stoodAt[n] ?? (this.stoodAt[n] = { x: f.x, z: f.z, face: f.face, speed: 0 }),
       since = f.down - BOWS,
       off = since > 0 ? this.leave(dt, n, since, s) : 0,
-      x = since > 0 ? s.x : s.x + (f.x - s.x) * ease,
-      z = since > 0 ? s.z : s.z + (f.z - s.z) * ease,
+      // (it draws back to bow: at your feet, not on top of you)
+      away = Math.hypot(s.x - this.me.x, s.z - this.me.z) || 1,
+      back = f.down && since <= 0 && away < 7 ? (dt * Math.min(3, (7 - away) * 3)) / away : 0,
+      x = f.down ? s.x + (s.x - this.me.x) * back : s.x + (f.x - s.x) * ease,
+      z = f.down ? s.z + (s.z - this.me.z) * back : s.z + (f.z - s.z) * ease,
       turn = since > 0 ? 0 : (f.down ? Math.atan2(this.me.x - x, this.me.z - z) : f.face) - s.face;
     if (since <= 0) s.speed += (Math.min(12, Math.hypot(x - s.x, z - s.z) / Math.max(dt, 1e-3)) - s.speed) * Math.min(1, dt * 6);
     [s.x, s.z] = [x, z];

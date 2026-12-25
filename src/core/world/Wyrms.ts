@@ -89,6 +89,9 @@ export const LAIR_R = WYRM_R;
 /** How far its shadow falls: people here are frightened. */
 export const DREAD = 95;
 export const REACHES_FOR: Record<Shape, number> = { cut: 5.6, sweep: 5.6, slam: 6.2, wave: 9, leap: 8, arrow: 17 };
+/** Against a wyrm the hardest hitter's harm counts in full and their friends' by this much of it: three together beat it
+ * in about the time one alone does. (It only ever grows with a blow, whoever comes or goes, so every screen agrees.) */
+export const WITH_FRIENDS = 0.2;
 /** Kāliya's venom goes three ways at once while more than half his heads stand up: this far apart (radians). */
 export const LANES = [0, -0.42, 0.42];
 /** Azhdahā's fire spreads as it goes, by this much on each side for every metre. */

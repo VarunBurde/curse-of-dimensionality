@@ -535,6 +535,9 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 @media (prefers-reduced-motion:reduce) { #world-place.on { animation:none; opacity:1; } }
 /* A short or narrow screen: messages keep clear of the goal on their left, and weapons stand two by two, each with its name */
 @media (min-width:641px) and (max-width:900px) { #world-message { left:39vw; right:max(2.4vw + 198px,150px); top:12vh; transform:none; max-width:none; } }
+/* what is said stands under a boss's name and strength, never over them */
+@media (max-width:900px) { #world-boss { font-size:15px; white-space:nowrap; } #world-boss:not(.hidden) + #world-message { top:max(12vh, calc(3.4vh + 48px)); } }
+@media (max-width:640px) { #world-boss:not(.hidden) + #world-message { top:32vh; } #world:has(#world-boss:not(.hidden)) #world-goal { max-width:29vw; } }
 @media (pointer:coarse) and (max-height:500px) {
   #world-message { right:226px; }
   #world #world-belt { width:auto; grid-template-columns:102px 102px; } #world #world-belt button:nth-child(n) { min-height:44px; gap:5px; padding:3px 5px; font-size:12px; line-height:1.1; } #world #world-belt svg { width:18px; height:18px; }

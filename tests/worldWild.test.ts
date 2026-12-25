@@ -670,29 +670,35 @@ describe('the wyrms', () => {
     });
   });
   /** Somebody with a plain sword and four hearts, who sees this many blows in time, against each. */
-  const bout = (n: number, skill: number, k: number): { won: boolean; secs: number } => {
+  const bout = (n: number, skill: number, k: number, many = 1): { won: boolean; secs: number } => {
     let seed = k * 7919 + n * 31 + 1;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
-      p = new Player(),
-      c = p.realm.camps,
-      w = lairOf(p.realm, n);
-    p.at(w.x + 9, w.z);
-    let t = 0,
-      last = -1,
-      will = 9;
-    for (; t < 200 && !p.realm.ally(n) && !p.fight.down; t += DT) {
-      const d = Math.hypot(w.x - p.me.x, w.z - p.me.z) || 1,
-        near = d < 4.2,
-        go = { x: near ? 0 : (w.x - p.me.x) / d, z: near ? 0 : (w.z - p.me.z) / d };
-      if (w.state === 'wind' && last !== w.blow) (last = w.blow), (will = rnd() < skill ? 0.72 + rnd() * 0.26 : 9);
-      p.step({ strike: near && (w.state !== 'wind' || c.charge(w) < 0.35) && rnd() < 0.5, dodge: !p.fight.roll && c.charge(w) > will && c.lands(w, p.me.x, p.me.y, p.me.z, 0.8) }, go);
-      c.update(DT, [{ slot: 0, x: p.me.x, y: p.me.y, z: p.me.z, down: false }], true);
+      r = new Realm(),
+      c = r.camps,
+      w = lairOf(r, n),
+      all = Array.from({ length: many }, (_, i) => new Player(r, i).at(w.x + 9 * Math.cos(i * 2.1), w.z + 9 * Math.sin(i * 2.1))),
+      last = all.map(() => -1),
+      will = all.map(() => 9),
+      tick = r.update.bind(r);
+    // (one world, one clock)
+    r.update = () => undefined;
+    let t = 0;
+    for (; t < 200 && !r.ally(n) && all.some((p) => !p.fight.down); t += DT) {
+      tick(DT);
+      all.forEach((p, i) => {
+        const d = Math.hypot(w.x - p.me.x, w.z - p.me.z) || 1,
+          near = d < 4.2,
+          go = { x: near ? 0 : (w.x - p.me.x) / d, z: near ? 0 : (w.z - p.me.z) / d };
+        if (w.state === 'wind' && last[i] !== w.blow) (last[i] = w.blow), (will[i] = rnd() < skill ? 0.72 + rnd() * 0.26 : 9);
+        p.step({ strike: near && (w.state !== 'wind' || c.charge(w) < 0.35) && rnd() < 0.5, dodge: !p.fight.roll && c.charge(w) > will[i] && c.lands(w, p.me.x, p.me.y, p.me.z, 0.8) }, go);
+      });
+      c.update(DT, all.map((p) => ({ slot: p.me.slot, x: p.me.x, y: p.me.y, z: p.me.z, down: p.fight.down > 0 })), true);
     }
-    return { won: p.realm.ally(n), secs: t };
+    return { won: r.ally(n), secs: t };
   };
   it('can be beaten with a plain sword and four hearts, by whoever watches; not by whoever does not', () => {
-    const rate = (n: number, skill: number) => {
-      const all = Array.from({ length: 10 }, (_, k) => bout(n, skill, k)),
+    const rate = (n: number, skill: number, many = 1) => {
+      const all = Array.from({ length: 10 }, (_, k) => bout(n, skill, k, many)),
         won = all.filter((b) => b.won);
       return { won: won.length, secs: won.reduce((s, b) => s + b.secs, 0) / (won.length || 1) };
     };
@@ -702,6 +708,9 @@ describe('the wyrms', () => {
       expect(good.secs, w.name).toBeGreaterThan(25);
       expect(good.secs, w.name).toBeLessThan(60);
       expect(rate(n, 0).won, w.name).toBeLessThanOrEqual(3);
+      // (three together are quicker, but it is still a fight)
+      const three = rate(n, 0.9, 3);
+      expect([three.won >= 7, three.secs > good.secs * 0.65, three.secs < good.secs * 1.1], w.name).toEqual([true, true, true]);
     });
   });
 });

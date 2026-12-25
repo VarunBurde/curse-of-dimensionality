@@ -217,6 +217,7 @@ export class Camps {
       f.t += dt;
       // (left alone, a wyrm licks its wounds: it is beaten in one fight or not at all)
       if (host && f.kind === 8 && f.state === 'camp' && f.t > 8 && this.hp(f) < f.most) {
+        this.realm.evenOut(f.id);
         this.realm.mendCamp(f.camp, f.id);
         f.roused = false;
         f.hoods = 7;
@@ -266,6 +267,7 @@ export class Camps {
       if (d < sight) this.ring.push(p);
       if (d < near) (near = d), (best = p);
     }
+    if (f.kind === 8 && this.ring.length === 1 && f.state !== 'camp' && this.ring[0].slot >= 0) this.realm.evenOut(f.id, this.ring[0].slot);
     // A wyrm looks at one of you for a round of its blows, then at the next: each has a turn to dodge, and turns to strike.
     if (f.kind === 8 && this.ring.length > 1) {
       const kept = f.state === 'wind' || f.state === 'strike' ? this.ring.find((p) => p.slot === was) : undefined,
