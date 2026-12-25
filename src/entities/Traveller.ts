@@ -832,11 +832,12 @@ export function dressTraveller(body: THREE.Object3D): THREE.SkinnedMesh | undefi
   return mesh;
 }
 
-/** Who the second and third players are: known by their outline from afar, and by face, hair and dye close by. */
+/** The second and third players are the traveller's own brothers or sisters, twins or triplets: one face, one skin, one colour of hair.
+ * They are told apart by their outline from afar, and by how they wear their hair and what is dyed which colour. */
 const PLAIN: Look = { skin, hair, style: 'knot', cloth: 0, beard: '', wide: 1, long: 1, nose: 1, eyes: 1, old: false, girth: 1, coat: [0, 0, 0], wear: 'kurta', print: 'plain', has: '' };
 const FRIENDS: Look[] = [
-  { ...PLAIN, skin: 0x8a4a2c, hair: 0x17110f, style: 'straw', beard: 'short', cloth: 0xdcb566, wide: 1.05 },
-  { ...PLAIN, skin: 0xd08a5a, hair: 0x4a2416, style: 'curls', cloth: 0xe8dcc0, eyes: 1.06, wide: 0.97 },
+  { ...PLAIN, style: 'straw', cloth: 0xdcb566 },
+  { ...PLAIN, style: 'curls', cloth: 0xe8dcc0 },
 ];
 const friends: THREE.BufferGeometry[] = [];
 /** Dress player `slot` (0 is Ajita, who stays as they are). Call after dressTraveller. */

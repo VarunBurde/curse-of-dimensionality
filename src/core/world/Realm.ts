@@ -1,6 +1,6 @@
 import { WONDERS, wonderSolids } from './Countries';
 import { ASCENT_SITES, TOWNS, ground } from './Land';
-import { BEATS, REVEAL, WOKEN, arrival } from './Journey';
+import { BEATS, COUNTRY_OF_CLIMB, MISSIONS, PER_TOWN, REVEAL, WOKEN, arrival, countryOf, fromOld } from './Journey';
 import {
   BALLS, BLOW, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONES, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
 } from './Ascents';
@@ -16,6 +16,8 @@ import { STALLS } from './Larder';
  * What every friend shares of the world: a clock, and a row of marks that only ever grow. (A lamp lit, a drum
  * struck at a time, a bud turned once more.) Growing marks merge in any order, so no message can undo another.
  */
+/** How many lasting powers there are: two for each dimension, and one for each town. */
+export const POWERS = 24 + TOWNS.length;
 const DRUM = 12,
   STILL = DRUM + DRUMS,
   BUD = STILL + 1,
@@ -31,7 +33,7 @@ const HUM = SEED + SEEDS.length,
 const CAST = FOE + FOES.length * PER_FOE;
 // The quest under way (a number that grows with each one begun), when it began, the last one given up, what has been
 // found in it (each spot remembers the quest's number), and every quest ever done.
-const NOW = CAST + 3 * 24,
+const NOW = CAST + 3 * POWERS,
   SINCE = NOW + 1,
   OVER = NOW + 2,
   PIECE = NOW + 3,
@@ -113,7 +115,7 @@ export class Realm {
   }
   private readonly isLit = (d: number): boolean => this.marks[d] > 0;
   open(d: number): boolean {
-    return isOpen(d, this.isLit);
+    return isOpen(d, this.isLit) && !this.lost(COUNTRY_OF_CLIMB[d]);
   }
   get lights(): number {
     let n = 0;
@@ -273,7 +275,7 @@ export class Realm {
   }
   cast(who: number, power: number): void {
     // (two within a tenth of a second still both count)
-    const i = CAST + who * 24 + power;
+    const i = CAST + who * POWERS + power;
     this.marks[i] = Math.max(this.now(), this.marks[i] + 0.1);
   }
   // ── the quest under way ────────────────────────────────────────────────
@@ -329,6 +331,29 @@ export class Realm {
   }
   get beatTime(): number {
     return this.clock - this.marks[BEGUN];
+  }
+  /** Whether the mist holds every town the story has not come to. (Off for a bare realm; the open world turns it on.) */
+  misty = false;
+  /** A country lent for this visit alone, to whoever the journey sends to a climb in it; or −1. */
+  lent = -1;
+  /** Whether this town and all its country still lie under the mist. A town walked into before there was one stays open. */
+  lost(town: number): boolean {
+    return this.misty && town !== this.lent && this.gone(town);
+  }
+  /** …whatever has been lent. */
+  gone(town: number): boolean {
+    return this.misty && town > (BEATS[this.beat]?.chapter ?? TOWNS.length) && !this.visited(town);
+  }
+  /** Whether this very place lies under it. */
+  hidden(x: number, z: number): boolean {
+    return this.misty && this.lost(countryOf(x, z));
+  }
+  /** Missions done in a town, of three each. */
+  done(town: number): { main: number; side: number } {
+    let main = 0,
+      side = 0;
+    for (let i = town * PER_TOWN; i < (town + 1) * PER_TOWN; i++) if (this.beat >= MISSIONS[i].to) MISSIONS[i].side ? side++ : main++;
+    return { main, side };
   }
   get veiled(): boolean {
     return this.beat < REVEAL;
@@ -441,14 +466,14 @@ export class Realm {
     return Math.round(this.clock * 10) / 10;
   }
 
-  /** What a save keeps: lights, finished quests and seeds. */
+  /** What a save keeps: lights, finished quests and seeds. (The 0 is where the story stood before it had missions.) */
   save(): number[] {
     const quests = QUESTS.map((_, q) => +(this.questStage(q) === 3)),
       seeds = this.marks.slice(SEED, HUM),
       camps = CAMPS.map((_, c) => +this.camps.beaten(c));
     return [
       ...this.marks.slice(0, 12), ...quests.slice(0, OLD.quests), ...seeds.slice(0, OLD.seeds), ...camps.slice(0, OLD.camps), ...this.marks.slice(DONE, BEAT),
-      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, this.beat, ...this.marks.slice(LAMP, RALLY), ...this.marks.slice(WORD, MARKS),
+      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, 0, ...this.marks.slice(LAMP, RALLY), ...this.marks.slice(WORD, MARKS), this.beat,
     ];
   }
   /** What is begun and not finished: the story's part, and errands (a timed one only once all of it is found). */
@@ -482,7 +507,7 @@ export class Realm {
   haven(x: number, z: number, clear = 0): { x: number; z: number } {
     let best = { x: 3, z: 12 },
       least = Math.hypot(x - 3, z - 12);
-    for (const p of [...this.ascents.map((a) => a.gate), ...TOWNS.flatMap((_, t) => (t && this.visited(t) ? [arrival(t)] : []))]) {
+    for (const p of [...this.ascents.filter((a) => !this.lost(COUNTRY_OF_CLIMB[a.dim])).map((a) => a.gate), ...TOWNS.flatMap((_, t) => (t && this.visited(t) && !this.lost(t) ? [arrival(t)] : []))]) {
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < least && d >= clear && CAMPS.every((c) => Math.hypot(c.x - p.x, c.z - p.z) > 32)) (best = p), (least = d);
     }
@@ -495,9 +520,17 @@ export class Realm {
     own.load(mine);
     const was = own.save(),
       now = this.save(),
-      beat = now.length - WYRMS.length - WONDERS.length - 1,
-      told = was[beat] >= base[beat]; // (a story further on than theirs is not theirs yet)
-    return now.map((v, i) => (i === beat ? (told ? Math.max(was[i], v) : was[i]) : i === beat - 1 ? was[i] || (told ? v : 0) : was[i] || (v > base[i] ? v : 0)));
+      beat = now.length - 1,
+      answer = beat - WYRMS.length - WONDERS.length - 2,
+      told = was[beat] >= base[beat], // (a story further on than theirs is not theirs yet)
+      far = BEATS[told ? Math.max(was[beat], now[beat]) : was[beat]]?.chapter ?? TOWNS.length;
+    return now.map((v, i) => {
+      if (i === beat) return told ? Math.max(was[i], v) : was[i];
+      if (i === answer) return was[i] || (told ? v : 0);
+      // (a town seen with a friend is still under the mist at home, until their own story comes to it)
+      if (this.misty && i < answer && i >= answer - TOWNS.length && i - answer + TOWNS.length > far) return was[i];
+      return was[i] || (v > base[i] ? v : 0);
+    });
   }
   load(v: unknown): void {
     if (!Array.isArray(v)) return;
@@ -523,7 +556,8 @@ export class Realm {
     const story = towns + TOWNS.length,
       whole = (n: unknown, most: number) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= most ? (n as number) : 0);
     this.marks[ANSWERED] = whole(v[story], 2);
-    this.marks[BEAT] = whole(v[story + 1], BEATS.length);
+    const last = story + 2 + WONDERS.length + WYRMS.length;
+    this.marks[BEAT] = v.length > last ? whole(v[last], BEATS.length) : fromOld(whole(v[story + 1], 25));
     WONDERS.forEach((_, i) => (this.marks[LAMP + i] = yes(story + 2 + i)));
     WYRMS.forEach((_, i) => (this.marks[WORD + i] = yes(story + 2 + WONDERS.length + i)));
     this.marks[BEGUN] = this.now();
@@ -610,7 +644,7 @@ export class Realm {
       else if (i === NOW) this.told.push({ kind: 'deed', deed: this.deed, stage: 'begun' });
       else if (i === SINCE) continue;
       else if (i >= CAST) {
-        if (this.clock - m[i] < 2) this.told.push({ kind: 'cast', who: Math.floor((i - CAST) / 24), power: (i - CAST) % 24 });
+        if (this.clock - m[i] < 2) this.told.push({ kind: 'cast', who: Math.floor((i - CAST) / POWERS), power: (i - CAST) % POWERS });
       } else if (i >= FOE) continue; // the camps tell their own story
       else if (i >= HUM) this.told.push({ kind: i < BREATH ? 'hum' : 'breath' });
       else this.told.push({ kind: 'seed' });
@@ -656,9 +690,25 @@ export class Realm {
   }
   /** The quest this person has for you, or −1. */
   questOf(folk: number): number {
-    return QUESTS.findIndex((q) => q.who === folk);
+    return QUESTS.findIndex((q, i) => q.who === folk && this.asks(i));
+  }
+  /** Whether a dimension's quest can be begun: its light is awake, and no piece of it lies under the mist. */
+  begins(deed: number): boolean {
+    const d = DEEDS[deed];
+    if (!d || !this.open(d.dim)) return false;
+    if (!this.misty) return true;
+    const over = (LIES[deed] ??= [d, ...d.spots].reduce((m, p) => m | (1 << countryOf(p.x, p.z)), 0));
+    for (let t = 0; t < TOWNS.length; t++) if (over & (1 << t) && this.lost(t)) return false;
+    return true;
+  }
+  /** Whether an errand can be asked: nothing of it lies under the mist. */
+  asks(q: number): boolean {
+    return !this.misty || (!this.hidden(FOLK[QUESTS[q].who].x, FOLK[QUESTS[q].who].z) && QUESTS[q].spots.every((p) => !this.hidden(p.x, p.z)));
   }
 }
+
+/** The countries each quest reaches into, one bit each; worked out when first asked. */
+const LIES: number[] = [];
 
 /** Who stands within reach, or −1. */
 export function folkNear(x: number, y: number, z: number, awake = false): number {

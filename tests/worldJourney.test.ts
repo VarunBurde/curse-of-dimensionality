@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPS, CAMP_R } from '../src/core/world/Camps';
+import { BAND, CAMPS, CAMP_R } from '../src/core/world/Camps';
 import { DECK, HOUSES, PLANTER, PLANTERS } from '../src/core/world/Cities';
 import { Explorer, still, type Friend, type Wish } from '../src/core/world/Explorer';
 import { converse, denies } from '../src/core/world/Film';
 import { Fight } from '../src/core/world/Fight';
-import { BANDS, BEATS, CHAPTERS, JourneyRun, MIST, NEEDS, NOT_YET, REVEAL, RINGS, STIRS, WOKEN, arrival, driftAt, quarryAt } from '../src/core/world/Journey';
+import { BANDS, BEATS, CHAPTERS, JourneyRun, MISSIONS, MIST, REVEAL, RINGS, WOKEN, arrival, driftAt, quarryAt } from '../src/core/world/Journey';
 import { ASCENT_SITES, SEA, TOWNS, WORLD_R, coast, ground, steep } from '../src/core/world/Land';
 import { Realm, folkNear } from '../src/core/world/Realm';
 import { FOLK, SEEDS, STEEDS } from '../src/core/world/Towns';
@@ -32,8 +32,9 @@ class One {
     return this;
   }
 }
-const until = (r: Realm, act: string) => {
-  while (BEATS[r.beat].act !== act) r.nextBeat();
+/** On to the part of this kind (in this town, where more than one has it). */
+const until = (r: Realm, act: string, town = -1) => {
+  while (BEATS[r.beat].act !== act || (town >= 0 && BEATS[r.beat].chapter !== town)) r.nextBeat();
 };
 /** A friend who keeps 60 m off, wherever `me` goes. */
 const nearby = (me: Explorer, slot?: number): Friend => ({ ...friend(0, 0), slot, get x() { return me.x + 60; }, get z() { return me.z; } });
@@ -114,30 +115,7 @@ describe('the wider land', () => {
   });
 });
 
-describe('the story and the lights', () => {
-  it('waits for lights before a chapter begins, and never in the middle of one', () => {
-    const p = new One(),
-      { r } = p;
-    for (let guard = 0; r.beat < BEATS.length && guard < 60; guard++) {
-      const c = BEATS[r.beat].chapter,
-        begins = r.beat > 0 && BEATS[r.beat - 1].chapter < c;
-      for (let lit = 0; begins && r.lights < NEEDS[c]; lit++) {
-        expect([p.run.waiting, p.run.beat, p.run.act()]).toEqual([NEEDS[c] - r.lights, null, null]);
-        expect(NOT_YET[c].length * STIRS[c].length).toBeGreaterThan(0);
-        // there is always one that can be lit
-        const next = [...Array(12).keys()].find((d) => !r.lit(d) && r.open(d))!;
-        r.light(next);
-      }
-      expect([p.run.waiting, p.run.beat]).toEqual([0, BEATS[r.beat]]);
-      r.nextBeat();
-    }
-    expect(r.lights).toBe(8);
-    // begun long ago with no lights at all, a chapter goes on
-    const old = new One();
-    old.r.nextBeat();
-    until(old.r, 'order');
-    expect(old.run.waiting).toBe(0);
-  });
+describe('how the story is filmed', () => {
   it('films two people without ever crossing over or standing in a wall', () => {
     const a = { x: 0, y: 5, z: 0, tall: 1.25 },
       b = { x: 2, y: 5, z: 1, tall: 1.7 };
@@ -155,8 +133,8 @@ describe('the story and the lights', () => {
 });
 
 describe('the long story', () => {
-  it('has seven chapters, in order, each in a place that can be stood in', () => {
-    expect(CHAPTERS.length).toBe(7);
+  it('has eight chapters, in order, each in a place that can be stood in', () => {
+    expect(CHAPTERS.length).toBe(8);
     BEATS.forEach((b, i) => {
       if (i) expect(b.chapter - BEATS[i - 1].chapter, b.goal).toBeGreaterThanOrEqual(0);
       expect(b.say.length + (b.open?.length ?? 0)).toBeLessThanOrEqual(5);
@@ -170,18 +148,17 @@ describe('the long story', () => {
         expect(inside, `${b.goal} ${p.x},${p.z}`).toBe(false);
       }
     });
-    // no chapter asks for the same thing twice, talking and walking aside
-    CHAPTERS.forEach((_, c) => {
-      const acts = BEATS.filter((b) => b.chapter === c && !['talk', 'reach'].includes(b.act)).map((b) => b.act);
-      expect(new Set(acts).size).toBe(acts.length);
+    // no two missions running ask for the same thing, talking and walking aside
+    MISSIONS.slice(1).forEach((m, i) => {
+      const acts = (n: { from: number; to: number }) => BEATS.slice(n.from, n.to).filter((b) => !['talk', 'reach', 'gather'].includes(b.act)).map((b) => b.act);
+      for (const act of acts(m)) expect(acts(MISSIONS[i]), `${MISSIONS[i].name}, ${m.name}`).not.toContain(act);
     });
   });
   it('can be played from the first word to the last, alone', () => {
     const p = new One(),
       { r } = p,
       seen: string[] = [];
-    for (let d = 0; d < 8; d++) r.light(d);
-    for (let guard = 0; r.beat < BEATS.length && guard < 400; guard++) {
+    for (let guard = 0; r.beat < BEATS.length && guard < 900; guard++) {
       const i = r.beat,
         b = BEATS[i];
       if (b.act === 'talk') {
@@ -189,13 +166,27 @@ describe('the long story', () => {
         expect(folkNear(f.x + 1, ground(f.x, f.z), f.z, r.woken), `${f.name} is there`).toBe(b.who);
         r.nextBeat();
       } else if (b.act === 'fight') {
-        const band = r.camps.foes.filter((f) => BANDS[f.camp - Math.max(...CAMPS.map((_, k) => k)) - 1 - 8]?.beat === i);
+        const band = r.camps.foes.filter((f) => BANDS[f.camp - BAND]?.beat === i);
         expect(band.length).toBeGreaterThan(0);
         r.camps.update(DT, [], true);
         expect(band.every((f) => !f.down)).toBe(true);
         for (const f of band) r.wound(f.id, 0, 99);
         r.camps.update(DT, [], true);
         p.go(0.05);
+      } else if (b.act === 'light') {
+        r.light(b.which!);
+        p.go(0.05);
+      } else if (b.act === 'wyrm') {
+        r.befriend(b.which!);
+        p.go(0.05);
+      } else if (b.act === 'pick') {
+        const wrong = (b.which! + 1) % b.spots.length;
+        p.at(b.spots[wrong]);
+        expect([p.run.sign, p.run.act(), r.beat]).toEqual([b.tells![wrong], 'no', i]);
+        p.at(b.spots[b.which!]);
+        expect(p.run.act()).toBe('no'); // (guessing round and round is no quicker than thinking)
+        p.go(4.1);
+        expect(p.run.act()).toBe('yes');
       } else if (b.act === 'pursue') {
         const q = p.run.quarry(0.2);
         p.at(q).go(0.4);
@@ -223,8 +214,8 @@ describe('the long story', () => {
       if (r.beat !== i) seen.push(b.act);
     }
     expect(r.beat).toBe(BEATS.length);
-    expect(new Set(seen).size).toBe(13);
-    expect(p.fight.most).toBe(4 + CHAPTERS.length);
+    expect(new Set(seen).size).toBe(18);
+    expect(p.fight.most).toBe(12);
     const again = new Realm();
     again.load(r.save());
     expect([again.beat, again.answer, again.woken]).toEqual([BEATS.length, 2, true]);
@@ -248,14 +239,14 @@ describe('the long story', () => {
   });
   it('the birds must be woken in order, and a wrong one starts the song again', () => {
     const p = new One();
-    until(p.r, 'order');
+    until(p.r, 'order', 4);
     const s = BEATS[p.r.beat].spots,
       wake = (i: number) => p.at(s[i]).run.act();
     expect([wake(0), wake(1), wake(3), p.r.hasBit(0), wake(0), wake(1), wake(2), wake(3)]).toEqual(['yes', 'yes', 'no', false, 'yes', 'yes', 'yes', 'yes']);
   });
   it('still tells what was found last, though finding it ends the part', () => {
     const p = new One(),
-      i = BEATS.findIndex((b) => b.act === 'listen'),
+      i = BEATS.findIndex((b) => b.act === 'listen' && b.chapter === 4),
       { spots } = BEATS[i];
     while (p.r.beat < i) p.r.nextBeat();
     for (let d = 0; d < 8; d++) p.r.light(d);
@@ -269,7 +260,7 @@ describe('the long story', () => {
   });
   it('one runner can keep both wheels turning alone; friends must stand at both', () => {
     const p = new One();
-    until(p.r, 'hold');
+    until(p.r, 'hold', 3);
     const [a, b] = BEATS[p.r.beat].spots,
       i = p.r.beat;
     // by the bridges, on foot
@@ -279,7 +270,7 @@ describe('the long story', () => {
     p.go(9, () => ({ x: Math.sign(b.x - p.me.x), sprint: true }));
     expect(p.r.beat).toBe(i + 1);
     const q = new One();
-    until(q.r, 'hold');
+    until(q.r, 'hold', 3);
     q.me.friends.push(nearby(q.me));
     q.at(a).go(0.1).at({ x: a.x, z: a.z - 12 }).go(3).at(b).go(0.1);
     expect(q.r.beat).toBe(i);
@@ -289,11 +280,11 @@ describe('the long story', () => {
   });
   it('friends take turns with the feather, and it leads over solid footing up to the decks', () => {
     const p = new One(),
-      i = BEATS.findIndex((b) => b.act === 'follow' && b.chapter === 2),
+      i = BEATS.findIndex((b) => b.look === 'feather'),
       { spots } = BEATS[i];
     for (let d = 0; d < 8; d++) p.r.light(d);
     while (p.r.beat < i) p.r.nextBeat();
-    for (const s of [...spots, ...BEATS.find((b) => b.act === 'reach' && b.chapter === 3)!.spots]) {
+    for (const s of [...spots, ...BEATS.find((b) => b.look === 'book')!.spots]) {
       const q = new One().at(s).go(0.4);
       expect([q.me.grounded, Math.abs(q.me.y - s.y) < 0.6], `${s.x},${s.y},${s.z}`).toEqual([true, true]);
     }
@@ -306,7 +297,7 @@ describe('the long story', () => {
   });
   it('the hidden bird is found by ear alone, and friends each hear a different one', () => {
     const p = new One();
-    until(p.r, 'listen');
+    until(p.r, 'listen', 4);
     const { spots } = BEATS[p.r.beat];
     p.at({ x: 0, z: 0 });
     expect([p.run.mark, p.run.heard]).toEqual([TOWNS[4], null]);
@@ -386,7 +377,7 @@ describe('the long story', () => {
   });
   it('one runner can wake all four houses; they fall asleep again if left', () => {
     const p = new One();
-    while (BEATS[p.r.beat].act !== 'hold' || BEATS[p.r.beat].chapter !== 6) p.r.nextBeat();
+    while (BEATS[p.r.beat].look !== 'doors' || BEATS[p.r.beat].act !== 'hold') p.r.nextBeat();
     const at = p.r.beat,
       { spots } = BEATS[at];
     p.at(spots[0]).go(0.1).at({ x: TOWNS[7].x, z: TOWNS[7].z + 8 }).go(17);
@@ -405,7 +396,7 @@ describe('the long story', () => {
     const a = new One(),
       b = new One(new Realm(), 1);
     for (const p of [a, b]) p.me.friends.push(nearby(p.me));
-    until(a.r, 'order');
+    until(a.r, 'order', 4);
     b.r.merge(a.r.marks);
     const s = BEATS[a.r.beat].spots;
     expect(a.at(s[0]).run.act()).toBe('yes');

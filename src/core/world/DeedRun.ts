@@ -33,12 +33,12 @@ export class DeedRun {
   /** The quest stone within reach that could be begun now, or −1. */
   near(): number {
     if (!this.me.grounded || this.realm.deed >= 0) return -1;
-    return DEEDS.findIndex((d, i) => !this.realm.deedDone(i) && this.realm.open(d.dim) && Math.hypot(d.x - this.me.x, d.z - this.me.z) < 3);
+    return DEEDS.findIndex((d, i) => !this.realm.deedDone(i) && this.realm.begins(i) && Math.hypot(d.x - this.me.x, d.z - this.me.z) < 3);
   }
   /** The quest whose stone I stand at while another is under way, or −1. */
   waits(): number {
     const now = this.realm.deed;
-    return now < 0 ? -1 : DEEDS.findIndex((d, i) => i !== now && !this.realm.deedDone(i) && this.realm.open(d.dim) && Math.hypot(d.x - this.me.x, d.z - this.me.z) < 3);
+    return now < 0 ? -1 : DEEDS.findIndex((d, i) => i !== now && !this.realm.deedDone(i) && this.realm.begins(i) && Math.hypot(d.x - this.me.x, d.z - this.me.z) < 3);
   }
   /** The next place that matters: a ring or a question goes in order; otherwise the nearest not yet found.
    * With friends, each hears only some of what is hidden. */

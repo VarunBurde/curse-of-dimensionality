@@ -3,6 +3,7 @@ import { COUNTRIES, WONDERS, countryAt, crownOf, wonderSolids } from '../src/cor
 import { ASCENT_SITES, TOWNS, ground } from '../src/core/world/Land';
 import { CAMPS, CAMP_R } from '../src/core/world/Camps';
 import { DEEDS } from '../src/core/world/Deeds';
+import { WYRMS } from '../src/core/world/Wyrms';
 import { Realm } from '../src/core/world/Realm';
 
 describe('the open country', () => {
@@ -33,7 +34,7 @@ describe('the open country', () => {
   it('remembers lamps in the save, shares them, and reads saves from before there were any', () => {
     const a = new Realm(), b = new Realm(), old = new Realm();
     old.visit(3);
-    const before = old.save().slice(0, -WONDERS.length);
+    const before = old.save().slice(0, -WONDERS.length - WYRMS.length - 1);
     a.shine(4);
     a.update(0.01);
     expect(a.told).toContainEqual({ kind: 'wonder', n: 4 });

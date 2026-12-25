@@ -314,7 +314,7 @@ export class StoryView {
       me = this.me,
       s = run.beat;
     if (this.rider) this.rider.group.visible = s?.act === 'pursue';
-    if (this.child) this.child.group.visible = s?.act === 'follow' && s.chapter === 0;
+    if (this.child) this.child.group.visible = s?.act === 'follow' && !s.look;
     if (!s) return;
     if (s.act === 'talk') {
       const f = FOLK[s.who!],
@@ -353,7 +353,7 @@ export class StoryView {
       }
       return this.beam(b, { x: e.x, y: e.y + 4, z: e.z });
     }
-    if (s.chapter === 3) {
+    if (s.look === 'book') {
       // the book of nights, open on its stand at the end of the great stair
       const { x, y } = BOOK,
         z = BOOK.z - 0.25;
@@ -375,13 +375,29 @@ export class StoryView {
             b.add('block', 0xa87c50, p.x, y + 0.42, p.z, 1, 0.06, 4.1, 0.5);
             b.add('drum', 0xf0e2c8, p.x, y + 0.56, p.z, 0.1, 0.2, 0.1);
             b.add('ember', 0xffc060, p.x + 0.9, y + 1.3 + 0.05 * Math.sin(t * 9), p.z + 1.6, 0.14, 0.24, 0.14);
-          } else if (s.chapter === 3) {
+          } else if (s.look === 'book') {
             b.add('ring', PALE, p.x, p.y + 0.08, p.z, 1.4 + 0.12 * Math.sin(t * 3));
           } else for (let k = 0; k < 2; k++) b.add('ring', PALE, p.x, p.y + 0.08, p.z, 1 + ((t * 0.7 + k / 2) % 1) * 3.4);
           break;
         case 'follow': {
           if (i !== next) return;
-          if (s.chapter === 2) {
+          if (s.look === 'tracks') {
+            // prints, going on ahead to the next bend and a little past it
+            const from = s.spots[i - 1] ?? me,
+              d = Math.hypot(p.x - from.x, p.z - from.z) || 1,
+              ux = (p.x - from.x) / d,
+              uz = (p.z - from.z) / d,
+              long = Math.min(d, 60);
+            for (let k = 0; k < long; k += 1.1) {
+              const side = Math.round(k / 1.1) % 2 ? 0.17 : -0.17,
+                x = p.x - ux * k + uz * side,
+                z = p.z - uz * k - ux * side;
+              b.add('block', 0x3a3430, x, ground(x, z) + 0.03, z, 0.15, 0.04, 0.34, Math.atan2(ux, uz));
+            }
+            b.add('ring', PALE, p.x, p.y + 0.08, p.z, 1.2 + 0.12 * Math.sin(t * 3));
+            return this.beam(b, p);
+          }
+          if (s.look === 'feather') {
             // a feather on the wind, always one gust ahead
             const f = this.feather;
             if (f.distanceTo(p as THREE.Vector3) > 40) f.set(p.x, p.y, p.z);
@@ -447,6 +463,12 @@ export class StoryView {
           b.add('ring', PALE, p.x, ground(p.x, p.z) + 0.07, p.z, 0.6);
           break;
         case 'listen': {
+          if (s.look === 'bells') {
+            // under the snow until it is found; then it lies there, wrapped, with its rim to the sun
+            if (got) this.bell(b, p, 0.7, t, false);
+            else if (Math.hypot(p.x - me.x, p.z - me.z) < 5) b.add('leaf', 0xf2f6ff, p.x, p.y + 0.12, p.z, 0.8, 0.24 + 0.03 * Math.sin(t * 9), 0.8);
+            return;
+          }
           // small and brown, and seen only from close by
           if (!got) this.sat[i] = t;
           const up = t - (this.sat[i] ?? -9);
@@ -475,7 +497,12 @@ export class StoryView {
           return;
         }
         case 'hold': {
-          if (s.chapter === 6) {
+          if (s.look === 'fires') {
+            this.fire(b, p, run.turning(i), t);
+            b.add('ring', run.turning(i) ? 0x8aff9a : PALE, p.x, p.y + 0.08, p.z, 2.4);
+            break;
+          }
+          if (s.look === 'doors') {
             // a door to knock at: its lamp burns while they are awake
             const on = run.turning(i);
             b.add('ring', on ? 0x8aff9a : PALE, p.x, p.y + 0.08, p.z, 2.4);
@@ -492,6 +519,11 @@ export class StoryView {
           break;
         }
         case 'order': {
+          if (s.look === 'bells') {
+            this.bell(b, p, 1.15 - i * 0.22, t, got);
+            b.add('ring', got ? 0x8aff9a : PALE, p.x, p.y + 0.06, p.z, 1.3);
+            return;
+          }
           const k = 0.62 - i * 0.12,
             y = p.y + k + (got ? 0.25 * Math.abs(Math.sin(t * 5 + i)) : 0.03 * Math.sin(t * 2 + i)),
             flap = got ? Math.sin(t * 14 + i) * 0.7 : 0.1;
@@ -547,11 +579,27 @@ export class StoryView {
           return;
         }
         case 'gather':
-          if (s.chapter === 4) {
+          if (s.look === 'flags') {
             if (got) return;
             b.add('drum', 0x6d4a2c, p.x, p.y + 1.1, p.z, 0.05, 2.2, 0.05);
             b.add('dash', [0x3f6fc0, 0xf0ece2, 0xc8402f, 0x4f9a50, 0xe8c040][i % 5], p.x + 0.6, p.y + 1.8, p.z, 1.1, 0.7, 0.04, 0.3 * Math.sin(t * 3 + i));
-          } else if (s.chapter === 5) {
+          } else if (s.look === 'coats') {
+            b.add('drum', 0x6d4a2c, p.x, p.y + 0.8, p.z, 0.09, 1.6, 0.09);
+            b.add('block', 0x6d4a2c, p.x, p.y + 1.35, p.z, 1.1, 0.07, 0.07);
+            b.add('crown', 0x8b8890, p.x, p.y + 0.95, p.z, 0.42, 0.95, 0.32, 0, 0.06 * Math.sin(t * 2 + i));
+            if (!got) b.add('ring', PALE, p.x, p.y + 0.08, p.z, 1.5);
+          } else if (s.look === 'fires') {
+            this.fire(b, p, got, t);
+          } else if (s.look === 'floats') {
+            if (got) return;
+            const y = p.y + 0.06 * Math.sin(t * 1.6 + i);
+            b.add('block', [0x8a5836, 0xc8402f, 0x5a7ab0, 0x5a9a7a][i % 4], p.x, y + 0.1, p.z, [0.24, 0.3, 0.36, 0.18][i % 4], 0.12, [0.5, 0.2, 0.8, 0.5][i % 4], t * 0.2 + i);
+            b.add('ring', PALE, p.x, y + 0.04, p.z, 0.9 + ((t * 0.5 + i * 0.3) % 1) * 1.2);
+          } else if (s.look === 'stars') {
+            if (got) return;
+            b.add('jewel', 0xcfd8ff, p.x, p.y + 0.35, p.z, 0.3, 0.6, 0.3, 0.4, 0.5);
+            for (let k = 0; k < 3; k++) b.add('ember', 0xeaf0ff, p.x + Math.cos(t + k * 2.1) * 0.6, p.y + 0.5 + 0.3 * Math.sin(t * 1.7 + k), p.z + Math.sin(t + k * 2.1) * 0.6, 0.06);
+          } else if (s.look === 'lamps') {
             b.add('drum', 0xb06a34, p.x, p.y + 0.35, p.z, 0.7, 0.7, 0.7);
             if (got) for (let k = 0; k < 3; k++) b.add('ember', 0xffc060, p.x, p.y + 1 + k * 0.35, p.z, 0.4 - k * 0.11, 0.6 + 0.08 * Math.sin(t * 11 + k), 0.4 - k * 0.11, t);
           } else {
@@ -560,14 +608,80 @@ export class StoryView {
           }
           if (got) return;
           break;
+        case 'race': {
+          // a post with a streamer: the next one burns
+          const on = i === next;
+          b.add('drum', 0x5a4030, p.x, p.y + 1.7, p.z, 0.06, 3.4, 0.06);
+          for (let k = 0; k < 4; k++) b.add('dash', got ? 0x6a6660 : on ? 0xffb050 : 0xe8e2d0, p.x + 0.35 + k * 0.5, p.y + 3 + 0.12 * Math.sin(t * 7 + k * 0.9 + i), p.z, 0.52, 0.5 - k * 0.09, 0.03);
+          if (on) b.add('ring', run.turns ? 0x8a94a8 : 0xffb050, p.x, p.y + 0.1, p.z, 5);
+          break;
+        }
+        case 'carry': {
+          if (!i) {
+            const w = s.look;
+            b.add('drum', 0x8a7a64, p.x, p.y + 0.4, p.z, 0.75, 0.8, 0.75);
+            if (w === 'water') b.add('drum', 0x4ab8d8, p.x, p.y + 0.82, p.z, 0.6, 0.05, 0.6);
+            else if (w === 'sack') for (let k = 0; k < 3; k++) b.add('crown', 0xe8dcc0, p.x + (k - 1) * 0.4, p.y + 1.05, p.z + (k % 2) * 0.2, 0.28, 0.5, 0.24, k);
+            else if (w === 'light') b.add('jewel', 0xfff0b0, p.x, p.y + 1.15 + 0.05 * Math.sin(t * 2), p.z, 0.35, 0.35, 0.35, t);
+            else this.flame(b, p.x, p.y + 0.95, p.z, t);
+            b.add('ring', run.laden || run.full ? 0x6a6660 : PALE, p.x, p.y + 0.08, p.z, 2);
+            break;
+          }
+          b.add('drum', 0x6d5a48, p.x, p.y + 0.45, p.z, 0.5, 0.9, 0.5);
+          if (got && s.look !== 'sack' && s.look !== 'water') this.flame(b, p.x, p.y + 1, p.z, t);
+          else if (got) b.add('crown', s.look === 'sack' ? 0xe8dcc0 : 0x6fa8c0, p.x, p.y + 1.1, p.z, 0.3, 0.45, 0.26);
+          b.add('ring', got ? 0x8aff9a : run.laden ? 0xffb050 : 0x8a94a8, p.x, p.y + 0.08, p.z, 2);
+          break;
+        }
+        case 'pick':
+          if (s.look === 'wells') {
+            b.add('drum', [0xb8a888, 0xa08a6c, 0x7a6a58][i % 3], p.x, p.y + 0.45, p.z, 0.95, 0.9, 0.95, 0, i === 1 ? 0.12 : 0);
+            b.add('drum', 0x14181c, p.x, p.y + 0.92, p.z, 0.72, 0.04, 0.72, 0, i === 1 ? 0.12 : 0);
+          } else if (s.look === 'cups') {
+            b.add('drum', 0x6d4a2c, p.x, p.y + 0.35, p.z, 0.55, 0.7, 0.55);
+            b.add('drum', 0xf0e2c8, p.x, p.y + 0.76, p.z, 0.2, 0.03, 0.2);
+            b.add('crown', [0x5a8ab0, 0xe8dcc8, 0xf6f0e2, 0xb0785a][i % 4], p.x, p.y + 0.87, p.z, 0.12, 0.17, 0.12, 0, 0, i === 2 ? Math.PI : 0);
+            if (i === 2) b.add('leaf', 0x8a4a3c, p.x + 0.34, p.y + 0.86, p.z, 0.17, 0.15, 0.17);
+          } else if (s.look === 'trees') {
+            const w = [0.35, 0.75, 0.5][i % 3],
+              h = [4.6, 6.4, 5.2][i % 3];
+            // (the trunk stands a step behind the ring, so that nobody is inside it)
+            b.add('drum', 0x5a4030, p.x, p.y + h / 2, p.z - 2.2, w, h, w, 0, i ? 0 : 0.16);
+            b.add('leaf', [0x5f8a3c, 0x3f7a3a, 0x7f9a4a][i % 3], p.x - (i ? 0 : 0.7), p.y + h + 0.6, p.z - 2.2, w * 4.6, w * 3.4, w * 4.6);
+            if (i === 2) b.add('leaf', 0x14100c, p.x, p.y + 1.5, p.z - 1.68, 0.24, 0.5, 0.06);
+          } else {
+            b.add('block', 0x5a3e2c, p.x, p.y + 1.1, p.z, 1.3, 2.2, 0.14);
+            b.add('block', [0xc8402f, 0x3f6fc0, 0x4f9a50][i % 3], p.x, p.y + 1.1, p.z, 1.06, 1.96, 0.2);
+            b.add('block', 0xf0e6d0, p.x, p.y + 1.45, p.z + 0.11, 0.4, 0.3, 0.03);
+            b.add('block', 0xf0e6d0, p.x, p.y + 1.45, p.z - 0.11, 0.4, 0.3, 0.03);
+          }
+          b.add('ring', PALE, p.x, p.y + 0.08, p.z, 1.6);
+          break;
         case 'choose':
           b.add('drum', 0x5a5464, p.x, p.y + 0.6, p.z, 0.24, 1.2, 0.24);
           for (let j = 0; j < 4; j++) b.add('ember', i ? 0x5ab0ff : 0xffc060, p.x, p.y + 1.4 + j * 0.13, p.z, 0.2 - j * 0.04, 0.3, 0.2 - j * 0.04, t * 2 + j);
       }
       // the way there, but never a hint at a puzzle's answer
-      if ((i === next && !run.full) || (s.act === 'gather' && s.chapter !== 4)) this.beam(b, p);
+      if (s.act === 'pick' ? i === 1 && !run.sign : (i === next && !run.full) || (s.act === 'gather' && s.look !== 'flags')) this.beam(b, p);
     });
-    if ((s.act === 'order' || s.act === 'listen') && Math.hypot(s.spots[0].x - me.x, s.spots[0].z - me.z) > 60) this.beam(b, { x: TOWNS[4].x, y: 30, z: TOWNS[4].z });
+    if ((s.act === 'order' || s.act === 'listen') && Math.hypot(s.spots[0].x - me.x, s.spots[0].z - me.z) > 60) this.beam(b, { x: TOWNS[s.chapter].x, y: 30, z: TOWNS[s.chapter].z });
+  }
+  private flame(b: Batch, x: number, y: number, z: number, t: number): void {
+    for (let j = 0; j < 3; j++) b.add('ember', j ? 0xffc060 : 0xff8a30, x, y + j * 0.16, z, 0.22 - j * 0.06, 0.32 + 0.05 * Math.sin(t * 11 + j), 0.22 - j * 0.06, t * 2 + j);
+  }
+  /** Stones round a hearth, and what burns in it. */
+  private fire(b: Batch, p: Spot, on: boolean, t: number): void {
+    for (let k = 0; k < 7; k++) b.add('block', 0x6e675e, p.x + Math.cos(k * 0.8976) * 0.75, p.y + 0.14, p.z + Math.sin(k * 0.8976) * 0.75, 0.42, 0.34, 0.3, -k * 0.8976);
+    for (let k = 0; k < 3; k++) b.add('block', 0x4a3020, p.x, p.y + 0.22, p.z, 1, 0.14, 0.14, k * 1.047);
+    if (on) for (let k = 0; k < 4; k++) b.add('ember', k ? 0xffc060 : 0xff7a2a, p.x + 0.12 * Math.sin(t * 5 + k * 2), p.y + 0.4 + k * 0.3, p.z, 0.42 - k * 0.09, 0.6 + 0.1 * Math.sin(t * 11 + k), 0.42 - k * 0.09, t + k);
+  }
+  /** A bronze bell in a frame, as big as `k`. */
+  private bell(b: Batch, p: Spot, k: number, t: number, rung: boolean): void {
+    const swing = rung ? 0.35 * Math.sin(t * 4) : 0;
+    for (const e of [-1, 1]) b.add('block', 0x5a3e2c, p.x + e * k * 0.85, p.y + k * 0.95, p.z, 0.12, k * 1.9, 0.12);
+    b.add('block', 0x5a3e2c, p.x, p.y + k * 1.9, p.z, k * 1.95, 0.13, 0.13);
+    b.add('crown', 0xc08a3a, p.x + swing * k * 0.5, p.y + k * 1.25, p.z, k * 0.5, k * 0.95, k * 0.5, 0, swing);
+    b.add('drum', 0xe0b35a, p.x + swing * k, p.y + k * 0.8, p.z, k * 0.56, 0.07, k * 0.56, 0, swing);
   }
   dispose(): void {
     this.alive = false;
@@ -582,4 +696,4 @@ export class StoryView {
   }
 }
 const WHITE = new THREE.Color(1, 1, 1);
-const BOOK = BEATS.find((b) => b.act === 'reach' && b.chapter === 3)!.spots[0];
+const BOOK = BEATS.find((b) => b.look === 'book')!.spots[0];

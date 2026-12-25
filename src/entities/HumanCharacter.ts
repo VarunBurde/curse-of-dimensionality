@@ -451,7 +451,7 @@ export class HumanCharacter {
     this.sash?.update(dt, speed, turn);
   }
 
-  /** In the open world each player is somebody else, not the same traveller in another dye. */
+  /** In the open world the players are twins or triplets: one face, each with their own hair, hat and dyes. */
   become(slot: number): void {
     this.setAccent(PLAYER_COLORS[slot]);
     if (this.costume) dressFriend(this.costume, slot);

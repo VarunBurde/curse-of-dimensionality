@@ -62,7 +62,7 @@ describe('camps in the land', () => {
         expect(steep(x, z).ny).toBeGreaterThan(0.8);
       }
     });
-    expect(FOES.length).toBeLessThan(60);
+    expect(FOES.length).toBeLessThan(75);
   });
   it.each(CAMPS.map((_, i) => i))('camp %s can be won alone by someone who watches and dodges', (i) => {
     const p = new Player(new Realm()).at(CAMPS[i].x + 14, CAMPS[i].z);

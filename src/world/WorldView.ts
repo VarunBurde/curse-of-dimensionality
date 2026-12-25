@@ -34,6 +34,8 @@ import { PEOPLE } from '../core/world/People';
 import { WONDERS, crownOf } from '../core/world/Countries';
 import { WorldArt } from './WorldArt';
 import { StoryView } from './StoryView';
+import { MistWall } from './MistWall';
+import { TownPowers } from './TownPowers';
 import { AMBLE, type JourneyRun } from '../core/world/Journey';
 import type { Take } from '../core/world/Film';
 
@@ -131,6 +133,9 @@ export class WorldView {
   private hewn: { arm: number; g: THREE.Group; turn: number; stuck: boolean; since: number; x: number; y: number; z: number }[] = [];
   private crowns = WONDERS.map(crownOf);
   private story: StoryView;
+  private wall: MistWall;
+  /** What the towns' powers look like. */
+  readonly towns = new TownPowers();
   private rock = new Batch(this.scene);
   private live = new Batch(this.scene);
   private sky: ReturnType<typeof paintedSky>;
@@ -207,6 +212,7 @@ export class WorldView {
   ) {
     this.art = new WorldArt(me);
     this.story = new StoryView(this.scene, realm, me);
+    this.wall = new MistWall(this.scene, realm);
     this.wild = new Wild(this.scene);
     this.wilds = new Wilds(this.scene, realm);
     this.sky = paintedSky(HOURS[0], 900);
@@ -331,6 +337,8 @@ export class WorldView {
     b.eye = this.yaw;
     this.story.eye.copy(this.cam.position);
     this.story.draw(b, dt, this.t, this.journey, this.fog.color);
+    this.wall.draw(dt, this.t, this.fog.color);
+    this.towns.draw(b, dt, this.t, figures);
     this.ridden(dt, figures);
     this.headlight(figures[slot]!);
     this.mounts(b, dt, figures);
@@ -1449,7 +1457,7 @@ export class WorldView {
       now = r.deed;
     DEEDS.forEach((d, i) => {
       // (while its champion fights, the stone has sunk away: nothing to hide behind, nothing in the picture)
-      if (r.deedDone(i) || !r.open(d.dim) || (now === i && d.kind === 'champion') || Math.hypot(d.x - me.x, d.z - me.z) > 170) return;
+      if (r.deedDone(i) || !(now === i || r.begins(i)) || (now === i && d.kind === 'champion') || Math.hypot(d.x - me.x, d.z - me.z) > 170) return;
       const y = ground(d.x, d.z),
         c = lightOf(d.dim);
       b.add('crown', 0xcfc4b4, d.x, y + 0.45, d.z, 0.75, 1, 0.75, i);
@@ -1930,6 +1938,7 @@ export class WorldView {
     this.alive = false;
     this.art.dispose();
     this.story.dispose();
+    this.wall.dispose();
     this.wild.dispose();
     this.wilds.dispose();
     this.wyrms.forEach((w) => w?.dispose());

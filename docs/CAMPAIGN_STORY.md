@@ -241,21 +241,38 @@ With friends there, a wyrm looks at one of them for a round of five and then at 
 
 ## The forgotten city (the open world's own story)
 
-`src/core/world/Journey.ts` holds it: seven chapters, twenty-five parts, in eight towns (`Land.ts`, `Cities.ts`). Tārā
-draws a map of everything and there is a hole in it. Each chapter ends on a question that only another city can answer:
+`src/core/world/Missions.ts` holds the words, `Journey.ts` the rules: eight chapters, one to a town, forty-eight missions.
+Tārā draws a map of everything, and past the last field the crayon slides off. The mist has eaten every town but hers. **A
+place comes back when somebody outside it says its name**, and each town's last mission is where the next name is found:
 
-1. **The hole in the map** (Tārā's village): a road that stops, a small lamp in the mist, a crayon drawing of *your* scarf.
-2. **The boat that comes back empty** (Setupura, on canals): eight cups for seven people, and the eighth is warm.
-3. **What the birds repeat** (Vanapuri, in the trees): "Do not tell him who locked the gate."
-4. **The night that was torn out** (Jyotirnagar, the star-counters): the rider in the grey coat is only a coat.
-5. **A town forgetting its name** (Vāyugaḍh, of the mills): Grandfather Sonam knew you. You asked them to forget, crying.
-6. **Seven lamps**: every town kept one piece; said together, they make a name, and the mist lifts.
-7. **Smṛtipura**: Tārā's village, stone for stone, a hundred years older. You choose whether to own up. The guest book
+1. **The hole in the map** (Tārā's village): coats stand in the east field at night. In each is a log, and nobody.
+2. **The wells that hold their breath** (Marupur): Azhdahā lies across the caravan road; a loaf has a lama's name on it.
+3. **Shoes facing the other way** (Himgiri): tracks that walk out and never in; bells under the snow; Druk on the roofs.
+4. **The boat that comes back empty** (Setupura): eight cups for seven people, and the eighth is warm.
+5. **What the birds repeat** (Vanapuri): "Do not tell him who locked the gate."
+6. **The night that was torn out** (Jyotirnagar): the rider in the grey coat is only a coat.
+7. **A town forgetting its name** (Vāyugaḍh): Grandfather Sonam knew you. You asked them to forget, crying.
+8. **Smṛtipura**: Tārā's village, stone for stone, a hundred years older. You choose whether to own up. The guest book
    has you coming in and never going out. Then the hole in the map is over Tārā's house.
 
-Every light gives the land some memory back, so chapters wait for lights (`NEEDS`): 1 before the second, then 2, 4, 6,
-and 8 before the sixth. Until then whoever begins the chapter half remembers (`NOT_YET`), and Nārada says when it stirs.
-A chapter already begun in an old save is not held up.
+**Six missions to a town**, in order: main, side, main, side, main, side. The sixth opens the next town.
+
+- **The mist** closes a town's whole country (`countryOf`: the nearest town's, with a climb wholly in one). Whoever walks,
+  rides, flies or folds into it is turned back. Climbs, wonders, camps, errands and quests in it are hidden; a quest with
+  even one piece in it stays asleep (`Realm.begins`). The journey may still send you to a climb there: that country is
+  lent for the visit (`lent`). At least five climbs are open from the first day, and the story waits for only one light.
+- **A power from each town** comes with its third main mission, and each side mission makes it stronger (`strength`, 0–3):
+  Kawarimi the empty coat, Āndhī the sandstorm, Tummo the inner fire, Jwār the tide, Vana the grove, Ulkā the falling
+  star, Marut steps of wind, Smṛti remembrance. A finished town is also one more heart.
+- **Kawarimi** is the substitution of the ninja tales, and the key to the mystery. Dodge at the last moment and the blow
+  hits a log in your coat, while you stand behind whoever struck, their guard down. The coats in the east field were yours.
+- **New things to do**: races against a clock, fetching what melts or goes out on the way, and four riddles with exactly one
+  answer each (`worldMissions.test.ts` works them out from the signs).
+- **Twins and triplets**: friends are the traveller's own brothers or sisters. One face, one skin, one colour of hair, told apart by
+  hair, hat and dye. People say so (`kin` lines), and powers come back sooner side by side. With friends a race is run by
+  turns, each may carry only a share, and each can read only some of a riddle's signs.
+- **Old saves** land on the same scene (`was`, `fromOld`). Whoever had not begun in Setupura gets the two new towns first.
+  Towns already walked into stay open.
 
 The rider in the grey coat must be caught three times: each time a piece of the coat comes away and it leaps ahead. It is
 faster than an idle motorbike and slower than one that sprints. Where it is comes from shared marks (`quarry`), so
@@ -279,7 +296,7 @@ yours while Nārada speaks. Space or E brings the next line, a step away ends it
 (`film` on a part). Only players standing by are filmed; a friend elsewhere hears the words and plays on.
 
 It leans on the mystery above and does not answer it: that Saṃśaya is Ajita's own forgetting is still told only in 11D.
-Every kind of part is used once in a chapter at most: talk, find, follow, two wheels at once, birds in order, turn the
+No two missions running ask for the same kind of thing: talk, find, follow, two wheels at once, birds in order, turn the
 rings, chase, fight, gather, choose. With friends: one at each wheel, birds woken in turns, and only whoever stands on
 the sighting stone sees the picture and must say it aloud.
 

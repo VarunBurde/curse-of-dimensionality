@@ -5,7 +5,7 @@ import { CHAMPIONS, DEEDS, RIDDLES, Deer, truth } from '../src/core/world/Deeds'
 import { DeedRun, prize } from '../src/core/world/DeedRun';
 import { Explorer, still, type Wish } from '../src/core/world/Explorer';
 import { Fight } from '../src/core/world/Fight';
-import { GIFTS, Gifts, REACHES } from '../src/core/world/Gifts';
+import { GIFTS, Gifts, REACHES, TOWN_GIFT } from '../src/core/world/Gifts';
 import { ASCENT_SITES, SEA, ground, TOWNS } from '../src/core/world/Land';
 import { Realm } from '../src/core/world/Realm';
 import { BEATS } from '../src/core/world/Journey';
@@ -43,6 +43,7 @@ class One {
   }
   give(g: number): this {
     if (g < 12) this.r.light(g);
+    else if (g >= TOWN_GIFT) while (!this.gifts.has(g)) this.r.nextBeat();
     else (this.r.beginDeed((g - 12) * 4), this.r.winDeed());
     this.gifts.picked = g;
     return this;
@@ -54,7 +55,7 @@ describe('quests', () => {
   it('every dimension has two powers and three weapons, all of different kinds, each with its own quest', () => {
     expect(DEEDS.length).toBe(48);
     expect(ARMS.length).toBe(37);
-    expect(GIFTS.length).toBe(24);
+    expect(GIFTS.length).toBe(24 + 8); // (and one from each town)
     for (let d = 0; d < 12; d++) {
       const mine = DEEDS.filter((q) => q.dim === d);
       expect(new Set(mine.map((q) => q.kind)).size, `${d}D`).toBe(4);

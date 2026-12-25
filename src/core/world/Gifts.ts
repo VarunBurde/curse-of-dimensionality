@@ -4,7 +4,8 @@ import { outside } from './Solid';
 import { BOW, loose } from './Arms';
 import { borne, type Explorer, type Wish } from './Explorer';
 import type { Fight } from './Fight';
-import type { Realm } from './Realm';
+import { POWERS, type Realm } from './Realm';
+import { girthOf, type Foe } from './Camps';
 
 /** What each lit light lends you for good, anywhere outside the ascents. `rest`: seconds before it can be used again. */
 export const GIFTS: { name: string; how: string; rest: number; riding?: boolean }[] = [
@@ -33,12 +34,27 @@ export const GIFTS: { name: string; how: string; rest: number; riding?: boolean 
   { name: 'Feather', how: 'Nine seconds of weighing almost nothing.', rest: 15 },
   { name: 'Make them grains', how: 'Doubts near you shrink from every blow: struck, it counts double.', rest: 18, riding: true },
   { name: 'The held breath', how: 'For seven seconds neither you nor a friend near you can fall.', rest: 35, riding: true },
+  // …and one from each town, for its three main missions
+  { name: 'Kawarimi, the empty coat', how: 'Dodge (C) at the last moment, and the blow hits a log in your coat: you stand behind whoever struck, and their guard is down. Or press E, and the next blow within six seconds does it for you.', rest: 14 },
+  { name: 'Āndhī, the sandstorm', how: 'A storm walks round you and wears down every doubt that comes near.', rest: 24, riding: true },
+  { name: 'Tummo, the inner fire', how: 'For a while whoever strikes you burns for it, and no blow costs more than one heart.', rest: 26 },
+  { name: 'Jwār, the tide', how: 'A wave runs out before you, and takes the doubts and their guard with it.', rest: 13 },
+  { name: 'Vana, the grove', how: 'A grove comes up where you stand. You and your friends mend while you stay in it.', rest: 40 },
+  { name: 'Ulkā, the falling star', how: 'A star comes down where you look, a breath later.', rest: 20 },
+  { name: 'Marut, steps of wind', how: 'Step up on the air itself, again and again.', rest: 14 },
+  { name: 'Smṛti, remembrance', how: 'Every other power you have spent is ready again.', rest: 90, riding: true },
 ];
+/** The first of the towns' powers; the rest follow in the order of the story. */
+export const TOWN_GIFT = 24;
+/** What each side mission adds to its town's power. */
+export const STRONGER = ['Ready again sooner, and they stay open longer.', 'The storm lasts longer.', 'The fire lasts longer, and burns hotter.', 'The wave runs further, and hits harder.', 'The grove stands longer.', 'The star hits harder.', 'One more step.', 'Ready again sooner.'];
 /** How far each one reaches. */
-export const REACHES = [9, 12, 0, 0, 0, 11, 0, 36, 0, 8, 0, 12, 24, 44, 0, 6, 12, 0, 0, 16, 20, 0, 12, 12];
+export const REACHES = [9, 12, 0, 0, 0, 11, 0, 36, 0, 8, 0, 12, 24, 44, 0, 6, 12, 0, 0, 16, 20, 0, 12, 12, 0, 7, 0, 16, 0, 0, 0, 0];
 /** The quest that wins a second gift, or −1 for the first twelve: those come with the light. */
-export const giftDeed = (g: number): number => (g < 12 ? -1 : (g - 12) * 4);
+export const giftDeed = (g: number): number => (g < 12 || g >= TOWN_GIFT ? -1 : (g - 12) * 4);
 const BACK = 4;
+/** How wide a grove is. */
+export const GROVE = 6.5;
 /** How long the spirit can stay out, and how far the cord reaches. */
 export const ASTRAL = 14;
 const CORD = 120;
@@ -53,7 +69,7 @@ export class Gifts {
     this.hand.push(g);
     if (this.hand.length > 4) this.hand.shift();
   }
-  readonly rest: number[] = Array(24).fill(0);
+  readonly rest: number[] = Array(POWERS).fill(0);
   private trail: { x: number; y: number; z: number; hp: number }[] = [];
   private trailT = 0;
   private n = { nx: 0, nz: 0 };
@@ -61,8 +77,8 @@ export class Gifts {
   /** Pick the next power held, or the one before. */
   turn(step: 1 | -1): void {
     const few = this.hand.length > 3;
-    for (let i = 1; i <= 24; i++) {
-      const g = (Math.max(0, this.picked) + step * i + 24 * 24) % 24;
+    for (let i = 1; i <= POWERS; i++) {
+      const g = (Math.max(0, this.picked) + step * i + POWERS * POWERS) % POWERS;
       if (this.has(g) && (!few || this.hand.includes(g))) return void (this.picked = g);
     }
   }
@@ -77,11 +93,101 @@ export class Gifts {
     private realm: Realm,
     private me: Explorer,
     private fight: Fight
-  ) {}
+  ) {
+    fight.swap = (f) => this.swap(f);
+  }
 
   has(d: number): boolean {
+    if (d >= TOWN_GIFT) return this.realm.done(d - TOWN_GIFT).main === 3;
     return d < 12 ? this.realm.lit(d) : this.realm.deedDone(giftDeed(d));
   }
+  /** How strong a town's power is: 0–3, one for each of its side missions. */
+  strength(g: number): number {
+    return g < TOWN_GIFT ? 0 : this.realm.done(g - TOWN_GIFT).side;
+  }
+  private restOf(g: number): number {
+    const k = this.strength(g);
+    if (g === 24) return 14 - 3 * k;
+    if (g === 30) return this.steps ? 0.3 : GIFTS[g].rest;
+    return g === 31 ? 90 - 15 * k : GIFTS[g].rest;
+  }
+  /** Brothers and sisters side by side: what is spent comes back a quarter sooner. */
+  get kin(): boolean {
+    for (const f of this.me.friends) if (!f.away && Math.hypot(f.x - this.me.x, f.z - this.me.z) < 12) return true;
+    return false;
+  }
+
+  // ── what the towns' powers leave going ─────────────────────────────────
+  /** 24: where the coat was left standing, for the picture; read once. */
+  coat: { x: number; y: number; z: number; face: number } | null = null;
+  /** 25: seconds left of the storm. */
+  storm = 0;
+  private stormT = 0;
+  /** 28: each player's grove. */
+  readonly groves = [0, 1, 2].map(() => ({ x: 0, y: 0, z: 0, left: 0 }));
+  private mendT = 0;
+  /** 29: the star coming down, and how long until it lands; `landed` for the picture. */
+  star = { x: 0, y: 0, z: 0, left: 0 };
+  landed = false;
+  /** 30: steps taken of this climb, and since the last. */
+  steps = 0;
+  private stepT = 0;
+  private lasting(dt: number): void {
+    const m = this.me,
+      foes = this.realm.camps.foes;
+    if (this.storm > 0) {
+      this.storm = this.fight.down ? 0 : Math.max(0, this.storm - dt);
+      if ((this.stormT += dt) > 0.7) {
+        this.stormT = 0;
+        for (const f of foes) if (!f.down && Math.hypot(f.x - m.x, f.z - m.z) < REACHES[25] + girthOf(f)) this.realm.wound(f.id, m.slot, 1);
+      }
+    }
+    if (this.star.left > 0 && (this.star.left -= dt) <= 0) {
+      this.landed = true;
+      for (const f of foes) if (!f.down && Math.hypot(f.x - this.star.x, f.z - this.star.z) < 5 + girthOf(f)) this.realm.wound(f.id, m.slot, 6 + 2 * this.strength(29));
+    }
+    let shade = false;
+    for (const g of this.groves) if (g.left > 0) (g.left -= dt), (shade ||= Math.hypot(g.x - m.x, g.z - m.z) < GROVE && Math.abs(g.y - m.y) < 4);
+    this.mendT = shade ? this.mendT + dt : 0;
+    if (this.mendT > 2) {
+      this.mendT = 0;
+      this.fight.recall(this.fight.down ? 2 : this.fight.hp + 1);
+    }
+    // (left off half way up: the rest of the steps blow away)
+    if (this.steps && (this.stepT += dt) > 4) (this.steps = 0), (this.rest[30] = GIFTS[30].rest);
+  }
+  /** A log in my coat where I was, and I am behind whoever struck. False when it is not ready, or there is no room there. */
+  private swap(f: Foe): boolean {
+    const primed = this.fight.primed > 0,
+      m = this.me;
+    if (!this.has(24) || (!primed && this.rest[24] > 0) || m.mode === 'ride' || m.mode === 'carpet') return false;
+    const p = this.behind(f);
+    if (!p) return false;
+    this.coat = { x: m.x, y: m.y, z: m.z, face: m.face };
+    m.put(p.x, p.y, p.z);
+    m.face = Math.atan2(f.x - p.x, f.z - p.z);
+    this.realm.unguard(f.id, 0.6 * this.strength(24));
+    if (!primed) {
+      this.rest[24] = this.restOf(24);
+      this.realm.cast(m.slot, 24);
+    }
+    this.fight.primed = 0;
+    return true;
+  }
+  /** Firm, open ground at this one's back, or a little to the side of it. */
+  private behind(f: Foe): { x: number; y: number; z: number } | null {
+    for (const far of [1.5, 2.2]) for (const turn of [0, 0.6, -0.6, 1.1, -1.1]) {
+      const a = f.face + Math.PI + turn,
+        x = f.x + Math.sin(a) * (far + girthOf(f)),
+        z = f.z + Math.cos(a) * (far + girthOf(f)),
+        y = ground(x, z);
+      if (y < SEA + 0.2 || Math.abs(y - ground(f.x, f.z)) > 1.6 || steep(x, z).ny < 0.7 || this.realm.hidden(x, z)) continue;
+      if (this.realm.near(x, z).some((s) => !s.off && s.y1 > y + 0.3 && s.y0 < y + 1.8 && outside(s, x, z, this.n) < 0.45)) continue;
+      return { x, y, z };
+    }
+    return null;
+  }
+
   /** The gift in hand here, or −1: an ascent lends its own instead. */
   get ready(): number {
     if (this.picked >= 0 && !this.has(this.picked)) this.picked = -1;
@@ -96,7 +202,8 @@ export class Gifts {
   update(dt: number): void {
     this.weigh();
     this.tether(dt);
-    for (let i = 0; i < 24; i++) this.rest[i] = Math.max(0, this.rest[i] - dt);
+    for (let i = 0; i < POWERS; i++) this.rest[i] = Math.max(0, this.rest[i] - dt * (this.kin ? 1.25 : 1));
+    this.lasting(dt);
     if ((this.trailT += dt) < 0.25 || this.fight.down) return;
     this.trailT = 0;
     const { x, y, z } = this.me,
@@ -114,8 +221,11 @@ export class Gifts {
     if (!s) return;
     const v = (w.sprint ? 24 : 15) * dt,
       ahead = w.aim ? w.x * w.aim.x + w.z * w.aim.z : 0;
+    const bx = s.x,
+      bz = s.z;
     s.x += w.x * v;
     s.z += w.z * v;
+    if (this.realm.hidden(s.x, s.z)) (s.x = bx), (s.z = bz); // (the mist holds light as well)
     // (the camera looks down a little on level flight)
     s.y += v * (ahead * ((w.aim?.y ?? 0) + 0.18) + 0.7 * (+!!w.lift - +!!w.sink));
     if (w.x || w.z) s.face = Math.atan2(w.x, w.z);
@@ -148,7 +258,7 @@ export class Gifts {
     const g = this.ready,
       m = this.me;
     if (g < 0 || this.rest[g] > 0 || (this.fight.down && g !== 6) || (borne(m.mode) && !GIFTS[g].riding) || !this.act(g, aim)) return false;
-    this.rest[g] = GIFTS[g].rest;
+    this.rest[g] = this.restOf(g);
     this.realm.cast(m.slot, g);
     return true;
   }
@@ -252,6 +362,49 @@ export class Gifts {
       case 21:
         m.feather = 9;
         return true;
+      case 24:
+        if (!this.fight.able) return false;
+        this.fight.primed = 6;
+        return true;
+      case 25:
+        this.storm = 6 + 2 * this.strength(g);
+        return true;
+      case 26:
+        this.fight.ember = 6 + 2 * this.strength(g);
+        this.fight.heat = 4 + this.strength(g);
+        return true;
+      case 27: {
+        if (m.mode === 'flat') return false;
+        const dx = Math.sin(m.face),
+          dz = Math.cos(m.face),
+          far = REACHES[27] - 6 + 3 * this.strength(g);
+        for (const f of this.realm.camps.foes) {
+          const u = (f.x - m.x) * dx + (f.z - m.z) * dz;
+          if (f.down || u < -0.5 || u > far || Math.abs((f.x - m.x) * dz - (f.z - m.z) * dx) > 2.2 + u * 0.3) continue;
+          this.realm.unguard(f.id);
+          this.realm.wound(f.id, m.slot, 3 + this.strength(g));
+          this.realm.camps.shove(f, dx * 14, dz * 14);
+        }
+        return true;
+      }
+      case 28:
+        return m.grounded && m.mode === 'walk';
+      case 29: {
+        const p = this.foldSpot(aim, 30);
+        if (!p) return false;
+        this.star = { ...p, left: 1.1 };
+        this.landed = false;
+        return true;
+      }
+      case 30:
+        if (m.mode === 'flat' || m.mode === 'swim' || m.flip || m.small) return false;
+        m.launch(12);
+        this.stepT = 0;
+        if (++this.steps >= 2 + this.strength(g)) this.steps = 0;
+        return true;
+      case 31:
+        for (let i = 0; i < POWERS; i++) if (i !== 31) this.rest[i] = 0;
+        return true;
       default:
         return true;
     }
@@ -280,7 +433,7 @@ export class Gifts {
         z = m.z + (aim.z / l) * d,
         g = ground(x, z),
         sight = m.y + 1.7 + (aim.y / l) * d;
-      if (Math.hypot(x, z) > WORLD_R || this.realm.ascentAt(x, z) || (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r)) break;
+      if (Math.hypot(x, z) > WORLD_R || this.realm.ascentAt(x, z) || (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r) || this.realm.hidden(x, z)) break;
       let y = g;
       for (const s of this.realm.near(x, z)) if (outside(s, x, z, this.n) < 0.4) y = Math.max(y, s.y1);
       if (y > g + 0.1 ? sight > y - 3 : g > SEA && steep(x, z).ny > 0.72) good = { x, y, z };
@@ -292,6 +445,7 @@ export class Gifts {
   /** A gift was used, by me or a friend, at this place: what it does to me. */
   heard(who: number, g: number, x: number, z: number): void {
     const m = this.me;
+    if (g === 28 && this.groves[who]) this.groves[who] = { x, y: ground(x, z), z, left: 7 + 2 * this.strength(28) };
     if (g === 23 && (who === m.slot || Math.hypot(x - m.x, z - m.z) < REACHES[23])) this.fight.stay = 7;
     if (g !== 11 || (who !== m.slot && Math.hypot(x - m.x, z - m.z) > REACHES[11])) return;
     this.fight.recall(this.fight.most);

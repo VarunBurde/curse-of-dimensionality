@@ -9,7 +9,7 @@ import { SORTS, type Beast } from './Quarry';
 import { MAUL, WYRMS } from './Wyrms';
 import { BIKE, wyrmRidden } from './Towns';
 
-export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved';
+export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved';
 export const ROLL = 0.46;
 const SAFE = 0.36;
 /** Seconds lying down before you wake by yourself: at once when alone, later when a friend could come. */
@@ -73,6 +73,12 @@ export class Fight {
   away = false;
   private bitten = false;
   private linger = 0;
+  /** Seconds left in which the next blow finds only a coat; and what puts me behind whoever struck. */
+  primed = 0;
+  swap: (f: Foe) => boolean = () => false;
+  /** Seconds left of the inner fire, and how much it burns whoever strikes me. */
+  ember = 0;
+  heat = 0;
   private safe = 0;
   private calm = 0;
   private clever = false;
@@ -117,6 +123,8 @@ export class Fight {
     this.flights(dt);
     this.axe(dt, !!w.call);
     this.safe = Math.max(0, this.safe - dt);
+    this.primed = Math.max(0, this.primed - dt);
+    this.ember = Math.max(0, this.ember - dt);
     if (this.down) return this.lie(dt);
     this.calm += dt;
     if (this.calm > 5 && this.hp < this.most) {
@@ -767,15 +775,29 @@ export class Fight {
     if (this.clever || !this.safe) return;
     const m = this.me,
       c = this.realm.camps;
+    let by: Foe | null = null;
     // Out of a blow at the last moment: whoever threw it is left open.
     for (const f of c.foes) {
       if (f.down || !(f.state === 'strike' || (f.state === 'wind' && c.charge(f) > 0.8)) || !c.lands(f, m.x, m.y, m.z, 1.6)) continue;
       this.realm.unguard(f.id);
       this.clever = true;
+      by = f;
     }
-    if (this.clever) this.did.push('perfect');
+    if (!by) return;
+    if (this.swapped(by)) this.roll = 0;
+    else this.did.push('perfect');
   }
 
+  /** The blow has found a coat, and nobody in it. */
+  private swapped(f: Foe): boolean {
+    if (!this.swap(f)) return false;
+    this.me.dash.t = 0;
+    this.swing = this.charge = 0;
+    this.safe = 0.7;
+    this.struck = f;
+    this.did.push('swap');
+    return true;
+  }
   /** Blows that land on me. */
   private suffer(): void {
     const m = this.me,
@@ -798,7 +820,11 @@ export class Fight {
         this.did.push('returned');
         continue;
       }
-      if (this.wounded(c.heavy(f) ? 2 : 1, f.face)) return;
+      if (this.primed && this.able && this.swapped(f)) return;
+      const burns = this.ember > 0;
+      if (!this.wounded(c.heavy(f) && !burns ? 2 : 1, f.face)) continue;
+      if (burns) this.realm.wound(f.id, m.slot, this.heat);
+      return;
     }
   }
   /** A blow that has found me, going this way. False if something turned it aside. */

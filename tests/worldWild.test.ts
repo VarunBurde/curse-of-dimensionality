@@ -817,7 +817,7 @@ describe('the wyrms', () => {
   it('an old save, from before there were any, still opens', () => {
     const r = new Realm();
     r.light(0);
-    const old = r.save().slice(0, -WYRMS.length),
+    const old = r.save().slice(0, -WYRMS.length - 1),
       again = new Realm();
     again.load(old);
     expect([again.lit(0), WYRMS.some((_, i) => again.ally(i))]).toEqual([true, false]);

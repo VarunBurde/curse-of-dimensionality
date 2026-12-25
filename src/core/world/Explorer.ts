@@ -674,7 +674,7 @@ export class Explorer {
     for (let d = 3; d <= far; d += 2.5) {
       const x = this.x + sx * d,
         z = this.z + sz * d;
-      if (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r + 4) return false;
+      if ((this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r + 4) || this.realm.hidden(x, z)) return false;
       for (const c of ASCENT_SITES) if (Math.hypot(x - c.x, z - c.z) < c.r + 3 && Math.hypot(x - c.x, z - c.z) < Math.hypot(this.x - c.x, this.z - c.z)) return false;
       // (nor through a camp, unless that is where you are going)
       for (let i = 0; i < CAMPS.length; i++) {
@@ -716,7 +716,27 @@ export class Explorer {
     this.launch(4);
   }
 
+  /** Where I last stood outside the mist. */
+  private clearX = 3;
+  private clearZ = 12;
+  /** Countries the story has not come to: whoever walks in walks out again, or along the edge. */
+  private turnBack(): void {
+    const r = this.realm;
+    if (!r.misty) return;
+    if (!r.hidden(this.x, this.z)) return void ((this.clearX = this.x), (this.clearZ = this.z));
+    if (r.hidden(this.clearX, this.clearZ)) ({ x: this.clearX, z: this.clearZ } = r.haven(this.x, this.z));
+    const far = Math.hypot(this.x - this.clearX, this.z - this.clearZ) > 6;
+    if (!far && !r.hidden(this.x, this.clearZ)) (this.z = this.clearZ), (this.vz = 0);
+    else if (!far && !r.hidden(this.clearX, this.z)) (this.x = this.clearX), (this.vx = 0);
+    else (this.x = this.clearX), (this.z = this.clearZ), (this.vx *= -0.4), (this.vz *= -0.4);
+    this.clearX = this.x;
+    this.clearZ = this.z;
+    this.dash.t = 0;
+    if (this.grounded || this.y < ground(this.x, this.z)) this.y = Math.max(far ? -99 : this.y, ground(this.x, this.z));
+    this.did.push('mist');
+  }
   private shore(): void {
+    this.turnBack();
     const mx = this.x - MIST.x || 0.01,
       mz = this.z - MIST.z,
       deep = Math.hypot(mx, mz);

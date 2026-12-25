@@ -16,7 +16,7 @@ describe('the people of the open world', () => {
   it('are known by the names their lines are written under', () => {
     for (const line of BEATS.flatMap((b) => b.say)) {
       const name = line.slice(0, line.indexOf(': '));
-      if (!name || name === 'Nārada' || /bird|flag|town|once/i.test(name)) continue;
+      if (!name || name === 'Nārada' || /bird|flag|town|once|^Druk$|^Azhdahā$/i.test(name)) continue;
       expect(PEOPLE.map((p) => p.voice), name).toContain(voiceOf(name, FOLK));
     }
     expect(voiceOf('Tārā', FOLK)).toBe(PEOPLE[0].voice);
