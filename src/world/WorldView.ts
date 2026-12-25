@@ -1076,7 +1076,7 @@ export class WorldView {
         k = this.bikes[i] = new Motorbike(PLAYER_COLORS[i]);
         this.scene.add(k.group);
       }
-      k.group.position.set(s.x, f ? f.y : Math.max(-1.2, ground(s.x, s.z)), s.z);
+      k.group.position.set(s.x, f ? f.y + (f === figures[this.slot] ? this.me.hang : 0) : Math.max(-1.2, ground(s.x, s.z)), s.z);
       k.group.rotation.y = s.face;
       k.group.visible = Math.hypot(s.x - this.me.x, s.z - this.me.z) < 260;
       const a = f?.aura ?? 0,
@@ -1631,7 +1631,7 @@ export class WorldView {
     // Left alone at speed, it settles in behind you.
     this.idleLook += dt;
     const behind = Math.atan2(Math.sin(me.face + Math.PI - this.yaw), Math.cos(me.face + Math.PI - this.yaw));
-    const bike = ride && me.steed >= BIKE;
+    const bike = ride && (me.steed >= BIKE || !!me.pillion);
     if (!foe && !flat && this.idleLook > (bike ? 0.6 : 1.4) && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-(bike ? 2 : 1.1) * dt));
     if (this.aim.distanceTo(this.want) > 12) this.aim.copy(this.want);
     else this.aim.lerp(this.want, k);
