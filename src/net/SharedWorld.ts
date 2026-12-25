@@ -77,6 +77,8 @@ export class SharedWorld {
           if (now - (this.hot.get(key) ?? -1e9) < HOT_MS) continue;
         } else {
           const lv = this.versions.get(key) ?? 0;
+          // The host is behind: my last word was lost, or is still on its way. Said again, it can do no harm.
+          if (rv < lv && fromHost && !iAmHost) this.pending[key] = JSON.parse(encodeShared(field.get())) as SharedValue;
           if (rv < lv || (rv === lv && !(fromHost && !iAmHost))) continue;
           this.versions.set(key, rv);
         }
@@ -90,7 +92,8 @@ export class SharedWorld {
       // Input can arrive between frames, or while a change is queued under
       // the send limit. Preserve our contribution to a combined set of flags.
       // A superseded dial value must never be sent with the newer version.
-      if (forwardOnly && (key in this.pending || before !== this.known.get(key)) && after !== encodeShared(remote)) {
+      // (and what a guest has that the host lacks is said again, in case it was lost)
+      if (forwardOnly && ((fromHost && !iAmHost) || key in this.pending || before !== this.known.get(key)) && after !== encodeShared(remote)) {
         this.pending[key] = JSON.parse(after) as SharedValue;
       } else {
         delete this.pending[key];

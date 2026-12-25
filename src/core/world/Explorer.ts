@@ -1306,14 +1306,17 @@ export class Explorer {
     this.face = this.steeds[i].face;
     this.did.push('mount');
   }
+  /** Somebody, I or a friend, got down here: a beast stays where it is. */
+  left(steed: number, at: { x: number; z: number; face: number }): void {
+    const s = this.steeds[steed];
+    // (a wyrm does not wait about: it is gone until it is called)
+    s.x = steed >= ALLY ? 9999 : at.x;
+    s.z = steed >= ALLY ? 9999 : at.z;
+    s.face = at.face;
+  }
   dismount(): void {
     if (this.steed >= 0) {
-      const s = this.steeds[this.steed];
-      s.x = this.x;
-      s.z = this.z;
-      s.face = this.face;
-      // (a wyrm does not wait about: it is gone until it is called)
-      if (this.steed >= ALLY) s.x = s.z = 9999;
+      this.left(this.steed, this);
       this.x += Math.cos(this.face) * 1.1;
       this.z -= Math.sin(this.face) * 1.1;
     }

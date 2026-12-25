@@ -227,6 +227,7 @@ Larder and purse are each player's own; the host moves the game, and each player
 Azhdahā the ember dragon on the caravan road, Druk the thunder dragon over the snow roofs. They strike in rounds of five, rest after
 each, and are quicker below half strength. None is killed: it yields, and from then on comes when called (J, and J again for the next),
 to be ridden like the bike. Kāliya crosses water, the dragons fly, and strike makes them bite or breathe. Each player has their own of each.
+With friends there, a wyrm looks at one of them for a round of five and then at the next: each has turns to dodge and turns to strike.
 
 ## The forgotten city (the open world's own story)
 

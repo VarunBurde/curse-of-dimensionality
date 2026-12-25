@@ -118,6 +118,8 @@ export class Camps {
   /** A sound left behind, which they take for you. */
   echo: (Target & { left: number }) | null = null;
   private n = { nx: 0, nz: 0 };
+  /** Those a doubt could go for just now. */
+  private ring: Target[] = [];
 
   constructor(private realm: Realm) {}
 
@@ -221,10 +223,21 @@ export class Camps {
     if (this.open(f)) return void (f.state !== 'reel' && this.go(f, 'reel'));
     let best: Target | null = null,
       near = f.fury > 0 ? 60 : f.kind === 8 ? (f.state === 'camp' ? 21 : 40) : f.state === 'camp' ? 15 : 24;
+    const sight = near,
+      was = f.at;
+    this.ring.length = 0;
     for (const p of who) {
       const d = Math.hypot(p.x - f.x, p.z - f.z);
       if (p.down || p.hidden || (p.small && d > 4) || Math.hypot(p.x - camp.x, p.z - camp.z) > (f.fury > 0 ? HUNT + 14 : roam(f) + 6) || Math.abs(p.y - ground(f.x, f.z)) > 5) continue;
+      if (d < sight) this.ring.push(p);
       if (d < near) (near = d), (best = p);
+    }
+    // A wyrm looks at one of you for a round of its blows, then at the next: each has a turn to dodge, and turns to strike.
+    if (f.kind === 8 && this.ring.length > 1) {
+      const kept = f.state === 'wind' || f.state === 'strike' ? this.ring.find((p) => p.slot === was) : undefined,
+        round = Math.floor(f.blow / WYRMS[wyrmOf(f)].blows.length);
+      best = kept ?? this.ring.sort((a, b) => a.slot - b.slot)[round % this.ring.length];
+      near = Math.hypot(best.x - f.x, best.z - f.z);
     }
     if (this.echo && Math.hypot(this.echo.x - f.x, this.echo.z - f.z) < 24) (best = this.echo), (near = Math.hypot(best.x - f.x, best.z - f.z));
     f.at = best?.slot ?? -1;
@@ -473,7 +486,7 @@ export class Camps {
     for (let i = 0; i < v.length; i += 8) {
       const f = this.foes[v[i]],
         state = STATES[v[i + 4]];
-      if (!f || !state) continue;
+      if (!f || !state || !Number.isInteger(v[i + 6]) || v[i + 6] < 0 || Math.hypot(v[i + 1], v[i + 2]) > 1e4) continue;
       away.add(f.id);
       const far = Math.hypot(v[i + 1] - f.x, v[i + 2] - f.z) > 4;
       f.x += (v[i + 1] - f.x) * (far ? 1 : 0.6);
