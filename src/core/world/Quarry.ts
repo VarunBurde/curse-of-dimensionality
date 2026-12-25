@@ -94,6 +94,9 @@ export class Quarry {
   /** Whose share I have had. */
   private had = new Map<number, number>();
   private n = { nx: 0, nz: 0 };
+  /** Seconds I have been here, and who was in the host's last word. */
+  private here = 0;
+  private named = new Set<number>();
 
   constructor(private near: (x: number, z: number) => Solid[]) {}
 
@@ -113,7 +116,7 @@ export class Quarry {
       const v = d.get(b.id);
       if (v?.[0] === b.life) harm += v[1];
     }
-    const hp = Math.max(0, Math.min(told, SORTS[b.sort].hp - harm));
+    const hp = Math.max(0, Math.min(told, b.hp, SORTS[b.sort].hp - harm)); // (nobody heals because part of it has not been heard of)
     if (hp < b.hp) {
       b.hurt = 0;
       if (hp && b.mood !== 'charge') this.startle(b);
@@ -135,6 +138,7 @@ export class Quarry {
 
   /** Time passes for everyone; `host` says where they go. */
   update(dt: number, who: Hunter[], host = true): void {
+    this.here += dt;
     for (const b of this.beasts) {
       b.hurt += dt;
       let near: Hunter | null = null,
@@ -245,10 +249,12 @@ export class Quarry {
   }
   hear(v: number[]): void {
     if (v.length % 8 || !v.every(Number.isFinite)) return;
+    this.named.clear();
     for (let i = 0; i < v.length; i += 8) {
       const b = this.beasts[v[i]],
         mood = BEASTS[v[i + 5]];
-      if (!b || !mood) continue;
+      if (!b || !mood || !Number.isInteger(v[i + 1]) || v[i + 1] < 0 || v[i + 1] > 1e6 || Math.hypot(v[i + 2], v[i + 3]) > 1e4) continue;
+      this.named.add(b.id);
       if (v[i + 1] > b.life) this.born(b, v[i + 1]);
       if (b.life !== v[i + 1]) continue;
       const jump = Math.hypot(v[i + 2] - b.x, v[i + 3] - b.z) > 5;
@@ -258,7 +264,19 @@ export class Quarry {
       b.speed = Math.max(0, Math.min(15, v[i + 6]));
       // (dead here before the host has heard of it: it stays dead)
       if (b.mood !== 'dead' && mood !== 'dead' && b.mood !== mood) (b.mood = mood), (b.t = 0);
-      this.tally(b, v[i + 7]);
+      // (what lay here before I came has been shared out: nobody leaves and comes back for a second helping)
+      if (this.here < 2 && mood === 'dead' && this.alive(b)) {
+        this.had.set(b.id, b.life);
+        this.tally(b, 0);
+        this.fell.pop();
+      } else this.tally(b, v[i + 7]);
+    }
+    // whoever is not spoken of stands grazing where it belongs
+    for (const b of this.beasts) {
+      if (this.named.has(b.id) || !this.alive(b) || b.hurt < 1) continue;
+      b.mood = 'graze';
+      b.speed = 0;
+      if (Math.hypot(b.x - HERDS[b.herd].x, b.z - HERDS[b.herd].z) > 7.5) [b.x, b.z] = [b.hx, b.hz];
     }
   }
   /** The hurt I have done lately, for the host. */
