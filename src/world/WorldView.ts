@@ -64,12 +64,14 @@ export interface Figure {
   /** The hand it should be in is empty; strike is held, and the weapon rings. */
   bare?: boolean;
   rings?: boolean;
+  /** …and before that, while it gathers. */
+  winds?: boolean;
   /** The astral body, while it is out of the other. */
   spirit?: { x: number; y: number; z: number; face: number } | null;
 }
 const RIDING = MODES.indexOf('ride'),
   DUST: Record<string, number> = { snow: 0xffffff, desert: 0xe2c48a };
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -114,7 +116,7 @@ export class WorldView {
   private dist = 6.4;
   private near = 1;
   private t = 0;
-  private art: WorldArt;
+  readonly art: WorldArt;
   private wild: Wild;
   readonly wilds: Wilds;
   /** The wyrms at their lairs, then those who carry somebody (three for each player). */
@@ -122,7 +124,7 @@ export class WorldView {
   private keepers: (RiggedPerson | undefined)[] = [];
   /** My own axe, and one for each friend's. */
   axe: Thrown | null = null;
-  private hewn: { arm: number; g: THREE.Group; turn: number }[] = [];
+  private hewn: { arm: number; g: THREE.Group; turn: number; stuck: boolean; since: number; x: number; y: number; z: number }[] = [];
   private crowns = WONDERS.map(crownOf);
   private story: StoryView;
   private rock = new Batch(this.scene);
@@ -880,10 +882,16 @@ export class WorldView {
     hero.gesture(deed, act.since);
     if (deed >= 0) this.shown(f, deed, act.since);
     // The sword is out while anyone is after you, and only then.
-    this.out[i] = f.swing || f.aura & AURA.aim ? 4 : this.out[i] - dt;
+    this.out[i] = f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
       steel = !f.down && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
-    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare);
+    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare, !!f.winds, !!f.bare && this.hails(i, f));
+    // what it gathers comes in from round about, and once it rings stays close
+    if (f.winds && !f.rings) for (let k = 0; k < 4; k++) {
+      const u = 1 - ((this.t * 1.7 + k / 4) % 1),
+        a = this.t * 3 + k * 1.571;
+      this.live.add('ember', lightOf(ARMS[f.arm].dim), f.x + Math.cos(a) * (0.3 + u), f.y + 1.1 + 0.5 * u * Math.sin(k * 2.4), f.z + Math.sin(a) * (0.3 + u), 0.045 * (1.2 - u), 0.11 * (1.2 - u), 0.045 * (1.2 - u));
+    }
     if (f.rings) for (let k = 0; k < 3; k++) this.live.add('ember', lightOf(ARMS[f.arm].dim), f.x + Math.cos(this.t * 7 + k * 2.1) * 0.62, f.y + 1.05 + 0.35 * Math.sin(this.t * 5 + k), f.z + Math.sin(this.t * 7 + k * 2.1) * 0.62, 0.07, 0.16, 0.07);
     if (f.tune >= 0) {
       const beat = this.realm.clock / BEAT;
@@ -1193,8 +1201,24 @@ export class WorldView {
   }
   private stoodAt: ({ x: number; z: number; face: number; speed: number } | undefined)[] = [];
 
+  /** Whether this one's axe is on its way back to them. */
+  private hails(i: number, f: Figure): boolean {
+    return i === this.slot ? this.axe?.state === 'back' : f.axe?.how === 2;
+  }
+  /** A ring that runs out over the ground from a great blow. */
+  wave(x: number, y: number, z: number, r: number, c: number): void {
+    this.waves.push({ x, y, z, r, c, t: 0 });
+  }
+  private waves: { x: number; y: number; z: number; r: number; c: number; t: number }[] = [];
+  private readonly off = new THREE.Vector3();
   /** Axes that are out of the hand: the thing itself, turning over and over. */
   private axes(b: Batch, dt: number, figures: (Figure | null)[], slot: number): void {
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i],
+        u = (w.t += dt) / 0.34;
+      if (u >= 1) this.waves.splice(i, 1);
+      else for (let k = 0; k < 3; k++) b.add('ring', k ? w.c : 0xffffff, w.x, w.y + 0.12, w.z, Math.max(0.1, w.r * (1 - (1 - u) ** 2) - k * 0.22));
+    }
     figures.forEach((f, i) => {
       const a = i === slot && this.axe ? { arm: this.axe.arm, how: ['out', 'stuck', 'back'].indexOf(this.axe.state), x: this.axe.x, y: this.axe.y, z: this.axe.z, face: this.axe.face } : i === slot ? null : f?.axe;
       let h = this.hewn[i];
@@ -1202,30 +1226,43 @@ export class WorldView {
       if (h?.arm !== a.arm) {
         h?.g.removeFromParent();
         if (h) disposeMeshes(h.g);
-        h = this.hewn[i] = { arm: a.arm, g: forge(a.arm), turn: 0 };
+        h = this.hewn[i] = { arm: a.arm, g: forge(a.arm), turn: 0, stuck: false, since: 9, x: a.x, y: a.y, z: a.z };
+        h.g.visible = false;
         h.g.rotation.order = 'YXZ';
         this.scene.add(h.g);
       }
       const c = lightOf(ARMS[a.arm].dim),
         g = h.g,
         fresh = !g.visible,
-        x = fresh ? a.x : g.position.x,
-        y = fresh ? a.y : g.position.y,
-        z = fresh ? a.z : g.position.z;
+        x = fresh ? a.x : h.x,
+        y = fresh ? a.y : h.y,
+        z = fresh ? a.z : h.z;
       g.visible = true;
-      h.turn += dt * (a.how === 0 ? 21 : a.how === 2 ? -26 : 0);
-      // forged along +z, its edge toward −y: thrown it turns over its own shaft, stuck it stands by its edge
-      if (a.how === 1) g.rotation.set(-0.95, a.face, 0);
-      else g.rotation.set(h.turn, a.face, 0);
-      g.position.set(a.x, a.y, a.z);
-      if (a.how === 1) {
-        b.add('ember', c, a.x, a.y + 1.1 + 0.08 * Math.sin(this.t * 3), a.z, 0.07, 0.16, 0.07, this.t);
+      // called, it first trembles in what it stands in
+      const held = a.how === 2 && !fresh && h.stuck && Math.hypot(a.x - h.x, a.y - h.y, a.z - h.z) < 0.12;
+      if (a.how === 1 && !h.stuck) h.since = 0;
+      h.since += dt;
+      // forged along +z, its edge toward −y: thrown it turns over its own middle; stuck, its edge is in the ground or in what stood in its way
+      if (a.how === 1 || held) {
+        const low = a.y - ground(a.x, a.z) < 0.6,
+          quiver = held ? 0.13 * Math.sin(this.t * 70) : 0.22 * Math.sin(h.since * 42) * Math.exp(-9 * h.since);
+        [h.stuck, h.x, h.y, h.z] = [true, a.x, a.y, a.z];
+        g.rotation.set((low ? 0.42 : -1.15) + quiver, a.face, held ? 0.1 * Math.sin(this.t * 83) : 0);
+        this.off.set(0, -0.2, 0.63).applyEuler(g.rotation);
+        g.position.set(a.x, a.y + (low ? 0.14 : 0), a.z).sub(this.off);
+        if (a.how === 1) b.add('ember', c, a.x, a.y + 1.1 + 0.08 * Math.sin(this.t * 3), a.z, 0.07, 0.16, 0.07, this.t);
         return;
       }
+      h.stuck = false;
+      h.turn += dt * (a.how === 0 ? 21 : -26);
+      g.rotation.set(h.turn, a.face, 0);
+      this.off.set(0, 0, 0.35).applyEuler(g.rotation);
+      g.position.set(a.x, a.y, a.z).sub(this.off);
       for (let k = 0; k < 6; k++) {
         const u = k / 6;
         b.add('blade', k % 2 ? 0xffffff : c, a.x + (x - a.x) * u * 1.6, a.y + (y - a.y) * u * 1.6, a.z + (z - a.z) * u * 1.6, 0.05, 0.75 - u * 0.4, 0.75 - u * 0.4, a.face, 0, h.turn - k * 0.5);
       }
+      [h.x, h.y, h.z] = [a.x, a.y, a.z];
     });
   }
 

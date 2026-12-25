@@ -27,7 +27,10 @@ export interface Thrown {
   fz: number;
   long: number;
 }
-const FAST = 36,
+export const FAST = 36;
+/** Seconds it trembles in what it stands in before it comes free. */
+export const TEAR = 0.16;
+const DROP = 26,
   /** Seconds it flies true before it begins to fall. */
   TRUE_FOR = 0.55,
   /** As far as it goes, and as far as it can be left behind. */
@@ -36,10 +39,13 @@ export const LEASH = 70;
 
 export const hurl = (arm: number, dim: number, x: number, y: number, z: number, dx: number, dy: number, dz: number, might = 0): Thrown => ({ arm, dim, x, y, z, vx: dx * FAST, vy: dy * FAST, vz: dz * FAST, state: 'out', t: 0, face: Math.atan2(dx, dz), turn: 0, foe: null, hit: new Set(), might, fx: x, fy: y, fz: z, long: 1 });
 
+/** How far it will have fallen by the time it has flown this far: aim that much higher. */
+export const falls = (far: number): number => (DROP / 2) * Math.max(0, far / FAST - TRUE_FOR) ** 2;
+
 /** Outward: false once it has flown as far as it ever will. */
 export function soar(a: Thrown, dt: number): boolean {
   a.t += dt;
-  if (a.t > TRUE_FOR) a.vy -= 26 * dt;
+  if (a.t > TRUE_FOR) a.vy -= DROP * dt;
   a.x += a.vx * dt;
   a.y += a.vy * dt;
   a.z += a.vz * dt;
@@ -54,8 +60,8 @@ export function stick(a: Thrown, foe: Foe | null = null): void {
 }
 /** Home: slowly out of what it stands in, then faster and faster, swinging wide. */
 export function call(a: Thrown, to: { x: number; y: number; z: number }): void {
+  a.t = a.state === 'stuck' ? -TEAR : 0;
   a.state = 'back';
-  a.t = 0;
   a.foe = null;
   a.hit.clear();
   [a.fx, a.fy, a.fz] = [a.x, a.y, a.z];
@@ -64,6 +70,7 @@ export function call(a: Thrown, to: { x: number; y: number; z: number }): void {
 /** One step of the way back; true when it is in the hand. */
 export function homeward(a: Thrown, dt: number, to: { x: number; y: number; z: number }): boolean {
   a.t += dt;
+  if (a.t < 0) return false;
   const u = Math.min(1, a.t / a.long),
     e = u ** 1.8,
     dx = to.x - a.fx,

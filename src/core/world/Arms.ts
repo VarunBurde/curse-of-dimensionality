@@ -27,7 +27,7 @@ export const FAMILIES: Family[] = [
   { name: 'Chakra', swing: [0.8, 0.8, 0.8], bite: 0.24, reach: 10, wide: 0.6, harm: [1, 1, 1], pace: 3, flies: true },
 ];
 /** With the axe away there are still two hands. */
-export const FISTS: Family = { name: 'Fists', swing: [0.3, 0.3, 0.48], bite: 0.1, reach: 2.1, wide: 0.2, harm: [1, 1, 2], pace: 3, breaks: true };
+export const FISTS: Family = { name: 'Fists', swing: [0.34, 0.34, 0.56], bite: 0.1, reach: 2.1, wide: 0.2, harm: [1, 1, 2], pace: 3, breaks: true };
 export const AXE = 3;
 /** Strike held until the weapon rings, then let go: each family's great blow. */
 export const GREAT = [

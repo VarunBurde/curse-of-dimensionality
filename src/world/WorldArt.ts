@@ -214,6 +214,24 @@ function model(b: House, i: number): THREE.Object3D {
 /** `mats().dark` and `mats().snow` in render/Buildings. */
 const PANE = 0x1c140e,
   DRIFT = 0xf4f8ff;
+/** A trunk's middle (x, z) and half its thickness at each step of the way up, as far as an axe is thrown. */
+const STEP = 0.25;
+function bendOf(bark: THREE.BufferGeometry): number[] {
+  const p = bark.getAttribute('position'),
+    out: number[] = [];
+  let cx = 0,
+    cz = 0;
+  for (let k = 0; k < 14; k++) {
+    let n = 0,
+      x = 0,
+      z = 0,
+      r = 0;
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - (k + 0.5) * STEP) < 0.4 && Math.hypot(p.getX(i) - cx, p.getZ(i) - cz) < 0.6) (n++, (x += p.getX(i)), (z += p.getZ(i)), (r += Math.hypot(p.getX(i) - cx, p.getZ(i) - cz)));
+    if (n) [cx, cz] = [x / n, z / n];
+    out.push(cx, cz, Math.max(0.16, Math.min(0.45, n ? r / n : 0)));
+  }
+  return out;
+}
 /** Where grass stands. */
 const GREEN = ['village', 'wind', 'high'];
 /** The land is drawn in squares: coarse ones from the start, a fine one in its place once you come near. */
@@ -286,6 +304,21 @@ export class WorldArt {
   private sown = lawn();
   /** Every stand of trees, as drawn near and far. */
   private stands: { mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry }[] = [];
+  /** Where every wild tree rises, its kind, size and turn; and how each kind's trunk bends on its way up. */
+  private trunks: { x: number; y: number; z: number; kind: number; big: number; sin: number; cos: number }[] = [];
+  private bends: number[][] = [];
+  /** Is a wild trunk here? Walked through, like the bushes; but an axe stays in it. */
+  trunk(x: number, y: number, z: number): boolean {
+    for (const t of this.trunks) {
+      const dx = (x - t.x) / t.big,
+        dz = (z - t.z) / t.big,
+        i = Math.floor((y - t.y) / t.big / STEP) * 3,
+        c = this.bends[t.kind];
+      if (Math.abs(dx) > 1.6 || Math.abs(dz) > 1.6 || i < 0 || i >= c.length) continue;
+      if (Math.hypot(dx * t.cos - dz * t.sin - c[i], dx * t.sin + dz * t.cos - c[i + 1]) < c[i + 2]) return true;
+    }
+    return false;
+  }
   /** Small leaves that fill out the crowns of the trees close by; far ones make do with a few large leaves. */
   private fill: { mesh: THREE.InstancedMesh; at: THREE.Matrix4[] }[] = [];
   private water: { value: number } = { value: 0 };
@@ -472,6 +505,7 @@ export class WorldArt {
       o.scale.setScalar(big);
       o.updateMatrix();
       cell.at.push(o.matrix.clone());
+      this.trunks.push({ x, y: y - 0.1, z, kind, big, sin: Math.sin(turn), cos: Math.cos(turn) });
       cells.set(key, cell);
     }
     // the city in the trees: nine crowns, each over its own trunk
@@ -491,6 +525,7 @@ export class WorldArt {
     o.scale.set(1.35, 1.3, 1.35);
     o.updateMatrix();
     cells.set('square', { kind: 0, at: [o.matrix.clone()] });
+    this.bends = parts.map((p) => bendOf(p.bark));
     const far = parts.map(farTree);
     for (const [key, { kind, at }] of cells)
       for (const [geo, mat] of [[parts[kind].bark, bark], [parts[kind].leaves, leaves]] as const) {

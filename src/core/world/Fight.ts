@@ -4,7 +4,7 @@ import type { Realm } from './Realm';
 import { outside } from './Solid';
 import { girthOf, heightOf, type Foe } from './Camps';
 import { ARMS, AXE, stretch, BOW, CHAKRA, FAMILIES, FISTS, RINGS_AT, fly, loose, type Family, type Shot, BELT } from './Arms';
-import { LEASH, call, homeward, hurl, soar, stick, type Thrown } from './Axe';
+import { FAST, LEASH, call, falls, homeward, hurl, soar, stick, type Thrown } from './Axe';
 import { SORTS, type Beast } from './Quarry';
 import { MAUL, WYRMS } from './Wyrms';
 import { BIKE, wyrmRidden } from './Towns';
@@ -57,6 +57,8 @@ export class Fight {
   charge = 0;
   private grand = false;
   private lunge: { t: number; hit: Set<number>; game: Set<number> } | null = null;
+  /** Whether a wild tree's trunk is here: only the picture knows where they grow. */
+  trunk: (x: number, y: number, z: number) => boolean = () => false;
   /** Something that stands you up again when you fall, if you carry it. */
   rescue: () => boolean = () => false;
   /** What of the wild game the last blow touched. */
@@ -111,7 +113,7 @@ export class Fight {
       if (!e.f.down) this.realm.wound(e.f.id, m.slot, e.much);
     }
     if (w.aim) this.aim = w.aim;
-    this.focus(w.eye ?? null);
+    this.focus(w.eye ?? null, dt);
     this.flights(dt);
     this.axe(dt, !!w.call);
     this.safe = Math.max(0, this.safe - dt);
@@ -161,7 +163,9 @@ export class Fight {
   /** While the aim is held (`eye` is where you look from): whom it is on. A blade keeps to one, a bow goes wherever the middle of the view does. */
   aiming = false;
   locked: Foe | null = null;
-  private focus(eye: { x: number; y: number; z: number } | null): void {
+  /** How whoever is aimed at is moving, and where it was. */
+  private going = { x: 0, z: 0, vx: 0, vz: 0 };
+  private focus(eye: { x: number; y: number; z: number } | null, dt: number): void {
     const m = this.me,
       a = this.aim;
     this.aiming = !!eye && !!a && !this.down && this.able;
@@ -175,6 +179,14 @@ export class Fight {
       if (!this.locked) this.sees = this.hunt(this.span);
     }
     else if (!was || was.down || Math.hypot(was.x - m.x, was.z - m.z) > LOCK + 6) this.locked = this.sighted(LOCK);
+    const g = this.going,
+      on = this.locked;
+    if (on && on === was && dt > 0) {
+      const k = 1 - Math.exp(-10 * dt);
+      g.vx += (Math.max(-9, Math.min(9, (on.x - g.x) / dt)) - g.vx) * k;
+      g.vz += (Math.max(-9, Math.min(9, (on.z - g.z) / dt)) - g.vz) * k;
+    } else g.vx = g.vz = 0;
+    if (on) (g.x = on.x), (g.z = on.z);
     const f = this.hurls ? null : this.locked;
     m.gaze = f ? Math.atan2(f.x - m.x, f.z - m.z) : Math.atan2(a!.x, a!.z);
   }
@@ -197,7 +209,6 @@ export class Fight {
     this.combo = 2;
     this.cut();
     this.grand = true;
-    this.did.push('great');
   }
   /** What the great blow does as it lands. True if the ordinary one still follows. */
   private greatly(): boolean {
@@ -215,10 +226,10 @@ export class Fight {
     for (const f of this.realm.camps.foes) {
       if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > wide + girthOf(f) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 2) continue;
       if (quake && this.realm.camps.opens(f)) this.realm.unguard(f.id);
-      this.harm(f, quake ? 3 : 2, true, m.x, m.z);
+      this.harm(f, quake ? 3 : 4, true, m.x, m.z);
       this.realm.camps.shove(f, f.x - m.x, f.z - m.z);
     }
-    this.quarry(m.x, m.z, wide, quake ? 5 : 3);
+    this.quarry(m.x, m.z, wide, 5);
     return false;
   }
   private piercing(dt: number): void {
@@ -250,14 +261,20 @@ export class Fight {
   private palm(): { x: number; y: number; z: number } {
     const m = this.me,
       h = this.hand;
-    h.x = m.x - Math.cos(m.face) * 0.35;
-    h.y = m.y + 1.3;
-    h.z = m.z + Math.sin(m.face) * 0.35;
+    // (the right one, held out to meet it)
+    h.x = m.x - Math.cos(m.face) * 0.42 + Math.sin(m.face) * 0.4;
+    h.y = m.y + 1.4;
+    h.z = m.z + Math.sin(m.face) * 0.42 + Math.cos(m.face) * 0.4;
     return h;
   }
   private axe(dt: number, called: boolean): void {
     const a = this.thrown;
     if (!a) return;
+    // so fast that it would be through a tree in one step: it goes in short ones
+    const n = a.state === 'out' ? Math.ceil((dt * FAST) / 0.3) : 1;
+    for (let i = 0; i < n && this.thrown === a && (!i || a.state === 'out'); i++) this.wing(a, dt / n, called && !i);
+  }
+  private wing(a: Thrown, dt: number, called: boolean): void {
     const m = this.me,
       to = this.palm(),
       far = Math.hypot(a.x - m.x, a.z - m.z);
@@ -278,17 +295,27 @@ export class Fight {
       a.t += dt;
       if (!a.foe) return;
       if (a.foe.down) return this.drop(a);
-      a.x = a.foe.x;
-      a.z = a.foe.z;
+      this.lodge(a, a.foe);
       return;
     }
     const { x, z } = a,
       live = a.state === 'out' ? soar(a, dt) : !homeward(a, dt, to);
     if (a.state === 'back' && !live) {
+      const fists = this.bare;
       this.thrown = null;
       this.ready = 0.45;
-      return void this.did.push('catch');
+      this.did.push('catch');
+      // caught in the middle of a punch: the punch is over, and one still to land comes from the axe
+      if (fists && this.swing) {
+        const more = !this.bitten || this.queued;
+        this.swing = this.combo = 0;
+        this.queued = false;
+        if (more) this.cut();
+      }
+      return;
     }
+    // (over the hills, not through them)
+    if (a.state === 'back') a.y = Math.max(a.y, this.realm.floor(a.x, a.z) + 0.5);
     const dx = a.x - x,
       dz = a.z - z,
       l = dx * dx + dz * dz || 1;
@@ -305,7 +332,7 @@ export class Fight {
       // it stays in whoever is still standing, and goes on through whoever is not
       if (this.realm.camps.hp(f) > 0) {
         stick(a, f);
-        a.y = y + 1.35;
+        this.lodge(a, f);
         return void this.did.push('stick');
       }
     }
@@ -319,10 +346,10 @@ export class Fight {
       this.fell(b, 4 + a.might);
     }
     if (a.state === 'back') return;
-    if (this.realm.near(a.x, a.z).some((w) => !w.off && a.y > w.y0 && a.y < w.y1 && outside(w, a.x, a.z, this.n) < 0)) {
+    if (this.blocked(a.x, a.y, a.z)) {
       // (its edge in the wall, its handle outside)
-      a.x -= dx * 0.6;
-      a.z -= dz * 0.6;
+      a.x -= dx * 0.2;
+      a.z -= dz * 0.2;
       stick(a);
       return void this.did.push('stick');
     }
@@ -332,6 +359,30 @@ export class Fight {
       stick(a);
       this.did.push('stick');
     } else if (!live) this.drop(a);
+  }
+  /** In whoever it hit, on the side it came from, up hill and down. */
+  private lodge(a: Thrown, f: Foe): void {
+    const deep = 0.12 + girthOf(f) * 0.7;
+    a.x = f.x - Math.sin(a.face) * deep;
+    a.y = this.realm.floor(f.x, f.z) + (f.kind === 8 ? 2.1 : 1.35);
+    a.z = f.z - Math.cos(a.face) * deep;
+  }
+  /** Is there a wall or a trunk here? */
+  private blocked(x: number, y: number, z: number): boolean {
+    for (const w of this.realm.near(x, z)) if (y > w.y0 && y < w.y1 && outside(w, x, z, this.n) < 0 && this.me.solid(w)) return true;
+    return this.trunk(x, y, z);
+  }
+  /** How far along the middle of the view the first solid thing is, from beside you onward. */
+  private sight(e: { x: number; y: number; z: number }, dx: number, dy: number, dz: number): number {
+    const m = this.me;
+    let t = Math.max(0, (m.x - e.x) * dx + (m.z - e.z) * dz) + 0.8;
+    for (; t < 45; t += 0.3) {
+      const x = e.x + dx * t,
+        y = e.y + dy * t,
+        z = e.z + dz * t;
+      if (y < this.realm.floor(x, z) + 0.1 || this.blocked(x, y, z)) break;
+    }
+    return t;
   }
   /** Down to the ground where it is. */
   private drop(a: Thrown): void {
@@ -502,6 +553,7 @@ export class Fight {
       arm = this.with,
       heavy = this.combo === 3 && !arm.flies,
       full = this.grand;
+    if (full) this.did.push('great');
     if (this.grand && !this.greatly()) return;
     if (arm.flies || this.toss >= 0) {
       const f = this.aiming ? this.locked : this.sighted(this.span),
@@ -513,8 +565,15 @@ export class Fight {
         dy = 0,
         dz = Math.cos(m.face);
       if (f) {
-        const d = Math.hypot(f.x - x, f.z - z) || 1;
-        [dx, dy, dz] = [(f.x - x) / d, (this.realm.floor(f.x, f.z) + (f.kind === 8 ? 1.9 : 1.2) - y) / d, (f.z - z) / d];
+        // (ahead of one who is walking, and above one so far off that an axe would fall short)
+        const v = this.toss >= 0 ? FAST : (ARMS[this.arm].family === BOW ? 38 : 20) * stretch(this.trait) * (full && ARMS[this.arm].family === BOW ? 1.5 : 1),
+          lead = this.aiming ? Math.hypot(f.x - x, f.z - z) / v : 0,
+          px = f.x + this.going.vx * lead - x,
+          pz = f.z + this.going.vz * lead - z,
+          flat = Math.hypot(px, pz) || 1,
+          up = this.realm.floor(f.x, f.z) + (f.kind === 8 ? 1.9 : 1.2) - y,
+          d = Math.hypot(flat, up);
+        [dx, dy, dz] = [px / d, (up + (this.toss >= 0 ? falls(d) : 0)) / d, pz / d];
         m.face = Math.atan2(dx, dz);
       } else if (prey) {
         // (a little ahead of whatever is running)
@@ -525,13 +584,17 @@ export class Fight {
         [dx, dy, dz] = [px / d, (this.realm.floor(prey.x, prey.z) + SORTS[prey.sort].tall * 0.6 - y) / d, pz / d];
         m.face = Math.atan2(dx, dz);
       } else if (this.aiming) {
-        // to where the middle of the view meets the far distance, not beside it
+        // to whatever the middle of the view is on, near or far: from the hand that is not the way the eye looks
         const a = this.aim!,
           e = this.eye!,
           l = Math.hypot(a.x, a.y ?? 0, a.z) || 1,
-          to = [e.x + (a.x / l) * 45 - x, e.y + ((a.y ?? 0) / l) * 45 - y, e.z + (a.z / l) * 45 - z],
-          d = Math.hypot(...to);
-        [dx, dy, dz] = [to[0] / d, to[1] / d, to[2] / d];
+          ax = a.x / l,
+          ay = (a.y ?? 0) / l,
+          az = a.z / l,
+          far = this.sight(e, ax, ay, az),
+          to = [e.x + ax * far - x, e.y + ay * far - y, e.z + az * far - z],
+          d = Math.hypot(...to) || 1;
+        [dx, dy, dz] = [to[0] / d, (to[1] + (this.toss >= 0 && far < 45 ? falls(d) : 0)) / d, to[2] / d];
       }
       if (this.toss >= 0) {
         this.thrown = hurl(this.arm, this.trait, x, y, z, dx, dy, dz, this.toss);
@@ -543,6 +606,7 @@ export class Fight {
       this.shots.push(shot);
       if (!full) return;
       if (family === BOW) return void Object.assign(shot, { full: true, vx: shot.vx * 1.5, vy: shot.vy * 1.5, vz: shot.vz * 1.5 });
+      shot.full = true; // (the middle one is the great one)
       for (const a of [-0.34, 0.34]) this.shots.push(loose(CHAKRA, this.trait, x, y, z, dx * Math.cos(a) + dz * Math.sin(a), dy, dz * Math.cos(a) - dx * Math.sin(a)));
       return;
     }
@@ -590,7 +654,7 @@ export class Fight {
           y = this.realm.floor(f.x, f.z);
         if (Math.hypot(x + dx * u - f.x, z + dz * u - f.z) > 0.85 + girthOf(f) || s.y < y - 0.2 || s.y > y + heightOf(f)) continue;
         s.hit.add(f.id);
-        this.harm(f, FAMILIES[s.family].harm[0] + (s.full ? 3 : 0), !!s.full, x - s.vx, z - s.vz, s.dim);
+        this.harm(f, FAMILIES[s.family].harm[0] + (s.full ? (s.family === BOW ? 3 : 1) : 0), !!s.full, x - s.vx, z - s.vz, s.dim);
         if (s.family === BOW && s.dim !== 1 && !s.full) {
           live = false;
           break;
