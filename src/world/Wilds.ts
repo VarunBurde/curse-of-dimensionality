@@ -1,18 +1,37 @@
 import * as THREE from 'three';
 import type { Batch } from '../roads/Archipelago';
-import { beast } from '../render/Fauna';
+import { Limber, limber } from '../render/Fauna';
 import { ground } from '../core/world/Land';
-import { SORTS, type Beast, type Quarry } from '../core/world/Quarry';
+import { LIES, SET, SORTS, feeding, type Beast, type Quarry } from '../core/world/Quarry';
 import { HEARTHS, STALLS } from '../core/world/Larder';
 import type { Realm } from '../core/world/Realm';
 
-const SEEN = 105;
+const SEEN = 125;
+/** How far each sort goes in one round of its legs, walking and running. */
+const STRIDE = [[1.1, 4.4], [0.7, 2.6], [0.5, 2.3], [0.3, 0.75]];
 const POTS = [0xb8432e, 0xe0a030, 0x4a8a3a, 0xd8c8a0, 0x8a3a6a];
+
+const LEGS = ['foreL', 'foreR', 'hindL', 'hindR'],
+  SHINS = LEGS.map((k) => k + 'Shin'),
+  /** How far the neck bends to bring each one's nose to the grass. */
+  DOWN = [-1.95, -0.4, -0.7, -0.9];
+interface Body {
+  mesh: THREE.SkinnedMesh;
+  at: Record<string, THREE.Bone>;
+  size: number;
+  /** Where its legs are in their round, and how far from a walk to a gallop. */
+  step: number;
+  run: number;
+  nose: number;
+  look: number;
+  /** Seconds since it was taken. */
+  gone: number;
+}
 
 /** The game that runs in the open, the stalls where food is sold, and every fire that something can be cooked on. */
 export class Wilds {
-  private bodies: (THREE.Group | undefined)[] = [];
-  private moulds = new Map<string, THREE.Group>();
+  private bodies: (Body | undefined)[] = [];
+  private moulds = new Map<string, Limber>();
   /** Fires lit by the way, mine and my friends'. */
   fires: { x: number; z: number }[] = [];
 
@@ -21,57 +40,71 @@ export class Wilds {
     private realm: Realm
   ) {}
 
-  private body(b: Beast): THREE.Group {
+  private body(b: Beast): Body {
     let g = this.bodies[b.id];
     if (g) return g;
-    // (bucks among the does, and a boar darker than the last)
-    const [kind, coat, size] = b.sort === 0 ? (['deer', [0x9a6a42, 0xa87a50, 0x8a5c3a][b.id % 3], b.id % 4 ? 1.15 : 1.45] as const) : b.sort === 1 ? (['boar', b.id % 2 ? 0x3b2e27 : 0x4a382c, 1.35] as const) : b.sort === 2 ? (['hare', b.id % 2 ? 0xa88a64 : 0xb89c78, 1.35] as const) : (['fowl', b.id % 3 ? 0x8a5a34 : 0xa8341e, 1.25] as const),
-      key = kind + coat;
+    // (one buck among the does, and a boar darker than the last)
+    const buck = b.sort === 0 && b.id % 4 === 0,
+      [kind, coat, size] = b.sort === 0 ? (['deer', [0x9a6a42, 0xa87a50, 0x8a5c3a][b.id % 3], buck ? 1.4 : 1.15] as const) : b.sort === 1 ? (['boar', b.id % 2 ? 0x3b2e27 : 0x4a382c, 1.35] as const) : b.sort === 2 ? (['hare', b.id % 2 ? 0xa88a64 : 0xb89c78, 1.35] as const) : (['fowl', b.id % 3 ? 0x8a5a34 : 0xa8341e, 1.25] as const),
+      key = kind + coat + buck;
     let mould = this.moulds.get(key);
-    if (!mould) this.moulds.set(key, (mould = beast(kind, coat)));
-    g = this.bodies[b.id] = mould.clone();
-    g.scale.setScalar(size);
-    g.rotation.order = 'YXZ';
-    this.scene.add(g);
+    if (!mould) this.moulds.set(key, (mould = limber(kind, coat, buck)));
+    const own = new Limber(mould);
+    g = this.bodies[b.id] = { mesh: own.mesh, at: own.at, size, step: b.id, run: 0, nose: 0, look: 0, gone: 0 };
+    g.mesh.visible = false;
+    g.mesh.rotation.order = 'YXZ';
+    this.scene.add(g.mesh);
     return g;
   }
 
   draw(b: Batch, dt: number, t: number, me: { x: number; z: number }, quarry: Quarry): void {
     for (const q of quarry.beasts) {
-      const near = Math.hypot(q.x - me.x, q.z - me.z) < SEEN,
-        there = near && !(q.mood === 'dead' && (q.t > 60 || (!quarry.mine(q) && q.t > 4)));
-      if (!there) {
-        const g = this.bodies[q.id];
-        if (g) g.visible = false;
+      const far = Math.hypot(q.x - me.x, q.z - me.z),
+        lies = q.mood === 'dead',
+        over = lies && (q.t > LIES || !quarry.mine(q));
+      let g = this.bodies[q.id];
+      if (g) g.gone = over ? g.gone + dt : 0;
+      if (far > SEEN || (over && (!g || g.gone > 0.4))) {
+        if (g) g.mesh.visible = false;
         continue;
       }
-      const g = this.body(q),
-        fresh = !g.visible,
-        ease = fresh ? 1 : 1 - Math.exp(-14 * dt),
+      g ??= this.body(q);
+      const m = g.mesh,
+        ease = m.visible ? 1 - Math.exp(-14 * dt) : 1,
+        slow = m.visible ? 1 - Math.exp(-7 * dt) : 1,
         y = ground(q.x, q.z),
-        run = q.speed > 4,
-        beat = t * (q.sort === 2 ? 13 : 9) + q.id;
-      g.visible = true;
-      g.position.x += (q.x - g.position.x) * ease;
-      g.position.z += (q.z - g.position.z) * ease;
-      const turn = q.face - Math.PI / 2 - g.rotation.y;
-      g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-      if (q.mood === 'dead') {
+        // (out of the haze it grows, and is not suddenly there; and what has been taken goes)
+        s = g.size * Math.min(1, (SEEN - far) / 12) * (1 - g.gone / 0.4);
+      m.visible = true;
+      m.scale.setScalar(Math.max(0.01, s));
+      const px = m.position.x,
+        pz = m.position.z;
+      m.position.x += (q.x - px) * ease;
+      m.position.z += (q.z - pz) * ease;
+      const turn = q.face - Math.PI / 2 - m.rotation.y;
+      m.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+      this.pose(g, q, t, dt, slow, ease < 1 ? Math.min(16 * dt, Math.hypot(m.position.x - px, m.position.z - pz)) : 0, me);
+      if (lies) {
         // over on its side, and still
         const u = Math.min(1, q.t / 0.45);
-        g.rotation.x = 1.45 * u * (2 - u);
-        g.rotation.z = 0;
-        g.position.y = y + SORTS[q.sort].girth * 0.28 * u;
-        if (quarry.mine(q)) b.star(0xffe0a0, q.x, y + 1.35 + 0.08 * Math.sin(t * 3), q.z, 0.3);
+        m.rotation.x = 1.45 * u * (2 - u);
+        m.rotation.z = 0;
+        m.position.y = y + SORTS[q.sort].girth * 0.28 * u;
+        if (!over) b.star(0xffe0a0, q.x, y + 1.35 + 0.08 * Math.sin(t * 3), q.z, 0.3);
         continue;
       }
-      g.rotation.x = 0;
-      g.position.y = y + (run ? (q.sort === 1 ? 0.14 : 0.36) * Math.abs(Math.sin(beat)) : 0);
-      // galloping it pitches; grazing its nose goes down; warned, a boar scrapes and lowers its tusks
-      g.rotation.z = run ? 0.17 * Math.sin(beat * (q.sort === 1 ? 1 : 0.5)) : q.mood === 'warn' ? -0.22 + 0.06 * Math.sin(t * 26) : q.mood === 'graze' && !q.speed && q.t % 6 > 1.4 && q.t % 6 < 3.9 ? -0.16 : 0;
+      // it stands as the ground does: nose and tail, and a little to the side
+      const fx = Math.sin(q.face),
+        fz = Math.cos(q.face),
+        l = q.sort > 1 ? 0.25 : 0.5,
+        lift = Math.atan2(ground(q.x + fx * l, q.z + fz * l) - ground(q.x - fx * l, q.z - fz * l), 2 * l),
+        side = Math.atan2(ground(q.x - fz * l, q.z + fx * l) - ground(q.x + fz * l, q.z - fx * l), 2 * l);
+      m.rotation.z += (lift + g.run * (q.sort === 1 ? 0.07 : 0.13) * Math.sin(g.step + 0.6) - m.rotation.z) * (g.run > 0.1 ? ease : slow);
+      m.rotation.x += (-side * 0.7 - m.rotation.x) * slow;
+      m.position.y = y + g.run * [0.24, 0.08, 0.2, 0.07][q.sort] * (0.5 + 0.5 * Math.sin(g.step - 1));
       if (q.mood === 'warn') for (let i = 0; i < 7; i++) {
         const at = 1.4 + i * 1.5;
-        b.add('dash', q.t > 0.65 ? 0xffffff : 0xff5a3a, q.x + Math.sin(q.face) * at, ground(q.x + Math.sin(q.face) * at, q.z + Math.cos(q.face) * at) + 0.09, q.z + Math.cos(q.face) * at, 0.32, 0.03, 0.8, q.face);
+        b.add('dash', q.t > SET ? 0xffffff : 0xff5a3a, q.x + fx * at, ground(q.x + fx * at, q.z + fz * at) + 0.09, q.z + fz * at, 0.32, 0.03, 0.8, q.face);
       }
       if (q.hurt < 1.6) {
         const left = q.hp / SORTS[q.sort].hp,
@@ -82,6 +115,45 @@ export class Wilds {
     }
     for (const [i, s] of STALLS.entries()) if (Math.hypot(s.x - me.x, s.z - me.z) < 150) this.stall(b, t, i);
     for (const f of [...HEARTHS, ...this.fires]) if (Math.hypot(f.x - me.x, f.z - me.z) < 150) this.fire(b, t, f.x, f.z);
+  }
+
+  /** Legs that keep pace with the ground, a neck that goes down to eat and up to look at you. */
+  private pose(g: Body, q: Beast, t: number, dt: number, slow: number, gone: number, me: { x: number; z: number }): void {
+    const lies = q.mood === 'dead',
+      small = q.sort > 1,
+      fowl = q.sort === 3,
+      pace = lies || !dt ? 0 : gone / dt,
+      [walk, bound] = STRIDE[q.sort];
+    g.run += (Math.max(0, Math.min(1, (pace - 2) / 4)) - g.run) * slow;
+    g.step += ((gone * Math.PI * 2) / (walk + (bound - walk) * g.run));
+    const go = Math.min(1, pace / 0.5) * (0.36 + g.run * (fowl ? 0.5 : 0.42)),
+      still = lies ? 0.25 : 0;
+    for (let i = 0; i < 4; i++) {
+      const hip = g.at[LEGS[i]],
+        shin = g.at[SHINS[i]],
+        hind = i > 1,
+        // walking, one after another; running, the fore pair and then the hind; a bird has only the two
+        at = g.step + (fowl ? (i % 2) * Math.PI : (1 - g.run) * [0, Math.PI, Math.PI * 1.5, Math.PI / 2][i] + g.run * (hind ? Math.PI * 0.85 : 0) + g.run * (i % 2) * (q.sort === 2 ? 0.12 : 0.5));
+      if (!hip) continue;
+      // (a boar that means it scrapes with one foot)
+      const scrape = q.mood === 'warn' && i === 0 ? 0.35 + 0.45 * Math.sin(t * 17) : 0,
+        to = go * Math.sin(at) + scrape + still * (hind ? 1 : -1);
+      hip.rotation.z += (to - hip.rotation.z) * Math.min(1, dt * 30);
+      if (shin) shin.rotation.z = (hind ? 1 : -1) * go * (0.35 + g.run) * Math.max(0, Math.cos(at)) - scrape * 0.8 - still;
+    }
+    // the neck
+    const eats = feeding(q),
+      away = Math.atan2(me.x - q.x, me.z - q.z) - q.face,
+      yaw = q.mood === 'wary' ? Math.max(-1.3, Math.min(1.3, Math.atan2(Math.sin(away), Math.cos(away)))) : 0;
+    g.nose += ((lies ? -0.3 : eats ? DOWN[q.sort] : q.mood === 'wary' ? 0.22 : q.mood === 'warn' || q.mood === 'charge' ? -0.3 : q.mood === 'spent' ? -0.45 : g.run * -0.35) - g.nose) * slow;
+    g.look += (yaw - g.look) * slow;
+    const neck = g.at.neck,
+      nibble = eats ? (fowl ? 0.5 * Math.max(0, Math.sin(t * 9 + q.id)) : 0.06 * Math.sin(t * 7 + q.id)) : q.mood === 'spent' ? 0.09 * Math.sin(t * 9) : 0;
+    neck.rotation.z = g.nose + nibble + (small ? 0 : -0.1 * g.run * Math.sin(g.step));
+    neck.rotation.y = g.look;
+    if (g.at.head) g.at.head.rotation.z = eats ? -DOWN[q.sort] * 0.3 : -g.nose * 0.5;
+    const flap = fowl ? g.run * (0.7 + 0.6 * Math.sin(t * 38)) : 0;
+    if (g.at.wingL) (g.at.wingL.rotation.x = flap), (g.at.wingR.rotation.x = -flap);
   }
 
   private stall(b: Batch, t: number, n: number): void {
@@ -136,7 +208,8 @@ export class Wilds {
     }
   }
   dispose(): void {
-    for (const g of this.moulds.values()) g.traverse((o) => o instanceof THREE.Mesh && (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
+    for (const { mesh } of this.moulds.values()) (mesh.geometry.dispose(), (mesh.material as THREE.Material).dispose());
+    for (const g of this.bodies) g?.mesh.skeleton.dispose();
   }
 }
 const darkerOf = (hex: number): number => ((((hex >> 16) & 255) * 0.75) << 16) | ((((hex >> 8) & 255) * 0.75) << 8) | ((hex & 255) * 0.75);

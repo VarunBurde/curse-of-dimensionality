@@ -153,7 +153,7 @@ export class Fight {
     }
     this.gather(dt, !!w.held);
     this.piercing(dt);
-    m.pace = this.swing ? this.with.pace : this.charge > 0.12 ? 3.4 : this.aiming && this.with.flies ? 4.4 : Infinity;
+    m.pace = this.swing ? this.with.pace : this.charge > 0.12 ? 3.4 : this.aiming && !this.locked && !this.hunted && this.wild() ? 3.2 : this.aiming && this.with.flies ? 4.4 : Infinity;
     this.ram();
     this.suffer();
   }
@@ -394,8 +394,14 @@ export class Fight {
   }
 
   // ── the wild game ──────────────────────────────────────────────────────
+  /** Something to creep up on: with the aim held, the feet go softly. */
+  private wild(): boolean {
+    for (const b of this.realm.quarry.beasts) if (this.realm.quarry.alive(b) && Math.hypot(b.x - this.me.x, b.z - this.me.z) < 32) return true;
+    return false;
+  }
+  /** (A blow it never saw coming counts three times.) */
   private fell(b: Beast, much: number): void {
-    this.realm.quarry.strike(b, this.me.slot, much);
+    this.realm.quarry.strike(b, this.me.slot, b.mood === 'graze' || (b.mood === 'wary' && b.t < 0.5) ? much * 3 : much);
     this.game = b;
     this.did.push('game');
   }
@@ -416,7 +422,8 @@ export class Fight {
   private hunt(within: number): Beast | null {
     const m = this.me,
       a = this.aim,
-      e = this.eye;
+      // (a blade has no crosshair: it only has to be the right way round)
+      e = this.hurls ? this.eye : null;
     let best: Beast | null = null,
       least = e ? 1.2 : within;
     for (const b of this.realm.quarry.beasts) {
@@ -705,6 +712,7 @@ export class Fight {
       this.rammed.set(f.id, now);
       this.harm(f, 2, true, m.x, m.z);
     }
+    for (const b of this.realm.quarry.beasts) if (this.realm.quarry.alive(b) && Math.hypot(b.x - m.x, b.z - m.z) < 3.1 && Math.abs(this.realm.floor(b.x, b.z) - m.y) < 2 && b.hurt > 0.8) this.fell(b, 3);
   }
   /** A motorbike at speed is a blow of its own. */
   private ram(): void {

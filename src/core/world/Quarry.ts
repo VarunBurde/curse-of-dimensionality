@@ -1,4 +1,5 @@
-import { SEEDS, STEEDS, FOLK } from './Towns';
+import { wonderSolids } from './Countries';
+import { SEEDS, STEEDS, FOLK, townSolids } from './Towns';
 import { ASCENT_SITES, SEA, TOWNS, ground, terrainAt } from './Land';
 import { CAMPS } from './Sites';
 import { outside, type Solid } from './Solid';
@@ -24,7 +25,8 @@ export const SORTS: Sort[] = [
   { name: 'Hare', hp: 1, shy: 5, fast: 12.2, girth: 0.5, tall: 0.6, gives: [[2, 1]] },
   { name: 'Junglefowl', hp: 1, shy: 4.5, fast: 7.6, girth: 0.5, tall: 0.6, gives: [[3, 1]] },
 ];
-export const BEASTS = ['graze', 'flee', 'warn', 'charge', 'spent', 'dead'] as const;
+// (sent by number between friends: add only at the end)
+export const BEASTS = ['graze', 'flee', 'warn', 'charge', 'spent', 'dead', 'wary'] as const;
 export type Mood = (typeof BEASTS)[number];
 export interface Beast {
   id: number;
@@ -44,7 +46,15 @@ export interface Beast {
   /** Seconds since it was last struck, for the picture. */
   hurt: number;
   speed: number;
+  /** Where its feet mean to go. */
+  want: number;
+  /** Seconds it has run without a proper rest. */
+  blown: number;
 }
+/** Head down in the grass: the moment to move. */
+export const feeding = (b: Beast): boolean => b.mood === 'graze' && b.t % 6 > 0.6 && b.t % 6 < 4.2;
+/** Slower than this, feet make next to no noise. */
+export const SOFT = 3.6;
 export interface Hunter {
   x: number;
   y: number;
@@ -55,11 +65,14 @@ export interface Hunter {
   gone?: boolean;
 }
 
+/** Towns and hills of light belong to people: nothing wild runs in. */
+const LIVED = [...TOWNS, ...ASCENT_SITES];
 const far = (l: { x: number; z: number }[], x: number, z: number, r: number) => l.every((p) => Math.hypot(p.x - x, p.z - z) > r);
 /** Open country: dry, not steep, and away from people, camps and hills of light. */
 const wild = (x: number, z: number): boolean =>
   ground(x, z) > SEA + 1.4 && Math.abs(ground(x + 2, z) - ground(x - 2, z)) < 2.2 && Math.abs(ground(x, z + 2) - ground(x, z - 2)) < 2.2 && !TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r + 10) && !ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 12) && far(CAMPS, x, z, 30);
 
+const BUILT = [...townSolids(), ...wonderSolids()];
 /** Where each herd belongs: the same for everyone, spread over the whole land. */
 export const HERDS: { sort: number; x: number; z: number; many: number }[] = [];
 for (let i = 0; i < 260 && HERDS.length < 34; i++) {
@@ -67,7 +80,7 @@ for (let i = 0; i < 260 && HERDS.length < 34; i++) {
     r = 62 + 30 * Math.sqrt(i),
     x = Math.cos(a) * r,
     z = Math.sin(a) * r;
-  if (Math.hypot(x, z) > 560 || !wild(x, z) || !far(HERDS, x, z, 48) || !far(STEEDS, x, z, 14) || !far(FOLK, x, z, 14) || !far(SEEDS, x, z, 4)) continue;
+  if (Math.hypot(x, z) > 560 || !wild(x, z) || !far(HERDS, x, z, 48) || !far(STEEDS, x, z, 14) || !far(FOLK, x, z, 14) || BUILT.some((s) => Math.abs(s.x - x) < s.hx + 9 && Math.abs(s.z - z) < s.hz + 9) || !far(SEEDS, x, z, 4)) continue;
   const t = terrainAt(x, z),
     n = HERDS.length,
     // (sand and snow have their own: nothing runs there but hares, and what digs)
@@ -78,15 +91,17 @@ for (let i = 0; i < 260 && HERDS.length < 34; i++) {
 /** Nobody nearer than this, and a herd stays where it belongs. */
 const AWAKE = 110;
 /** How long a carcass lies, and how far everyone must be before another comes. */
-const LIES = 90,
-  UNSEEN = 55;
+export const LIES = 90;
+const UNSEEN = 55;
 export const TAKE = 2.4;
+/** Seconds into its warning, a boar has chosen its line. */
+export const SET = 0.65;
 
 /** The wild game. One player, the host, decides where it runs; each adds up the hurt they did to it themselves. */
 export class Quarry {
   readonly beasts: Beast[] = HERDS.flatMap((h, herd) =>
     Array.from({ length: h.many }, (_, i) => ({ sort: h.sort, herd, hx: h.x + Math.cos(i * 2.4) * 2.6 * Math.sqrt(i), hz: h.z + Math.sin(i * 2.4) * 2.6 * Math.sqrt(i), i }))
-  ).map((b, id) => ({ id, sort: b.sort, herd: b.herd, hx: b.hx, hz: b.hz, x: b.hx, z: b.hz, face: id * 1.7, mood: 'graze' as Mood, t: (id * 1.3) % 4, life: 0, hp: SORTS[b.sort].hp, hurt: 9, speed: 0 }));
+  ).map((b, id) => ({ id, sort: b.sort, herd: b.herd, hx: b.hx, hz: b.hz, x: b.hx, z: b.hz, face: id * 1.7, mood: 'graze' as Mood, t: (id * 1.3) % 4, life: 0, hp: SORTS[b.sort].hp, hurt: 9, speed: 0, want: id * 1.7, blown: 0 }));
   /** Who has just fallen, for the sounds. */
   readonly fell: Beast[] = [];
   /** Hurt done, by player and beast, and to which life. */
@@ -103,6 +118,10 @@ export class Quarry {
   /** Those who can be struck. */
   alive(b: Beast): boolean {
     return b.mood !== 'dead';
+  }
+  /** Is a boar coming for whoever stands here? */
+  angry(x: number, z: number): boolean {
+    return this.beasts.some((b) => (b.mood === 'warn' || b.mood === 'charge' || b.mood === 'spent') && Math.hypot(b.x - x, b.z - z) < 28);
   }
   strike(b: Beast, by: number, much: number): void {
     if (!this.alive(b)) return;
@@ -126,11 +145,12 @@ export class Quarry {
     b.mood = 'dead';
     b.t = b.speed = 0;
     this.fell.push(b);
+    this.startle(b); // (the others saw)
   }
   /** One is frightened, and so are all of them; what is fierce comes for you. */
   private startle(b: Beast): void {
     if (SORTS[b.sort].fierce) {
-      if (b.mood === 'graze' || b.mood === 'flee') (b.mood = 'warn'), (b.t = 0);
+      if (b.mood === 'graze' || b.mood === 'wary') (b.mood = 'warn'), (b.t = 0);
       return;
     }
     for (const o of this.beasts) if (o.herd === b.herd && this.alive(o) && o.mood !== 'flee') (o.mood = 'flee'), (o.t = 0);
@@ -168,40 +188,54 @@ export class Quarry {
     if (life !== b.life) b.hp = SORTS[b.sort].hp;
     b.life = life;
     b.mood = 'graze';
-    [b.x, b.z, b.t, b.speed] = [b.hx, b.hz, 0, 0];
+    [b.x, b.z, b.t, b.speed, b.blown] = [b.hx, b.hz, 0, 0, 0];
   }
   private live(b: Beast, p: Hunter, d: number, dt: number): void {
     const s = SORTS[b.sort],
-      // they hear you: a walk is quieter than a run, and nothing is louder than an engine
-      heard = s.shy + p.speed * 0.9 + (p.loud ? 9 : 0),
+      // they hear you: soft feet hardly at all, a run from afar, and nothing is louder than an engine
+      soft = p.speed < SOFT && !p.loud,
+      noise = p.speed * (soft ? 0.2 : 0.9) + (p.loud ? 9 : 0),
+      heard = s.shy + noise,
       away = Math.atan2(b.x - p.x, b.z - p.z);
+    b.blown = Math.max(0, b.blown + (b.mood === 'flee' ? dt : -dt * 0.4));
     switch (b.mood) {
       case 'graze': {
-        if (d < heard && Math.abs(p.y - ground(b.x, b.z)) < 12) return this.startle(b);
+        // they see you: less with their nose in the grass, and hardly from behind
+        const behind = Math.cos(b.face - away) > 0.25,
+          t = b.t % 6;
+        if (d < s.shy * (behind ? 0.4 : feeding(b) ? 0.55 : 1) + noise && Math.abs(p.y - ground(b.x, b.z)) < 12) return void ((b.mood = 'wary'), (b.t = b.speed = 0));
         // a few steps, and a mouthful
-        const step = b.t % 6 > 4.4;
-        if (step && b.t % 6 - dt <= 4.4) b.face = Math.hypot(b.x - b.hx, b.z - b.hz) > 9 ? Math.atan2(b.hx - b.x, b.hz - b.z) : b.face + Math.sin(b.id * 7.3 + b.t) * 1.6;
-        return this.go(b, step ? 0.9 : 0, dt);
+        if (t > 4.4 && t - dt <= 4.4) b.want = Math.hypot(b.x - b.hx, b.z - b.hz) > 9 ? Math.atan2(b.hx - b.x, b.hz - b.z) : b.face + Math.sin(b.id * 7.3 + b.t) * 1.6;
+        if (t > 4.4) this.turn(b, b.want, 3, dt);
+        return this.go(b, t > 4.4 ? 0.9 : 0, dt);
       }
+      case 'wary':
+        // its head is up: whoever stands still now is a tree, whoever comes on is not
+        this.go(b, 0, dt);
+        if (d < heard && b.t > (soft ? 1.3 : 0.35) && (p.speed > 0.6 || d < s.shy * 0.3)) return this.startle(b);
+        if (b.t > 2) (b.mood = 'graze'), (b.t = 0.6);
+        return;
       case 'flee': {
         if (b.t > 3.2 && d > heard + 9) return this.settle(b);
-        const swerve = b.sort === 2 ? 1.1 * Math.sin(b.t * 5 + b.id) : 0.3 * Math.sin(b.id * 3 + b.t * 1.4);
-        this.turn(b, away + swerve, b.sort === 2 ? 11 : 6, dt);
-        return this.go(b, s.fast * (b.t > 7 ? 0.72 : 1), dt); // (it cannot run for ever)
+        // (from something faster it turns aside, now one way, now the other)
+        const swerve = p.speed > 13 && d < 11 ? 1.25 * Math.sign(Math.sin(b.t * 3.4 + b.herd)) : b.sort === 2 ? 1.1 * Math.sin(b.t * 5 + b.id) : 0.3 * Math.sin(b.id * 3 + b.t * 1.4);
+        this.turn(b, this.round(b, (d < 1 ? b.face : away) + swerve), b.sort === 2 ? 11 : 6, dt);
+        return this.go(b, s.fast * (b.blown > 6.5 ? 0.7 : 1), dt); // (it cannot run for ever)
       }
       case 'warn':
-        this.turn(b, away + Math.PI, 7, dt);
+        // (once it is SET, it comes along that line, whoever has left it)
+        if (b.t < SET) this.turn(b, away + Math.PI, 7, dt);
         this.go(b, 0, dt);
         if (b.t > 0.9) (b.mood = 'charge'), (b.t = 0);
         return;
       case 'charge':
-        if (b.t < 0.35) this.turn(b, away + Math.PI, 4, dt);
         this.go(b, s.fast, dt);
-        if (b.t > 1.5) (b.mood = 'spent'), (b.t = 0);
+        // (past you, it digs its feet in)
+        if (b.t > 1.5 || !b.speed || (b.t > 0.25 && d > 3.5 && Math.cos(b.face - away) > 0.3)) (b.mood = 'spent'), (b.t = 0);
         return;
       case 'spent':
         this.go(b, 0, dt);
-        if (b.t > 1.7) d < 24 ? ((b.mood = 'warn'), (b.t = 0)) : this.settle(b);
+        if (b.t > 2.1) d < 24 ? ((b.mood = 'warn'), (b.t = 0)) : this.settle(b);
     }
   }
   private settle(b: Beast): void {
@@ -211,26 +245,53 @@ export class Quarry {
   }
   private turn(b: Beast, to: number, rate: number, dt: number): void {
     const d = to - b.face;
-    b.face += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * rate);
+    b.face += Math.max(-rate * dt, Math.min(rate * dt, Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * rate)));
+  }
+  /** May it go from where it is to here? Not into water, over a cliff, through a wall, or in among people. */
+  private free(b: Beast, x: number, z: number): boolean {
+    const y = ground(x, z),
+      l = Math.hypot(x - b.x, z - b.z);
+    if (y < SEA + 0.5 || Math.abs(y - ground(b.x, b.z)) > l * 0.9 + 0.02) return false;
+    // (one that is somehow in already may always come out)
+    for (const s of LIVED) if (Math.hypot(x - s.x, z - s.z) < Math.min(s.r, Math.hypot(b.x - s.x, b.z - s.z))) return false;
+    for (const s of this.near(x, z)) {
+      if (s.off || s.y1 < y + 0.4 || s.y0 > y + 1.6) continue;
+      const o = outside(s, x, z, this.n);
+      if (o < 0.5 && o < outside(s, b.x, b.z, this.n)) return false;
+    }
+    return true;
+  }
+  private clear(b: Beast, a: number): boolean {
+    const x = Math.sin(a),
+      z = Math.cos(a);
+    return this.free(b, b.x + x * 1.6, b.z + z * 1.6) && this.free(b, b.x + x * 4.5, b.z + z * 4.5);
+  }
+  /** The open way nearest to this one, looking a few strides ahead: of two as good, the one it is already turned to. */
+  private round(b: Beast, to: number): number {
+    if (this.clear(b, to)) return to;
+    let best = b.face + 1.5,
+      least = Infinity;
+    for (let i = 1; i < 13; i++) {
+      const a = to + i * 0.5236,
+        off = Math.min(i, 12 - i) * 0.5236 + 0.8 * (1 - Math.cos(a - b.face));
+      if (off < least && this.clear(b, a)) (least = off), (best = a);
+    }
+    return best;
   }
   private go(b: Beast, speed: number, dt: number): void {
     b.speed = speed;
     if (!speed) return;
-    const x = b.x + Math.sin(b.face) * speed * dt,
-      z = b.z + Math.cos(b.face) * speed * dt,
-      y = ground(x, z);
-    if (y < SEA + 0.5 || y - ground(b.x, b.z) > speed * dt * 1.6 || this.near(x, z).some((s) => s.a < 0 && !s.off && s.y1 > y + 0.4 && s.y0 < y + 1 && outside(s, x, z, this.n) < 0.4)) {
-      b.face += dt * 7;
-      return;
-    }
-    b.x = x;
-    b.z = z;
+    const dx = Math.sin(b.face),
+      dz = Math.cos(b.face);
+    if (!this.free(b, b.x + dx * 0.6, b.z + dz * 0.6)) return void (b.speed = 0);
+    b.x += dx * speed * dt;
+    b.z += dz * speed * dt;
   }
 
   // ── what is taken from it ──────────────────────────────────────────────
   /** A carcass within reach whose share I have not had. */
   lying(x: number, y: number, z: number): Beast | null {
-    return this.beasts.find((b) => b.mood === 'dead' && this.had.get(b.id) !== b.life && Math.hypot(b.x - x, b.z - z) < TAKE && Math.abs(ground(b.x, b.z) - y) < 2) ?? null;
+    return this.beasts.find((b) => b.mood === 'dead' && b.t < LIES && this.had.get(b.id) !== b.life && Math.hypot(b.x - x, b.z - z) < TAKE && Math.abs(ground(b.x, b.z) - y) < 2) ?? null;
   }
   mine(b: Beast): boolean {
     return this.had.get(b.id) !== b.life;
