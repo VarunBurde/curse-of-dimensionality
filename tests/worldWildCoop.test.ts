@@ -6,7 +6,7 @@ import { ground } from '../src/core/world/Land';
 import { HERDS, Quarry, SORTS, TAKE } from '../src/core/world/Quarry';
 import { Realm } from '../src/core/world/Realm';
 import { ALLY } from '../src/core/world/Towns';
-import { WYRMS } from '../src/core/world/Wyrms';
+import { WITH_FRIENDS, WYRMS } from '../src/core/world/Wyrms';
 import { SharedWorld } from '../src/net/SharedWorld';
 
 const DT = 1 / 20;
@@ -118,12 +118,47 @@ describe('three friends and one wyrm, over a slow and careless line', () => {
     const c = new Friend(2, a);
     room.all.push(c);
     room.run(7);
-    expect(c.realm.camps.hp(lairOf(c.realm))).toBe(WYRMS[0].hp - 70);
+    // (the harder hitter's harm in full, the other's in part)
+    const left = [a, b, c].map((o) => o.realm.camps.hp(lairOf(o.realm)));
+    expect(left).toEqual([WYRMS[0].hp - 40 - 30 * WITH_FRIENDS, left[0], left[0]]);
     // the host goes: the next one is the first now, with everybody's blows still in it
     b.realm.wound(lairOf(b.realm).id, 0, 999);
     b.realm.camps.update(DT, [{ ...b.target, slot: 0 }], true);
     b.realm.update(DT);
     expect(b.realm.ally(0)).toBe(true);
+  });
+  it('whoever is left to it alone strikes in full, and nobody who comes or goes gives it strength back', () => {
+    const [a, b, , room] = three(WYRMS[1]),
+      id = lairOf(a.realm, 1).id;
+    room.all = [a, b];
+    room.run(2);
+    b.realm.wound(id, 1, 60);
+    let low = 1e9;
+    const watch = () => {
+      const hp = a.realm.camps.hp(a.realm.camps.foes[id]);
+      expect(hp).toBeLessThanOrEqual(low);
+      low = hp;
+    };
+    room.run(3, watch);
+    room.all = [a];
+    room.run(1, watch);
+    const was = low;
+    a.realm.wound(id, 0, 10);
+    room.run(0.5, watch);
+    expect(was - low).toBe(10);
+    room.all.push(b);
+    room.run(12, watch);
+    expect(b.realm.camps.hp(b.realm.camps.foes[id])).toBe(low);
+  });
+  it('left alone it sleeps off everybody’s blows, and the next to come strikes in full', () => {
+    const r = new Realm(),
+      f = lairOf(r, 0);
+    r.wound(f.id, 0, 60);
+    r.wound(f.id, 1, 20);
+    for (let t = 0; t < 12; t += DT) r.camps.update(DT, [], true);
+    expect(r.camps.hp(f)).toBe(WYRMS[0].hp);
+    r.wound(f.id, 1, 10);
+    expect(r.camps.hp(f)).toBe(WYRMS[0].hp - 10);
   });
   it('a blow with no such number is not believed', () => {
     const r = new Realm(),

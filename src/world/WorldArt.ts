@@ -5,6 +5,7 @@ import { MURAL } from '../core/world/Ascents';
 import { FOLK, HOUSES, type House } from '../core/world/Towns';
 import { SQUARES, WORKS } from '../core/world/Cities';
 import { DEEDS } from '../core/world/Deeds';
+import { WYRMS } from '../core/world/Wyrms';
 import { COUNTRIES, HOME, WONDERS, countryAt } from '../core/world/Countries';
 import { drawShores, drawWonder, growBamboo } from './CountryArt';
 import { DRAWN, FINE as SMALL, Kit, cityWall, dress, raise } from './CityArt';
@@ -493,7 +494,7 @@ export class WorldArt {
       if (country && much > 0.4 && country.wood < 1 && rand() > country.wood) continue;
       const y = ground(x, z);
       if (y < 0 || steep(x, z).ny < 0.85 || roadNear(x, z) < 5) continue;
-      if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5) || WONDERS.some((w) => Math.hypot(x - w.x, z - w.z) < 26) || DEEDS.some((d) => Math.hypot(x - d.x, z - d.z) < 9)) continue;
+      if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5) || WONDERS.some((w) => Math.hypot(x - w.x, z - w.z) < 26) || DEEDS.some((d) => Math.hypot(x - d.x, z - d.z) < 9) || WYRMS.some((w) => Math.hypot(x - w.x, z - w.z) < 24)) continue; // (no trunk between you and a wyrm)
       const land = terrainAt(x, z);
       if (land === 'desert' && pick > 0.35) continue;
       if (land === 'ash' || (land === 'high' && pick > 0.3)) continue;

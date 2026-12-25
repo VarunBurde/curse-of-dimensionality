@@ -225,9 +225,13 @@ widens the gold band, and off the heat inside that, a dish feeds two. Every town
 Larder and purse are each player's own; the host moves the game, and each player's hurt to it is their own word.
 
 **Three wyrms** (`Wyrms.ts`, drawn by `WyrmBody.ts`) trouble three towns until they are beaten: Kāliya of the seven hoods by Tārā's lake,
-Azhdahā the ember dragon on the caravan road, Druk the thunder dragon over the snow roofs. They strike in rounds of five, rest after
-each, and are quicker below half strength. None is killed: it yields, and from then on comes when called (J, and J again for the next),
-to be ridden like the bike. Kāliya crosses water, the dragons fly, and strike makes them bite or breathe. Each player has their own of each.
+Azhdahā the ember dragon on the caravan road, Druk the thunder dragon over the snow roofs. They strike in rounds of five and rest after
+each, and the body shows which blow is coming as plainly as the ground does. Kāliya spits three ways while half his strength is left, and
+a hood brought down breaks off whatever he was winding up. Azhdahā's fire spreads as it goes. Druk's lightning is quicker than any other
+shot, and his thunder comes twice. At half strength each stops, roars, says so, and is quicker from there. With friends, the hardest
+hitter's harm counts in full and the others' by a fifth (`WITH_FRIENDS`), so company shortens a fight only a little. None is killed: it
+bows (Kāliya one hood at a time), goes home to the lake or the sky, and the town dances. From then on it comes when called (J, and J
+again for the next), to be ridden like the bike. Kāliya crosses water, the dragons fly, and strike makes them bite or breathe. Each player has their own of each.
 With friends there, a wyrm looks at one of them for a round of five and then at the next: each has turns to dodge and turns to strike.
 
 ## The forgotten city (the open world's own story)

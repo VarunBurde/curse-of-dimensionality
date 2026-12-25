@@ -8,7 +8,7 @@ import { QUESTS, SEEDS, townSolids, FOLK } from './Towns';
 import type { Solid } from './Solid';
 import { CHAMPIONS, DEEDS } from './Deeds';
 import { CAMPS, Camps, LAIR, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from './Camps';
-import { WYRMS } from './Wyrms';
+import { WITH_FRIENDS, WYRMS } from './Wyrms';
 import { Quarry } from './Quarry';
 import { STALLS } from './Larder';
 
@@ -206,8 +206,19 @@ export class Realm {
     return n;
   }
   harm(foe: number): number {
-    const i = FOE + foe * PER_FOE;
-    return this.marks[i] + this.marks[i + 1] + this.marks[i + 2];
+    const i = FOE + foe * PER_FOE,
+      m = this.marks,
+      all = m[i] + m[i + 1] + m[i + 2];
+    if (this.camps.foes[foe]?.kind !== 8) return all;
+    const most = Math.max(m[i], m[i + 1], m[i + 2]);
+    return Math.floor(most + (all - most) * WITH_FRIENDS + 1e-6);
+  }
+  /** Against a wyrm: whoever is left to it alone (or all three, once it has slept it off) counts as having struck as hard as the
+   * hardest hitter, so their blows count in full from here. The host says so, in the marks everyone shares. */
+  evenOut(foe: number, slot = -1): void {
+    const i = FOE + foe * PER_FOE,
+      most = Math.max(this.marks[i], this.marks[i + 1], this.marks[i + 2]);
+    for (let s = 0; s < 3; s++) if (slot < 0 || s === slot) this.marks[i + s] = most;
   }
   /** Harm a champion has slept off. */
   mended(camp: number): number {
@@ -243,7 +254,9 @@ export class Realm {
   }
   wound(foe: number, by: number, much: number): void {
     // (never more than is left: it would count against it when it is called back)
-    this.marks[FOE + foe * PER_FOE + by] += Math.min(much, this.camps.hp(this.camps.foes[foe]));
+    const f = this.camps.foes[foe],
+      left = this.camps.hp(f);
+    this.marks[FOE + foe * PER_FOE + by] += f.kind === 8 && left ? much : Math.min(much, left);
   }
   /** Left open for a moment, or for some seconds more. */
   unguard(foe: number, more = 0): void {
