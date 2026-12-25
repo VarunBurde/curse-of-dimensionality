@@ -126,6 +126,7 @@ export class Camps {
   private n = { nx: 0, nz: 0 };
   /** Those a doubt could go for just now. */
   private ring: Target[] = [];
+  private readonly kicks = new Map<Foe, { dx: number; dz: number; speed: number }>();
 
   constructor(private realm: Realm) {}
 
@@ -157,6 +158,7 @@ export class Camps {
   }
   /** After a save is read: the fallen are simply gone. */
   settle(): void {
+    this.kicks.clear();
     for (const f of this.foes) {
       f.seen = this.realm.harm(f.id);
       f.down = this.hp(f) <= 0 ? 99 : 0;
@@ -166,6 +168,17 @@ export class Camps {
   }
 
   update(dt: number, who: Target[], host: boolean): void {
+    // Only the host moves foes. Dissipate the impulse through the normal
+    // collision pass, including tents, stones and the edge of the camp.
+    for (const [f, kick] of this.kicks) {
+      if (!host || f.down || kick.speed < 0.35) {
+        this.kicks.delete(f);
+        continue;
+      }
+      const drag = Math.exp(-10 * dt);
+      this.walk(f, kick.dx, kick.dz, kick.speed, (1 - drag) / 10);
+      kick.speed *= drag;
+    }
     if (this.echo && (this.echo.left -= dt) <= 0) this.echo = null;
     for (const f of this.foes) {
       if (f.camp >= CAMPS.length) {
@@ -414,6 +427,20 @@ export class Camps {
    * shortcut: a guest's shove is undone by the host's next word, send it if that looks wrong. */
   shove(f: Foe, vx: number, vz: number): void {
     if (f.kind !== 2 && !great(f) && f.kind !== 5) this.walk(f, vx, vz, 24, 0.1);
+  }
+  /** Local blows apply damage here. When receiving a friend's shockwave,
+   * the host supplies only the movement, as damage is already shared. */
+  shockwave(x: number, y: number, z: number, radius: number, hit?: (f: Foe) => void): void {
+    for (const f of this.foes) {
+      if (f.down) continue;
+      const dx = f.x - x, dz = f.z - z, d = Math.hypot(dx, dz);
+      if (d > radius + girthOf(f) || Math.abs(this.realm.floor(f.x, f.z) - y) > 1.5 || this.hid(f, x, z)) continue;
+      hit?.(f);
+      if (f.kind === 2 || great(f) || f.kind === 5 || this.guarded(f, x, z)) continue;
+      // On a direct hit there is no radial direction. Knock them backwards.
+      const speed = 8 + 5 * Math.max(0, radius - d);
+      this.kicks.set(f, d < 0.01 ? { dx: -Math.sin(f.face), dz: -Math.cos(f.face), speed } : { dx, dz, speed });
+    }
   }
   /** A lasting gift was used here. Only the host says what it does to the doubts. */
   cast(power: number, x: number, z: number, reach: number): void {

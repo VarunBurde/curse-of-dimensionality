@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { InputState } from '../core/types';
 import { gestureAt } from './Gestures';
+import { WallGrip } from './WallGrip';
 
 /** Sign selects the direction of the wrist's orbit. A quick tap still gets a complete gesture. */
 export function castingDirection(input: InputState): number {
@@ -48,6 +49,14 @@ export class TravellerPose {
   private flight = 0;
   private hang = 0;
   private climb = 0;
+  private grip?: WallGrip;
+  /** Height of the ledge above the feet, and progress over it. */
+  ledge = Infinity;
+  mantle = 0;
+  private look = 0;
+  private impactTime = 1;
+  private impactX = 0;
+  private impactZ = 0;
   private sit = 0;
   /** Astride a beast: knees out and bent, hands to its neck. */
   seated = false;
@@ -68,6 +77,8 @@ export class TravellerPose {
   private stroke = 0;
   /** How far the knees give on landing: more, the harder it is. */
   private landing = 0;
+  private landed = 1;
+  private compression = 0;
   private height = NaN;
   private rise = 0;
   private pace = 0;
@@ -77,6 +88,7 @@ export class TravellerPose {
   private lean = 0;
   private applied = false;
   private nextBlink = 2.68;
+  attacking = false;
 
   constructor(
     private group: THREE.Group,
@@ -119,11 +131,21 @@ export class TravellerPose {
 
   /** Remove the additive pose before the mixer samples the next frame. */
   restore(): void {
+    this.grip?.restore();
     if (this.applied) for (const link of this.links) link.bone.quaternion.copy(link.rest);
     this.applied = false;
   }
 
+  /** World-space impulse, resolved in the character's frame at contact. */
+  impact(x: number, z: number, strength: number): void {
+    const angle = Math.atan2(x, z) - this.group.rotation.y;
+    this.impactX = Math.sin(angle) * strength;
+    this.impactZ = Math.cos(angle) * strength;
+    this.impactTime = 0;
+  }
+
   private aim(link: Link, x: number, y: number, z: number, weight: number): void {
+    if (weight <= 0.001) return;
     const bone = link.bone;
     bone.parent!.getWorldQuaternion(this.parentInverse).invert();
     this.to.set(x, y, z).normalize().applyQuaternion(this.bodyRotation).applyQuaternion(this.parentInverse);
@@ -145,23 +167,40 @@ export class TravellerPose {
     const y = this.group.position.y,
       climbed = dt > 0 && Math.abs(y - this.height) < 2 ? (y - this.height) / dt : 0;
     this.height = y;
-    if (this.wasAirborne && !airborne) this.landing = THREE.MathUtils.clamp(-this.rise * 0.028, 0.08, 0.36);
+    if (this.wasAirborne && !airborne && !climbing && !this.swimming && !this.seated) {
+      this.compression = THREE.MathUtils.clamp(-this.rise * 0.025, 0.06, 0.34);
+      this.landed = 0;
+    }
     this.wasAirborne = airborne;
     this.rise = airborne ? THREE.MathUtils.damp(this.rise, climbed, 20, dt) : 0;
-    this.landing *= Math.exp(-8 * dt);
+    // Build compression after contact, then extend. An immediate second
+    // jump or a roll takes over the energy of the landing.
+    this.landed += dt;
+    const load = this.landed / 0.073;
+    if (airborne || this.rolling) this.compression = 0;
+    this.landing = this.compression * load * Math.exp(1 - load);
+    this.impactTime += dt;
+    const recoil = Math.sin(Math.min(this.impactTime * 15, Math.PI * 2)) * Math.exp(-this.impactTime * 7);
+    const flinch = Math.abs(recoil) * Math.hypot(this.impactX, this.impactZ);
     this.push = THREE.MathUtils.damp(this.push, dt > 0 && !airborne ? THREE.MathUtils.clamp((speed - this.pace) / dt / 60, -1, 1) : 0, 10, dt);
     this.pace = speed;
     this.roll = THREE.MathUtils.damp(this.roll, this.rolling ? 1 : 0, 22, dt);
     this.swim = THREE.MathUtils.damp(this.swim, this.swimming ? 1 : 0, 9, dt);
     this.act = THREE.MathUtils.damp(this.act, gestureAt(this.deed, this.since, this.now) ? 1 : 0, this.deed >= 0 ? 26 : 9, dt);
-    const dip = this.landing + (airborne ? 0 : this.act * this.now[12] * (1 - 0.7 * travel));
+    const over = Math.sin(this.mantle * Math.PI);
+    const brake = Math.max(0, -this.push) * (1 - this.roll);
+    const dip = this.landing + 0.12 * brake + 0.13 * flinch + 0.41 * over + (airborne ? 0 : this.act * this.now[12] * (1 - 0.7 * travel));
     const breath = (1 - travel) * Math.sin(t * 2.42);
-    this.model.rotation.z = this.lean;
-    this.model.rotation.x = 0.007 * breath + 0.5 * this.landing + 0.09 * THREE.MathUtils.smoothstep(speed, 4.5, 9) + 0.12 * this.push;
-    this.model.position.y = -dip + 0.005 * breath;
+    this.model.rotation.z = this.lean - 0.28 * recoil * this.impactX;
+    this.model.rotation.x = 0.007 * breath + 0.36 * this.landing + 0.09 * THREE.MathUtils.smoothstep(speed, 4.5, 9) + 0.12 * this.push + 0.28 * recoil * this.impactZ;
+    this.model.position.y = (-dip + 0.005 * breath) * this.model.scale.y;
+    this.look = THREE.MathUtils.damp(this.look, THREE.MathUtils.clamp(turn * 0.066, -0.52, 0.52) + (1 - travel) * 0.09 * Math.sin(t * 1.31), 10, dt);
     const blink = Math.abs(t - this.nextBlink);
     if (t > this.nextBlink + 0.14) this.nextBlink = t + 3.63 + 0.93 * Math.sin(t * 7.4);
-    this.costume.morphTargetInfluences![0] = 1 - THREE.MathUtils.smoothstep(blink, 0.012, 0.094);
+    const expression = this.costume.morphTargetInfluences!;
+    const effort = this.attacking ? 1 : Math.min(1, 0.5 * travel + 0.7 * this.climb + this.landing + this.roll + flinch);
+    expression[0] = Math.max(1 - THREE.MathUtils.smoothstep(blink, 0.012, 0.094), Math.min(1, flinch * 1.58));
+    if (expression.length > 1) expression[1] = THREE.MathUtils.damp(expression[1], effort, effort > expression[1] ? 14 : 4, dt);
 
     if (cast) {
       this.handedness = cast;
@@ -172,10 +211,28 @@ export class TravellerPose {
     this.hang = THREE.MathUtils.damp(this.hang, hanging ? 1 : 0, 20, dt);
     this.climb = THREE.MathUtils.damp(this.climb, climbing ? 1 : 0, 14, dt);
     this.sit = THREE.MathUtils.damp(this.sit, this.seated ? 1 : 0, 14, dt);
-    if (this.sit > 0.002 || this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002 || dip > 0.004 || this.act > 0.002 || this.roll > 0.002 || this.swim > 0.002) {
+    if (climbing) this.grip ??= new WallGrip(this.model);
+    const reach = this.grip?.advance(this.group.position, climbing, this.mantle) ?? 0;
+    const relaxed = (1 - travel) * (1 - this.flight) * (1 - this.climb) * (1 - this.roll) * (1 - this.sit) * (1 - this.swim);
+    if (relaxed > 0.002 || Math.abs(this.look) > 0.001 || this.sit > 0.002 || this.flight > 0.002 || this.raise > 0.002 || this.hang > 0.002 || this.climb > 0.002 || dip > 0.004 || this.act > 0.002 || this.roll > 0.002 || this.swim > 0.002) {
       this.applied = true;
       for (const link of this.links) link.rest.copy(link.bone.quaternion);
       this.group.getWorldQuaternion(this.bodyRotation);
+      // Lead a turn with the eyes. On hard stops the shoulders continue
+      // forward over the knees, and the arms open to counterbalance.
+      const neck = this.back[2].bone;
+      neck.rotateY(this.look * (1 - this.roll));
+      // Keep the cuffs clear of the belt and let the elbows hang loosely.
+      this.aim(this.left, 0.45, -1, -0.1, relaxed * 0.72);
+      this.aim(this.right, -0.47, -1, -0.12, relaxed * 0.72);
+      this.aim(this.leftElbow, 0.16, -1, 0.33 + 0.04 * breath, relaxed * 0.7);
+      this.aim(this.elbow, -0.17, -1, 0.4 - 0.04 * breath, relaxed * 0.7);
+      const brace = Math.min(1, 1.6 * this.landing + brake * 0.68 + flinch);
+      if (brace > 0.01) {
+        this.aim(this.back[1], -this.impactX * recoil, 1, 0.35 + this.impactZ * recoil, brace);
+        this.aim(this.left, 0.78, -0.88, -0.27, brace);
+        this.aim(this.right, -0.78, -0.88, -0.27, brace);
+      }
       const a = this.raise,
         f = this.flight;
       // going up, the arms are thrown ahead and one knee drives; coming down, they spread and the legs reach for the ground
@@ -196,8 +253,10 @@ export class TravellerPose {
           c = Math.cos(bend),
           s = Math.sin(bend),
           k = Math.min(1, dip * 14) * (1 - 0.7 * travel);
-        for (const [l, x] of [[this.thigh, -0.14], [this.leftThigh, 0.14]] as const) this.aim(l, x, -c, s, k);
-        for (const [l, x] of [[this.rightShin, -0.02], [this.shin, 0.02]] as const) this.aim(l, x, -c, -s, k);
+        this.aim(this.thigh, -0.14, -c, s, k);
+        this.aim(this.leftThigh, 0.14, -c, s, k);
+        this.aim(this.rightShin, -0.02, -c, -s, k);
+        this.aim(this.shin, 0.02, -c, -s, k);
       }
       if (this.act > 0.002) {
         const [ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, , bend] = this.now,
@@ -276,7 +335,7 @@ export class TravellerPose {
       if (this.climb > 0.002) {
         // Hand over hand: one arm reaches high while the other pulls, and the opposite knee steps up.
         const c = this.climb,
-          p = Math.sin(t * 7.5),
+          p = reach,
           up = Math.max(0, p),
           down = Math.max(0, -p);
         this.aim(this.left, 0.28, 0.5 + 0.55 * p, 0.42, c);
@@ -287,6 +346,19 @@ export class TravellerPose {
         this.aim(this.leftThigh, 0.12, -0.75 + 0.6 * down, 0.55, c);
         this.aim(this.rightShin, -0.04, -1, -0.15 - 0.5 * up, c);
         this.aim(this.shin, 0.04, -1, -0.15 - 0.5 * down, c);
+        if (over > 0) {
+          this.aim(this.back[0], 0, 0.8, 0.65, over);
+          this.aim(this.back[1], 0, 0.52, 0.8, over);
+          this.aim(this.thigh, -0.3, 0.22, 0.95, over);
+          this.aim(this.rightShin, 0, -1, -0.45, over);
+          this.aim(this.leftThigh, 0.23, -0.42, 0.93, over);
+          this.aim(this.shin, 0, -0.65, -0.88, over);
+          this.aim(this.left, 0.53, -0.84, 0.24, over);
+          this.aim(this.right, -0.6, -0.8, 0.29, over);
+          this.aim(this.leftElbow, 0, -1, 0.2, over);
+          this.aim(this.elbow, 0, -1, 0.1, over);
+        }
+        if (Number.isFinite(this.ledge)) this.grip?.apply(this.group, c, this.ledge, this.mantle);
       }
       if (this.orbit.visible) {
         this.elbow.end.getWorldPosition(this.world);

@@ -129,5 +129,7 @@ export const PLANTERS = [
 ]
   .map((p) => ({ ...p, x: TOWNS[p.town].x + p.x, z: TOWNS[p.town].z + p.z }))
   .filter((p) => !HOUSES.some((b) => Math.abs(b.x - p.x) < b.hx + 2.4 && Math.abs(b.z - p.z) < b.hz + 2.4) && !dial().some((d) => d.r && Math.hypot(d.x - p.x, d.z - p.z) < d.r + 2.4));
+/** Two practice beams on the west side of the village green. */
+export const BEAMS = [[4, 0.85], [-5, 1.14]].map(([z, h]) => box(-1, 'plank', -8, ground(-8, z) + h, z, 1.95, 0.46, h + 0.12));
 /** Everything built that is not a house. The nine trees come first. */
-export const WORKS: Solid[] = [...wood(), ...bridges(), ...dial(), ...wall(), ...squares(), ...PLANTERS.map((p) => drum(-1, 'house', p.x, ground(p.x, p.z) + 0.6, p.z, PLANTER, 1.6))];
+export const WORKS: Solid[] = [...wood(), ...bridges(), ...dial(), ...wall(), ...squares(), ...PLANTERS.map((p) => drum(-1, 'house', p.x, ground(p.x, p.z) + 0.6, p.z, PLANTER, 1.6)), ...BEAMS];

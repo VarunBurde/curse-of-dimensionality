@@ -11,6 +11,8 @@ const m = new THREE.Matrix4(),
   axis = new THREE.Vector3(),
   elbow = new THREE.Vector3(),
   wrist = new THREE.Vector3(),
+  upper = new THREE.Vector3(),
+  lower = new THREE.Vector3(),
   qa = new THREE.Quaternion(),
   qb = new THREE.Quaternion(),
   qc = new THREE.Quaternion(),
@@ -105,18 +107,18 @@ export class Hand {
     dir.copy(this.hand.getWorldPosition(wrist)).sub(s0).normalize();
     // The straight wrist, rolled so the knuckles run with the handle; then bent toward it, as far as a wrist goes.
     axis.copy(along).addScaledVector(dir, -along.dot(dir)).addScaledVector(up, 0.06);
-    const straight = basis(new THREE.Quaternion(), dir, axis);
+    const straight = basis(qa, dir, axis);
     // across the handle: what is left of the forearm's own direction
     axis.copy(dir).addScaledVector(along, -dir.dot(along)).addScaledVector(up, -0.06);
     axis.addScaledVector(along, -axis.dot(along)).normalize();
-    const bent = basis(new THREE.Quaternion(), axis, along);
+    const bent = basis(qb, axis, along);
     straight.rotateTowards(bent, most).multiply(this.own);
     this.set(this.hand, straight, weight);
   }
   /** Lay the hand flat: fingers along `f`, palm toward `p`. */
   flat(f: THREE.Vector3, p: THREE.Vector3, weight = 1): void {
     axis.crossVectors(p, f).multiplyScalar(-this.side);
-    this.set(this.hand, basis(new THREE.Quaternion(), f, axis).multiply(this.own), weight);
+    this.set(this.hand, basis(qa, f, axis).multiply(this.own), weight);
   }
   /** Where a held thing sits. */
   middle(out: THREE.Vector3): THREE.Vector3 {
@@ -137,8 +139,8 @@ export class Hand {
       axis.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
       elbow.copy(s0).addScaledVector(dir, a * cos).addScaledVector(axis, a * Math.sqrt(1 - cos * cos));
       wrist.copy(s0).addScaledVector(dir, d);
-      const upper = elbow.clone().sub(s0).normalize(),
-        lower = wrist.clone().sub(elbow).normalize();
+      upper.copy(elbow).sub(s0).normalize();
+      lower.copy(wrist).sub(elbow).normalize();
       this.point(this.arm, this.fore, upper, weight);
       this.point(this.fore, this.hand, lower, weight);
       turn();

@@ -6,6 +6,7 @@ import { rumble } from '../core/PadInput';
 import { getBrowserStorage } from '../core/ProgressStore';
 import { Explorer, MODES, borne, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
+import { BEAMS } from '../core/world/Cities';
 import { BLOW, PER_DRUM, RHYTHM, LORE, STONES, WITH, plates } from '../core/world/Ascents';
 import { WONDERS, countryAt, crownOf } from '../core/world/Countries';
 import { PAPERS, drawPaper, type Paper } from './Paper';
@@ -15,7 +16,7 @@ import { BOUNTY, GOODS, HEARTHS, Larder, STALLS, stallAt } from '../core/world/L
 import { SORTS, type Hunter } from '../core/world/Quarry';
 import { DREAD, WYRMS } from '../core/world/Wyrms';
 import { Pantry } from './Pantry';
-import { helps, Fight, type Fought } from '../core/world/Fight';
+import { helps, Fight, PLUNGE, type Fought } from '../core/world/Fight';
 import { ALLY, BIKE, FOLK, QUESTS, RIDES, SEEDS, wyrmRidden } from '../core/world/Towns';
 import { outside } from '../core/world/Solid';
 import { ARMS, AXE, BEAT, BELT, FAMILIES, FEEL, GREAT, RINGS_AT, HEARD, TRAITS, TUNES, armsOf, deedOf, errands, hasArm, hasTune, noteAt } from '../core/world/Arms';
@@ -39,7 +40,7 @@ import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { placeLabels, towards, trace, type Label, type Mark } from '../core/world/Chart';
 import { COIN, FIST, POWER, TUNE, armIcon } from '../ui/ArmIcons';
-import { mapSpan, paintMap } from './WorldArt';
+import { mapSpan, paintMap, pavedAt } from './WorldArt';
 
 interface Hooks {
   onEnter: () => void;
@@ -798,6 +799,16 @@ export class WorldRun {
       axe = this.fight!.thrown,
       stones = this.realm!.stones[this.slot],
       out = [this.serial, f.x, f.y, f.z, f.face, f.mode, f.speed, +f.small, +f.flip, f.layer, f.steed];
+    // On foot these two motion channels are free. Share the pull-up and
+    // the height of the lip so friends see the hands catch the same edge.
+    if (m.mode === 'climb') {
+      f.pitch = m.mantle;
+      f.spin = m.hold ? m.hold.y1 - m.y : 99;
+    } else if (f.roll) f.spin = m.dash.x * Math.sin(m.face) + m.dash.z * Math.cos(m.face) < 0 ? -1 : 1;
+    else if (this.fight!.diving) {
+      f.pitch = -1;
+      f.spin = m.clearance;
+    } else if (m.mode === 'walk') f.pitch = this.fight!.shock;
     this.figures[this.slot] = f;
     for (let i = 0; i < STONES; i++) out.push(stones[i]?.x ?? 0, stones[i]?.y0 ?? -999, stones[i]?.z ?? 0);
     // (seconds left on the ground, or −1 while in a menu)
@@ -875,6 +886,7 @@ export class WorldRun {
         r.stones[i].length = 0;
         continue;
       }
+      const wasPlunge = old && MODES[old.mode] === 'walk' && old.pitch >= PLUNGE.min;
       const near = old && Math.hypot(m[1] - old.x, m[3] - old.z) < 9,
         k = near ? 1 - Math.exp(-14 * dt) : 1,
         f = old ?? ({ x: m[1], y: m[2], z: m[3], steed: -1 } as Figure);
@@ -902,6 +914,11 @@ export class WorldRun {
       f.down = this.lying[i] > 0;
       if (m[more + 5] & AURA.horn && !(f.aura & AURA.horn)) this.honk(f.x, f.z);
       [f.arm, f.tune, f.aura, f.pitch, f.spin] = [m[more + 3], m[more + 4], m[more + 5], m[more + 6], m[more + 7]];
+      if (!wasPlunge && MODES[f.mode] === 'walk' && f.pitch >= PLUNGE.min && f.pitch <= PLUNGE.max) {
+        // Damage comes through shared progress. Only the host applies the push.
+        if (!this.slot || !this.hooks.here(0)) r.camps.shockwave(m[1], m[2], m[3], f.pitch);
+        this.view!.wave(m[1], m[2], m[3], f.pitch, 0xffd274);
+      }
       f.fly = !!m[more + 8];
       if (f.aura & AURA.astral) {
         const s = (f.spirit ??= { x: f.x, y: f.y, z: f.z, face: f.face }),
@@ -1182,6 +1199,7 @@ export class WorldRun {
     this.held = document.pointerLockElement === this.canvas;
     if (fight.down) Object.assign(w, still());
     me.update(dt, w);
+    fight.afterMove();
     if (!this.realm) return;
     this.gifts!.update(dt);
     const fell = this.view!.towns.struck();
@@ -1226,7 +1244,6 @@ export class WorldRun {
     this.touch();
     for (const t of r.told) this.told(t);
     r.told.length = 0;
-    this.steps(dt);
     this.arrive();
     this.together();
     this.report();
@@ -1264,6 +1281,7 @@ export class WorldRun {
     this.view.beacons = this.beacons(dt);
     this.view.spot = borne(me.mode) ? null : this.gifts!.ready === 7 && !this.gifts!.rest[7] ? this.gifts!.foldSpot(this.view.look) : this.gifts!.ready === 13 && !this.gifts!.rest[13] ? this.gifts!.foldSpot(this.view.look, REACHES[13]) : null;
     this.view.draw(renderer, dt, this.slot, this.figures, calm);
+    this.steps(dt);
   }
 
   /** The stone to be played to hums its phrase every few seconds, and listens in between. */
@@ -2277,6 +2295,15 @@ export class WorldRun {
       };
     switch (d) {
       case 'swing': a.playWhoosh(); break;
+      case 'plunge': {
+        const radius = this.fight!.shock;
+        v.wave(me.x, me.y, me.z, radius, 0xffd274);
+        v.burst(me.x, me.y + 0.12, me.z, 0xffc371, 25, radius);
+        v.punch = 0.48;
+        a.playImpact(0.85);
+        weigh(0.055, 0.65, 0.66);
+        break;
+      }
       case 'rings': a.playPulse(1568, 0.09, 'sine'); v.burst(me.x, me.y + 1.2, me.z, lightOf(ARMS[this.fight!.arm].dim), 10, 1.6); rumble(0.25, 60); break;
       case 'great': {
         // (as it lands, not as it is let go)
@@ -2325,8 +2352,11 @@ export class WorldRun {
           this.soon(`${name}. ${how}`, 6);
         }
         a.playImpact(0.45); spark(0xffb070, 12, 3); weigh(0.05, 0.4, 0.35); break;
-      case 'heavy': a.playImpact(0.95); spark(0xffe0a0, 28, 5); weigh(0.1, 1, 0.8); v.punch = 0.6; break;
+      case 'heavy':
+        if (this.fight!.shock) break; // the whole shockwave has one impact
+        a.playImpact(0.95); spark(0xffe0a0, 28, 5); weigh(0.1, 1, 0.8); v.punch = 0.6; break;
       case 'clang':
+        v.impact(-Math.sin(me.face), -Math.cos(me.face), 0.54);
         a.playClang(false);
         spark(0xffffff, 14, 4);
         weigh(0.04, 0.5, 0.4);
@@ -2355,6 +2385,7 @@ export class WorldRun {
         this.say('Perfect dodge. It is open: strike!', 1.6);
         break;
       case 'hurt': case 'down':
+        v.impact(me.dash.x, me.dash.z, 1.6);
         if (d === 'down') {
           const c = CAMPS.find((p) => Math.hypot(p.x - me.x, p.z - me.z) < 45);
           this.beaten = this.realm!.camps.foes.some((q) => q.kind === 4 && !q.down && Math.hypot(q.x - me.x, q.z - me.z) < 45) ? 'The champion' : (c?.name ?? 'The doubts');
@@ -2420,9 +2451,18 @@ export class WorldRun {
       foot = this.footing();
     switch (d) {
       case 'jump': case 'leap': case 'glide': a.playWhoosh(); break;
-      case 'land': a.playFootstep(foot, 0.7); puff(0xd8c8a8, 5, 1.2); break;
+      case 'land': {
+        if (this.fight!.shock) return v.land(1);
+        const force = Math.min(1, me.landingSpeed / 13);
+        a.playFootstep(foot, 0.25 + force * 0.65);
+        if (force > 0.35) puff(foot === 'snow' ? 0xe7f6ff : foot === 'grass' ? 0xafa668 : 0xd8c8a8, Math.ceil(force * 7), 0.68 + force);
+        if (me.mode === 'walk') v.land(force);
+        break;
+      }
       case 'thud': {
+        if (this.fight!.shock) return v.land(1.4);
         const rolled = this.fight!.tuck();
+        if (me.mode === 'walk') v.land(rolled ? 0.7 : 1.4);
         a.playImpact(rolled ? 0.35 : 0.6);
         puff(0xd8c8a8, 18);
         v.shake = rolled ? 0.3 : 0.8;
@@ -2430,7 +2470,7 @@ export class WorldRun {
         break;
       }
       case 'splash': a.playWhoosh(); puff(0xc8f0ff, 24); break;
-      case 'grab': case 'top': a.playFootstep('stone', 0.4); break;
+      case 'grab': case 'top': a.playFootstep(foot, d === 'grab' ? 0.32 : 0.48); break;
       case 'tired': this.say('Out of breath. Rest on your feet a moment.'); a.playErrorThud(); break;
       case 'thrown': this.say('The shiver threw you off. Jump as the gold reaches you.', 4); a.playImpact(0.9); v.shake = 1; rumble(0.9, 200); break;
       case 'sheet': case 'paint': case 'fold': case 'flip': if (d === 'fold') v.snap(), (v.pitch = Math.max(v.pitch, 0.2)); v.warp = 0.55; a.playPulse(d === 'fold' ? 330 : 440, 0.1, 'triangle'); puff(0xb8d8ff, 18); break;
@@ -2500,10 +2540,10 @@ export class WorldRun {
       case 'no': this.refuse(); a.playErrorThud();
     }
   }
-  /** One thing about the motorbike, the first time it can be done. */
+  /** Show a hint once, where the move is possible. */
   private lesson(id: string, keys: string, touch: string): void {
-    if (this.note > 0 || this.seen.has('bike:' + id)) return;
-    this.seen.add('bike:' + id);
+    if (this.note > 0 || this.seen.has('lesson:' + id)) return;
+    this.seen.add('lesson:' + id);
     this.say(this.touching ? touch : keys, 5);
   }
   /** Why nothing happened. */
@@ -2535,11 +2575,17 @@ export class WorldRun {
   private footing(): Footing {
     const me = this.me!,
       land = terrainAt(me.x, me.z);
-    return me.on ? (['leaf', 'wood'].includes(me.on.look) ? 'wood' : 'stone') : land === 'desert' ? 'sand' : land === 'snow' ? 'snow' : 'grass';
+    const support = me.on ?? me.hold;
+    if (support) return support.look === 'leaf' || support.look === 'wood' || support.look === 'plank' ? 'wood' : 'stone';
+    return pavedAt(me.x, me.z) ? 'stone' : land === 'desert' ? 'sand' : land === 'snow' ? 'snow' : 'grass';
   }
   private steps(dt: number): void {
     const me = this.me!;
     if (!me.grounded || me.speed < 1) return;
+    if (me.mode === 'walk') {
+      if (this.view!.stepped) this.audio.playFootstep(this.footing(), 0.13 + Math.min(0.29, me.speed * 0.03));
+      return;
+    }
     this.stepT += dt * me.speed;
     if (this.stepT < (me.mode === 'ride' ? 3.4 : 2.1)) return;
     this.stepT = 0;
@@ -2768,8 +2814,8 @@ export class WorldRun {
     this.text('world-drop-word', me.skims ? 'Step off' : carpet ? 'Come down' : me.mode === 'climb' || me.mode === 'glide' ? 'Let go' : me.fly || out ? 'Come down' : own ? (me.hold ? 'Let go' : 'Slide') : me.pillion ? 'Get off' : 'Dodge');
     this.heed();
     const fight = this.fight!;
-    el('world-strike').classList.toggle('hidden', carpet || (me.mode === 'ride' && !own && !me.pillion) || (camp < 0 && !wild && !away && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
-    this.text('world-strike-word', beast ? (beast.kind === 'naga' ? 'Seven strikes' : 'Breathe') : own ? 'Spin' : fight.charge >= RINGS_AT ? `${GREAT[ARMS[fight.arm].family].name}: let go` : fight.aiming && fight.hurls && !fight.with.flies ? 'Throw axe' : fight.bare ? 'Punch' : 'Strike');
+    el('world-strike').classList.toggle('hidden', carpet || (me.mode === 'ride' && !own && !me.pillion) || (camp < 0 && !wild && !away && !fight.canDive && !fight.diving && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own));
+    this.text('world-strike-word', beast ? (beast.kind === 'naga' ? 'Seven strikes' : 'Breathe') : own ? 'Spin' : fight.canDive || fight.diving ? 'Plunge' : fight.charge >= RINGS_AT ? `${GREAT[ARMS[fight.arm].family].name}: let go` : fight.aiming && fight.hurls && !fight.with.flies ? 'Throw axe' : fight.bare ? 'Punch' : 'Strike');
     el('world-aim').classList.toggle('hidden', !!out || carpet || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
     el('world-wheel').classList.toggle('hidden', fight.belt.length < 2);
     for (let i = 0; i < BELT; i++) {
@@ -2852,6 +2898,9 @@ export class WorldRun {
       this.novice = this.walked < 9 || (this.turnedBy < 260 && this.walked < 40);
     }
     el('world-walk').classList.toggle('hidden', !this.novice || this.touching || this.fight!.hunted || down);
+    if (me.mode === 'walk' && !down && Math.abs(me.x - BEAMS[0].x) < 3.2 && me.z > BEAMS[1].z - 7 && me.z < BEAMS[0].z + 7) {
+      this.lesson('vault', 'Sprint (Shift) straight at a wooden beam to vault it.', 'Push the stick all the way toward a wooden beam to vault it.');
+    }
     if (own && !me.wyrm && me.grounded && me.speed > 16) this.lesson('slide', 'Hold C in a bend to slide. Let go for a rush.', 'Hold Slide in a bend. Let go for a rush.');
     let left = down ? 0 : this.touching ? 5 : 4;
     for (const [id, basic] of this.touching ? THUMB : me.fly || me.mode === 'carpet' || this.gifts!.spirit ? ALOFT : HANDS) {

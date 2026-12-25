@@ -512,7 +512,7 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 .dial-speed { font-size:14px; } .dial-speed b { font:600 34px/1 var(--ui); font-variant-numeric:tabular-nums; }
 .dial-bar { position:relative; width:150px; height:7px; border-radius:4px; overflow:hidden; background:#04101cc4; box-shadow:0 0 0 1px #0008; } .dial-bar::after { content:''; position:absolute; left:30%; top:0; bottom:0; width:2px; background:#fff5dc99; }
 #world-rush { display:block; height:100%; background:#b9c4d0; transform-origin:0 50%; transform:scaleX(0); } #world-dial.ready #world-rush { background:var(--gold); } #world-dial.rush #world-rush { background:#ff8a30; }
-#world-breath { position:absolute; left:50%; top:66vh; height:8px; transform:translateX(-50%); border-radius:4px; overflow:hidden; background:#0b1a24c0; box-shadow:0 0 0 1px #0008; opacity:0; transition:opacity .4s; }
+#world-breath { margin-top:6px; height:8px; border-radius:4px; overflow:hidden; background:#0b1a24c0; box-shadow:0 0 0 1px #0008; opacity:0; transition:opacity .4s; }
 #world-breath.on { opacity:1; } #world-breath i { display:block; height:100%; background:linear-gradient(90deg,#4fd67c,#c6ff9a); } #world-breath.tired i { background:#ff6a55; }
 #world-carry { position:absolute; left:50%; bottom:5vh; transform:translateX(-50%); }
 #world-stick { display:none; }

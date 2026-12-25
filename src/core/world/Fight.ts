@@ -9,8 +9,9 @@ import { SORTS, type Beast } from './Quarry';
 import { MAUL, WYRMS } from './Wyrms';
 import { BIKE, wyrmRidden } from './Towns';
 
-export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved';
+export type Fought = 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved' | 'plunge';
 export const ROLL = 0.46;
+export const PLUNGE = { speed: 11.5, min: 2.7, max: 4.35, recovery: 0.36 } as const;
 const SAFE = 0.36;
 /** Seconds lying down before you wake by yourself: at once when alone, later when a friend could come. */
 const ALONE = 2.4;
@@ -30,6 +31,14 @@ export class Fight {
   /** Seconds left of a swing or a roll. */
   swing = 0;
   roll = 0;
+  /** The dive winds up in the air. A positive radius lasts through recovery. */
+  diving = false;
+  shock = 0;
+  get canDive(): boolean {
+    const m = this.me;
+    return this.able && !this.diving && !this.roll && !this.swing && !this.aiming && !this.bare && !this.with.flies &&
+      m.mode === 'air' && m.vy < 0 && m.clearance > 0.35 && !m.feather && !m.tired && m.stamina >= 1;
+  }
   combo = 0;
   /** Seconds lying down, and how far a friend has helped you up (0–1). */
   down = 0;
@@ -131,7 +140,22 @@ export class Fight {
       this.calm = 3.5;
       this.hp++;
     }
-    if (!this.able) this.swing = this.roll = 0;
+    if (!this.able) this.swing = this.roll = this.shock = 0;
+    if (this.diving && (!this.able || m.mode !== 'air')) this.diving = false;
+    if (w.strike && this.canDive) {
+      this.diving = true;
+      this.queued = this.grand = false;
+      this.charge = 0;
+      m.vy = Math.min(m.vy, -PLUNGE.speed);
+      m.spend(1);
+      this.did.push('swing');
+    }
+    if (this.diving) {
+      this.biting = false;
+      m.pace = 4.2;
+      this.suffer();
+      return;
+    }
     // On your own motorbike the blow is the machine's: it spins about its front wheel.
     const ally = WYRMS[wyrmRidden(m.steed)],
       rest = ally ? MAUL[ally.kind].rest : 0.5;
@@ -159,11 +183,30 @@ export class Fight {
       this.biting = false;
       if ((this.linger -= dt) < 0) this.combo = 0;
     }
+    if (!this.swing || this.combo !== 3) this.shock = 0;
     this.gather(dt, !!w.held);
     this.piercing(dt);
     m.pace = this.swing ? this.with.pace : this.charge > 0.12 ? 3.4 : this.aiming && !this.locked && !this.hunted && this.wild() ? 3.2 : this.aiming && this.with.flies ? 4.4 : Infinity;
     this.ram();
     this.suffer();
+  }
+
+  /** Run after movement so the blow and the landing occupy the same frame.
+   * A glide, wall grab, swim or teleport interrupts the dive. */
+  afterMove(): void {
+    const m = this.me;
+    if (!this.diving || (m.mode === 'air' && m.vy < 0)) return;
+    this.diving = false;
+    if (!this.able || !m.grounded || m.mode !== 'walk' || !(m.did.includes('land') || m.did.includes('thud'))) return;
+    const force = Math.min(1, Math.max(0, (m.landingSpeed - PLUNGE.speed) / 12));
+    this.shock = PLUNGE.min + (PLUNGE.max - PLUNGE.min) * force;
+    this.combo = 3;
+    this.biting = this.bitten = true;
+    this.swing = PLUNGE.recovery;
+    this.did.push('plunge');
+    const damage = 2 + Math.round(2 * force);
+    this.realm.camps.shockwave(m.x, m.y, m.z, this.shock, f => this.harm(f, damage, true, m.x, m.z));
+    this.quarry(m.x, m.z, this.shock, damage);
   }
 
   private aim: { x: number; y?: number; z: number } | null = null;
@@ -493,6 +536,8 @@ export class Fight {
   take(arm: number, place = this.belt.length < BELT ? this.belt.length : this.belt.indexOf(this.arm)): void {
     if (!this.belt.includes(arm)) this.belt[Math.min(place, this.belt.length)] = arm;
     this.arm = arm;
+    this.diving = false;
+    this.shock = 0;
     this.swing = this.combo = this.charge = 0;
     this.toss = -1;
     this.grand = this.queued = false;
@@ -763,7 +808,7 @@ export class Fight {
   /** A hard landing at a run goes over into a roll. Only on open ground: no ledge is wide enough. */
   tuck(): boolean {
     const m = this.me;
-    if (!this.able || this.down || this.roll || m.on || m.speed < 3) return false;
+    if (!this.able || this.down || this.roll || this.shock || m.on || m.speed < 3) return false;
     m.dash = { x: Math.sin(m.face) * 9, z: Math.cos(m.face) * 9, t: ROLL };
     this.roll = ROLL;
     this.swing = 0;
@@ -791,6 +836,8 @@ export class Fight {
   /** The blow has found a coat, and nobody in it. */
   private swapped(f: Foe): boolean {
     if (!this.swap(f)) return false;
+    this.diving = false;
+    this.shock = 0;
     this.me.dash.t = 0;
     this.swing = this.charge = 0;
     this.safe = 0.7;
@@ -840,6 +887,8 @@ export class Fight {
     if (this.stay) this.hp = Math.max(1, this.hp);
     this.calm = 0;
     this.safe = 0.7;
+    this.diving = false;
+    this.shock = 0;
     this.swing = this.charge = 0;
     this.toss = -1;
     this.lunge = null;

@@ -154,9 +154,19 @@ export class Explorer {
   /** A jump pressed a moment too soon, kept until the feet land. */
   private early = 0;
   private gap = 0;
+  /** Distance to the floor found by the collision pass, including platforms. */
+  get clearance(): number {
+    return this.grounded ? 0 : Math.max(0, this.gap);
+  }
+  landingSpeed = 0;
   private rising = false;
   private press = 0;
   private leapT = 0;
+  /** Pulling over an edge. The start is relative to the moving handhold. */
+  private mantling: { wall: Solid; x: number; z: number; rise: number; nx: number; nz: number; run: number; u: number } | null = null;
+  get mantle(): number {
+    return this.mantling?.u ?? 0;
+  }
   private wall = { s: null as Solid | null, nx: 0, nz: 0, into: 0 };
   private n = { nx: 0, nz: 0 };
   /** Height of the surface last stood on, for how far one can fall upward. */
@@ -193,6 +203,9 @@ export class Explorer {
     this.mode = 'walk';
     this.grounded = true;
     this.on = this.hold = null;
+    this.mantling = null;
+    this.gap = this.landingSpeed = 0;
+    this.early = this.press = this.leapT = this.coyote = 0;
     this.flip = false;
     this.from = y;
   }
@@ -207,10 +220,11 @@ export class Explorer {
     // The world has moved already this frame: go with what is underfoot.
     this.gather();
     if (this.on && !this.solid(this.on)) this.on = null;
-    if (this.on && this.grounded) {
-      this.x += this.on.dx ?? 0;
-      this.y += this.on.dy ?? 0;
-      this.z += this.on.dz ?? 0;
+    const support = this.grounded ? this.on : this.mode === 'climb' ? this.hold : null;
+    if (support && this.solid(support)) {
+      this.x += support.dx ?? 0;
+      this.y += support.dy ?? 0;
+      this.z += support.dz ?? 0;
     }
     if (this.pillion) return this.carriedBehind(dt, w);
     if (this.auto) this.pilot(dt, w);
@@ -224,6 +238,7 @@ export class Explorer {
       if (a && !this.did.includes('no', n)) (this.act = a.dim === 10 && !this.small ? 11 : a.dim), (this.acting = ACT_FOR);
     }
     this.leave();
+    if (this.mode !== 'climb' || this.hold !== this.mantling?.wall) this.mantling = null;
     const n = Math.max(1, Math.ceil(dt / 0.017));
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
     this.shiver();
@@ -307,7 +322,9 @@ export class Explorer {
     else if (this.grounded && !this.on && terrainAt(this.x, this.z) !== 'village') top *= 0.92;
     if (sprint && this.grounded && !riding && !this.brisk && (this.chased || this.realm.ascentAt(this.x, this.z))) this.spend(dt * 1.1);
     top = Math.min(top, this.pace);
-    const k = 1 - Math.exp(-dt * (riding ? 3.2 : this.grounded ? 13 : this.mode === 'glide' ? 2.2 : this.throwT > 0 ? 0.6 : 5));
+    // Plant the outside foot to stop or reverse. Steering in the air remains lighter.
+    const brake = wish < 0.1 || w.x * this.vx + w.z * this.vz < -1;
+    const k = 1 - Math.exp(-dt * (riding ? 3.2 : this.grounded ? (brake && !this.on ? 19 : 13) : this.mode === 'glide' ? 2.2 : this.throwT > 0 ? 0.6 : 5));
     if (bike) this.drive(dt, w, wish);
     else {
       this.vx += (w.x * top - this.vx) * k;
@@ -434,6 +451,7 @@ export class Explorer {
     // (down a steep hill at speed the wheels keep to it, however few steps a second it is ridden in)
     if (gap <= (this.grounded ? (bike && onEarth && !under ? Math.max(0.4, 0.1 + this.speed * dt * 1.3) : 0.4) : 0) && this.vy * dir <= 0.01) {
       if (!this.grounded) {
+        this.landingSpeed = Math.abs(this.vy);
         this.did.push(Math.abs(this.vy) > 17 ? 'thud' : 'land');
         if (bike) this.springs -= Math.min(20, Math.abs(this.vy)) * 0.3;
         if (Math.abs(this.vy) > 24) this.spend(3);
@@ -478,13 +496,16 @@ export class Explorer {
       return void this.did.push('wheel');
     }
     this.press = s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.5 * wish ? this.press + dt : 0;
-    if (s && !s.slick && !this.tired && !this.small && !this.flip && !riding && this.press > (this.grounded ? 0.16 : 0) && s.y1 > this.y + STEP) {
+    const vault = this.grounded && sprint && this.wall.into > 5 && s && s.y1 - this.y <= 1.32;
+    if (s && !s.slick && !this.tired && !this.small && !this.flip && !riding && this.dash.t <= 0 && this.pace >= 3 && this.press > (this.grounded && !vault ? 0.16 : 0) && s.y1 > this.y + STEP) {
       this.mode = 'climb';
       this.hold = s;
       this.grounded = false;
       this.on = null;
       this.vx = this.vy = this.vz = 0;
       this.press = 0;
+      this.leapT = this.coyote = this.early = 0;
+      if (vault) this.startPull(s, nx, nz, Math.min(this.wall.into, SPRINT));
       this.did.push('grab');
     }
   }
@@ -979,7 +1000,58 @@ export class Explorer {
     }
   }
 
+  /** Check headroom above the hands and along the path onto the roof.
+   * Thin platforms, other players' panels and low ceilings obey normal collision rules. */
+  private roomOnTop(s: Solid, x: number, z: number, nx: number, nz: number): boolean {
+    const near = this.realm.near(x, z);
+    if (s.slick || !near.includes(s)) return false;
+    for (const other of near) {
+      if (other === s || other.y1 <= s.y1 || other.y0 >= s.y1 + this.tall || !this.solid(other)) continue;
+      for (let i = 0; i <= 4; i++) {
+        const d = i * (this.girth + 0.45) / 4;
+        if (outside(other, x - nx * d, z - nz * d, this.n) < this.girth) return false;
+      }
+    }
+    return outside(s, x - nx * (this.girth + 0.45), z - nz * (this.girth + 0.45), this.n) <= 0;
+  }
+
+  private startPull(s: Solid, nx: number, nz: number, run: number): void {
+    if (!this.roomOnTop(s, this.x, this.z, nx, nz)) return;
+    this.mantling = { wall: s, x: this.x - s.x, z: this.z - s.z, rise: s.y1 - this.y, nx, nz, run, u: 0 };
+  }
+
+  private pullUp(dt: number, w: Wish, jump: boolean, p: NonNullable<Explorer['mantling']>): void {
+    const { wall: s, nx, nz, run } = p, x = s.x + p.x, z = s.z + p.z;
+    if (!this.solid(s) || this.tired || w.letGo || !this.roomOnTop(s, x, z, nx, nz)) {
+      // Release from the outside, even if the platform disappeared mid-pull.
+      this.x = x;
+      this.z = z;
+      return this.fallOff(nx, nz, 2.2);
+    }
+    const u = p.u = Math.min(1, p.u + dt / (run ? 0.24 : 0.34));
+    if (jump && u > 0.5) this.early = 0.16;
+    this.turn(Math.atan2(-nx, -nz), dt, 24);
+    // Push down on the hands first, then swing the trailing foot over the lip.
+    const lift = Math.min(1, u / 0.78), over = Math.max(0, (u - 0.25) / 0.75);
+    const reach = (this.girth + 0.45) * (run ? over * over : over * over * (3 - 2 * over));
+    this.x = x - nx * reach;
+    this.z = z - nz * reach;
+    this.y = s.y1 - p.rise * (1 - lift) ** 2;
+    if (u < 1) return;
+    const carry = run * Math.max(0, -nx * w.x - nz * w.z) * 0.83;
+    this.vx = -nx * carry;
+    this.vz = -nz * carry;
+    this.vy = this.leapT = 0;
+    this.mode = 'walk';
+    this.grounded = true;
+    this.on = s;
+    this.hold = this.mantling = null;
+    this.from = this.y;
+    this.did.push('top');
+  }
+
   private climbStep(dt: number, w: Wish, jump: boolean): void {
+    if (this.mantling) return this.pullUp(dt, w, jump, this.mantling);
     const s = this.hold,
       slope = s ? null : steep(this.x, this.z);
     if (s) outside(s, this.x, this.z, this.n);
@@ -992,7 +1064,7 @@ export class Explorer {
       up = -(w.x * nx + w.z * nz),
       side = w.x * -nz + w.z * nx;
     this.turn(Math.atan2(-nx, -nz), dt, 14);
-    if (this.tired || w.letGo || (s && !this.solid(s))) return this.fallOff(nx, nz, 2.2);
+    if (this.tired || w.letGo || (s && (s.slick || !this.solid(s) || !this.realm.near(this.x, this.z).includes(s)))) return this.fallOff(nx, nz, 2.2);
     if (jump && up < -0.3) {
       this.fallOff(nx, nz, 6.5);
       this.vy = 6.5;
@@ -1027,7 +1099,7 @@ export class Explorer {
       return;
     }
     const d = outside(s, this.x, this.z, this.n);
-    this.x += nx * (this.girth - d) - nz * side * 2.4 * dt + (s.dx ?? 0) * 0;
+    this.x += nx * (this.girth - d) - nz * side * 2.4 * dt;
     this.z += nz * (this.girth - d) + nx * side * 2.4 * dt;
     this.y += climb * dt;
     // Round a corner, the nearest face takes over by itself (see `outside`).
@@ -1037,23 +1109,30 @@ export class Explorer {
       if (up < 0) {
         this.mode = 'walk';
         this.grounded = true;
+        this.hold = null;
+        this.vy = 0;
         return;
       }
     }
     if (this.y + 0.9 >= s.y1) {
-      this.y = s.y1;
-      this.x -= nx * (this.girth + 0.45);
-      this.z -= nz * (this.girth + 0.45);
-      this.mode = 'walk';
-      this.grounded = true;
-      this.on = s;
-      this.hold = null;
-      this.from = this.y;
+      // A stack of touching blocks has a continuous wall. Move the grip
+      // to the next block instead of trying to stand inside it.
+      for (const above of this.realm.near(this.x, this.z)) {
+        if (above === s || above.slick || !this.solid(above) || Math.abs(above.y0 - s.y1) > 0.03) continue;
+        if (Math.abs(outside(above, this.x, this.z, this.n) - this.girth) < 0.05) {
+          this.hold = above;
+          return;
+        }
+      }
+      this.y = Math.max(low, Math.min(this.y, s.y1 - 0.3));
       this.vy = 0;
-      this.did.push('top');
+      this.startPull(s, nx, nz, 0);
+      if (!this.mantling) this.y = Math.max(low, s.y1 - 0.9);
     }
   }
   private fallOff(nx: number, nz: number, push: number): void {
+    this.mantling = null;
+    this.early = 0;
     this.mode = 'air';
     this.hold = null;
     this.grounded = false;

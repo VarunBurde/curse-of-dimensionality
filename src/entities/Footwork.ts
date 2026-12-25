@@ -30,6 +30,33 @@ function point(bone: THREE.Object3D, child: THREE.Object3D, to: THREE.Vector3): 
   spin(bone, q.setFromUnitVectors(v, to));
 }
 
+/** Two-bone solve shared by running, landing and sword stances. Targets
+ * are world positions. The caller sets the sole orientation afterwards. */
+export function placeFoot(
+  thigh: THREE.Object3D, shin: THREE.Object3D, foot: THREE.Object3D,
+  at: THREE.Vector3, body: THREE.Quaternion, side: number
+): void {
+  thigh.getWorldPosition(hip);
+  shin.getWorldPosition(knee);
+  foot.getWorldPosition(ankle);
+  const a = knee.distanceTo(hip),
+    b = ankle.distanceTo(knee);
+  dir.copy(at).sub(hip);
+  const far = dir.length(),
+    d = THREE.MathUtils.clamp(far, Math.abs(a - b) + 1e-3, (a + b) * 0.997),
+    cos = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
+  dir.normalize();
+  // the knee goes where the leg's own knee was going, and ahead
+  pole.copy(knee).sub(hip).normalize().multiplyScalar(0.5).add(v.set(side * 0.28, 0, 1).applyQuaternion(body));
+  pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+  goal.copy(hip).addScaledVector(dir, d);
+  knee.copy(hip).addScaledVector(dir, a * cos).addScaledVector(pole, a * Math.sqrt(1 - cos * cos));
+  pole.copy(knee).sub(hip).normalize();
+  dir.copy(goal).sub(knee).normalize();
+  point(thigh, shin, pole);
+  point(shin, foot, dir);
+}
+
 /** Hips that turn into a blow, and feet that step and then stay where they are put. */
 export class Legs {
   private hips: THREE.Object3D;
@@ -114,26 +141,7 @@ export class Legs {
       spin(this.hips, q.setFromAxisAngle(UP, n[0] * w));
     }
     this.legs.forEach(([thigh, shin, foot], i) => {
-      thigh.getWorldPosition(hip);
-      shin.getWorldPosition(knee);
-      foot.getWorldPosition(ankle);
-      const a = knee.distanceTo(hip),
-        b = ankle.distanceTo(knee),
-        at = this.at[i];
-      dir.copy(at).sub(hip);
-      const far = dir.length(),
-        d = THREE.MathUtils.clamp(far, Math.abs(a - b) + 1e-3, (a + b) * 0.997),
-        cos = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
-      dir.normalize();
-      // the knee goes where the leg's own knee was going, and ahead
-      pole.copy(knee).sub(hip).normalize().multiplyScalar(0.5).add(v.set((i ? -1 : 1) * 0.28, 0, 1).applyQuaternion(body));
-      pole.addScaledVector(dir, -pole.dot(dir)).normalize();
-      goal.copy(hip).addScaledVector(dir, d);
-      knee.copy(hip).addScaledVector(dir, a * cos).addScaledVector(pole, a * Math.sqrt(1 - cos * cos));
-      pole.copy(knee).sub(hip).normalize();
-      dir.copy(goal).sub(knee).normalize();
-      point(thigh, shin, pole);
-      point(shin, foot, dir);
+      placeFoot(thigh, shin, foot, this.at[i], body, i ? -1 : 1);
       // the sole stays flat; a foot left far behind comes up on its toes
       const heel = Math.min(0.7, Math.max(0, -n[4 + i * 2] - 0.12) * 1.5) * this.planted;
       q.setFromAxisAngle(v.copy(SIDE).applyQuaternion(body), heel).multiply(this.sole[i]);

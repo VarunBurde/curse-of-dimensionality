@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Bacterium1D } from '../src/entities/DimensionalBeings';
-import { dressTraveller } from '../src/entities/Traveller';
+import { dressFriend, dressTraveller } from '../src/entities/Traveller';
 import { TravellerPose } from '../src/entities/TravellerPose';
 import { Legs } from '../src/entities/Footwork';
+import { GroundContact, Stride } from '../src/entities/Stride';
 import { drawBow, forge } from '../src/entities/Smithy';
 import { BladeTrail } from '../src/entities/Swordplay';
 import { ARMS } from '../src/core/world/Arms';
@@ -68,6 +69,18 @@ describe('Ajita and the lower forms', () => {
     expect(b.costume.morphTargetInfluences![0]).toBe(0);
   });
 
+  it('gives the triplets the same facial animation with independent expressions and distinct outfits', () => {
+    const siblings = [0, 1, 2].map(slot => {
+      const { costume } = rig();
+      dressFriend(costume, slot);
+      return costume;
+    });
+    expect(new Set(siblings.map(s => s.geometry)).size).toBe(3);
+    for (const s of siblings) expect(s.morphTargetInfluences).toEqual([0, 0]);
+    siblings[1].morphTargetInfluences![1] = 1;
+    expect(siblings.map(s => s.morphTargetInfluences![1])).toEqual([0, 1, 0]);
+  });
+
   it('restores the mixer pose and keeps the wrist light out of the projected shadow', () => {
     const { group, model, costume } = rig();
     const pose = new TravellerPose(group, model, costume);
@@ -91,6 +104,25 @@ describe('Ajita and the lower forms', () => {
     expect(group.getObjectByName('Wrist light')!.visible).toBe(false);
     expect(Math.abs(model.position.y)).toBeLessThan(0.01);
     shadow.dispose();
+    pose.dispose();
+  });
+
+  it('tightens the expression during a strike and relaxes afterwards, independently of blinking', () => {
+    const { group, model, costume } = rig();
+    const pose = new TravellerPose(group, model, costume);
+    pose.attacking = true;
+    for (let i = 0; i < 20; i++) {
+      pose.restore();
+      pose.update(1 / 60, 0, 0, false);
+    }
+    expect(costume.morphTargetInfluences![0]).toBe(0);
+    expect(costume.morphTargetInfluences![1]).toBeGreaterThan(0.95);
+    pose.attacking = false;
+    for (let i = 0; i < 80; i++) {
+      pose.restore();
+      pose.update(1 / 60, 0, 0, false);
+    }
+    expect(costume.morphTargetInfluences![1]).toBeLessThan(0.01);
     pose.dispose();
   });
 
@@ -150,6 +182,28 @@ describe('Ajita and the lower forms', () => {
 });
 
 describe('arms and footwork', () => {
+  it('plants a sole on a moving slope, then releases and restores the animated bones', () => {
+    const { group, model } = rig();
+    const contact = new GroundContact(model, 1.72), stride = new Stride();
+    const upper = model.getObjectByName('mixamorigLeftUpLeg')!, rest = upper.quaternion.clone();
+    model.position.y = -0.1;
+    const floor = { nx: -0.2, ny: 1, nz: 0, dx: 0, dz: 0 };
+    stride.phase = 0.36;
+    stride.travel = 1;
+    contact.apply(group, stride, floor);
+    const first = contact.position(1, new THREE.Vector3());
+    expect(first.y).toBeCloseTo(0.117 + first.x * 0.2, 4);
+    contact.restore();
+    group.position.z += 0.08;
+    floor.dz = 0.02;
+    contact.apply(group, stride, floor);
+    const next = contact.position(1, new THREE.Vector3());
+    expect(next.z - first.z).toBeCloseTo(floor.dz, 4);
+    contact.restore();
+    contact.apply(group, stride, null);
+    expect(upper.quaternion.angleTo(rest)).toBeLessThan(0.0001);
+  });
+
   it('forges every weapon whole, thin where the fist goes, and in few pieces', () => {
     ARMS.forEach(({ name, family }, i) => {
       const g = forge(i);

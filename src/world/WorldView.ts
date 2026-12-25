@@ -2,9 +2,9 @@ import { buildWarrior } from '../entities/Warrior';
 import { DOUBT } from '../entities/DoubtArmour';
 import type { FoeRig } from '../entities/FoeModels';
 import { REACH, CAMPS, LASTS, RUNS, TENTS, slamOf, wyrmOf, type Foe, type Rank } from '../core/world/Camps';
-import { ROLL } from '../core/world/Fight';
+import { PLUNGE, ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
-import { SEA, ground, terrainAt } from '../core/world/Land';
+import { SEA, ground, steep, terrainAt } from '../core/world/Land';
 import { lightAt } from '../core/world/Sun';
 import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { ALLY, BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
@@ -32,7 +32,8 @@ import { STALLS } from '../core/world/Larder';
 import type { Thrown } from '../core/world/Axe';
 import { PEOPLE } from '../core/world/People';
 import { WONDERS, crownOf } from '../core/world/Countries';
-import { WorldArt } from './WorldArt';
+import { pavedAt, WorldArt } from './WorldArt';
+import { Footprints } from './Footprints';
 import { StoryView } from './StoryView';
 import { MistWall } from './MistWall';
 import { TownPowers } from './TownPowers';
@@ -59,6 +60,8 @@ export interface Figure {
   arm: number;
   tune: number;
   aura: number;
+  /** While climbing, mantle progress and ledge height. A roll uses spin for direction.
+   * A dive uses −1 and the distance left to fall, then the shock radius on foot. */
   pitch: number;
   spin: number;
   fly: boolean;
@@ -120,6 +123,9 @@ export class WorldView {
   warp = 0;
   shake = 0;
   private dist = 6.4;
+  private follow = 0.73;
+  private compression = 0;
+  private landing = 1;
   private near = 1;
   private t = 0;
   readonly art: WorldArt;
@@ -145,6 +151,10 @@ export class WorldView {
   private env?: THREE.WebGLRenderTarget;
   private fog = new THREE.Fog(0xffffff, 110, 950);
   private heroes: (HumanCharacter | undefined)[] = [];
+  private tracks = new Footprints(this.scene);
+  private floors = [0, 1, 2].map(() => ({ nx: 0, ny: 1, nz: 0, dx: 0, dz: 0 }));
+  private boot = new THREE.Vector3();
+  stepped = false;
   private wings: THREE.Mesh[] = [];
   private foes: (FoeRig | undefined)[] = [];
   private idleLook = 0;
@@ -267,6 +277,15 @@ export class WorldView {
     this.dist = THREE.MathUtils.clamp(this.dist + zoom * 0.7, 3.4, 13);
   }
 
+  impact(x: number, z: number, strength: number): void {
+    this.heroes[this.me.slot]?.impact(x, z, strength);
+  }
+
+  land(force: number): void {
+    this.compression = force;
+    this.landing = 0;
+  }
+
   burst(x: number, y: number, z: number, c: number, n: number, k = 3): void {
     for (let i = 0; i < n && this.puffs.length < 260; i++) {
       const a = Math.random() * 6.3,
@@ -323,6 +342,11 @@ export class WorldView {
     this.daylight(renderer, me);
     this.art.update(this.t, this.take?.to.x ?? me.x, this.take?.to.z ?? me.z);
     this.art.focus.value.set(me.x, me.y + 1.1, me.z);
+    for (let i = 0; i < this.art.brush.value.length; i++) {
+      const f = figures[i], brush = this.art.brush.value[i];
+      if (!f || f.flip) brush.w = 0;
+      else brush.set(f.x, f.y, f.z, f.small ? 0.36 : f.aura & AURA.great ? 1.35 : f.roll || MODES[f.mode] === 'ride' ? 1.12 : 0.8);
+    }
     b.begin();
     this.ascents(b);
     this.marks(b);
@@ -348,7 +372,10 @@ export class WorldView {
     this.wings.forEach((w) => (w.visible = false));
     this.mine = figures[slot]!;
     this.slot = slot;
+    this.stepped = false;
+    this.tracks.begin(dt);
     figures.forEach((f, i) => f && this.figure(i, f, dt));
+    this.tracks.commit();
     this.spirits.forEach((h) => h && (h.group.visible = false));
     figures.forEach((f, i) => f?.spirit && this.astral(b, i, f, f.spirit, dt));
     for (const s of this.shine) b.add('dash', 0xffffff, s.x, (s.y ?? ground(s.x, s.z)) + 25, s.z, 0.09, 50, 0.09, this.t);
@@ -853,6 +880,7 @@ export class WorldView {
         if (!this.alive) return;
         const h = new HumanCharacter(assets, 1.72);
         h.become(i);
+        h.group.rotation.y = f.face;
         this.heroes[i] = h;
         this.scene.add(h.group);
         const cloth = new THREE.BufferGeometry();
@@ -881,7 +909,8 @@ export class WorldView {
     const turn = Math.atan2(Math.sin(f.face - g.rotation.y), Math.cos(f.face - g.rotation.y));
     g.rotation.y += turn * Math.min(1, dt * 16);
     g.rotation.z += ((f.flip ? Math.PI : carpet ? THREE.MathUtils.clamp(-turn * 1.6, -0.4, 0.4) : 0) - g.rotation.z) * Math.min(1, dt * 9);
-    g.rotation.x += ((mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.12 : carpet ? -f.pitch * 0.6 : 0) - g.rotation.x) * ease;
+    const tilt = mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.035 : carpet ? -f.pitch * 0.6 : 0;
+    g.rotation.x += Math.atan2(Math.sin(tilt - g.rotation.x), Math.cos(tilt - g.rotation.x)) * ease;
     const k = f.small ? 0.42 : f.aura & AURA.great ? 1.75 : 1;
     // A figure in the painting has no depth at all.
     g.scale.set(THREE.MathUtils.damp(g.scale.x, mode === 'flat' ? 0.05 : k, 12, dt), THREE.MathUtils.damp(g.scale.y, k, 12, dt), THREE.MathUtils.damp(g.scale.z, k, 12, dt));
@@ -893,6 +922,8 @@ export class WorldView {
     hero.lotus = out || carpet;
     hero.carpet = carpet;
     hero.rolling = f.roll > 0;
+    hero.plunge = mode === 'air' && f.pitch === -1 ? Math.max(0, f.spin) : mode === 'walk' && f.pitch >= PLUNGE.min && f.swing ? 0 : null;
+    hero.wall(climbing ? f.spin : Infinity, climbing ? THREE.MathUtils.clamp(f.pitch, 0, 1) : 0);
     hero.swimming = mode === 'swim';
     if (out) g.position.y -= 0.74;
     if (carpet) {
@@ -912,10 +943,10 @@ export class WorldView {
     act.left = this.me.acting;
     hero.gesture(deed, act.since);
     if (deed >= 0) this.shown(f, deed, act.since);
-    // The sword is out while anyone is after you, and only then.
-    this.out[i] = f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
+    // A threat or an attack draws the weapon. Keep it out between blows.
+    this.out[i] = hero.plunge !== null || f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
-      steel = !f.down && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && !carpet && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
+      steel = !f.down && !f.roll && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && !carpet && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
     hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare, !!f.winds, !!f.bare && this.hails(i, f));
     // what it gathers comes in from round about, and once it rings stays close
     if (f.winds && !f.rings) for (let k = 0; k < 4; k++) {
@@ -946,18 +977,40 @@ export class WorldView {
     }
     if (f.roll > 0) {
       // Head over heels, about the middle of the body.
-      const a = (1 - f.roll / ROLL) * Math.PI * 2;
+      const u = THREE.MathUtils.smoothstep(1 - f.roll / ROLL, 0.05, 0.96),
+        a = u * Math.PI * 2 * (f.spin < 0 ? -1 : 1);
       g.rotation.x = a;
-      g.position.y += 0.62 * (1 - Math.cos(a));
-      g.position.x -= Math.sin(f.face) * 0.62 * Math.sin(a);
-      g.position.z -= Math.cos(f.face) * 0.62 * Math.sin(a);
+      g.position.y += 0.76 * (1 - Math.cos(a));
+      g.position.x -= Math.sin(f.face) * 0.76 * Math.sin(a);
+      g.position.z -= Math.cos(f.face) * 0.76 * Math.sin(a);
       g.rotation.y = f.face;
     } else if (f.down) {
       g.rotation.x = -1.45;
       g.position.y += 0.2;
       this.live.add('ring', 0xff6a5e, f.x, f.y + 0.08, f.z, 1.2 + 0.15 * Math.sin(this.t * 4));
     }
-    hero.update(dt, carpet || riding || hanging || climbing ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging, hanging, climbing);
+    const grounded = mode === 'walk' && !f.flip && !out, floor = this.floors[i];
+    hero.floor = grounded && !f.roll && !f.down ? floor : null;
+    if (grounded || (i === this.slot && mode === 'air' && !f.flip)) {
+      const support = i === this.slot ? this.me.on : null;
+      const gap = i === this.slot ? this.me.clearance : 0;
+      if (!support && Math.abs(ground(f.x, f.z) - f.y + gap) < 0.12) Object.assign(floor, steep(f.x, f.z));
+      else (floor.nx = floor.nz = 0), (floor.ny = 1);
+      floor.dx = support?.dx ?? 0;
+      floor.dz = support?.dz ?? 0;
+      this.boot.set(f.x, f.y, f.z);
+      this.tracks.shade(this.boot, f.face, g.scale.y, floor, gap);
+    }
+    hero.update(dt, carpet || riding || hanging || climbing || f.roll || f.down ? 0 : mode === 'swim' ? 2 : f.speed, 0, mode === 'air' || hanging, hanging, climbing);
+    if (hero.footfall(this.boot)) {
+      if (i === this.slot) this.stepped = true;
+      const soil = terrainAt(f.x, f.z);
+      this.boot.y = ground(this.boot.x, this.boot.z);
+      if (Math.abs(this.boot.y - f.y) < 0.28 && !(i === this.slot && this.me.on) && !pavedAt(this.boot.x, this.boot.z)) {
+        if (soil === 'snow' || soil === 'desert') this.tracks.print(this.boot, g.rotation.y, g.scale.y, floor);
+        if (f.speed > 5) this.burst(this.boot.x, this.boot.y + 0.04, this.boot.z, DUST[soil] ?? 0xb8a675, f.speed > 8 ? 4 : 2, f.speed * 0.11);
+      }
+    }
     const wing = this.wings[i];
     wing.visible = hanging;
     if (hanging) {
@@ -1817,9 +1870,12 @@ export class WorldView {
       flat = MODES[f.mode] === 'flat',
       ride = me.mode === 'ride',
       k = 1 - Math.exp(-11 * dt);
-    // Height follows softly on foot, at once in a fall.
+    // Let a jump rise in the frame. Limit lag on the way back down so a
+    // plunging blade and the point of contact stay above the controls.
+    const onFoot = !me.flip && (me.mode === 'air' || me.mode === 'walk');
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
-    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.wyrm ? 3.1 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55;
+    if (onFoot) this.eased = Math.min(this.eased, me.y + 0.28);
+    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.wyrm ? 3.1 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55 - 0.8 * (1 - this.follow) * (1 - this.shoulder);
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
     else this.want.set(me.x, this.eased + up, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.
@@ -1853,7 +1909,7 @@ export class WorldView {
     else this.aim.lerp(this.want, k);
     // …but never so softly that a long fall, up or down, takes you out of the picture
     const slack = me.flip ? 0.5 : 1.6;
-    if (!out) this.aim.y = THREE.MathUtils.clamp(this.aim.y, me.y + up - slack, me.y + up + slack);
+    if (!out) this.aim.y = THREE.MathUtils.clamp(this.aim.y, me.y + up - slack, me.y + up + (onFoot ? 0.4 : slack));
     if (flat && !me.hold) {
       // Square on to the picture.
       this.yaw += Math.atan2(Math.sin(-this.yaw), Math.cos(-this.yaw)) * (1 - Math.exp(-4 * dt));
@@ -1863,7 +1919,14 @@ export class WorldView {
       this.pitch += (this.lift - this.pitch) * (1 - Math.exp(-2 * dt));
       if (Math.abs(this.lift - this.pitch) < 0.02) this.lift = null;
     }
-    const back = THREE.MathUtils.lerp(this.dist, 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
+    // Come close on foot, with more room to see the next foothold at speed.
+    // Keep the full field in fights, on the ascents and when zoomed out.
+    const close = !out && !foe && !me.flip && !me.small && !me.great && (me.mode === 'walk' || me.mode === 'air') && !this.realm.ascentAt(me.x, me.z);
+    const trail = close ? 0.73 + (calm ? 0.1 : 0.14 * THREE.MathUtils.smoothstep(me.speed, 2, 10)) : 1;
+    this.follow = THREE.MathUtils.damp(this.follow, trail, trail > this.follow ? 5 : 2.6, dt);
+    const near = this.dist < 6.4 ? (this.dist - 3.4) / 3 : 1 - THREE.MathUtils.smoothstep(this.dist, 6.4, 9);
+    const distance = this.dist - (1 - this.follow) * 6.4 * near;
+    const back = THREE.MathUtils.lerp(Math.max(3.4, distance), 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
       solids = this.close;
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z, back + 1)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)
@@ -1880,6 +1943,12 @@ export class WorldView {
     const d = back * this.near;
     this.look.set(this.aim.x - Math.sin(this.yaw) * lean, this.aim.y, this.aim.z - Math.cos(this.yaw) * lean);
     this.cam.position.set(this.look.x + sx * d, this.look.y + sy * d, this.look.z + sz * d);
+    this.landing += dt;
+    if (!calm && !this.sighting && this.landing < 0.46) {
+      const spring = this.compression * 0.19 * Math.sin(this.landing * 19) * Math.exp(-this.landing * 8);
+      this.cam.position.y -= spring;
+      this.look.y -= spring * 1.44;
+    }
     if (calm) this.shake = 0;
     if (this.shake > 0.01) {
       this.cam.position.x += (Math.random() - 0.5) * this.shake * 0.25;
@@ -1937,6 +2006,7 @@ export class WorldView {
   dispose(): void {
     this.alive = false;
     this.art.dispose();
+    this.tracks.dispose();
     this.story.dispose();
     this.wall.dispose();
     this.wild.dispose();

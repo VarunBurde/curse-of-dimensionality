@@ -80,8 +80,12 @@ function tint(x: number, z: number, y: number, ny: number, c: THREE.Color): void
 }
 
 /** Paved ground: town, how far out from its middle, and how it is laid (1 in straight courses, 2 in rings, 3 worn and broken). */
-const PAVED = [[1, 33, 2], [2, 31, 3], [3, 50, 1], [5, 45, 2], [6, 38, 1], [7, 40, 3]]
-  .map(([t, r, how]) => `lay(vec3(${TOWNS[t].x.toFixed(1)},${TOWNS[t].z.toFixed(1)},${r.toFixed(1)}),${how}.,laid,stone,crack);`).join('');
+const PAVING = [[1, 33, 2], [2, 31, 3], [3, 50, 1], [5, 45, 2], [6, 38, 1], [7, 40, 3]];
+const PAVED = PAVING.map(([t, r, how]) => `lay(vec3(${TOWNS[t].x.toFixed(1)},${TOWNS[t].z.toFixed(1)},${r.toFixed(1)}),${how}.,laid,stone,crack);`).join('');
+export function pavedAt(x: number, z: number): boolean {
+  for (const [t, r] of PAVING) if ((x - TOWNS[t].x) ** 2 + (z - TOWNS[t].z) ** 2 < r * r) return true;
+  return false;
+}
 /** World-space speckle and a warm-cool drift, so the ground never looks like flat paint. */
 function earthSkin(m: THREE.MeshStandardMaterial, time: { value: number }): void {
   m.onBeforeCompile = (sh) => {
@@ -298,6 +302,7 @@ export function lawn(): typeof tuft {
 export class WorldArt {
   readonly group = new THREE.Group();
   readonly focus = { value: new THREE.Vector3() };
+  readonly brush = { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] };
   private owned: { dispose(): void }[] = [];
   private grass: THREE.InstancedMesh;
   private blooms: THREE.InstancedMesh;
@@ -604,6 +609,35 @@ export class WorldArt {
     this.owned.push(map, m.geometry, m.material);
   }
 
+  /** Press plants away from nearby feet. Position each bend in world space,
+   * then project it onto the randomly turned axes of the tuft. */
+  private bend(mat: THREE.MeshStandardMaterial, flower: boolean): void {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = this.water;
+      sh.uniforms.uBrush = this.brush;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform vec4 uBrush[3];').replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        { vec3 o=instanceMatrix[3].xyz;
+          ${flower ? '' : 'transformed.x+=position.y*(.22*sin(uT*1.8+o.x*.35+o.z*.2)+.08*sin(uT*4.1+o.x));'}
+          for (int i=0; i<3; i++) {
+            vec3 d=o-uBrush[i].xyz;
+            float r=uBrush[i].w;
+            if(r>0. && dot(d,d) < (r+1.)*(r+1.)) {
+              d.xz+=mat2(instanceMatrix[0].xz,instanceMatrix[2].xz)*position.xz;
+              float force=1.-smoothstep(.04,r,length(d));
+              vec2 away=d.xz/max(.15,length(d.xz));
+              vec3 push=vec3(away.x,-.76,away.y)*force*${flower ? '.38' : 'position.y'};
+              transformed+=vec3(dot(push,instanceMatrix[0].xyz),dot(push,instanceMatrix[1].xyz),dot(push,instanceMatrix[2].xyz))/max(.16,dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz));
+            }
+          }
+          ${CLEAR}
+        }`
+      );
+    };
+    mat.customProgramCacheKey = () => flower ? 'petals' : 'blades';
+  }
+
   private tufts(): THREE.InstancedMesh {
     const blade = new THREE.BufferGeometry(),
       v: number[] = [],
@@ -628,14 +662,7 @@ export class WorldArt {
     blade.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     blade.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9, vertexColors: true });
-    mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uT = this.water;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        { vec3 o=instanceMatrix[3].xyz; ${CLEAR} transformed.x+=position.y*(.22*sin(uT*1.8+o.x*.35+o.z*.2)+.08*sin(uT*4.1+o.x)); }`
-      );
-    };
+    this.bend(mat, false);
     const m = new THREE.InstancedMesh(blade, mat, 5200);
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(5200 * 3), 3);
     m.frustumCulled = false;
@@ -664,7 +691,7 @@ export class WorldArt {
     g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
     const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.7, vertexColors: true }),
       m = new THREE.InstancedMesh(g, mat, BUDS);
-    mat.onBeforeCompile = (sh) => void (sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n{ vec3 o=instanceMatrix[3].xyz; ${CLEAR} }`));
+    this.bend(mat, true);
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(BUDS * 3), 3);
     m.frustumCulled = false;
     this.group.add(m);

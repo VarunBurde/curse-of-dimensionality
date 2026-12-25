@@ -3,11 +3,12 @@ import { TravellerPose } from './TravellerPose';
 import { dressFriend, dressTraveller, dyedWardrobe } from './Traveller';
 import { PLAYER_COLORS } from '../net/CoopSession';
 import { WindSash } from './WindSash';
+import { GroundContact, Stride, type Footing } from './Stride';
 import { Band } from './Band';
 import { BARE, CALLING, CAUGHT, HEAVE, LIFT, WAYS } from './Armoury';
 import { drawBow, forge, lightOf } from './Smithy';
 import { ARMS, AXE, FAMILIES, FISTS } from '../core/world/Arms';
-import { BladeTrail, CUTS, disposeMeshes, forgeSword, GUARD, REST, SlashArc, SwordBody } from './Swordplay';
+import { BladeTrail, CHOP, CHOP_FEET, CUTS, disposeMeshes, forgeSword, GUARD, REST, SlashArc, SwordBody } from './Swordplay';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -194,8 +195,9 @@ export class HumanCharacter {
   private sash?: WindSash;
   private pose?: TravellerPose;
   private actions: Record<HumanMotion, THREE.AnimationAction>;
-  private travel = 0;
-  private sprint = 0;
+  private readonly stride = new Stride();
+  private readonly contact?: GroundContact;
+  floor: Footing | null = null;
   private head: THREE.Object3D | null = null;
   private readonly headWorld = new THREE.Vector3();
   private model: THREE.Object3D;
@@ -220,7 +222,10 @@ export class HumanCharacter {
     this.group.add(body);
     this.model = body;
     this.costume = costume;
-    if (costume) this.pose = new TravellerPose(this.group, body, costume);
+    if (costume) {
+      this.pose = new TravellerPose(this.group, body, costume);
+      this.contact = new GroundContact(body, height);
+    }
     body.traverse((o) => {
       if (o.name === 'mixamorigHead') this.head = o;
       if (o.name === 'mixamorigSpine2') this.spine = o;
@@ -295,6 +300,9 @@ export class HumanCharacter {
     w.bare = bare;
     w.body.weapon.visible = !hidden && !bare;
   }
+  /** Remaining drop in metres, zero through the landing, null outside a plunge. */
+  plunge: number | null = null;
+
   /** `speed`: how fast the feet are going; −1 when they are not on the ground to be stood on. */
   private wieldNow(dt: number, speed: number): void {
     const w = this.wield!,
@@ -323,8 +331,8 @@ export class HumanCharacter {
       end = hit * 1.4,
       late = Math.max(end + 0.06, 0.66),
       u = w.swing > 0 ? 1 - w.swing / w.full : 0,
-      busy = w.swing > 0 || w.ready || w.winds || w.calls || w.caught > 0,
-      whirl = !!way.whirls && i === 2;
+      busy = this.plunge !== null || w.swing > 0 || w.ready || w.winds || w.calls || w.caught > 0,
+      whirl = this.plunge === null && !!way.whirls && i === 2;
     let draw = 0,
       cutting = false,
       flash = 0;
@@ -333,7 +341,19 @@ export class HumanCharacter {
     const still = speed < 0 ? 0 : 1 - THREE.MathUtils.smoothstep(speed, busy ? 0.8 : 0.1, busy ? 3 : 0.9);
     body.legs?.ease(speed < 0 ? 0.35 * +busy : busy ? 0.55 + 0.45 * still : still, still, dt);
     w.caught -= dt;
-    if (w.raised) body.toward(LIFT, 9, dt, way.stand);
+    if (this.plunge !== null) {
+      // Time the blade to the ground even if the fall began far above it.
+      if (this.plunge > 1.6) body.toward(CHOP[0], 22, dt, CHOP_FEET[0]);
+      else if (this.plunge > 0) {
+        const arc = 1 - THREE.MathUtils.smoothstep(this.plunge, 0, 1.6);
+        body.cut(CHOP, arc, dt, CHOP_FEET);
+        cutting = true;
+        flash = arc;
+      } else if (w.swing > 0.18) {
+        body.toward(CHOP[2], 34, dt, CHOP_FEET[1]);
+        flash = (w.swing - 0.18) / 0.18;
+      } else body.toward(way.rest, 11, dt, way.stand);
+    } else if (w.raised) body.toward(LIFT, 9, dt, way.stand);
     else if (!busy) body.toward(way.rest, 9, dt, way.stand);
     else if (!w.swing && w.calls) body.toward(CALLING, 15, dt, way.stand);
     else if (!w.swing && w.caught > 0) body.toward(CAUGHT, 26, dt, HEAVE);
@@ -394,6 +414,14 @@ export class HumanCharacter {
   set rolling(on: boolean) {
     if (this.pose) this.pose.rolling = on;
   }
+  wall(height: number, mantle: number): void {
+    if (!this.pose) return;
+    this.pose.ledge = height;
+    this.pose.mantle = mantle;
+  }
+  impact(x: number, z: number, strength: number): void {
+    this.pose?.impact(x, z, strength);
+  }
   /** The use of a hill's power, by its dimension (−1: none), `since` seconds in. */
   gesture(deed: number, since: number): void {
     if (this.pose) [this.pose.deed, this.pose.since] = [deed, since];
@@ -408,27 +436,35 @@ export class HumanCharacter {
   set seated(on: boolean) {
     if (this.pose) this.pose.seated = on;
   }
+  /** A boot hit the ground on this frame. */
+  footfall(out: THREE.Vector3): boolean {
+    if (!this.floor || !this.contact || !this.stride.step) return false;
+    this.contact.position(this.stride.step, out);
+    return true;
+  }
 
   /** Continuously blend by gait and preserve phase through interrupted starts/stops. */
   update(dt: number, speed: number, cast = 0, airborne = false, hanging = false, climbing = false): void {
     const { idle, walk, run } = this.actions;
-    this.travel = THREE.MathUtils.damp(this.travel, THREE.MathUtils.smoothstep(speed, 0.06, 1.26), 17, dt);
-    this.sprint = THREE.MathUtils.damp(this.sprint, THREE.MathUtils.smoothstep(speed, 2.8, 5.15), 12, dt);
-    idle.setEffectiveWeight(1 - this.travel);
-    walk.setEffectiveWeight(this.travel * (1 - this.sprint));
-    run.setEffectiveWeight(this.travel * this.sprint);
-    // Both tracks advance by the same fraction of a stride during the blend.
-    const stride = THREE.MathUtils.lerp(2.4 * walk.getClip().duration, 6 * run.getClip().duration, this.sprint);
-    const cycles = THREE.MathUtils.clamp(speed / stride, 0.52, 2.2) * (airborne ? 0.3 : 1);
-    walk.timeScale = cycles * walk.getClip().duration;
-    run.timeScale = cycles * run.getClip().duration;
+    const stride = this.stride;
+    stride.advance(dt, speed, airborne);
+    idle.setEffectiveWeight(1 - stride.travel);
+    walk.setEffectiveWeight(stride.travel * (1 - stride.run));
+    run.setEffectiveWeight(stride.travel * stride.run);
+    walk.timeScale = run.timeScale = 0;
+    walk.time = stride.phase * walk.getClip().duration;
+    run.time = stride.phase * run.getClip().duration;
     const s = this.sword;
     this.band?.restore();
     this.wield?.body.restore();
     s?.body.restore();
+    this.contact?.restore();
     this.pose?.restore();
+    this.model.rotation.y = 0;
     this.mixer.update(dt);
+    if (this.pose) this.pose.attacking = this.plunge !== null || !!(s?.swing || s?.guard || this.wield?.swing || this.wield?.ready || this.wield?.winds);
     const turn = this.pose?.update(dt, speed, cast, airborne, hanging, climbing) ?? 0;
+    this.contact?.apply(this.group, stride, this.floor);
     if (s && !this.sheathed) {
       const u = s.swing > 0 ? 1 - s.swing / s.total : 0;
       if (s.swing > 0 && u < 0.72) s.body.cut(CUTS[s.kind], 1 - (1 - Math.min(1, u * 2.4)) ** 2);
@@ -436,7 +472,6 @@ export class HumanCharacter {
       s.body.apply();
       s.arc.show(u, s.kind, 2.5, 1.2);
     }
-    this.model.rotation.y = 0;
     const feet = airborne || hanging || climbing || this.pose?.seated ? -1 : speed;
     if (this.wield && !this.tune) this.wieldNow(dt, feet);
     if (this.tune || this.bars) this.band ??= new Band(this.group, this.model);

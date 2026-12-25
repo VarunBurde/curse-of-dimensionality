@@ -267,7 +267,21 @@ export function dress(k: Kit, town: number): void {
     if (w.look === 'house' || Math.hypot(w.x - c.x, w.z - c.z) > c.r) continue;
     const h = w.y1 - w.y0;
     k.move(w.x, w.y1, w.z);
-    if (w.look === 'wood') {
+    if (town === 0 && w.look === 'plank') {
+      // A timber horse with red bindings and a painted chevron.
+      const width = w.hx * 2, depth = w.hz * 2;
+      k.add('box', 0x70422a, 0, -0.3, 0, width - 0.14, 0.32, depth - 0.09);
+      for (let j = -1; j <= 1; j++) k.add('box', j ? 0xb4763f : 0xcc9253, 0, -0.085, j * depth / 3, width, 0.17, depth / 3 - 0.014);
+      for (const s of [-1, 1]) {
+        const x = s * (w.hx - 0.32);
+        k.add('box', 0x573523, x, -h / 2 - 0.1, 0, 0.32, h - 0.2, depth * 0.74);
+        k.add('box', 0xae3122, x, -0.22, 0, 0.21, 0.46, depth + 0.02);
+        for (const e of [-1, 1]) {
+          k.add('box', 0xffcc65, x + e * 0.08, -0.22, 0, 0.026, 0.468, depth + 0.028);
+          k.add('box', 0xffdd85, e * 0.1, -0.3, s * (depth / 2 - 0.04), 0.244, 0.047, 0.024, 0, 0, -e * 0.6);
+        }
+      }
+    } else if (w.look === 'wood') {
       k.add('drum', 0x8a6446, 0, -h / 2, 0, w.r * 2, h, w.r * 2);
       for (let i = 0; i < 7; i++) k.add('taper', 0x7d5a40, Math.cos(i * 0.9) * w.r * 0.95, ground(w.x, w.z) - w.y1 + 1.9, Math.sin(i * 0.9) * w.r * 0.95, 1.2, 5, 1.2, -i * 0.9, 0, 0.16);
       for (let i = 0; i < 9; i++) {
