@@ -43,6 +43,7 @@ import type { Voices } from '../audio/Voices';
 import { readingTime, spoken } from '../ui/Cutscene';
 import { clickOnly, joystick } from '../ui/TouchControls';
 import { AURA, DAY, WorldView, type Figure } from './WorldView';
+import { ERAS, Eras, LIGHT, STAY, type Era } from '../core/world/Eras';
 import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
@@ -330,7 +331,7 @@ export class WorldRun {
     if (me.mode !== 'walk' || !me.grounded || me.small) return out;
     const s = stallAt(me.x, me.z);
     // (with a dragon before the town the shutters are down; the first stall keeps open, whatever comes out of the lake)
-    if (s >= 0 && (!STALLS[s].town || r.trouble(STALLS[s].town) < 0)) out.stall = s;
+    if (s >= 0 && !this.eras!.era && (!STALLS[s].town || r.trouble(STALLS[s].town) < 0)) out.stall = s;
     out.camp = r.camps.ashes(me.x, me.z);
     out.fire = out.stall >= 0 || out.camp >= 0 || HEARTHS.some(by) || this.view!.wilds.fires.some(by);
     return out;
@@ -512,6 +513,7 @@ export class WorldRun {
     if (!this.realm || !this.me) return;
     try {
       this.islet?.save(this.store, !!this.guest);
+      this.eras?.save(this.store);
       this.talks.save(this.store);
       this.beasts.save(this.store); // (whom I have met, I have met, in anybody's world)
       const marks = this.realm.save(),
@@ -579,6 +581,9 @@ export class WorldRun {
     this.islet.load(this.store);
     this.learnt = this.islet.lesson === 3;
     if (this.slot) this.islet = new Islet(); // (theirs is on its way)
+    this.eras = new Eras(r);
+    this.eras.load(this.store);
+    this.crossing = false;
     this.thing = null;
     this.beasts = new Menagerie();
     this.beasts.load(this.store);
@@ -645,6 +650,7 @@ export class WorldRun {
     this.circuit = new Circuit(this.store);
     this.view.towns.gifts = this.gifts;
     this.view.islet = this.islet;
+    this.view.eras = this.eras;
     if (dim >= 0) this.face(dim);
     if (this.early.length) this.welcome(this.early);
     this.early = [];
@@ -693,7 +699,7 @@ export class WorldRun {
     this.view = undefined;
     this.realm = null;
     if (!this.slot) this.id = 0;
-    this.me = this.fight = this.gifts = this.deed = this.journey = this.surya = this.islet = null;
+    this.me = this.fight = this.gifts = this.deed = this.journey = this.surya = this.islet = this.eras = null;
     this.audio.setEngine(0);
     this.audio.setScape(null);
     this.free();
@@ -764,7 +770,8 @@ export class WorldRun {
         far = f ? Math.hypot(f.x - me.x, f.z - me.z) : 0;
       r.tag.hidden = !over;
       if (!f) continue;
-      const name = this.hooks.name(i),
+      const when: Era = f.aura & AURA.past ? -1 : f.aura & AURA.future ? 1 : 0,
+        name = this.hooks.name(i) + (when === this.eras!.era ? '' : `, in ${ERAS[when].name.toLowerCase()}`),
         left = Math.ceil(this.lying[i]),
         lap = f.car ? this.rallyBoard.status(i) : Math.hypot(f.x, f.z) < 29 && Math.hypot(me.x, me.z) < 29 ? this.times.status(i) : '',
         where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${this.compass(f.x - me.x, f.z - me.z)}`;
@@ -893,10 +900,13 @@ export class WorldRun {
   }
   private aura(): number {
     const m = this.me!;
-    return (m.driving || m.pillion?.car ? AURA.car : 0) | (m.driving && m.rally.brake ? AURA.brake : 0) |
+    return (this.eras!.era < 0 ? AURA.past : this.eras!.era ? AURA.future : 0) | (m.driving || m.pillion?.car ? AURA.car : 0) | (m.driving && m.rally.brake ? AURA.brake : 0) |
       (m.driving && m.rally.reverse ? AURA.reverse : 0) | (this.fight!.guard ? AURA.guard : 0) | (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT || this.fight!.beam >= RINGS_AT || (this.fight!.flare > 0 && this.beamed) ? AURA.rings : 0) | (this.fight!.charge > 0.12 || this.fight!.beam > 0.12 ? AURA.winds : 0) | (this.surya!.on ? AURA.radiant : 0);
   }
   private horn = 0;
+  /** Past, present and future, by motorbike; and whether the question of which is on the glass. */
+  private eras: Eras | null = null;
+  private crossing = false;
   /** The sun in you, the island in the sky, whether my own save knows all its lessons, and what there is in reach of my hand. */
   private surya: Surya | null = null;
   private islet: Islet | null = null;
@@ -1158,6 +1168,12 @@ export class WorldRun {
         if (this.islet && Array.isArray(v) && v.length === ISLET_MARKS && v.every(Number.isFinite)) this.islet.hear(v as number[]);
       },
     };
+    const eras: SharedField = {
+      key: 'worldEras',
+      kind: 'max',
+      get: () => this.eras?.marks.slice() ?? [],
+      set: (v) => this.eras?.hear(v),
+    };
     const fabled: SharedField = {
       key: 'worldFabled',
       kind: 'max',
@@ -1178,7 +1194,7 @@ export class WorldRun {
         },
       })
     );
-    return [which, world, marks, islet, fabled, ...pals, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
+    return [which, world, marks, islet, eras, fabled, ...pals, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -1231,6 +1247,7 @@ export class WorldRun {
     if (!me.friends.length) {
       if ((this.freeze -= dt) > 0) dt *= 0.06;
       else if ((this.slow -= dt) > 0) dt *= 0.32;
+      if (this.crossing) dt *= 0.03; // at the speed of light, time all but stands
     }
     const mapping = this.big; // (the press that picks a light must not also jump there)
     const bagged = this.bag || this.offer >= 0 || this.pantry.shown;
@@ -1266,7 +1283,7 @@ export class WorldRun {
     if (w.power) {
       const who = this.beside();
       if (who >= 0 && !fight.down) this.talk(who);
-      if (who >= 0 || this.storied() || this.inferred() || this.greets() || this.quested() || this.fed() || this.gifted()) w.power = false;
+      if (who >= 0 || this.timely() || this.storied() || this.inferred() || this.greets() || this.quested() || this.fed() || this.gifted()) w.power = false;
     }
     if (free && jp.has('KeyB') && !fight.down) me.callBike();
     if (free && jp.has('KeyK') && !fight.down) me.callCarpet();
@@ -1363,7 +1380,8 @@ export class WorldRun {
     }
     this.deed!.update(dt, this.playing ? this.tune : -1);
     if (this.deed!.asks && this.note <= 0) this.say(this.deed!.asks, 3);
-    this.journey!.update();
+    if (!this.eras!.era) this.journey!.update(); // (the story is of your own time, and waits there)
+    this.relativity();
     this.infer(dt, out);
     this.creature = me.mode === 'walk' && !out && !fight.down && !fight.hunted ? this.beasts.near(me.x, me.y, me.z, r.clock, (x, z) => r.hidden(x, z), (i) => this.palsOf.some((who) => who & (1 << i)) || this.figures.some((f) => f && MODES[f.mode] === 'ride' && giantRidden(f.steed) === i)) : -1;
     this.accompany(dt);
@@ -1682,6 +1700,7 @@ export class WorldRun {
   // ── what is carried ────────────────────────────────────────────────────
   /** E at something of the long story. */
   private storied(): boolean {
+    if (this.eras!.era) return false;
     const j = this.journey!,
       act = j.beat?.act,
       said = j.act();
@@ -1791,6 +1810,7 @@ export class WorldRun {
   }
   /** What is written on the thing before me; what just ran out; and brothers and sisters side by side. */
   private signpost(): void {
+    if (this.eras!.era) return;
     const j = this.journey!;
     if (j.sign && !this.film && this.note <= 0.1) this.say(j.sign, 0.3);
     if (j.slip) {
@@ -2414,6 +2434,7 @@ export class WorldRun {
   }
   private hushReplies(): void {
     this.next = null;
+    this.crossing = false;
     if (!this.answers) return;
     this.answers = null;
     this.subT = 0;
@@ -2426,6 +2447,7 @@ export class WorldRun {
     el('world-reply').classList.add('hidden');
     this.voices.hush();
     this.audio.playPulse(i ? 494 : 587, 0.05, 'sine');
+    if (this.crossing) return this.cross(i);
     this.voiceTurn(this.talks.say(i));
     this.save();
   }
@@ -2434,7 +2456,7 @@ export class WorldRun {
       p = FOLK[this.talks.with],
       has = (...k: string[]) => k.some((c) => jp.has(c)),
       n = this.answers!.length;
-    if (this.fight!.hunted || this.fight!.down || (p ? Math.hypot(me.x - p.x, me.z - p.z) > 7 : !this.aloft)) return void (this.hushReplies(), this.film && this.wrap());
+    if (this.crossing ? this.fight!.down : this.fight!.hunted || this.fight!.down || (p ? Math.hypot(me.x - p.x, me.z - p.z) > 7 : !this.aloft)) return void (this.hushReplies(), this.film && this.wrap());
     this.settle -= dt;
     const step = +has('KeyS', 'ArrowDown', 'KeyD', 'ArrowRight') - +has('KeyW', 'ArrowUp', 'KeyA', 'ArrowLeft');
     if (step) this.eyeReply((this.eyed + step + n) % n);
@@ -2443,6 +2465,92 @@ export class WorldRun {
     else if (has('Space', 'Enter', 'KeyE')) this.answer(this.eyed);
     else if (has('KeyC', 'KeyQ', 'KeyT')) this.answer(n - 1);
   }
+  // ── the speed of light ─────────────────────────────────────────────────
+  /** My own motorbike and how near it is to light; and, sitting behind a friend, whatever time they ride into. */
+  private relativity(): void {
+    const e = this.eras!,
+      me = this.me!,
+      own = me.mode === 'ride' && me.steed >= BIKE && !me.driving && !me.beast && !me.pillion,
+      near = own ? me.speed / LIGHT : 0;
+    if (near > 0.7 && !e.era) this.lesson('light', 'Light is slow in this land: 225 km/h. Keep Shift held, and touch it.', 'Light is slow in this land: 225 km/h. Keep the stick pushed all the way, and touch it.');
+    // (the world bends a little before it gives)
+    if (near > 0.75) this.view!.warp = Math.max(this.view!.warp, Math.min(1, near - 0.75) * 0.8);
+    if (!this.crossing && e.touches(own && !this.fight!.down ? me.speed : 0)) {
+      this.clearDialogue();
+      this.crossing = true;
+      this.view!.punch = 0.6;
+      this.audio.playTwoTones(220, 660, 1.6, 0.1);
+      rumble(0.6, 260);
+      this.voiceTurn({ lines: ['Nārada: You have caught up with light, and time has let go of you. When shall we go?'], replies: [...e.others.map((t) => ERAS[t].go), STAY] });
+    }
+    const host = me.pillion && this.figures.find((f) => f === me.pillion);
+    if (host) {
+      const then: Era = host.aura & AURA.past ? -1 : host.aura & AURA.future ? 1 : 0;
+      if (then !== e.era) this.shift(then);
+    }
+    e.tell();
+    for (const t of e.told) {
+      const p = e.plots[t.i],
+        where = townName(p.town);
+      if (Math.hypot(p.x - me.x, p.z - me.z) < 60) this.view!.burst(p.x, p.y + 1, p.z, t.kind === 'planted' ? 0x9aff8a : 0xffd98a, 46, 4);
+      if (t.kind === 'planted') {
+        this.audio.playLockChime(1 + (t.i % 4));
+        this.soon(t.mine ? `Planted outside ${where}. It has a hundred years to grow, and then a hundred more.` : `A friend has planted a sapling outside ${where}, in the past.`, 5);
+      } else {
+        // (what one finds is for everyone in this world)
+        this.fight!.hp = this.fight!.most;
+        me.brisk = Math.max(me.brisk, RESTED);
+        this.paid(25);
+        this.audio.playLockChime(3);
+        this.soon(`${t.mine ? 'The fruit of your two-hundred-year tree' : 'A friend shares the fruit of a two-hundred-year tree'}: every heart back, no tiring for ${RESTED} seconds, and 25 coins.`, 6);
+        if (e.tasted === e.plots.length) this.title('Eight trees, planted before you were born', 'The orchard of time');
+      }
+      this.save();
+    }
+    e.told.length = 0;
+  }
+  /** What was chosen there: one of the two other times, or to ride on in this one. */
+  private cross(i: number): void {
+    this.crossing = false;
+    this.subT = 0;
+    const to = this.eras!.others[i];
+    if (to !== undefined) this.shift(to);
+  }
+  private shift(to: Era): void {
+    const e = this.eras!,
+      me = this.me!,
+      v = this.view!;
+    e.era = to;
+    v.warp = v.punch = 1;
+    v.burst(me.x, me.y + 0.8, me.z, to < 0 ? 0xffc070 : to ? 0x7affe8 : 0xffffff, 80, 9);
+    this.audio.playBreakoutRiser(to < 0 ? 2 : to ? 9 : 5);
+    rumble(0.9, 420);
+    this.place = '';
+    this.hush = this.realm!.clock + 5; // (the time says its name first, then the place)
+    this.title(ERAS[to].under, ERAS[to].name);
+    if (this.seen.has('era' + to)) return;
+    this.seen.add('era' + to);
+    if (to) this.soon(to < 0 ? 'Nobody you know is born yet. But what you plant here will have grown by the time you are home.' : 'Moss has the towns now. Whatever you planted in the past stands here as a giant.', 7);
+  }
+  /** E at a plot, in the past or the future. */
+  private timely(): boolean {
+    const e = this.eras!,
+      me = this.me!;
+    if (me.mode !== 'walk' || !me.grounded || this.fight!.down) return false;
+    return e.act(e.reach(me.x, me.y, me.z));
+  }
+  /** What there is to do in another time, and where. */
+  private errandOfTime(eye: { x: number; z: number }): { goal: string; beside: string; to: { x: number; y: number; z: number } | null } {
+    const e = this.eras!,
+      i = e.nearest(eye.x, eye.z),
+      p = e.plots[i] ?? null,
+      far = p ? Math.hypot(p.x - eye.x, p.z - eye.z) : 0,
+      way = p ? (far < 4 ? 'right here' : `${Math.round(far / 5) * 5} m ${this.compass(p.x - eye.x, p.z - eye.z)}`) : '',
+      home = 'To go home, ride at the speed of light again (225 km/h).';
+    if (e.era < 0) return { goal: p ? `Plant a sapling outside ${townName(p.town)}: ${way}.` : 'All is planted that can be. See what has become of it in the future.', beside: home, to: p };
+    return { goal: p ? `Taste the fruit of the great tree outside ${townName(p.town)}: ${way}.` : e.planted ? 'No fruit is left. Plant more in the past.' : 'No great tree stands here. Plant one in the past.', beside: home, to: p };
+  }
+
   private paper: Paper | null = null;
   /** Holds up what the words are about, for as long as they are about it. */
   private showPaper(what: Paper | null): void {
@@ -2463,7 +2571,7 @@ export class WorldRun {
     // a line stays until it has been said as well as read
     if (this.subT > 0 || this.voices.left > 0) return;
     // (what you were asked stays until you answer)
-    if (this.answers && !this.subs.length) return;
+    if (this.answers && (this.crossing || !this.subs.length)) return;
     if (this.answers) this.hushReplies();
     const line = this.subs.shift();
     box.classList.toggle('on', !!line);
@@ -2480,7 +2588,7 @@ export class WorldRun {
     this.said = FOLK.findIndex((f) => who && f.name.split(/[ ,]/)[0] === who.split(/[ ,]/)[0]);
     this.view!.denying = denies(words);
     this.film?.cut(this.said);
-    if (this.hooks.voice() && !unvoiced(line)) void this.voices.say(who, words);
+    if (this.hooks.voice() && !this.crossing && !unvoiced(line)) void this.voices.say(who, words);
     if (this.next && !this.subs.length) this.showReplies(this.next);
     this.subT = this.subFor = readingTime(line);
   }
@@ -2489,7 +2597,7 @@ export class WorldRun {
   private beside(): number {
     const me = this.me!,
       b = this.journey!.beat,
-      i = me.grounded && !(me.driving && (me.speed > 2 || this.circuit.active)) ? folkNear(me.x, me.y, me.z, this.realm!.woken) : -1;
+      i = !this.eras!.era && me.grounded && !(me.driving && (me.speed > 2 || this.circuit.active)) ? folkNear(me.x, me.y, me.z, this.realm!.woken) : -1;
     return b?.act === 'walk' && b.who === i ? -1 : i;
   }
   /** The hidden bird: its call comes quicker and higher the nearer you are. */
@@ -3338,6 +3446,7 @@ export class WorldRun {
       beside = l.lesson === 2 ? (l.guesser.past.length ? `It has guessed ${l.guesser.hits} of ${l.guesser.past.length}.` : ' ') : l.lamps ? `It is sure of ${l.right} of ${l.lamps} lamps.` : ' ';
       to = null;
     }
+    if (this.eras!.era && hurry < 0 && !(deed && far < LET_GO) && !climbs && !this.aloft) ({ goal, beside, to } = this.errandOfTime(eye));
     // A marker set by hand takes the arrow. What there is to do, and its clock, stay on the line above.
     if (this.flag && Math.hypot(this.flag.x - eye.x, this.flag.z - eye.z) < 12) {
       this.flag = null;
@@ -3402,10 +3511,11 @@ export class WorldRun {
       ready = borne(me.mode) && !GIFTS[this.gifts!.ready]?.riding ? -1 : this.gifts!.ready,
       stone = this.deed!.near(),
       here = this.kitchen(),
+      plot = me.mode === 'walk' && !out ? this.eras!.reach(me.x, me.y, me.z) : -1,
       lying = me.mode === 'walk' ? r.quarry.lying(me.x, me.y, me.z) : null,
       reply = this.deed!.lamp(),
       lent = lore && me.lent(this.view!.look) ? (me.mates.length && WITH[a!.dim]?.power) || lore.power : '',
-      power = this.thing ? this.handy(this.thing) : this.creature >= 0 ? this.subT > 0 || this.subs.length ? 'Skip' : `${this.beasts.met[this.creature] && !this.beasts.friends[this.creature] ? 'Befriend' : 'Greet'} ${FABLED[this.creature].name.replace(/^The /, 'the ')}` : out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? part!.verb ?? 'Use it') : reply >= 0 ? `Answer ${['red', 'blue', 'gold'][reply]}` : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : lying ? `Take the ${SORTS[lying.sort].name.toLowerCase()}` : here.stall >= 0 ? `Trade with ${STALLS[here.stall].keeper.split(' ')[0]}` : here.fire ? (here.camp >= 0 ? 'Cook, or call the camp back' : 'Cook') : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
+      power = plot >= 0 ? (this.eras!.era < 0 ? 'Plant a sapling' : 'Taste the fruit') : this.thing ? this.handy(this.thing) : this.creature >= 0 ? this.subT > 0 || this.subs.length ? 'Skip' : `${this.beasts.met[this.creature] && !this.beasts.friends[this.creature] ? 'Befriend' : 'Greet'} ${FABLED[this.creature].name.replace(/^The /, 'the ')}` : out ? `Back to your body · ${Math.ceil(out.left)}` : spot >= 0 ? (part!.words?.[spot] ?? part!.verb ?? 'Use it') : reply >= 0 ? `Answer ${['red', 'blue', 'gold'][reply]}` : stone >= 0 ? `Begin “${DEEDS[stone].name}”` : lying ? `Take the ${SORTS[lying.sort].name.toLowerCase()}` : here.stall >= 0 ? `Trade with ${STALLS[here.stall].keeper.split(' ')[0]}` : here.fire ? (here.camp >= 0 ? 'Cook, or call the camp back' : 'Cook') : ready >= 0 ? GIFTS[ready].name + (this.gifts!.rest[ready] >= 1 ? ` · ${Math.ceil(this.gifts!.rest[ready])}` : '') : lent;
     // Who can be spoken to says so over their own head.
     const p = FOLK[who],
       over = p && !this.film ? this.view!.onGlass(p.x, ground(p.x, p.z) + (p.tall ?? 1.66) + 0.5, p.z) : null,
@@ -3536,7 +3646,7 @@ export class WorldRun {
     el('world').classList.toggle('driving', me.driving);
     el('world').classList.toggle('passenger', !!me.pillion?.car);
     if (!own) return;
-    this.text('world-speed', String(Math.round(Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0) * 3.6)));
+    this.text('world-speed', String(Math.round((this.crossing ? LIGHT : Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0)) * 3.6))); // (it stands at light while you choose)
     if (me.driving) {
       const r = me.rally, skill = r.chain ? `${r.message}  ×${r.multiplier}  ·  ${Math.round(r.chain)}` :
         r.display ? r.message + (r.message === 'Wipeout' ? '' : '  ·  ' + r.banked) : r.best ? 'Best  ·  ' + r.best : 'Link drifts, speed & jumps';
@@ -3549,10 +3659,11 @@ export class WorldRun {
       this.text('world-dial-word', me.rush ? 'Boost' : r.brake && me.skid > .32 ? 'Release to boost' : me.weather.wet > .4 ? 'Wet road' : 'Kite');
       return;
     }
-    box.classList.toggle('ready', me.skid > 0.6);
+    const light = this.crossing ? 1 : me.beast ? 0 : me.speed / LIGHT;
+    box.classList.toggle('ready', me.skid > 0.6 || light > 0.5);
     box.classList.toggle('rush', me.rush > 0);
-    el('world-rush').style.transform = `scaleX(${(me.rush > 0 ? me.rush / 1.8 : Math.min(1, me.skid / 2)).toFixed(2)})`;
-    this.text('world-dial-word', me.rush > 0 ? 'Rush' : me.skid > 0.6 ? 'Let go for a rush' : me.auto ? 'Rides by itself' : me.fly ? 'Flying' : '');
+    el('world-rush').style.transform = `scaleX(${(me.rush > 0 ? me.rush / 1.8 : me.skid ? Math.min(1, me.skid / 2) : light > 0.5 ? Math.min(1, light) : 0).toFixed(2)})`;
+    this.text('world-dial-word', me.rush > 0 ? 'Rush' : me.skid > 0.6 ? 'Let go for a rush' : me.auto ? 'Rides by itself' : light > 0.5 ? `${Math.min(100, Math.floor(light * 100))}% of light speed` : me.fly ? 'Flying' : '');
   }
   /** Of everything that can be pressed, at most four hints: what is at hand first, then what you have not used yet. */
   private tidy(own: boolean, dt: number): void {

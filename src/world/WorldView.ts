@@ -22,6 +22,7 @@ import { Downpour } from './Downpour';
 import { RallyCar } from '../render/RallyCar';
 import { Motorbike } from '../render/Motorbike';
 import { SEAT } from '../entities/WindSash';
+import { PLANTED, type Eras } from '../core/world/Eras';
 import { MODES, type Explorer } from '../core/world/Explorer';
 import type { Solid } from '../core/world/Solid';
 import type { Realm } from '../core/world/Realm';
@@ -91,7 +92,7 @@ export interface Figure {
 }
 const RIDING = MODES.indexOf('ride'),
   DUST: Record<string, number> = { snow: 0xffffff, desert: 0xe2c48a };
-export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288, guard: 1048576, car: 2097152, brake: 4194304, reverse: 8388608, radiant: 16777216 };
+export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288, guard: 1048576, car: 2097152, brake: 4194304, reverse: 8388608, radiant: 16777216, past: 33554432, future: 67108864 };
 
 /** The sky through a day: top, horizon, sun, far ridges, stars, light colour and strength. */
 const HOURS: { at: number; top: number; horizon: number; sun: number; ridge: number; stars: number; key: number; power: number; fill: number }[] = [
@@ -222,6 +223,10 @@ export class WorldView {
   pals: readonly Companion[][] = [];
   private fabled = new FabledView(this.scene, (x, z) => this.realm.hidden(x, z));
   islet: Islet | null = null;
+  eras: Eras | null = null;
+  /** How far the light has gone over to the past's, and to the future's; and how tall each planted tree is drawn. */
+  private then = { past: 0, future: 0 };
+  private grown: number[] = [];
   private calm = false;
   beacons: { x: number; z: number; hue: number }[] = [];
   /** Tip the view this far, unless the player looks elsewhere first. */
@@ -391,13 +396,14 @@ export class WorldView {
     for (let i = 0; i < 3; i++) this.rides[i] = this.carrier(figures[i]);
     this.fabled.draw(b, dt, this.t, this.realm.clock, me, calm, this.pals, this.cam.position, this.rides);
     if (this.islet && Math.hypot(me.x - ISLET.x, me.z - ISLET.z) < 230) liveIslet(b, this.islet, me, this.t, dt, calm);
+    this.orchard(b, dt);
     this.herd(dt, figures);
     this.crowd(dt, figures);
     this.camps(b, dt);
     this.deeds(b);
     b.eye = this.yaw;
     this.story.eye.copy(this.cam.position);
-    this.story.draw(b, dt, this.t, this.journey, this.fog.color);
+    if (!this.eras?.era) this.story.draw(b, dt, this.t, this.journey, this.fog.color);
     this.wall.draw(dt, this.t, this.fog.color);
     this.towns.draw(b, dt, this.t, figures);
     this.tracks.begin(dt);
@@ -487,6 +493,46 @@ export class WorldView {
     }
   }
 
+  /** What was planted in the past, as tall as this time makes it: it shoots up, or draws in, as you ride from one to another. */
+  private orchard(b: Batch, dt: number): void {
+    const e = this.eras;
+    if (!e) return;
+    const slow = 1 - Math.exp(-1.8 * dt);
+    this.then.past += (+(e.era < 0) - this.then.past) * slow;
+    this.then.future += (+(e.era > 0) - this.then.future) * slow;
+    for (let i = 0; i < e.plots.length; i++) {
+      const p = e.plots[i],
+        far = Math.hypot(p.x - this.me.x, p.z - this.me.z),
+        h = (this.grown[i] = (this.grown[i] ?? e.height(i)) + (e.height(i) - (this.grown[i] ?? 0)) * slow);
+      if (far > 420 || this.realm.hidden(p.x, p.z)) continue;
+      // a bare place that waits for a sapling
+      if (e.era < 0 && !e.marks[i]) {
+        b.add('disc', 0x5a3d28, p.x, p.y + 0.06, p.z, 0.9);
+        b.add('ring', 0x9aff8a, p.x, p.y + 0.09, p.z, 1.3 + 0.12 * Math.sin(this.t * 2.4));
+        b.add('dash', 0x9aff8a, p.x, p.y + 12, p.z, 0.06, 24, 0.06);
+      }
+      if (h < 0.05) continue;
+      const r = h * 0.045,
+        crown = h * 0.24,
+        sway = this.calm ? 0 : Math.sin(this.t * 0.7 + i) * h * 0.006;
+      b.add('crown', 0x6a4a30, p.x, p.y + h * 0.34, p.z, r, h * 0.72, r);
+      for (let n = 0; n < 5; n++) b.add('crown', 0x5e4129, p.x + Math.cos(n * 1.257 + i) * r, p.y + r * 0.8, p.z + Math.sin(n * 1.257 + i) * r, r * 0.45, r * 2.2, r * 0.45, -n * 1.257 - i, 0.5);
+      for (let n = 0; n < 11; n++) {
+        const a = n * 2.4 + i,
+          out = n ? crown * (0.55 + 0.45 * ((n * 0.37) % 1)) : 0,
+          up = h * (0.66 + 0.26 * ((n * 0.618) % 1)) + (n ? 0 : h * 0.1),
+          k = crown * (0.52 + 0.2 * ((n * 0.53) % 1));
+        b.add('leaf', n % 3 ? (n % 2 ? 0x4f8a48 : 0x6aa552) : 0x86b95e, p.x + Math.cos(a) * out + sway, p.y + up, p.z + Math.sin(a) * out, k, k * 0.72, k, a);
+      }
+      // its fruit, in the future, until somebody has tasted it
+      if (e.era > 0 && e.marks[i] === PLANTED) {
+        for (let n = 0; n < 9; n++) b.add('ember', 0xffd070, p.x + Math.cos(n * 0.698) * crown * 0.95 + sway, p.y + h * (0.55 + 0.05 * (n % 3)), p.z + Math.sin(n * 0.698) * crown * 0.95, 0.26, 0.34, 0.26, this.t + n);
+        b.star(0xffe2a0, p.x + r + 0.9, p.y + 1.3 + 0.1 * Math.sin(this.t * 1.8), p.z, 0.7);
+        b.add('ring', GOLD, p.x, p.y + 0.09, p.z, 3);
+      }
+    }
+  }
+
   private daylight(renderer: THREE.WebGLRenderer, me: { x: number; y: number; z: number }, calm: boolean, dt: number): void {
     const h = (this.realm.clock / DAY) % 1;
     let i = HOURS.length - 1;
@@ -514,8 +560,13 @@ export class WorldView {
       this.fog.near = 76 - cloud * 59;
       this.fog.far = 620 - cloud * 424 - 65 * weather.dust;
     }
-    this.streetLights(me.x, me.y, me.z, Math.max(night, .54 * cloud), dt);
-    this.art.dawn(this.realm.woken, u.uStars.value, u.uHorizon.value as THREE.Color, u.uTop.value as THREE.Color);
+    // Another time has its own air: the past is amber, the future green and violet, with stars by day.
+    const { past, future } = this.then;
+    top.lerp(this.ca.setHex(0x8a6a4a).lerp(this.cb.setHex(0x2a1c18), night), 0.62 * past).lerp(this.ca.setHex(0x3a2f80).lerp(this.cb.setHex(0x120c34), night), 0.72 * future);
+    horizon.lerp(this.ca.setHex(0xf0c488).lerp(this.cb.setHex(0x5a4230), night), 0.7 * past).lerp(this.ca.setHex(0x86d8c4).lerp(this.cb.setHex(0x1f5a5c), night), 0.7 * future);
+    u.uStars.value = Math.max(night, 0.55 * future);
+    this.streetLights(me.x, me.y, me.z, (this.eras?.era ?? 0) > 0 ? 0 : Math.max(night, .54 * cloud), dt);
+    this.art.dawn(this.eras?.era ?? 0, this.realm.woken, night, u.uHorizon.value as THREE.Color, u.uTop.value as THREE.Color);
     this.fog.color.copy(horizon);
     mix(this.key.color, a.key, b.key);
     this.key.intensity = a.power + (b.power - a.power) * k;
@@ -525,7 +576,7 @@ export class WorldView {
     const dir = u.uDir.value as THREE.Vector3,
       full = this.key.intensity;
     this.key.intensity *= lightAt(h, dir) * (1 - cloud * .78);
-    this.key.color.lerp(this.ca.setHex(0xc0daf4), cloud);
+    this.key.color.lerp(this.ca.setHex(0xc0daf4), cloud).lerp(this.ca.setHex(0xffc27a), 0.5 * past).lerp(this.ca.setHex(0xb8f0e0), 0.5 * future);
     this.hemi.intensity += .15 * cloud + 1.04 * flash;
     this.art.weather(weather, dir);
     this.key.target.position.set(me.x, me.y, me.z);
@@ -898,9 +949,9 @@ export class WorldView {
     FOLK.forEach((home, i) => {
       const p = i === walker ? { ...home, x: out!.x, z: out!.z } : home,
         going = i === walker && out!.going;
-      if (p.late && !this.realm.woken) return;
-      const far = Math.hypot(p.x - this.me.x, p.z - this.me.z),
-        who = this.folk[i];
+      const who = this.folk[i];
+      if ((p.late && !this.realm.woken) || this.eras?.era) return void (who && (who.group.visible = false)); // (nobody lives a hundred years to either side)
+      const far = Math.hypot(p.x - this.me.x, p.z - this.me.z);
       if (who) who.group.visible = far < 130;
       if (far > 90) return;
       if (!who) {
@@ -942,7 +993,7 @@ export class WorldView {
     STALLS.forEach((s, i) => {
       const far = Math.hypot(s.x - this.me.x, s.z - this.me.z),
         who = this.keepers[i],
-        out = !(s.town > 0 && this.realm.trouble(s.town) >= 0);
+        out = !this.eras?.era && !(s.town > 0 && this.realm.trouble(s.town) >= 0);
       if (who) who.group.visible = out && far < 130;
       if (far > 80 || !out) return;
       const x = s.x - Math.sin(s.face) * 0.35,

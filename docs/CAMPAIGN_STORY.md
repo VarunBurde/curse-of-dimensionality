@@ -209,6 +209,15 @@ longer rush, twice the blow when it hits). Strike spins it round and knocks back
 goats and passers-by get out of the way. By night it has a lamp. A friend can get on behind (F) and has both hands free
 to strike and shoot.
 
+With Shift held the motorbike has no top speed, and **light is slow in this land** (`Eras.ts`): 225 km/h, for the 225,000 km a second
+it makes in water, after George Gamow's *Mr Tompkins*. Touch it and time all but stands: go a hundred years back, a hundred on, or stay.
+The way home is the same. To touch it again, first fall back to half of it. It must stay within reach of the land open on the first day
+(`worldEras.test.ts` rides it). The past is amber, and Smṛtipura is not yet forgotten there; in the future moss has the towns. Nobody
+you know lives in either, so the story, the people and the stalls wait in your own time; climbs, quests, doubts and creatures are in all three.
+Outside each town is a bare plot: a sapling planted there in the past is a tree in the present and a giant in the future, whose fruit is
+tasted once, for everyone. Each player has their own time and still sees friends in another (their name says which); whoever sits behind
+goes along. The trees are shared and kept (`cod.eras`); the time you are in is not: a world always opens in the present.
+
 The scarf is a flying carpet (K, from the start): its own cloth opens under whoever sits on it (`WindSash.spread`), in their
 colour. It goes where you look, hangs still when left alone and never lands by itself; C at the bottom, F or K folds it. It is
 slower than the motorbike, both hands are busy holding on (no striking), a blow folds it, and like the motorbike it is turned

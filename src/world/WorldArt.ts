@@ -322,9 +322,10 @@ export class WorldArt {
   private wall = cityWall();
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
   private ash = new THREE.MeshStandardMaterial({ color: 0x9a9690, roughness: 1 });
-  /** Each town's buildings, and the lost city's true colours while it sleeps. */
+  private moss = new THREE.MeshStandardMaterial({ color: 0x6d8a5a, roughness: 1 });
+  /** Each town's buildings, and all their true colours: the lost city sleeps in ash, and in the future moss has every one. */
   private cities: THREE.Object3D[] = [];
-  private colours = new Map<THREE.Mesh, THREE.Material>();
+  private colours = new Map<THREE.Mesh, { town: number; own: THREE.Material }>();
 
   constructor(at: { x: number; z: number }) {
     const earth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
@@ -338,7 +339,7 @@ export class WorldArt {
         this.tiles.push({ x, z, far: this.land(sheet(x, z, TILE, 13, dip, true)) });
       }
     while (this.refine(at.x, at.z));
-    this.owned.push(this.surface, earth, this.wall, this.glow, this.ash, this.hearth, this.snow);
+    this.owned.push(this.surface, earth, this.wall, this.glow, this.ash, this.moss, this.hearth, this.snow);
     this.sea();
     this.towns();
     this.woods();
@@ -416,7 +417,7 @@ export class WorldArt {
         if (o instanceof THREE.Mesh) this.owned.push(o.geometry);
         if (o instanceof THREE.InstancedMesh) this.owned.push(o);
       });
-      if (t === 7) city.traverse((o) => o instanceof THREE.Mesh && this.colours.set(o, o.material as THREE.Material));
+      city.traverse((o) => o instanceof THREE.Mesh && this.colours.set(o, { town: t, own: o.material as THREE.Material }));
     }
     kit.dispose();
   }
@@ -428,12 +429,12 @@ export class WorldArt {
     this.glow.color.setRGB(.1 + 1.9 * lit, .2 + 1.8 * lit, .7 + 1.3 * lit);
   }
 
-  /** The lost city stays grey as ash until it is remembered. */
-  dawn(woken: boolean, night: number, horizon: THREE.Color, top: THREE.Color): void {
+  /** The lost city stays grey as ash until it is remembered; in the past nobody has forgotten it yet. */
+  dawn(era: number, woken: boolean, night: number, horizon: THREE.Color, top: THREE.Color): void {
     this.surface.night.value = night;
     this.surface.sky.value.copy(horizon).lerp(top, 0.25);
     this.surf.color.setHex(0x1d6a80).lerp(top, 0.35).multiplyScalar(1 - 0.72 * night);
-    for (const [mesh, own] of this.colours) mesh.material = woken ? own : this.ash;
+    for (const [mesh, { town, own }] of this.colours) mesh.material = era > 0 ? this.moss : town === 7 && !era && !woken ? this.ash : own;
   }
 
   private woods(): void {
