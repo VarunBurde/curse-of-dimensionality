@@ -39,7 +39,7 @@ export interface Giant {
 }
 const AIR: [number, number] = [25, 41];
 export const GIANTS: Giant[] = [
-  { kind: 'jackalope', short: 'the jackalope', size: 5.2, seat: 4.5, pace: [21, 34], wing: null, breath: 0xf2d9a0,
+  { kind: 'jackalope', short: 'the jackalope', size: 7.4, seat: 3.65, pace: [21, 34], wing: null, breath: 0xf2d9a0,
     power: { word: 'Moon leap', does: 'It leaps as high as a tower, and throws back whoever stood there.', reach: 8, wide: -1, harm: 2, rest: 1.8, push: 1, show: ['ring'] } },
   { kind: 'griffin', short: 'the griffin', size: 3.8, seat: 5.0, pace: [17, 26], wing: AIR, breath: 0xffd24a,
     power: { word: 'Talons', does: 'Its talons close on one doubt before it, harder than any other blow.', reach: 19, wide: 0.3, harm: 10, rest: 1.4, most: 1, show: ['threads'] } },
@@ -65,7 +65,7 @@ export const GIANTS: Giant[] = [
     power: { word: 'Trunk and tusk', does: 'Trunk, tusk and claw, all the way round, for whoever crowds you.', reach: 9, wide: -1, harm: 6, rest: 1, show: ['ring'] } },
   { kind: 'lamassu', short: 'the lamassu', size: 3.5, seat: 5.9, pace: [15, 23], wing: null, breath: 0xe0c89a,
     power: { word: 'Shut gate', does: 'It is a gate, and the gate is shut. For four seconds no blow reaches you, or anybody near.', reach: 8, wide: -1, harm: 1, rest: 6, push: 1, shared: true, show: ['ring', 'light'] } },
-  { kind: 'anansi', short: 'Anansi', size: 5.0, seat: 4.5, pace: [18, 29], wing: null, breath: 0xf4f0e0,
+  { kind: 'anansi', short: 'Anansi', size: 5.0, seat: 4.7, pace: [18, 29], wing: null, breath: 0xf4f0e0,
     power: { word: 'Web', does: 'One web for all of them. They are drawn together before you and held for three seconds.', reach: 18, wide: 0, harm: 1, rest: 3.4, opens: 3, push: -1, show: ['threads'] } },
   { kind: 'ahuizotl', short: 'the ahuizotl', size: 5.5, seat: 4.2, pace: [19, 30], wing: null, breath: 0x7ad0d8,
     power: { word: 'Hand on the tail', does: 'The hand on its tail takes hold of the doubt farthest off, and brings it to your feet.', reach: 28, wide: -1, harm: 5, rest: 1.6, most: 1, opens: 2, push: -1, show: ['threads'] } },
@@ -73,7 +73,7 @@ export const GIANTS: Giant[] = [
     power: { word: 'Good fortune', does: 'It brings good fortune. For twelve seconds every blow counts twice, for you and whoever is near.', reach: 8, wide: -1, harm: 2, rest: 5, shared: true, show: ['light', 'ring'] } },
   { kind: 'firebird', short: 'the firebird', size: 3.8, seat: 5.0, pace: [16, 25], wing: [27, 45], breath: 0xffb020,
     power: { word: 'Burning feather', does: 'The light of one feather, in a line as long as a street. It goes through everybody.', reach: 36, wide: 0.975, harm: 5, rest: 1.2, show: ['breath'] } },
-  { kind: 'boitata', short: 'the boitatá', size: 4.0, seat: 4.1, pace: [20, 32], wing: null, breath: 0xff5a14,
+  { kind: 'boitata', short: 'the boitatá', size: 4.0, seat: 5.5, pace: [20, 32], wing: null, breath: 0xff5a14,
     power: { word: 'Eyes of fire', does: 'Whoever is looking at it is blinded, burned, and left open. Only those who look away are spared the worst.', reach: 19, wide: -1, harm: 1, rest: 2.4, show: ['ring', 'flames'] } },
 ];
 /** Every third bark of the cù-sìth, and what those who stare at the boitatá get. */

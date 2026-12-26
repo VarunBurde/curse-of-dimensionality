@@ -56,7 +56,7 @@ export class FabledView {
   /** The eye is inside it, or close enough that it would be all one saw. */
   private within(s: { x: number; z: number; up: number }, y: number, kind: number, eye: { x: number; y: number; z: number }): boolean {
     const g = GIANTS[kind];
-    return Math.hypot(s.x - eye.x, s.z - eye.z) < g.size * 0.95 && eye.y < y + s.up + g.seat * 1.6;
+    return Math.hypot(s.x - eye.x, s.z - eye.z) < Math.min(g.size, 5.5) * 0.95 && eye.y < y + s.up + g.seat * 1.6;
   }
   /** Those that carry somebody, by who it is. */
   private carrying: ({ kind: number; m: FabledModel | null } | undefined)[] = [];
@@ -147,11 +147,12 @@ export class FabledView {
         side = 0.4 * Math.sin(u * 11 - slow * 3.4) * g * Math.min(1, u * 5),
         cx = x + Math.sin(a) * r * (1 - go) + go * (-Math.sin(face) * u * 5 * g + Math.cos(face) * side) + (1 - go) * Math.sin(face) * 0.3 * g,
         cz = z + Math.cos(a) * r * (1 - go) + go * (-Math.cos(face) * u * 5 * g - Math.sin(face) * side) + (1 - go) * Math.cos(face) * 0.3 * g,
-        rise = Math.max(0, 1 - u * 6),
+        // (its neck runs level behind the head for as long as it carries somebody there)
+        rise = Math.min(1, Math.max(0, 1 - (on === undefined ? u : u - 0.05) * 6)),
         w = 0.21 * g * (1 - 0.8 * u * u) * (1 + 0.04 * Math.sin(slow * 3 + k)),
         y = floor(cx, cz) + w + (rise * rise * 0.95 + (1 - go) * u * 0.34) * g;
       b.add('ball', k % 4 < 2 ? 0xe8480f : 0xff8a1a, cx, y, cz, w, w, w);
-      b.add('ember', FLAMES[k % 3], cx, y + w * 0.9 + 0.05 * g * Math.sin(slow * 8 + k * 1.7), cz, w * 0.42, w * (1 + 0.3 * Math.sin(slow * 9 + k * 2.3)), w * 0.42, k);
+      if (on === undefined || k > 4) b.add('ember', FLAMES[k % 3], cx, y + w * 0.9 + 0.05 * g * Math.sin(slow * 8 + k * 1.7), cz, w * 0.42, w * (1 + 0.3 * Math.sin(slow * 9 + k * 2.3)), w * 0.42, k);
       if (k % 5 === 2) for (const e of [-1, 1]) b.add('ball', 0xfff6d0, cx + Math.sin(a + e * 0.02) * w * 0.86 * e, y + w * 0.35, cz + Math.cos(a + e * 0.02) * w * 0.86 * e, 0.05 * g);
       if (k) continue;
       // its head looks at whoever is close
