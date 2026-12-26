@@ -16,7 +16,7 @@ import { GIANTS, THIRD, type Giant } from '../core/world/Giants';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, type Deer } from '../core/world/Deeds';
 import { forge, lightOf } from '../entities/Smithy';
-import { disposeMeshes } from '../entities/Swordplay';
+import { BladeTrail, disposeMeshes } from '../entities/Swordplay';
 import { Sidestep } from '../core/world/Street';
 import { Downpour } from './Downpour';
 import { RallyCar } from '../render/RallyCar';
@@ -38,6 +38,7 @@ import { WyrmBody } from '../render/WyrmBody';
 import { DREAD, ECHO, LANES, MAUL, WYRMS } from '../core/world/Wyrms';
 import { STALLS } from '../core/world/Larder';
 import type { Thrown } from '../core/world/Axe';
+import { Missiles, type Thrower } from './Missiles';
 import { PEOPLE } from '../core/world/People';
 import { WONDERS, crownOf } from '../core/world/Countries';
 import { pavedAt, WorldArt } from './WorldArt';
@@ -156,7 +157,7 @@ export class WorldView {
   private keepers: (RiggedPerson | undefined)[] = [];
   /** My own axe, and one for each friend's. */
   axe: Thrown | null = null;
-  private hewn: { arm: number; g: THREE.Group; turn: number; stuck: boolean; since: number; x: number; y: number; z: number }[] = [];
+  private hewn: { arm: number; g: THREE.Group; turn: number; stuck: boolean; since: number; x: number; y: number; z: number; wake: BladeTrail }[] = [];
   private crowns = WONDERS.map(crownOf);
   private story: StoryView;
   private wall: MistWall;
@@ -1059,7 +1060,8 @@ export class WorldView {
     this.out[i] = hero.parrying || hero.plunge !== null || f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
       steel = !f.down && !f.roll && !out && deed < 0 && (mode !== 'ride' || behind) && !climbing && !hanging && !carpet && (this.out[i] > 0 || this.realm.camps.foes.some((o) => o.at === i && !o.down));
-    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare, !!f.winds, !!f.bare && this.hails(i, f));
+    hero.carry(f.arm, steel || !!(f.aura & AURA.raised), Math.floor(f.swing / 10), left, !!(f.aura & AURA.raised), mode === 'flat' || (f.tune >= 0 && f.tune < 3 && ARMS[f.arm].family === 1), !!(f.aura & AURA.aim), !!f.bare, !!f.winds, !!f.bare && this.hails(i, f), this.wheel(i, f));
+    this.pounds(i, f, left);
     // what it gathers comes in from round about, and once it rings stays close
     if (f.winds && !f.rings) for (let k = 0; k < 4; k++) {
       const u = 1 - ((this.t * 1.7 + k / 4) % 1),
@@ -1660,6 +1662,21 @@ export class WorldView {
   }
   private stoodAt: ({ x: number; z: number; face: number; speed: number } | undefined)[] = [];
 
+  private pounded = [0, 0, 0];
+  /** The third blow of a mace goes on into the ground. */
+  private pounds(i: number, f: Figure, left: number): void {
+    const was = this.pounded[i],
+      kind = FAMILIES[ARMS[f.arm].family],
+      at = kind.swing[2] - kind.bite - 0.05;
+    this.pounded[i] = left;
+    if (!kind.breaks || f.bare || Math.floor(f.swing / 10) !== 3 || was <= at || left > at || MODES[f.mode] !== 'walk') return;
+    const x = f.x + Math.sin(f.face) * 1.55,
+      z = f.z + Math.cos(f.face) * 1.55,
+      y = ground(x, z);
+    if (Math.abs(y - f.y) > 0.8) return;
+    this.wave(x, y, z, 1.5, lightOf(ARMS[f.arm].dim));
+    this.burst(x, y + 0.1, z, 0xd8c4a0, this.calm ? 4 : 14, 2.4);
+  }
   /** Whether this one's axe is on its way back to them. */
   private hails(i: number, f: Figure): boolean {
     return i === this.slot ? this.axe?.state === 'back' : f.axe?.how === 2;
@@ -1681,22 +1698,26 @@ export class WorldView {
     figures.forEach((f, i) => {
       const a = i === slot && this.axe ? { arm: this.axe.arm, how: ['out', 'stuck', 'back'].indexOf(this.axe.state), x: this.axe.x, y: this.axe.y, z: this.axe.z, face: this.axe.face } : i === slot ? null : f?.axe;
       let h = this.hewn[i];
-      if (!a) return void (h && (h.g.visible = false));
+      if (!a) return void (h && ((h.g.visible = false), h.wake.update(dt, false)));
       if (h?.arm !== a.arm) {
         h?.g.removeFromParent();
-        if (h) disposeMeshes(h.g);
-        h = this.hewn[i] = { arm: a.arm, g: forge(a.arm), turn: 0, stuck: false, since: 9, x: a.x, y: a.y, z: a.z };
+        if (h) disposeMeshes(h.g), h.wake.dispose();
+        const made = forge(a.arm);
+        h = this.hewn[i] = { arm: a.arm, g: made, turn: 0, stuck: false, since: 9, x: a.x, y: a.y, z: a.z, wake: new BladeTrail(made, made, lightOf(ARMS[a.arm].dim), [0.12, 0.86], 0.2) };
         h.g.visible = false;
-        h.g.rotation.order = 'YXZ';
+        h.g.rotation.order = 'YZX'; // (it turns over, and the wheel it makes in the air leans)
         this.scene.add(h.g);
       }
       const c = lightOf(ARMS[a.arm].dim),
         g = h.g,
-        fresh = !g.visible,
-        x = fresh ? a.x : h.x,
-        y = fresh ? a.y : h.y,
-        z = fresh ? a.z : h.z;
+        fresh = !g.visible;
+      // (it leaves the hand pointing the way it goes)
+      if (fresh) h.turn = 0;
       g.visible = true;
+      // (far off it is drawn larger, or nobody would see where it went)
+      const large = f ? 1 + Math.min(0.9, Math.max(0, Math.hypot(a.x - f.x, a.z - f.z) - 1) / 12) : 1;
+      // (and never larger than that, so that it is its own size again as the hand closes on it)
+      g.scale.setScalar(fresh ? 1 : Math.min(large, THREE.MathUtils.damp(g.scale.x, a.how === 1 ? 1 : large, 9, dt)));
       // called, it first trembles in what it stands in
       const held = a.how === 2 && !fresh && h.stuck && Math.hypot(a.x - h.x, a.y - h.y, a.z - h.z) < 0.12;
       if (a.how === 1 && !h.stuck) h.since = 0;
@@ -1707,20 +1728,18 @@ export class WorldView {
           quiver = held ? 0.13 * Math.sin(this.t * 70) : 0.22 * Math.sin(h.since * 42) * Math.exp(-9 * h.since);
         [h.stuck, h.x, h.y, h.z] = [true, a.x, a.y, a.z];
         g.rotation.set((low ? 0.42 : -1.15) + quiver, a.face, held ? 0.1 * Math.sin(this.t * 83) : 0);
-        this.off.set(0, -0.2, 0.63).applyEuler(g.rotation);
+        this.off.set(0, -0.2, 0.63).multiplyScalar(g.scale.x).applyEuler(g.rotation);
         g.position.set(a.x, a.y + (low ? 0.14 : 0), a.z).sub(this.off);
+        h.wake.update(dt, false);
         if (a.how === 1) b.add('ember', c, a.x, a.y + 1.1 + 0.08 * Math.sin(this.t * 3), a.z, 0.07, 0.16, 0.07, this.t);
         return;
       }
       h.stuck = false;
       h.turn += dt * (a.how === 0 ? 21 : -26);
-      g.rotation.set(h.turn, a.face, 0);
-      this.off.set(0, 0, 0.35).applyEuler(g.rotation);
+      g.rotation.set(h.turn, a.face, 0.55);
+      this.off.set(0, 0, 0.35).multiplyScalar(g.scale.x).applyEuler(g.rotation);
       g.position.set(a.x, a.y, a.z).sub(this.off);
-      for (let k = 0; k < 6; k++) {
-        const u = k / 6;
-        b.add('blade', k % 2 ? 0xffffff : c, a.x + (x - a.x) * u * 1.6, a.y + (y - a.y) * u * 1.6, a.z + (z - a.z) * u * 1.6, 0.05, 0.75 - u * 0.4, 0.75 - u * 0.4, a.face, 0, h.turn - k * 0.5);
-      }
+      h.wake.update(dt, !this.calm);
       [h.x, h.y, h.z] = [a.x, a.y, a.z];
     });
   }
@@ -1749,11 +1768,13 @@ export class WorldView {
       const { shot, who } = this.flying[i],
         home = figures[who];
       if (!home || !fly(shot, dt, home)) this.flying.splice(i, 1);
-      else this.shot(b, shot);
+      else this.shot(b, shot, who, home, dt);
     }
-    for (const s of this.shots) this.shot(b, s);
+    for (const s of this.shots) this.shot(b, s, slot, figures[slot]!, dt);
+    // an arrow that stopped before its time stopped in something
+    this.missiles.rest(dt, (s) => s.family === BOW && s.t < 0.76 && this.burst(s.x, s.y, s.z, lightOf(s.dim), this.calm ? 3 : 8, 2));
   }
-  private shot(b: Batch, s: Shot): void {
+  private shot(b: Batch, s: Shot, i: number, who: Thrower, dt: number): void {
     const c = lightOf(s.dim),
       ry = Math.atan2(s.vx, s.vz),
       rx = -Math.atan2(s.vy, Math.hypot(s.vx, s.vz));
@@ -1764,13 +1785,18 @@ export class WorldView {
       b.add('dash', 0xffb52e, s.x - s.vx * k, s.y - s.vy * k, s.z - s.vz * k, w, w, l, ry, 0, rx);
       b.add('dash', 0xfff6dc, s.x - s.vx * k * 0.8, s.y - s.vy * k * 0.8, s.z - s.vz * k * 0.8, w * 0.5, w * 0.5, l, ry, 0, rx);
       b.add('ember', 0xfff6dc, s.x, s.y, s.z, w * 1.6, w * 1.6, w * 2.6, ry, 0, rx);
-    } else if (s.family === BOW) {
-      b.add('dash', 0x5a2a1c, s.x, s.y, s.z, 0.02, 0.02, 0.8, ry, 0, rx);
-      b.add('dash', c, s.x - s.vx * 0.022, s.y - s.vy * 0.022, s.z - s.vz * 0.022, 0.035, 0.035, 1.3, ry, 0, rx);
-    } else if (s.family === CHAKRA) {
-      b.add('blade', 0xffffff, s.x, s.y, s.z, 0.3, 0.3, 0.3, this.t * 34);
-      for (let i = 0; i < 3; i++) b.add('blade', c, s.x - s.vx * 0.012 * i, s.y, s.z - s.vz * 0.012 * i, 0.42 - i * 0.07, 0.42, 0.42 - i * 0.07, -this.t * 27 + i);
-    }
+    } else this.missiles.draw(b, s, who, this.heroes[i]?.grip(this.off) ?? null, dt, this.calm);
+  }
+  private missiles = new Missiles(this.scene);
+  /** Whose wheel is out (1), or nearly home (2). */
+  private wheel(i: number, f: Figure): number {
+    let far = 0;
+    const see = (s: Shot): void => {
+      if (s.family === CHAKRA && !s.light) far = Math.max(far, s.back && Math.hypot(s.x - f.x, s.z - f.z) < 8 ? 2 : 1);
+    };
+    if (i === this.slot) this.shots.forEach(see);
+    else for (const g of this.flying) if (g.who === i) see(g.shot);
+    return far;
   }
 
   /** Quest stones, and the places of the quest under way. */
@@ -2300,7 +2326,8 @@ export class WorldView {
     this.fabled.dispose();
     this.wyrms.forEach((w) => w?.dispose());
     this.keepers.forEach((k) => k?.dispose());
-    this.hewn.forEach((h) => h && disposeMeshes(h.g));
+    this.hewn.forEach((h) => h && (disposeMeshes(h.g), h.wake.dispose()));
+    this.missiles.dispose();
     this.rock.dispose();
     this.live.dispose();
     this.sky.geometry.dispose();

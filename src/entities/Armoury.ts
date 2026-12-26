@@ -16,11 +16,11 @@ const HEW: readonly Stance[] = [
   [0.2, -0.55, 0.8, 0.35, -0.6, 0.6, 0.65, -0.6, 0.45, 0.15, -0.6, 0.75, 0.75, -0.6, 0.28, 0.75, 0.32, 1, 1],
 ];
 const UNHEW: readonly Stance[] = [HEW[2], [-0.3, -0.05, 0.95, 0.1, 0.1, 1, 0.4, -0.1, 0.9, -0.15, 0.05, 0.95, 0.15, 0.3, 0.94, 0, 0.12, 1, 1], [-0.85, 0.3, 0.15, -0.35, 0.65, 0.2, 0.25, 0.1, 0.9, -0.7, 0.35, 0.4, -0.7, 0.68, -0.2, -0.7, 0, 1, 1]];
-/** Side on, the bow arm straight, the string to the cheek; then loosed, the hand flying back. */
+/** Side on, the bow arm straight, the string to the cheek; then loosed, the hand slipping back past the ear. */
 const SHOOT: readonly Stance[] = [
   [-0.55, -0.25, 0.75, 0.75, 0.1, 0.65, 0.55, 0, 0.84, 0.42, 0.04, 0.9, 0.1, 0.99, 0, -0.55, 0, 1, 1],
   [-0.92, 0.12, -0.2, 0.85, 0.12, 0.5, 0.58, 0.05, 0.82, 0.5, 0.05, 0.86, 0.1, 0.99, 0, -0.95, 0, 1, 1],
-  [-0.95, 0.05, -0.3, -0.5, 0.4, -0.2, 0.58, 0.05, 0.82, 0.5, 0.05, 0.86, 0.16, 0.95, 0.25, -0.9, 0.02, 1, 1],
+  [-0.93, 0.02, -0.38, 0.62, 0.5, -0.12, 0.58, 0.05, 0.82, 0.5, 0.05, 0.86, 0.14, 0.97, 0.18, -1, -0.03, 1, 1],
 ];
 /** Coiled across the chest, then flung flat from the wrist. */
 const FLING: readonly Stance[] = [
@@ -66,8 +66,8 @@ const CUTS_FEET = [ACROSS_FEET, BACK_FEET, CHOP_FEET],
 export const WAYS: Way[] = [
   { hold: { off: -0.13 }, rest: REST, blows: [ACROSS, BACK, CHOP], stand: STAND, steps: CUTS_FEET, light: [0.42, 1.08], back: slung(-0.17, 0.2, -0.17, 0.5, -0.86, -0.04) },
   { hold: { off: 0.5 }, rest: SPEAR, blows: [THRUST, THRUST, WHIRL], stand: STAND, steps: [THRUST_FEET, THRUST_FEET, WHIRL_FEET], light: [0.85, 1.45], thrusts: true, whirls: true, back: slung(0.02, -0.12, -0.19, -0.42, 0.9, 0) },
-  { hold: { off: -0.2 }, rest: HEAVY, blows: [HEW, UNHEW, CHOP], stand: WIDE, steps: HEWS_FEET, light: [0.5, 1], back: slung(0.1, -0.28, -0.2, -0.4, 0.92, 0) },
-  { hold: { off: -0.26 }, rest: HEAVY, blows: [HEW, UNHEW, WHIRL], stand: WIDE, steps: [HEW_FEET, UNHEW_FEET, WHIRL_FEET], light: [0.4, 0.95], whirls: true, back: slung(0.12, -0.2, -0.18, -0.45, 0.9, 0) },
+  { hold: { off: -0.2, heavy: true }, rest: HEAVY, blows: [HEW, UNHEW, CHOP], stand: WIDE, steps: HEWS_FEET, light: [0.5, 1], back: slung(0.1, -0.28, -0.2, -0.4, 0.92, 0) },
+  { hold: { off: -0.26, heavy: true }, rest: HEAVY, blows: [HEW, UNHEW, WHIRL], stand: WIDE, steps: [HEW_FEET, UNHEW_FEET, WHIRL_FEET], light: [0.4, 0.95], whirls: true, back: slung(0.12, -0.2, -0.18, -0.45, 0.9, 0) },
   { hold: { bow: true }, rest: ARCHER, blows: [SHOOT, SHOOT, SHOOT], stand: STAND, steps: [SHOOT_FEET, SHOOT_FEET, SHOOT_FEET], light: null, back: slung(0, -0.02, -0.17, -0.55, 0.83, 0) },
   { hold: {}, rest: WHEEL, blows: [FLING, FLING, FLING], stand: STAND, steps: [FLING_FEET, FLING_FEET, FLING_FEET], light: null, back: slung(0.02, -0.25, -0.17, 0, 1, 0) },
 ];
@@ -92,6 +92,8 @@ export const BARE: Way = { hold: {}, rest: GUARD_UP, blows: [JAB, CROSS, UPPER],
 /** The axe is on its way: the right hand open to it; and the moment it arrives, which takes the whole arm back. */
 export const CALLING: Stance = [-0.75, -0.02, 0.66, -0.5, 0.28, 0.82, 0.45, -0.85, -0.1, 0.2, -0.65, 0.45, 0, 0.7, 0.7, -0.35, 0.02, 1, 0.74],
   CAUGHT: Stance = [-0.8, 0.12, -0.42, -0.62, 0.62, -0.3, 0.5, -0.6, 0.55, 0.2, -0.35, 0.85, -0.35, 0.85, -0.4, -0.95, -0.14, 1, 0.74];
+/** The wheel back in the hand: out at the side, and the arm gives with it. */
+export const WHEELED: Stance = [-0.9, -0.12, -0.05, -0.75, 0.42, 0.3, 0.45, -0.8, 0.2, 0.15, -0.6, 0.6, -0.72, 0.6, 0.3, -0.5, -0.04, 1, 0.3];
 /** A step back to take the weight of it. */
 export const HEAVE: Step = [-0.6, 0.16, -0.12, 0.13, 0.3, -0.18, -0.34];
 /** Held high: this is yours now. */

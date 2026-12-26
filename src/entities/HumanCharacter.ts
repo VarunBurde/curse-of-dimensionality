@@ -5,7 +5,7 @@ import { PLAYER_COLORS } from '../net/CoopSession';
 import { WindSash } from './WindSash';
 import { GroundContact, Stride, type Footing } from './Stride';
 import { Band } from './Band';
-import { BARE, CALLING, CAUGHT, HEAVE, LIFT, WAYS } from './Armoury';
+import { BARE, CALLING, CAUGHT, HEAVE, LIFT, WAYS, WHEELED } from './Armoury';
 import { drawBow, forge, lightOf } from './Smithy';
 import { ARMS, AXE, FAMILIES, FISTS } from '../core/world/Arms';
 import { SunForm } from './SunForm';
@@ -205,7 +205,7 @@ export class HumanCharacter {
   private costume?: THREE.SkinnedMesh;
   private sword?: { body: SwordBody; blade: THREE.Group; arc: SlashArc; last: number; total: number; count: number; kind: number; swing: number; guard: boolean };
   /** In the open world: any of the arms, made when first taken up. */
-  private wield?: { arm: number; family: number; body: SwordBody; trail?: BladeTrail; glow?: THREE.MeshBasicMaterial; light: THREE.Color; swing: number; blow: number; drawn: boolean; raised: boolean; ready: boolean; bare: boolean; full: number; winds: boolean; calls: boolean; caught: number; fists: boolean };
+  private wield?: { arm: number; family: number; body: SwordBody; trail?: BladeTrail; glow?: THREE.MeshBasicMaterial; light: THREE.Color; swing: number; blow: number; drawn: boolean; raised: boolean; ready: boolean; bare: boolean; full: number; winds: boolean; calls: boolean; caught: number; fists: boolean; away: number; home: boolean };
   private racks = new Map<number, NonNullable<HumanCharacter['wield']>>();
   private spine: THREE.Object3D | null = null;
   private band?: Band;
@@ -268,8 +268,12 @@ export class HumanCharacter {
     s.blade.visible = steel;
   }
 
-  /** Take up one of the open world's arms. `drawn`: in hand, else on the back. `swing` is what is left of blow 1–3. */
-  carry(arm: number, drawn: boolean, blow: number, swing: number, raised: boolean, hidden = false, ready = false, bare = false, winds = false, calls = false): void {
+  /** Where the thing in the hand is, in the world; null while there is none. */
+  grip(at: THREE.Vector3): THREE.Vector3 | null {
+    return this.wield?.drawn ? this.wield.body.weapon.getWorldPosition(at) : null;
+  }
+  /** Take up one of the open world's arms. `away`: the wheel is out (1), or nearly home (2). `drawn`: in hand, else on the back. `swing` is what is left of blow 1–3. */
+  carry(arm: number, drawn: boolean, blow: number, swing: number, raised: boolean, hidden = false, ready = false, bare = false, winds = false, calls = false, away = 0): void {
     if (this.wield?.arm !== arm) {
       this.wield?.body.restore();
       if (this.wield) {
@@ -281,7 +285,7 @@ export class HumanCharacter {
         const { family, dim } = ARMS[arm];
         const item = forge(arm),
           light = WAYS[family].light;
-        w = { arm, family, body: new SwordBody(this.group, this.model, item, WAYS[family].hold), trail: light ? new BladeTrail(this.group, item, lightOf(dim), light) : undefined, glow: (item.getObjectByName('glow') as THREE.Mesh | undefined)?.material as THREE.MeshBasicMaterial | undefined, light: new THREE.Color(lightOf(dim)), swing: 0, blow: 1, drawn: false, raised: false, ready: false, bare: false, full: 1, winds: false, calls: false, caught: 0, fists: false };
+        w = { arm, family, body: new SwordBody(this.group, this.model, item, WAYS[family].hold), trail: light ? new BladeTrail(this.group, item, lightOf(dim), light) : undefined, glow: (item.getObjectByName('glow') as THREE.Mesh | undefined)?.material as THREE.MeshBasicMaterial | undefined, light: new THREE.Color(lightOf(dim)), swing: 0, blow: 1, drawn: false, raised: false, ready: false, bare: false, full: 1, winds: false, calls: false, caught: 0, fists: false, away: 0, home: false };
         this.racks.set(arm, w);
       }
       this.wield = w;
@@ -291,15 +295,18 @@ export class HumanCharacter {
       w.full = Math.max(swing, (bare ? FISTS : FAMILIES[w.family]).swing[Math.max(0, blow - 1)]);
       w.fists = bare; // (an axe that leaves in the middle of a blow does not make it a punch)
       w.body.brace();
+      w.home = false;
     }
+    if (w.away && !away) (w.home = true), (w.caught = 0.24);
+    w.away = w.family === 5 ? away : 0;
     w.swing = swing;
     w.blow = blow || w.blow;
     w.drawn = drawn;
     w.raised = raised;
-    w.ready = ready && !swing && !bare && (!!FAMILIES[w.family].flies || w.family === AXE);
+    w.ready = ready && !swing && !bare && !w.away && (!!FAMILIES[w.family].flies || w.family === AXE);
     if (w.calls && !bare && w.family === AXE) w.caught = 0.3;
     w.calls = calls && bare;
-    w.winds = winds && !swing && !bare;
+    w.winds = winds && !swing && !bare && !w.away;
     w.bare = bare;
     w.body.weapon.visible = !hidden && !bare;
   }
@@ -332,10 +339,11 @@ export class HumanCharacter {
       hit = (fists ? FISTS : FAMILIES[w.family]).bite / w.full,
       // the wind-up, the blow itself, and how long it is held before the body gathers itself again
       start = hit * 0.5,
-      end = hit * 1.4,
+      round = this.plunge === null && w.family === AXE && !fists && i === 2, // (so much weight takes its time going round)
+      end = hit * (round ? 1.9 : 1.4),
       late = Math.max(end + 0.06, 0.66),
       u = w.swing > 0 ? 1 - w.swing / w.full : 0,
-      busy = this.parrying || this.plunge !== null || w.swing > 0 || w.ready || w.winds || w.calls || w.caught > 0,
+      busy = this.parrying || this.plunge !== null || w.swing > 0 || w.ready || w.winds || w.calls || w.away > 0 || w.caught > 0,
       whirl = this.plunge === null && !!way.whirls && i === 2;
     let draw = 0,
       cutting = false,
@@ -361,10 +369,15 @@ export class HumanCharacter {
       body.toward(GUARD, 36, dt, way.stand);
       flash = 1;
     } else if (w.raised) body.toward(LIFT, 9, dt, way.stand);
-    else if (!busy) body.toward(way.rest, 9, dt, way.stand);
+    else if (!busy) body.settle(way.rest, 9, dt, way.stand);
     else if (!w.swing && w.calls) body.toward(CALLING, 15, dt, way.stand);
-    else if (!w.swing && w.caught > 0) body.toward(CAUGHT, 26, dt, HEAVE);
-    else if (w.family === 4) {
+    else if (!w.swing && w.caught > 0 && w.family !== 5) body.toward(CAUGHT, 26, dt, HEAVE);
+    else if (w.family === 5 && (w.away || w.home) && (!w.swing || u > 0.55)) {
+      // the hand that threw it follows it out, opens for it, and gives as it arrives
+      if (w.caught > 0) body.toward(WHEELED, 20, dt, HEAVE);
+      else if (w.away) body.toward(w.away > 1 ? CALLING : way.rest, w.away > 1 ? 13 : 5, dt, way.stand);
+      else body.toward(way.rest, 8, dt, way.stand);
+    } else if (w.family === 4) {
       // nocked, drawn to the cheek, let go (aiming holds the moment before)
       if (w.ready || w.winds) {
         body.toward(keys[1], 12, dt, steps[1]);
@@ -373,7 +386,7 @@ export class HumanCharacter {
         const v = u / hit;
         body.toward(v < 0.45 ? keys[0] : keys[1], 16, dt, v < 0.45 ? steps[0] : steps[1]);
         draw = THREE.MathUtils.smoothstep(v, 0.25, 0.85);
-      } else body.toward(u < 0.85 ? keys[2] : way.rest, u < 0.85 ? 30 : 9, dt, u < 0.85 ? steps[2] : way.stand);
+      } else body.toward(u < 0.8 ? keys[2] : way.rest, u < 0.8 ? 26 : 8, dt, u < 0.8 ? steps[2] : way.stand);
     } else if (w.ready || (w.winds && w.family >= AXE)) body.toward(way.blows[0][0], 12, dt, way.steps[0][0]);
     else if (w.winds) body.toward(way.blows[2][0], 8, dt, way.steps[2][0]); // (gathering for the great blow: as far back as it goes)
     else if (u < start) {
@@ -382,17 +395,24 @@ export class HumanCharacter {
     } else if (u < end) {
       const v = (u - start) / (end - start);
       // slow to start, fastest as it lands, and a little too far
-      body.cut(keys, v * v * (3 - 2 * v) * 1.07, dt, steps);
+      // (what is heavy is slower to start, and does not slow down until it is through)
+      body.cut(keys, (w.family === 2 || w.family === AXE) && !fists ? v * v * (2.4 - 1.4 * v) * 1.1 : v * v * (3 - 2 * v) * 1.07, dt, steps);
       cutting = true;
       flash = Math.sin(v * Math.PI);
-    } else if (u < late) body.toward(keys[2], 7, dt, steps[2]);
-    else body.toward(way.rest, 8, dt, way.stand);
-    if (whirl && w.swing > 0) body.spin = Math.PI * 2 * THREE.MathUtils.smoothstep(u, start * 0.4, hit * 1.12);
+    } else if (u < late) body.toward(keys[2], 7, dt, steps[2], true);
+    else body.settle(way.rest, 8, dt, way.stand);
+    if (whirl && w.swing > 0) body.spin = Math.PI * 2 * (round ? THREE.MathUtils.smoothstep(u, start * 0.5, end) : THREE.MathUtils.smoothstep(u, start * 0.4, hit * 1.12));
     if (w.family === 4) {
       body.draw = draw;
-      drawBow(item, draw, draw > 0);
+      const since = w.swing > 0 ? (u - hit) * w.full : -1;
+      drawBow(item, draw, draw > 0, since > 0 ? 0.055 * Math.cos(since * 105) * Math.exp(-since * 13) : 0);
     }
-    if (w.family === 5) item.visible &&= !(u > hit && u < 0.95);
+    if (w.family === 5) {
+      // never one in the hand and the same one in the air; thrown again before it is back, another gathers there
+      const next = w.swing > 0 && u <= hit;
+      item.visible &&= next || (!w.away && (!w.swing || w.home));
+      item.scale.setScalar(next && w.away ? THREE.MathUtils.smoothstep(u, 0, hit * 0.7) + 0.001 : 1);
+    }
     this.model.rotation.y = body.spin;
     this.model.updateWorldMatrix(true, true);
     body.apply();

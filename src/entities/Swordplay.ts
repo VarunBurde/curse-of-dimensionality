@@ -62,9 +62,13 @@ export interface Hold {
   off?: number;
   /** The bow's own way: held in the left hand, its string drawn by the right. */
   bow?: boolean;
+  /** It has weight and an edge: it is lifted clear of the head on its way to the shoulder, and does not roll in the hands. */
+  heavy?: boolean;
   /** Keep the old wrist-held way, for things modelled across the hand. */
   loose?: boolean;
 }
+/** Up in front of the shoulder, clear of the face: on the way from a blow to the shoulder it is carried on. */
+const LIFTED: Stance = [-0.55, -0.5, 0.6, 0.02, 0.7, 0.6, 0.35, -0.65, 0.5, -0.4, 0.25, 0.8, -0.3, 0.94, 0.2, 0.05, 0.06, 1, 0.5];
 const F = new THREE.Vector3(),
   AT = new THREE.Vector3(),
   POLE = new THREE.Vector3();
@@ -92,6 +96,10 @@ export class SwordBody {
   private from = Float32Array.from(REST);
   private edge = new THREE.Vector3(0, 1, 0);
   private was = new THREE.Vector3();
+  /** What a heavy one is doing, for its edge: carried, wound up, cutting, or staying where it bit. */
+  private doing: 'carried' | 'wound' | 'cutting' | 'bitten' = 'carried';
+  /** Where its back will be as the blow begins. */
+  private first = new THREE.Vector3();
   private round = new THREE.Quaternion();
   /** Seconds since the last pose, for how fast the blade goes. */
   private dt = 0;
@@ -132,11 +140,19 @@ export class SwordBody {
     this.legs?.restore();
   }
   /** Ease toward a held stance. */
-  toward(s: Stance, rate: number, dt: number, step?: Step): void {
+  toward(s: Stance, rate: number, dt: number, step?: Step, bitten = false): void {
     this.dt = dt;
+    this.doing = bitten ? 'bitten' : 'carried';
     if (step) this.legs?.toward(step, rate, dt);
     const k = 1 - Math.exp(-rate * dt);
     for (let i = 0; i < 19; i++) this.now[i] += (s[i] - this.now[i]) * k;
+  }
+  /** Back to how it is carried. A heavy one goes up in front first: the short way is through the head. */
+  settle(rest: Stance, rate: number, dt: number, step?: Step): void {
+    const [x, y, z] = [this.now[12], this.now[13], this.now[14]],
+      l = Math.hypot(x, y, z) || 1;
+    if (this.hold.heavy && y / l < 0.78 && z / l > -0.3) this.toward(LIFTED, 13, dt, step);
+    else this.toward(rest, rate, dt, step);
   }
   /** Remember how the body is, to wind up from there. */
   brace(): void {
@@ -146,12 +162,16 @@ export class SwordBody {
   /** The wind-up: `u` of the way from there to the first pose of a blow. */
   gather(keys: readonly Stance[], u: number, dt: number, steps?: readonly Step[]): void {
     this.dt = dt;
+    this.doing = 'wound';
+    const [a, b, c] = keys;
+    this.first.set(3 * a[12] - 4 * b[12] + c[12], 3 * a[13] - 4 * b[13] + c[13], 3 * a[14] - 4 * b[14] + c[14]).normalize();
     for (let j = 0; j < 19; j++) this.now[j] = this.from[j] + (keys[0][j] - this.from[j]) * u;
     if (steps) this.legs?.gather(steps[0], u, dt);
   }
   /** A cut at `u` of its way, 0 → 1 and a little past: one smooth arc through its three poses. */
   cut(keys: readonly Stance[], u: number, dt = 0, steps?: readonly Step[]): void {
     this.dt = dt;
+    this.doing = 'cutting';
     const v = Math.min(1.12, Math.max(0, u)),
       a = (1 - v) * (1 - 2 * v),
       b = 4 * v * (1 - v),
@@ -214,7 +234,11 @@ export class SwordBody {
       AT.copy(this.was).sub(F);
       this.was.copy(F);
       const fast = this.dt > 0 ? AT.length() / this.dt : 0;
-      if (fast > 3) this.edge.lerp(AT.normalize(), Math.min(1, this.dt * 30));
+      if (this.hold.heavy && this.doing !== 'cutting') {
+        // turned to the blow before it falls, left as it fell, and carried edge foremost
+        if (this.doing === 'wound') this.edge.lerp(POLE.copy(this.first).applyQuaternion(this.round), Math.min(1, this.dt * 16));
+        else if (this.doing === 'carried') this.edge.lerp(POLE.set(0, F.z, -F.y), Math.min(1, this.dt * 9));
+      } else if (fast > 3) this.edge.lerp(AT.normalize(), Math.min(1, this.dt * 30));
       else this.edge.lerp(Math.abs(F.y) > 0.97 ? POLE.copy(FORWARD).applyQuaternion(this.round) : UP, Math.min(1, this.dt * 8));
       if (POLE.crossVectors(this.edge, F).lengthSq() < 0.02) this.edge.copy(Math.abs(F.y) > 0.9 ? FORWARD : UP);
       w.quaternion.setFromRotationMatrix(this.m.lookAt(F, ZERO, this.edge));

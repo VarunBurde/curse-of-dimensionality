@@ -145,17 +145,29 @@ export function loose(family: number, dim: number, x: number, y: number, z: numb
 export function fly(s: Shot, dt: number, home: { x: number; y: number; z: number }): boolean {
   s.t += dt;
   if (s.family === CHAKRA && s.t > 0.5) {
-    if (!s.back) s.hit.clear();
-    s.back = true;
+    if (!s.back) {
+      // it comes round in a loop, out to the side of the hand that will catch it
+      const l = Math.hypot(s.vx, s.vz) || 1,
+        [ox, oz] = [s.vx / l, s.vz / l];
+      [s.vx, s.vy, s.vz] = [s.vx / 2 - oz * 8, s.vy / 2, s.vz / 2 + ox * 8];
+      s.hit.clear();
+      s.back = true;
+    }
     const dx = home.x - s.x,
       dy = home.y + 1.1 - s.y,
       dz = home.z - s.z,
       d = Math.hypot(dx, dy, dz);
     if (d < 24 * dt + 0.6) return false;
-    [s.vx, s.vy, s.vz] = [(dx / d) * 24, (dy / d) * 24, (dz / d) * 24];
+    // (surer of its way the longer it has been coming, so that it never circles)
+    const k = 1 - Math.exp(-(7 + (s.t - 0.5) * 40) * dt);
+    s.vx += ((dx / d) * 24 - s.vx) * k;
+    s.vy += ((dy / d) * 24 - s.vy) * k;
+    s.vz += ((dz / d) * 24 - s.vz) * k;
   }
-  s.x += s.vx * dt;
-  s.y += s.vy * dt;
-  s.z += s.vz * dt;
+  // a wheel leaves the hand fast and has slowed by the time it turns: as far, in the same time
+  const go = s.family === CHAKRA && !s.back ? dt * (1.5 - 2 * (s.t - dt / 2)) : dt;
+  s.x += s.vx * go;
+  s.y += s.vy * go;
+  s.z += s.vz * go;
   return s.t < (s.family === BOW ? 0.8 : 3);
 }

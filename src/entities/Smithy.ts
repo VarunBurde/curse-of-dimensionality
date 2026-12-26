@@ -439,8 +439,9 @@ function bow(a: Anvil, cord: number): THREE.Object3D[] {
   return [...strings, arrow];
 }
 /** Move the string and the arrow with the draw. */
-export function drawBow(b: THREE.Object3D, draw: number, nocked: boolean): void {
-  const y = -0.17 - 0.42 * draw * +nocked;
+/** `hum`: how far the string stands from where it rests, just after it was let go. */
+export function drawBow(b: THREE.Object3D, draw: number, nocked: boolean, hum = 0): void {
+  const y = -0.17 - 0.42 * draw * +nocked + hum;
   for (const n of ['up', 'down']) {
     const s = b.getObjectByName(n)!,
       z = n === 'up' ? NOCK.z : -NOCK.z;
