@@ -1,0 +1,194 @@
+/** How near a friend must be to be asked, how far the ground of the game reaches, and the circle that catches. */
+export const NEAR = 30,
+  FIELD = 45,
+  CIRCLE = 3;
+/** Seconds to answer, to play, to run before "it" may move (at the start, and after each catch), and to read how it ended. */
+export const ANSWER = 20,
+  PLAY = 120,
+  START = 5,
+  GRACE = 2.5,
+  SHOWN = 7;
+/** Whoever is it runs this much faster, or nobody would ever be caught. */
+export const ZEAL = 1.15;
+
+export interface Runner {
+  x: number;
+  y: number;
+  z: number;
+}
+export type Phase = 0 | 1 | 2 | 3;
+export type TagTold =
+  | { kind: 'asked' }
+  | { kind: 'nobody' }
+  | { kind: 'off' }
+  | { kind: 'begun'; it: number }
+  | { kind: 'caught'; it: number }
+  | { kind: 'over'; it: number };
+
+const PHASE = 1,
+  IT = 2,
+  ASKER = 3,
+  MASK = 4,
+  UNTIL = 5,
+  HELD = 6,
+  X = 7,
+  Z = 8;
+const count = (mask: number): number => (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
+
+/**
+ * Tag, for two or three. One is "it", with a small circle round them: whoever it reaches is caught, and is it from then on.
+ * Whoever is it when the time is up has lost. The host judges, so that every screen agrees; everyone else only says what they
+ * want, in a row of their own: how often they have challenged, the round they answered, yes or no, and the round they left.
+ */
+export class Tag {
+  /** round, phase (0 nothing, 1 asked, 2 playing, 3 over), it, asker, who plays, until, it stands still until, the middle. */
+  state = [0, 0, -1, -1, 0, 0, 0, 0, 0];
+  rows = [0, 1, 2].map(() => [0, 0, 0, 0]);
+  told: TagTold[] = [];
+  private seen = [0, 0, 0];
+  private was = [...this.state];
+
+  get phase(): Phase {
+    return this.state[PHASE] as Phase;
+  }
+  get it(): number {
+    return this.state[IT];
+  }
+  get asker(): number {
+    return this.state[ASKER];
+  }
+  get middle(): { x: number; z: number } {
+    return { x: this.state[X], z: this.state[Z] };
+  }
+  /** Asked, or playing. */
+  has(slot: number): boolean {
+    return !!(this.state[MASK] & (1 << slot));
+  }
+  plays(slot: number): boolean {
+    return this.phase === 2 && this.has(slot);
+  }
+  /** Asked by a friend, and still to answer. */
+  asks(slot: number): boolean {
+    return this.phase === 1 && this.has(slot) && slot !== this.asker && this.rows[slot][1] !== this.state[0];
+  }
+  left(now: number): number {
+    return Math.max(0, this.state[UNTIL] - now);
+  }
+  /** Seconds "it" must still stand. */
+  waits(now: number): number {
+    return this.phase === 2 ? Math.max(0, this.state[HELD] - now) : 0;
+  }
+
+  // ── what I want ────────────────────────────────────────────────────────
+  challenge(slot: number): void {
+    this.rows[slot] = [this.rows[slot][0] + 1, ...this.rows[slot].slice(1)];
+  }
+  answer(slot: number, yes: boolean): void {
+    this.rows[slot] = [this.rows[slot][0], this.state[0], +yes, this.rows[slot][3]];
+  }
+  quit(slot: number): void {
+    this.rows[slot] = [...this.rows[slot].slice(0, 3), this.state[0]];
+  }
+
+  // ── the host's word ────────────────────────────────────────────────────
+  /** `who`: everyone who is here and awake, by slot. Friends only watch for what has changed. */
+  update(now: number, host: boolean, who: readonly (Runner | null)[]): void {
+    for (let i = 0; i < 3; i++) {
+      const n = this.rows[i][0],
+        asked = n > this.seen[i];
+      this.seen[i] = n;
+      if (asked && host && (this.phase === 0 || this.phase === 3)) this.ask(i, now, who);
+    }
+    if (host) this.judge(now, who);
+    this.tell();
+  }
+  private ask(by: number, now: number, who: readonly (Runner | null)[]): void {
+    const a = who[by];
+    if (!a) return;
+    let mask = 0;
+    who.forEach((p, i) => p && Math.hypot(p.x - a.x, p.z - a.z) <= NEAR && (mask |= 1 << i));
+    if (count(mask) < 2) return;
+    this.state = [this.state[0] + 1, 1, this.it, by, mask, now + ANSWER, 0, a.x, a.z];
+  }
+  private judge(now: number, who: readonly (Runner | null)[]): void {
+    const s = this.state;
+    if (this.phase === 1) {
+      let yes = 0,
+        open = 0;
+      for (let i = 0; i < 3; i++) {
+        if (!this.has(i) || !who[i] || this.rows[i][3] === s[0]) continue;
+        if (i === s[ASKER] || (this.rows[i][1] === s[0] && this.rows[i][2])) yes |= 1 << i;
+        else if (this.rows[i][1] !== s[0]) open++;
+      }
+      if (!(yes & (1 << s[ASKER]))) return this.set(0);
+      if (open && now < s[UNTIL]) return;
+      if (count(yes) < 2) return this.set(0);
+      // whoever asks is it first; asking again after a game they began as it, somebody else is
+      const others = [0, 1, 2].filter((i) => yes & (1 << i) && i !== s[ASKER]),
+        it = this.first === s[ASKER] ? others[0] : s[ASKER];
+      this.first = it;
+      this.state = [s[0], 2, it, s[ASKER], yes, now + START + PLAY, now + START, s[X], s[Z]];
+    } else if (this.phase === 2) {
+      let mask = 0;
+      for (let i = 0; i < 3; i++) if (this.has(i) && who[i] && this.rows[i][3] !== s[0]) mask |= 1 << i;
+      if (count(mask) < 2) return this.set(0);
+      if (mask !== s[MASK]) {
+        this.state = [...s];
+        this.state[MASK] = mask;
+        // (it went home: the next of them is it)
+        if (!(mask & (1 << this.it))) (this.state[IT] = [0, 1, 2].find((i) => mask & (1 << i))!), (this.state[HELD] = now + GRACE);
+      }
+      if (now >= this.state[UNTIL]) {
+        this.set(3);
+        this.state[UNTIL] = now + SHOWN;
+        return;
+      }
+      if (now < this.state[HELD]) return;
+      const a = who[this.it]!;
+      let best = -1,
+        d0 = CIRCLE;
+      for (let i = 0; i < 3; i++) {
+        const p = who[i];
+        if (i === this.it || !p || !this.has(i) || Math.abs(p.y - a.y) > 2.5) continue;
+        const d = Math.hypot(p.x - a.x, p.z - a.z);
+        if (d <= d0) (best = i), (d0 = d);
+      }
+      if (best < 0) return;
+      this.state = [...this.state];
+      this.state[IT] = best;
+      this.state[HELD] = now + GRACE;
+    } else if (this.phase === 3 && now >= s[UNTIL]) this.set(0);
+  }
+  private first = -1;
+  private set(phase: Phase): void {
+    this.state = [...this.state];
+    this.state[PHASE] = phase;
+  }
+  /** Every change is told once, on every screen. */
+  private tell(): void {
+    const a = this.was,
+      b = this.state;
+    if (a === b) return;
+    this.was = b;
+    const p = a[PHASE],
+      q = b[PHASE];
+    if (q === 1 && (p !== 1 || a[0] !== b[0])) this.told.push({ kind: 'asked' });
+    else if (q === 2 && p !== 2) this.told.push({ kind: 'begun', it: b[IT] });
+    else if (q === 2 && a[IT] !== b[IT]) this.told.push({ kind: 'caught', it: b[IT] });
+    else if (q === 3 && p !== 3) this.told.push({ kind: 'over', it: b[IT] });
+    else if (!q && p === 1) this.told.push({ kind: 'nobody' });
+    else if (!q && p === 2) this.told.push({ kind: 'off' });
+  }
+
+  // ── from friends ───────────────────────────────────────────────────────
+  hear(v: unknown): void {
+    if (!Array.isArray(v) || v.length !== 9 || !v.every(Number.isFinite)) return;
+    const s = v as number[],
+      slot = (n: number) => [-1, 0, 1, 2].includes(n);
+    if (![0, 1, 2, 3].includes(s[PHASE]) || !slot(s[IT]) || !slot(s[ASKER]) || !Number.isInteger(s[MASK]) || s[MASK] < 0 || s[MASK] > 7 || (s[PHASE] > 1 && s[IT] < 0)) return;
+    this.state = [...s];
+  }
+  hearRow(i: number, v: unknown): void {
+    if (Array.isArray(v) && v.length === 4 && v.every((n) => Number.isInteger(n) && n >= 0)) this.rows[i] = v as number[];
+  }
+}

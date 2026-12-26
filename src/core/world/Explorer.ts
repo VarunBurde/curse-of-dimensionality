@@ -9,6 +9,7 @@ import { outside, type Solid } from './Solid';
 import { Rally } from './Rally';
 import { Weather } from './Weather';
 import type { Realm } from './Realm';
+import { MOST, RAMP, THROW, TOSS, rampAt, type Ramp } from './Ramps';
 
 /** What the player asks for this frame. x/z are a direction in the world; aim is where the camera looks. */
 export interface Wish {
@@ -39,7 +40,7 @@ export const MODES = ['walk', 'air', 'climb', 'glide', 'swim', 'ride', 'flat', '
 export type Mode = (typeof MODES)[number];
 /** Carried by something, not on their own feet. */
 export const borne = (m: Mode): boolean => m === 'ride' || m === 'carpet';
-export type Did = 'soar' | 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'car' | 'noCar' | 'crash' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind' | 'crest' | 'ally' | 'carpet' | 'furl';
+export type Did = 'soar' | 'there' | 'stuck' | 'jump' | 'land' | 'thud' | 'grab' | 'top' | 'glide' | 'splash' | 'tired' | 'thrown' | 'sheet' | 'paint' | 'flip' | 'small' | 'grown' | 'fold' | 'stone' | 'no' | 'mount' | 'bike' | 'car' | 'noCar' | 'crash' | 'fly' | 'wheel' | 'barred' | 'mist' | 'rest' | 'back' | 'leap' | 'rush' | 'behind' | 'crest' | 'ally' | 'carpet' | 'furl' | 'ramp' | 'thrownOff';
 
 export const RUN = 7.2;
 const SPRINT = 9.6;
@@ -49,7 +50,7 @@ const GRAVITY = 22;
 const JUMP = 8.7;
 /** A hop on the motorbike is 0.85 s on the flat; this much needs a hillside or a roof. */
 const LONG = 1.1;
-/** The motorbike with Shift held never stops gaining: at least this much each second, whatever it does already. */
+/** The motorbike with Shift held goes on gaining at least this much each second, up to `MOST`. */
 const SURGE = 8;
 const ACT_FOR = 0.75;
 /** The scarf as a carpet: how high it floats over whatever is below, and how fast it goes, hurried or not. Faster than feet,
@@ -139,6 +140,13 @@ export class Explorer {
   blaze = false;
   turned = 0;
   brisk = 0;
+  /** How much faster my own feet are, for whoever is it in a game of tag. */
+  zeal = 1;
+  /** Going up a ramp by motorbike: which, how far along it, and how fast it was at the foot. */
+  private ramp: { on: Ramp; s: number; v0: number; side: number } | null = null;
+  get ramping(): boolean {
+    return !!this.ramp;
+  }
   veil = 0;
   feather = 0;
   /** The motorbike: off its wheels, its nose above level, and which way it points on a wall. */
@@ -271,13 +279,21 @@ export class Explorer {
       if (a && !this.did.includes('no', n)) (this.act = a.dim === 10 && !this.small ? 11 : a.dim), (this.acting = ACT_FOR);
     }
     this.leave();
+    if (this.upRamp(dt)) return;
     if (this.blaze || !w.sprint || this.tired || this.pace < SPRINT || this.dash.t > 0 || this.small || this.flip ||
         this.feather || (this.mode !== 'walk' && this.mode !== 'air' && !this.mantling)) this.bounds = this.spring = 0;
     if (this.mode !== 'climb' || this.hold !== this.mantling?.wall) this.mantling = null;
-    // (the motorbike has no top speed: the faster it goes the shorter its steps, so that it still meets the walls)
+    // (the motorbike goes very fast: the faster it goes the shorter its steps, so that it still meets the walls)
     const far = this.boundless ? Math.min(64, Math.ceil((Math.hypot(this.speed, this.vy) * dt) / 0.55)) : 1,
       n = Math.max(1, Math.ceil(dt / 0.017), far);
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
+    // (its engine never quite catches light)
+    if (this.boundless && Math.hypot(this.speed, this.vy) > MOST) {
+      const k = MOST / Math.hypot(this.speed, this.vy);
+      this.vx *= k;
+      this.vz *= k;
+      this.vy *= k;
+    }
     this.shiver();
     this.bar();
     this.restHere();
@@ -357,6 +373,7 @@ export class Explorer {
     let top = this.small ? 3.4 : swimming ? 3.8 : sprint ? SPRINT : RUN;
     if (this.blaze && !this.small) top = swimming ? 8 : BLAZE.feet[+sprint];
     if (this.bounds) top += this.bounds * BOUND;
+    top *= this.zeal;
     if (riding) {
       const s = RIDES[this.steed];
       top = s.speed * (this.steed >= BIKE || terrainAt(this.x, this.z) === s.home ? 1 : 0.85) * (w.sprint ? 1.12 : 1);
@@ -602,9 +619,49 @@ export class Explorer {
   get beast(): Wyrm | Giant | undefined {
     return this.wyrm ?? this.giant;
   }
-  /** On my own motorbike, neither car nor beast: what has no top speed. */
+  /** On my own motorbike, neither car nor beast: what gains all the way to `MOST`. */
   private get boundless(): boolean {
     return this.mode === 'ride' && this.steed >= BIKE && !this.driving && !this.beast;
+  }
+  /** On to a ramp at a ride, it takes the machine: faster and faster to its lip, and off. True while it does. */
+  private upRamp(dt: number): boolean {
+    if (!this.boundless) this.ramp = null;
+    else if (!this.ramp && !this.auto && this.grounded && !this.hold && this.speed > 8) {
+      const on = rampAt(this.realm.ramps, this.x, this.y, this.z, this.face, this.speed * dt);
+      if (on) (this.ramp = { on, s: Math.max(0, (this.x - on.x) * on.dx + (this.z - on.z) * on.dz), v0: this.speed, side: (this.x - on.x) * on.dz - (this.z - on.z) * on.dx }), this.did.push('ramp');
+    }
+    const p = this.ramp;
+    if (!p) return false;
+    const { on } = p,
+      v = Math.min(THROW, Math.sqrt(p.v0 ** 2 + (THROW ** 2 - p.v0 ** 2) * (p.s / RAMP.long) ** 2) + 6);
+    p.s = Math.min(RAMP.long, p.s + v * dt);
+    p.side *= Math.exp(-14 * dt); // (drawn to the middle)
+    this.x = on.x + on.dx * p.s + on.dz * p.side;
+    this.z = on.z + on.dz * p.s - on.dx * p.side;
+    this.y = on.y + (RAMP.high * p.s) / RAMP.long + 0.25;
+    this.vx = on.dx * v;
+    this.vz = on.dz * v;
+    this.vy = 0;
+    this.face = Math.atan2(on.dx, on.dz);
+    this.lean = this.swerve = this.skid = 0;
+    this.pitch += (0.3 - this.pitch) * (1 - Math.exp(-14 * dt));
+    this.on = null;
+    if (p.s < RAMP.long) return true;
+    this.ramp = null;
+    this.vx = on.dx * THROW;
+    this.vz = on.dz * THROW;
+    this.vy = TOSS;
+    this.grounded = false;
+    this.fly = this.sky = true;
+    this.did.push('thrownOff');
+    return true;
+  }
+  /** Slowed to this speed, going the same way. */
+  ease(v: number): void {
+    const k = Math.min(1, v / (this.speed || 1));
+    this.vx *= k;
+    this.vz *= k;
+    this.vy *= k;
   }
   /** Whether what you ride can fly. */
   private get wings(): boolean {

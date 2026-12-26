@@ -311,7 +311,7 @@ describe('the motorbike has weight', () => {
     q.run(0.5, {}, { z: -1 });
     expect(fast - q.me.speed).toBeGreaterThan(rolled * 2);
   });
-  it('has no top speed while Shift is held, on the ground or in the air, and settles again without it', () => {
+  it('goes on gaining speed while Shift is held, on the ground or in the air, and settles again without it', () => {
     const p = rider();
     p.realm.near = () => [];
     let last = 0;
@@ -479,7 +479,7 @@ describe('the motorbike has weight', () => {
         a += Math.sin(t * 0.8 + k) * 0.5 * DT;
         p.did.length = 0;
         const was = p.me.grounded;
-        // (at the 30 it was tuned for: with no top speed, Shift held all the way leaves the ground more)
+        // (at the 30 it was tuned for: with speed always gaining, Shift held all the way leaves the ground more)
         p.step({}, { x: Math.sin(a), z: Math.cos(a), sprint: p.me.speed < 30 });
         since += DT;
         if (was && !p.me.grounded && since < 0.12) again++;

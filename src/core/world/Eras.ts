@@ -6,9 +6,11 @@ import { CAMPS, CAMP_R } from './Sites';
 
 /** A hundred years back, now, and a hundred years on. */
 export type Era = -1 | 0 | 1;
-/** Light in water goes 225,000 km a second. Here it is slow enough to catch (as in George Gamow's tales of Mr Tompkins, 1940):
- * 225 km/h, in metres a second. (Any faster, and the land open on the first day is too small to reach it in.) */
-export const LIGHT = 225 / 3.6;
+/** Light is slow in this land, as in George Gamow's tales of Mr Tompkins (1940): 800 km/h, in metres a second. The motorbike's
+ * engine stops just short of it. Only a ramp throws you past (`Ramps.ts`). */
+export const LIGHT = 800 / 3.6;
+/** How fast the motorbike still goes once a time has been chosen. */
+export const AFTER = 45;
 /** Having touched it, you must fall back to this part of it before it can be touched again. */
 const REST = 0.5;
 

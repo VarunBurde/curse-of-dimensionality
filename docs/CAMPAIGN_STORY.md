@@ -209,14 +209,17 @@ longer rush, twice the blow when it hits). Strike spins it round and knocks back
 goats and passers-by get out of the way. By night it has a lamp. A friend can get on behind (F) and has both hands free
 to strike and shoot.
 
-With Shift held the motorbike has no top speed, and **light is slow in this land** (`Eras.ts`): 225 km/h, for the 225,000 km a second
-it makes in water, after George Gamow's *Mr Tompkins*. Touch it and time all but stands: go a hundred years back, a hundred on, or stay.
-The way home is the same. To touch it again, first fall back to half of it. It must stay within reach of the land open on the first day
-(`worldEras.test.ts` rides it). The past is amber, and Smṛtipura is not yet forgotten there; in the future moss has the towns. Nobody
+With Shift held the motorbike gains up to 799 km/h, and **light is slow in this land** (`Eras.ts`): 800 km/h, after George Gamow's
+*Mr Tompkins*. The engine cannot reach it, so a ramp stands outside each town (`Ramps.ts`): it takes the machine at
+its foot and throws it off at 850. There is no other way into another time. Past light, time all but stands: go a hundred years back, a hundred on, or stay. The way home is the same. The past is amber, and Smṛtipura is not yet forgotten there; in the future moss has the towns. Nobody
 you know lives in either, so the story, the people and the stalls wait in your own time; climbs, quests, doubts and creatures are in all three.
 Outside each town is a bare plot: a sapling planted there in the past is a tree in the present and a giant in the future, whose fruit is
 tasted once, for everyone. Each player has their own time and still sees friends in another (their name says which); whoever sits behind
 goes along. The trees are shared and kept (`cod.eras`); the time you are in is not: a world always opens in the present.
+
+**Tag** (`Tag.ts`; Y, then 7, with a friend within 30 m): whoever asks is it first, then they take turns to begin. A circle of 3 m goes with
+whoever is it; who comes inside it is caught and is it, after standing still for a moment so that the other gets away. Two minutes, inside a
+ring of 45 m, on foot and without powers; doubts leave the players be. Whoever is it at the end loses. The host judges.
 
 The scarf is a flying carpet (K, from the start): its own cloth opens under whoever sits on it (`WindSash.spread`), in their
 colour. It goes where you look, hangs still when left alone and never lands by itself; C at the bottom, F or K folds it. It is

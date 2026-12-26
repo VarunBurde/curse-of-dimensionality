@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Eras, LIGHT, PLANTED, TASTED } from '../src/core/world/Eras';
+import { AFTER, Eras, LIGHT, PLANTED, TASTED } from '../src/core/world/Eras';
 import { Explorer, still } from '../src/core/world/Explorer';
 import { ground } from '../src/core/world/Land';
+import { REVEAL } from '../src/core/world/Missions';
+import { MOST, RAMP, THROW } from '../src/core/world/Ramps';
 import { Realm } from '../src/core/world/Realm';
 
 const DT = 1 / 60;
@@ -11,9 +13,9 @@ const store = () => {
 };
 
 describe('the speed of light', () => {
-  it('is 225 km/h, and touched once until you fall well back from it', () => {
+  it('is 800 km/h, and touched once until you fall well back from it', () => {
     const e = new Eras(new Realm());
-    expect(LIGHT * 3.6).toBeCloseTo(225);
+    expect(LIGHT * 3.6).toBeCloseTo(800);
     expect(e.touches(LIGHT - 0.1)).toBe(false);
     expect(e.touches(LIGHT + 0.1)).toBe(true);
     expect(e.touches(LIGHT + 5)).toBe(false);
@@ -22,27 +24,119 @@ describe('the speed of light', () => {
     e.touches(LIGHT * 0.4);
     expect(e.touches(LIGHT + 1)).toBe(true);
   });
-  it('can be reached by motorbike from the village, on the first day, with the mist still over the land', () => {
-    const reach = (fly: boolean): number => {
-      const r = new Realm();
-      r.misty = true;
+  it('is passed by riding up a ramp, which throws the motorbike off faster than 800 km/h', () => {
+    const r = new Realm();
+    while (r.beat < REVEAL) r.nextBeat(); // (until then the lost city's lies under the story's own mist)
+    for (const p of r.ramps) {
       const m = new Explorer(r),
-        e = new Eras(r);
+        e = new Eras(r),
+        // (not even straight at it)
+        x = p.x - p.dx * 12 + p.dz * 4,
+        z = p.z - p.dz * 12 - p.dx * 4;
+      m.put(x, ground(x, z), z);
+      m.face = Math.atan2(p.dx, p.dz);
+      m.callBike();
+      let at = -1,
+        early = false;
+      for (let t = 0; t < 6 && at < 0; t += DT) {
+        r.update(DT);
+        m.update(DT, { ...still(), x: p.dx, z: p.dz, aim: { x: p.dx, y: 0, z: p.dz } });
+        if (m.ramping && m.did.includes('thrownOff')) early = true;
+        if (!m.ramping && e.touches(m.speed)) at = t;
+      }
+      expect(at, `ramp ${p.town}`).toBeGreaterThan(0);
+      expect(early).toBe(false);
+      expect(m.speed).toBeCloseTo(THROW);
+      expect(THROW).toBeGreaterThan(LIGHT);
+      expect([m.fly, m.grounded]).toEqual([true, false]);
+      expect(m.y).toBeGreaterThan(p.y + 6);
+      m.ease(AFTER);
+      expect(m.speed).toBeLessThan(LIGHT / 2); // (slow enough to touch it again)
+    }
+  });
+  it('throws you into open air: nothing stops you beyond the lip, not even the mist of the first day', () => {
+    for (const misty of [true, false]) {
+      const r = new Realm();
+      while (!misty && r.beat < REVEAL) r.nextBeat();
+      r.misty = misty;
+      for (const p of misty ? r.ramps.slice(0, 1) : r.ramps) {
+        const m = new Explorer(r),
+          e = new Eras(r),
+          wish = () => ({ ...still(), x: p.dx, z: p.dz, aim: { x: p.dx, y: 0, z: p.dz } });
+        m.put(p.x - p.dx * 12, ground(p.x - p.dx * 12, p.z - p.dz * 12), p.z - p.dz * 12);
+        m.face = Math.atan2(p.dx, p.dz);
+        m.callBike();
+        for (let t = 0; t < 6; t += DT) {
+          m.update(DT, wish());
+          if (!m.ramping && e.touches(m.speed)) break;
+        }
+        for (let t = 0; t < 3; t += DT) m.update(DT * 0.03, wish()); // (while you choose)
+        m.ease(AFTER);
+        for (let t = 0; t < 2.5; t += DT) {
+          m.update(DT, wish());
+          expect(m.speed, `ramp ${p.town}, ${t.toFixed(1)} s on, misty ${misty}`).toBeGreaterThan(18);
+        }
+      }
+    }
+  });
+  it('has a ramp outside every town, the first of them open on the first day, which can be walked up too', () => {
+    const r = new Realm();
+    r.misty = true;
+    expect(r.ramps.map((p) => p.town)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const p = r.ramps[0];
+    for (let s = -14; s <= RAMP.long; s += 5) expect(r.hidden(p.x + p.dx * s, p.z + p.dz * s)).toBe(false);
+    const m = new Explorer(r);
+    m.put(p.x - p.dx * 3, ground(p.x - p.dx * 3, p.z - p.dz * 3), p.z - p.dz * 3);
+    for (let t = 0; t < 3.6; t += DT) m.update(DT, { ...still(), x: p.dx, z: p.dz });
+    expect(m.ramping).toBe(false);
+    expect(m.y).toBeGreaterThan(p.y + 5);
+  });
+  it('is out of reach anywhere else: the motorbike stops at 799 km/h, on the ground, in the air and in a dive', () => {
+    for (const [fly, down] of [[false, 0], [true, 0], [true, -120]] as const) {
+      const m = new Explorer(new Realm()),
+        e = new Eras(m.realm);
       m.put(3, ground(3, 12), 12);
       m.callBike();
-      expect(m.mode).toBe('ride');
-      if (fly) (m.y += 60), (m.grounded = false), (m.fly = true);
-      for (let t = 0; t < 45; t += DT) {
-        // round and round, above the open country or on it
-        const a = Math.atan2(m.x, m.z) + 1.571 + Math.max(-1.2, Math.min(1.2, (Math.hypot(m.x, m.z) - 80) / 30));
-        r.update(DT);
-        m.update(DT, { ...still(), x: Math.sin(a), z: Math.cos(a), sprint: true, aim: { x: Math.sin(a), y: -0.25, z: Math.cos(a) } });
-        if (e.touches(m.mode === 'ride' ? m.speed : 0)) return t;
+      if (fly) (m.y += 90), (m.grounded = false), (m.fly = true);
+      m.vz = 400;
+      m.vy = down;
+      for (let t = 0; t < 1; t += DT) {
+        m.update(DT, { ...still(), z: 1, sprint: true, aim: { x: 0, y: 0, z: 1 } });
+        expect(Math.hypot(m.speed, m.vy) * 3.6).toBeLessThan(799.01);
+        expect(e.touches(m.speed)).toBe(false);
       }
-      return Infinity;
-    };
-    expect(reach(true)).toBeLessThan(30);
-    expect(reach(false)).toBeLessThan(45);
+    }
+  });
+  it('is passed just as well by whoever meets the ramp at full speed, on a slow machine', () => {
+    for (const dt of [1 / 60, 1 / 20]) for (let off = 0; off < 1; off += 0.13) {
+      const r = new Realm(),
+        p = r.ramps[0],
+        m = new Explorer(r),
+        back = 12 + off * MOST * dt;
+      m.put(p.x - p.dx * back, ground(p.x - p.dx * back, p.z), p.z);
+      m.face = Math.atan2(p.dx, p.dz);
+      m.callBike();
+      m.vx = p.dx * MOST;
+      let thrown = false;
+      for (let t = 0; t < 1.5 && !thrown; t += dt) {
+        m.update(dt, { ...still(), x: p.dx, z: p.dz, sprint: true, aim: { x: p.dx, y: 0, z: p.dz } });
+        thrown = m.speed > LIGHT;
+      }
+      expect(thrown, `${dt} ${off}`).toBe(true);
+    }
+  });
+  it('is not reached by the engine alone from the village', () => {
+    const r = new Realm(),
+      m = new Explorer(r);
+    r.misty = true;
+    m.put(3, ground(3, 12), 12);
+    m.callBike();
+    (m.y += 60), (m.grounded = false), (m.fly = true);
+    for (let t = 0; t < 30; t += DT) {
+      const a = Math.atan2(m.x, m.z) + 1.571 + Math.max(-1.2, Math.min(1.2, (Math.hypot(m.x, m.z) - 80) / 30));
+      m.update(DT, { ...still(), x: Math.sin(a), z: Math.cos(a), sprint: true, aim: { x: Math.sin(a), y: -0.25, z: Math.cos(a) } });
+      expect(m.speed).toBeLessThan(LIGHT);
+    }
   });
 });
 

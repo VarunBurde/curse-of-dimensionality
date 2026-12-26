@@ -18,6 +18,7 @@ import { CAMPS, wyrmOf, type Foe, type Rank, type Target } from '../core/world/C
 import { BOUNTY, GOODS, HEARTHS, Larder, STALLS, stallAt } from '../core/world/Larder';
 import { SORTS, type Hunter } from '../core/world/Quarry';
 import { INSIGHT, LEAST, Surya } from '../core/world/Surya';
+import { THROW, type Ramp } from '../core/world/Ramps';
 import { ISLET, ISLET_MARKS, Islet, LANDING, ROUNDS, onIslet, type IsletThing, type IsletTold } from '../core/world/Islet';
 import { FABLED, Menagerie, RESTED, TOGETHER } from '../core/world/Fabled';
 import { Company, DOES, EVERYONE, HELP, type Owner } from '../core/world/Companion';
@@ -43,7 +44,8 @@ import type { Voices } from '../audio/Voices';
 import { readingTime, spoken } from '../ui/Cutscene';
 import { clickOnly, joystick } from '../ui/TouchControls';
 import { AURA, DAY, WorldView, type Figure } from './WorldView';
-import { ERAS, Eras, LIGHT, STAY, type Era } from '../core/world/Eras';
+import { AFTER, ERAS, Eras, LIGHT, STAY, type Era } from '../core/world/Eras';
+import { CIRCLE, FIELD, NEAR as ASKED_WITHIN, Tag, ZEAL, type Runner } from '../core/world/Tag';
 import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
@@ -238,8 +240,10 @@ export class WorldRun {
         b.append(Object.assign(document.createElement('kbd'), { textContent: String(i + 1) }), says);
         b.onclick = () => this.shout(i);
         return b;
-      })
+      }),
+      Object.assign(document.createElement('button'), { id: 'world-tag', onclick: () => this.tagged() })
     );
+    el('world-tag').append(Object.assign(document.createElement('kbd'), { textContent: '7' }), Object.assign(document.createElement('span'), { id: 'world-tag-word', textContent: 'Play tag' }));
     for (const b of document.querySelectorAll<HTMLButtonElement>('#world-bag-tabs button')) b.onclick = () => this.shelve(+b.dataset.shelf!);
     el('world-more').onclick = () => el('world-more').setAttribute('aria-expanded', String(el('world').classList.toggle('more')));
     joystick(el('world-stick'), (code, on) => (on ? input.press(code) : input.release(code)), true);
@@ -584,6 +588,7 @@ export class WorldRun {
     this.eras = new Eras(r);
     this.eras.load(this.store);
     this.crossing = false;
+    this.tag = new Tag();
     this.thing = null;
     this.beasts = new Menagerie();
     this.beasts.load(this.store);
@@ -771,7 +776,7 @@ export class WorldRun {
       r.tag.hidden = !over;
       if (!f) continue;
       const when: Era = f.aura & AURA.past ? -1 : f.aura & AURA.future ? 1 : 0,
-        name = this.hooks.name(i) + (when === this.eras!.era ? '' : `, in ${ERAS[when].name.toLowerCase()}`),
+        name = this.hooks.name(i) + (when === this.eras!.era ? '' : `, in ${ERAS[when].name.toLowerCase()}`) + (this.tag.plays(i) && this.tag.it === i ? ' · IT' : ''),
         left = Math.ceil(this.lying[i]),
         lap = f.car ? this.rallyBoard.status(i) : Math.hypot(f.x, f.z) < 29 && Math.hypot(me.x, me.z) < 29 ? this.times.status(i) : '',
         where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${this.compass(f.x - me.x, f.z - me.z)}`;
@@ -836,6 +841,8 @@ export class WorldRun {
     } else if (open) {
       const n = jp.has('Space') ? 4 : jp.has('KeyC') ? 5 : CALLS.findIndex((_, i) => jp.has('Digit' + (i + 1)));
       if (n >= 0) this.shout(n);
+      if (jp.has('Digit7')) this.tagged();
+      jp.delete('Digit7');
       // (the press was an answer, not a jump or a change of weapon)
       if (n >= 0) for (const k of ['Space', 'KeyC', ...CALLS.map((_, i) => 'Digit' + (i + 1))]) jp.delete(k);
     }
@@ -843,6 +850,8 @@ export class WorldRun {
   }
   private shout(n: number): void {
     const [word] = CALLS[n];
+    // (to a friend who asks for a game, yes and no are the answer)
+    if ((word === 5 || word === 6) && this.tag.asks(this.slot)) this.tag.answer(this.slot, word === 5);
     if (word === LOOK_THERE) {
       this.pointed = this.aimed();
       this.pings++;
@@ -850,6 +859,89 @@ export class WorldRun {
     }
     this.hooks.call(word);
     this.calling = 0;
+  }
+  // ── tag ────────────────────────────────────────────────────────────────
+  /** From the quick messages: challenge whoever is near, or leave the game under way. */
+  private tagged(): void {
+    const t = this.tag,
+      me = this.me!;
+    this.calling = 0;
+    if (t.plays(this.slot) || (t.phase === 1 && t.asker === this.slot)) return t.quit(this.slot);
+    if (t.asks(this.slot)) return t.answer(this.slot, true);
+    if (t.phase === 1 || t.phase === 2) return this.say('Your friends are playing. Wait for the next game.', 3);
+    if (this.fight!.down) return;
+    if (!me.friends.some((f) => !f.away && Math.hypot(f.x - me.x, f.z - me.z) <= ASKED_WITHIN)) return this.say(`Nobody is near enough. Come within ${ASKED_WITHIN} m of a friend to play tag.`, 4);
+    t.challenge(this.slot);
+  }
+  /** The game itself. The host judges; each of us keeps our own feet to its rules. */
+  private playTag(): void {
+    const t = this.tag,
+      me = this.me!,
+      now = this.realm!.clock,
+      who = (i: number) => (i === this.slot ? 'You' : this.hooks.name(i));
+    for (let i = 0; i < 3; i++) this.runners[i] = i === this.slot ? (this.awayFor > 10 ? null : me) : this.figures[i] && this.absent[i] < 10 ? this.others[i] : null;
+    t.update(now, !this.slot, this.runners);
+    const plays = t.plays(this.slot),
+      it = plays && t.it === this.slot;
+    me.zeal = it ? ZEAL : 1;
+    if (plays) {
+      // on your own feet, and inside the ring
+      if (me.mode === 'ride') me.dismount();
+      if (me.mode === 'carpet') me.furl();
+      if (this.gifts!.spirit) this.gifts!.wake();
+      if (this.surya!.on) this.surya!.end();
+      if (this.big) this.bigMap(false);
+      if (this.bag) this.openBag(false);
+      const m = t.middle,
+        dx = me.x - m.x,
+        dz = me.z - m.z,
+        d = Math.hypot(dx, dz);
+      if (d > FIELD) {
+        const out = (me.vx * dx + me.vz * dz) / d;
+        me.x = m.x + (dx / d) * FIELD;
+        me.z = m.z + (dz / d) * FIELD;
+        if (out > 0) (me.vx -= (dx / d) * out), (me.vz -= (dz / d) * out);
+      }
+    }
+    for (const n of t.told) {
+      const mine = t.has(this.slot);
+      if (!mine && n.kind !== 'over') continue;
+      if (n.kind === 'asked') {
+        if (t.asker === this.slot) this.tell('You have asked for a game of tag. Waiting for an answer…', 5);
+        else {
+          this.tell(`${who(t.asker)} challenges you to a game of tag! Press Y, then choose Yes or No.`, 9);
+          this.audio.playTwoTones(440, 660, 0.9, 0.1);
+          rumble(0.4, 200);
+        }
+      } else if (n.kind === 'nobody') this.tell('No game of tag this time.', 3);
+      else if (n.kind === 'off') this.tell('The game of tag is over: somebody left.', 4);
+      else if (n.kind === 'over') {
+        if (mine) this.title(n.it === this.slot ? 'The time is up, and you are it' : `The time is up, and ${who(n.it)} is it`, n.it === this.slot ? 'You lose' : 'You win');
+        this.audio.playLockChime(n.it === this.slot ? 1 : 3);
+      } else {
+        const p = this.runners[n.it];
+        if (p) this.view!.burst(p.x, p.y + 1, p.z, 0xff6a4a, 40, 4);
+        this.title(n.kind === 'caught' ? (n.it === this.slot ? 'Caught!' : `${who(n.it)} is caught`) : 'Tag', n.it === this.slot ? 'You are it' : `${who(n.it)} is it`);
+        this.audio.playImpact(0.7);
+        this.audio.playTwoTones(n.it === this.slot ? 330 : 660, n.it === this.slot ? 220 : 880, 0.6, 0.1);
+        rumble(n.it === this.slot ? 0.8 : 0.3, 220);
+      }
+    }
+    t.told.length = 0;
+    this.view!.tag = t.phase === 2 ? { x: t.middle.x, z: t.middle.z, it: this.runners[t.it], ready: !t.waits(now) } : null;
+    const label = plays || (t.phase === 1 && t.asker === this.slot) ? 'Stop playing tag' : t.asks(this.slot) ? 'Play tag: yes' : 'Play tag';
+    this.text('world-tag-word', label);
+  }
+  /** What the line at the top says while you play. */
+  private tagLine(): { goal: string; beside: string } {
+    const t = this.tag,
+      now = this.realm!.clock,
+      wait = Math.ceil(t.waits(now)),
+      left = clock(Math.min(120, Math.ceil(t.left(now)))),
+      name = t.it === this.slot ? '' : this.hooks.name(t.it);
+    return t.it === this.slot
+      ? { goal: `${wait ? `You are it. Count to ${wait}…` : 'You are it! Get a friend inside your circle.'} · ${left}`, beside: 'Whoever is it when the time is up loses.' }
+      : { goal: `${name} is it. ${wait ? 'Run!' : 'Stay out of the circle.'} · ${left}`, beside: `The circle is ${CIRCLE} m wide to each side. Whoever is it when the time is up loses.` };
   }
   /** Places pointed at, for the picture. */
   private beacons(dt: number): { x: number; z: number; hue: number }[] {
@@ -907,6 +999,9 @@ export class WorldRun {
   /** Past, present and future, by motorbike; and whether the question of which is on the glass. */
   private eras: Eras | null = null;
   private crossing = false;
+  /** Tag with friends, and who is here to play it. */
+  private tag = new Tag();
+  private runners: (Runner | null)[] = [null, null, null];
   /** The sun in you, the island in the sky, whether my own save knows all its lessons, and what there is in reach of my hand. */
   private surya: Surya | null = null;
   private islet: Islet | null = null;
@@ -1174,6 +1269,24 @@ export class WorldRun {
       get: () => this.eras?.marks.slice() ?? [],
       set: (v) => this.eras?.hear(v),
     };
+    const tag: SharedField = {
+      key: 'worldTag',
+      kind: 'host',
+      get: () => (this.realm ? this.tag.state : []),
+      set: (v) => {
+        if (this.slot && this.realm) this.tag.hear(v);
+      },
+    };
+    const tags = [0, 1, 2].map(
+      (i): SharedField => ({
+        key: 'worldTag' + i,
+        kind: 'any',
+        get: () => (this.realm ? this.tag.rows[i] : []),
+        set: (v) => {
+          if (i !== this.slot && this.realm) this.tag.hearRow(i, v);
+        },
+      })
+    );
     const fabled: SharedField = {
       key: 'worldFabled',
       kind: 'max',
@@ -1194,7 +1307,7 @@ export class WorldRun {
         },
       })
     );
-    return [which, world, marks, islet, eras, fabled, ...pals, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
+    return [which, world, marks, islet, eras, tag, ...tags, fabled, ...pals, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -1249,6 +1362,8 @@ export class WorldRun {
       else if ((this.slow -= dt) > 0) dt *= 0.32;
       if (this.crossing) dt *= 0.03; // at the speed of light, time all but stands
     }
+    // (tag is played on foot: no riding, flying, powers, maps or going back)
+    if (this.tag.plays(this.slot)) for (const k of ['KeyB', 'KeyK', 'KeyJ', 'KeyO', 'KeyV', 'KeyF', 'KeyE', 'KeyQ', 'KeyT', 'KeyH', 'Tab']) jp.delete(k);
     const mapping = this.big; // (the press that picks a light must not also jump there)
     const bagged = this.bag || this.offer >= 0 || this.pantry.shown;
     if (this.pantry.shown && (fight.down || filmed || this.pantry.browse(jp, real))) this.eat(false);
@@ -1347,9 +1462,10 @@ export class WorldRun {
     el('world-cross').classList.toggle('hidden', !this.view.sighting && !(me.blaze && me.mode === 'carpet'));
     el('world-cross').classList.toggle('on', !!(fight.locked ?? fight.sees));
     this.held = document.pointerLockElement === this.canvas;
-    if (fight.down) Object.assign(w, still());
+    if (fight.down || (this.tag.it === this.slot && this.tag.plays(this.slot) && this.tag.waits(r.clock))) Object.assign(w, still());
     const best = me.rally.best;
-    me.update(dt, w);
+    me.update(this.crossing && me.friends.length ? dt * 0.03 : dt, w); // (with friends, their time runs on and only mine stands)
+    if (this.tag.plays(this.slot) && me.did.includes('mount')) me.dismount();
     if (me.rally.best > best) {
       try { this.store?.setItem(RALLY_BEST, String(me.rally.best)); } catch { /* Keep the in-memory record. */ }
       this.audio.playLockChime(2);
@@ -1382,14 +1498,15 @@ export class WorldRun {
     if (this.deed!.asks && this.note <= 0) this.say(this.deed!.asks, 3);
     if (!this.eras!.era) this.journey!.update(); // (the story is of your own time, and waits there)
     this.relativity();
+    this.playTag();
     this.infer(dt, out);
     this.creature = me.mode === 'walk' && !out && !fight.down && !fight.hunted ? this.beasts.near(me.x, me.y, me.z, r.clock, (x, z) => r.hidden(x, z), (i) => this.palsOf.some((who) => who & (1 << i)) || this.figures.some((f) => f && MODES[f.mode] === 'ride' && giantRidden(f.steed) === i)) : -1;
     this.accompany(dt);
     this.hark(dt);
     this.raised = Math.max(0, this.raised - dt);
     this.targets.length = 0;
-    this.targets.push({ slot: this.slot, x: me.x, y: me.y, z: me.z, down: fight.down > 0, hidden: me.mode === 'flat' || me.veil > 0 || this.awayFor > SAFE_AWAY || this.aloft, small: me.small }); // (nobody below reaches the island in the sky)
-    this.figures.forEach((f, i) => f && i !== this.slot && this.targets.push({ slot: i, x: f.x, y: f.y, z: f.z, down: f.down, hidden: MODES[f.mode] === 'flat' || !!(f.aura & AURA.veil) || this.absent[i] > SAFE_AWAY || onIslet(f.x, f.y, f.z), small: f.small }));
+    this.targets.push({ slot: this.slot, x: me.x, y: me.y, z: me.z, down: fight.down > 0, hidden: this.tag.plays(this.slot) || me.mode === 'flat' || me.veil > 0 || this.awayFor > SAFE_AWAY || this.aloft, small: me.small }); // (nobody below reaches the island in the sky)
+    this.figures.forEach((f, i) => f && i !== this.slot && this.targets.push({ slot: i, x: f.x, y: f.y, z: f.z, down: f.down, hidden: this.tag.plays(i) || MODES[f.mode] === 'flat' || !!(f.aura & AURA.veil) || this.absent[i] > SAFE_AWAY || onIslet(f.x, f.y, f.z), small: f.small }));
     // (while the host is out of reach, somebody must still move them)
     r.camps.update(dt, this.targets, !this.slot || !this.hooks.here(0));
     this.hunt(dt);
@@ -2472,10 +2589,10 @@ export class WorldRun {
       me = this.me!,
       own = me.mode === 'ride' && me.steed >= BIKE && !me.driving && !me.beast && !me.pillion,
       near = own ? me.speed / LIGHT : 0;
-    if (near > 0.7 && !e.era) this.lesson('light', 'Light is slow in this land: 225 km/h. Keep Shift held, and touch it.', 'Light is slow in this land: 225 km/h. Keep the stick pushed all the way, and touch it.');
+    if (own && !e.era && this.seen.has('bike')) this.lesson('light', 'Light is slow in this land: 800 km/h. This motorbike stops at 799. Only the ramp outside a town throws you past light, into the past or the future. The map shows them.', 'Light is slow in this land: 800 km/h. This motorbike stops at 799. Only the ramp outside a town throws you past light, into the past or the future. The map shows them.');
     // (the world bends a little before it gives)
     if (near > 0.75) this.view!.warp = Math.max(this.view!.warp, Math.min(1, near - 0.75) * 0.8);
-    if (!this.crossing && e.touches(own && !this.fight!.down ? me.speed : 0)) {
+    if (!this.crossing && !me.ramping && e.touches(own && !this.fight!.down ? me.speed : 0)) {
       this.clearDialogue();
       this.crossing = true;
       this.view!.punch = 0.6;
@@ -2513,6 +2630,7 @@ export class WorldRun {
   private cross(i: number): void {
     this.crossing = false;
     this.subT = 0;
+    this.me!.ease(AFTER);
     const to = this.eras!.others[i];
     if (to !== undefined) this.shift(to);
   }
@@ -2539,6 +2657,17 @@ export class WorldRun {
     if (me.mode !== 'walk' || !me.grounded || this.fight!.down) return false;
     return e.act(e.reach(me.x, me.y, me.z));
   }
+  /** The nearest ramp that is not under the mist. */
+  private nearRamp(at: { x: number; z: number }): Ramp {
+    const r = this.realm!;
+    let best = r.ramps[0],
+      d0 = Infinity;
+    for (const p of r.ramps) {
+      const d = Math.hypot(p.x - at.x, p.z - at.z);
+      if (d < d0 && !r.hidden(p.x, p.z)) (best = p), (d0 = d);
+    }
+    return best;
+  }
   /** What there is to do in another time, and where. */
   private errandOfTime(eye: { x: number; z: number }): { goal: string; beside: string; to: { x: number; y: number; z: number } | null } {
     const e = this.eras!,
@@ -2546,9 +2675,10 @@ export class WorldRun {
       p = e.plots[i] ?? null,
       far = p ? Math.hypot(p.x - eye.x, p.z - eye.z) : 0,
       way = p ? (far < 4 ? 'right here' : `${Math.round(far / 5) * 5} m ${this.compass(p.x - eye.x, p.z - eye.z)}`) : '',
-      home = 'To go home, ride at the speed of light again (225 km/h).';
-    if (e.era < 0) return { goal: p ? `Plant a sapling outside ${townName(p.town)}: ${way}.` : 'All is planted that can be. See what has become of it in the future.', beside: home, to: p };
-    return { goal: p ? `Taste the fruit of the great tree outside ${townName(p.town)}: ${way}.` : e.planted ? 'No fruit is left. Plant more in the past.' : 'No great tree stands here. Plant one in the past.', beside: home, to: p };
+      ramp = this.nearRamp(eye),
+      home = `To go home, ride up a ramp again: ${Math.round(Math.hypot(ramp.x - eye.x, ramp.z - eye.z) / 5) * 5} m ${this.compass(ramp.x - eye.x, ramp.z - eye.z)}.`;
+    if (e.era < 0) return { goal: p ? `Plant a sapling outside ${townName(p.town)}: ${way}.` : 'All is planted that can be. See what has become of it in the future.', beside: home, to: p ?? ramp };
+    return { goal: p ? `Taste the fruit of the great tree outside ${townName(p.town)}: ${way}.` : e.planted ? 'No fruit is left. Plant more in the past.' : 'No great tree stands here. Plant one in the past.', beside: home, to: p ?? ramp };
   }
 
   private paper: Paper | null = null;
@@ -3179,6 +3309,17 @@ export class WorldRun {
         puff(0xffb359, 20, 5);
         rumble(.74, 160);
         break;
+      case 'ramp':
+        a.playWhoosh();
+        a.playBreakoutRiser(8);
+        rumble(0.6, 400);
+        break;
+      case 'thrownOff':
+        puff(0x8ff0ff, 60, 9);
+        v.punch = 1;
+        a.playImpact(1);
+        rumble(1, 300);
+        break;
       case 'bike':
         a.playImpact(0.5);
         puff(0xffffff, 26, 4);
@@ -3447,11 +3588,12 @@ export class WorldRun {
       to = null;
     }
     if (this.eras!.era && hurry < 0 && !(deed && far < LET_GO) && !climbs && !this.aloft) ({ goal, beside, to } = this.errandOfTime(eye));
+    if (this.tag.plays(this.slot)) ({ goal, beside } = this.tagLine()), (to = null);
     // A marker set by hand takes the arrow. What there is to do, and its clock, stay on the line above.
     if (this.flag && Math.hypot(this.flag.x - eye.x, this.flag.z - eye.z) < 12) {
       this.flag = null;
       if (this.note <= 0) this.say('You are at your marker.', 3);
-    } else if (this.flag) {
+    } else if (this.flag && !this.tag.plays(this.slot)) {
       to = this.flag;
       beside = `The arrow leads to your marker: ${way(to)}.`;
     }
@@ -3646,7 +3788,7 @@ export class WorldRun {
     el('world').classList.toggle('driving', me.driving);
     el('world').classList.toggle('passenger', !!me.pillion?.car);
     if (!own) return;
-    this.text('world-speed', String(Math.round((this.crossing ? LIGHT : Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0)) * 3.6))); // (it stands at light while you choose)
+    this.text('world-speed', String(Math.round((this.crossing ? THROW : Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0)) * 3.6)));
     if (me.driving) {
       const r = me.rally, skill = r.chain ? `${r.message}  ×${r.multiplier}  ·  ${Math.round(r.chain)}` :
         r.display ? r.message + (r.message === 'Wipeout' ? '' : '  ·  ' + r.banked) : r.best ? 'Best  ·  ' + r.best : 'Link drifts, speed & jumps';
@@ -4194,6 +4336,7 @@ export class WorldRun {
     if (r.deed >= 0) DEEDS[r.deed].spots.forEach((s, i) => !r.hasPiece(i) && DEEDS[r.deed].kind !== 'relics' && dot(s.x, s.z, i === this.deed!.next() ? '#ffffff' : '#c89aff', this.big ? 5 : 4));
     WYRMS.forEach((w, i) => !r.ally(i) && !r.hidden(w.x, w.z) && (this.big || Math.hypot(w.x - me.x, w.z - me.z) < 130) && dot(w.x, w.z, '#ff5a4a', this.big ? 9 : 6, w.short, false, 'wyrm', 2));
     STALLS.forEach((t) => (!this.big || r.visited(t.town) || !t.town) && !r.hidden(t.x, t.z) && dot(t.x, t.z, '#8fd0a0', this.big ? 5 : 5, '', false, 'stall'));
+    r.ramps.forEach((p) => !r.hidden(p.x, p.z) && (this.big || Math.hypot(p.x - me.x, p.z - me.z) < 130) && dot(p.x, p.z, '#8ff0ff', this.big ? 7 : 5, 'Ramp', !!this.eras!.era && !this.big, 'star', 4));
     if (!this.big) for (const b of r.quarry.beasts) r.quarry.alive(b) && !r.hidden(b.x, b.z) && dot(b.x, b.z, '#d98a72', 3.6, '', false, 'hoof');
     me.steeds.forEach((s) => !r.hidden(s.x, s.z) && dot(s.x, s.z, '#c89a68', this.big ? 5 : 3, '', false, 'hoof'));
     this.figures.forEach((f, i) => f?.spirit && i !== this.slot && dot(f.spirit.x, f.spirit.z, '#ffffff', this.big ? 6 : 4));

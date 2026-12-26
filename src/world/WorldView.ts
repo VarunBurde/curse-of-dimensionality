@@ -23,6 +23,8 @@ import { RallyCar } from '../render/RallyCar';
 import { Motorbike } from '../render/Motorbike';
 import { SEAT } from '../entities/WindSash';
 import { PLANTED, type Eras } from '../core/world/Eras';
+import { RAMP } from '../core/world/Ramps';
+import { CIRCLE, FIELD } from '../core/world/Tag';
 import { MODES, type Explorer } from '../core/world/Explorer';
 import type { Solid } from '../core/world/Solid';
 import type { Realm } from '../core/world/Realm';
@@ -224,6 +226,8 @@ export class WorldView {
   private fabled = new FabledView(this.scene, (x, z) => this.realm.hidden(x, z));
   islet: Islet | null = null;
   eras: Eras | null = null;
+  /** A game of tag: the middle of its ground, and who is it (their circle dull while they must still stand). */
+  tag: { x: number; z: number; it: { x: number; y: number; z: number } | null; ready: boolean } | null = null;
   /** How far the light has gone over to the past's, and to the future's; and how tall each planted tree is drawn. */
   private then = { past: 0, future: 0 };
   private grown: number[] = [];
@@ -281,6 +285,24 @@ export class WorldView {
     for (const a of realm.ascents) if (![0, 1, 4, 5, 11].includes(a.dim)) for (const x of a.solids) if (!x.shared && !(a.dim === 6 && x.look === 'leaf' && x.r < 2) && !(a.dim >= 7 && x.look === 'light')) this.piece(this.rock, x);
     for (const x of realm.ascents[0].solids.slice(0, DRUMS + 1)) this.piece(this.rock, x);
     for (const x of realm.ascents[4].solids) if (x.layer === undefined) this.piece(this.rock, x);
+    for (const r of realm.ramps) {
+      // a wedge of timber on the hillside, gold along the edges, and blue marks that say which way
+      for (let i = 0; i < RAMP.boards; i++) {
+        const s = ((i + 0.5) * RAMP.long) / RAMP.boards,
+          x = r.x + r.dx * s,
+          z = r.z + r.dz * s,
+          y = r.y + ((i + 1) * RAMP.high) / RAMP.boards,
+          deep = RAMP.long / RAMP.boards;
+        this.rock.add('block', i % 2 ? 0xa87c50 : 0x966c44, x, (y + r.y - 5) / 2, z, r.dx ? deep : RAMP.wide * 2, y - r.y + 5, r.dz ? deep : RAMP.wide * 2);
+        for (const w of [-1, 1]) {
+          const px = x + r.dz * w * RAMP.wide,
+            pz = z + r.dx * w * RAMP.wide;
+          this.rock.add('block', GOLD, px, y + 0.1, pz, r.dx ? deep : 0.22, 0.3, r.dz ? deep : 0.22);
+          if (i % 3 === 2) this.rock.add('block', 0x5e4129, px, (y + r.y - 5) / 2, pz, 0.3, y - r.y + 5, 0.3);
+        }
+        if (i % 3 === 1) this.rock.add('dash', 0x8ff0ff, x, y + 0.03, z, r.dx ? 0.5 : RAMP.wide * 1.1, 0.04, r.dz ? 0.5 : RAMP.wide * 1.1);
+      }
+    }
     this.rock.commit();
     for (const b of STEEDS) {
       const g = beast(b.kind, b.name.includes('red') ? 0xa8603c : b.name.includes('grey') ? 0x8f8c88 : b.name.includes('white') ? 0xe6dcc8 : b.kind === 'cow' ? 0xc4b596 : undefined);
@@ -397,6 +419,7 @@ export class WorldView {
     this.fabled.draw(b, dt, this.t, this.realm.clock, me, calm, this.pals, this.cam.position, this.rides);
     if (this.islet && Math.hypot(me.x - ISLET.x, me.z - ISLET.z) < 230) liveIslet(b, this.islet, me, this.t, dt, calm);
     this.orchard(b, dt);
+    if (this.tag) this.tagGround(b, this.tag);
     this.herd(dt, figures);
     this.crowd(dt, figures);
     this.camps(b, dt);
@@ -493,6 +516,26 @@ export class WorldView {
     }
   }
 
+  /** The ground a game of tag is played on, and the circle that catches. */
+  private tagGround(b: Batch, g: NonNullable<WorldView['tag']>): void {
+    for (let i = 0; i < 48; i++) {
+      const a = i * 0.1309,
+        x = g.x + Math.cos(a) * FIELD,
+        z = g.z + Math.sin(a) * FIELD;
+      b.add('dash', i % 2 ? 0xffffff : 0xff8a5a, x, ground(x, z) + 0.6, z, 0.12, 1.2, 0.12);
+    }
+    const p = g.it;
+    if (!p) return;
+    const c = g.ready ? 0xff5a3a : 0x9aa4b0,
+      low = Math.abs(ground(p.x, p.z) - p.y) < 1.2; // (else on a roof, or in mid-leap: level with the feet)
+    for (let i = 0; i < 40; i++) {
+      const a = i * 0.15708 + (this.calm ? 0 : this.t * 0.6),
+        x = p.x + Math.cos(a) * CIRCLE,
+        z = p.z + Math.sin(a) * CIRCLE;
+      b.add('dash', c, x, (low ? ground(x, z) : p.y) + 0.09, z, 0.09, 0.07, 0.4, -a);
+    }
+    b.add('ember', c, p.x, p.y + 2.9 + 0.1 * Math.sin(this.t * 4), p.z, 0.2, 0.34, 0.2, this.t * 2);
+  }
   /** What was planted in the past, as tall as this time makes it: it shoots up, or draws in, as you ride from one to another. */
   private orchard(b: Batch, dt: number): void {
     const e = this.eras;
@@ -2270,7 +2313,7 @@ export class WorldView {
     if (this.aim.distanceTo(this.want) > 12 + (ride ? me.speed * dt : 0)) this.aim.copy(this.want);
     else {
       this.aim.lerp(this.want, inCar ? 1 - Math.exp(-27 * dt) : k);
-      // (the motorbike has no top speed: on a short leash the eye never falls so far behind that it has to jump)
+      // (the motorbike goes very fast: on a short leash the eye never falls so far behind that it has to jump)
       const lag = ride ? this.aim.distanceTo(this.want) : 0;
       if (lag > 4) this.aim.lerp(this.want, 1 - 4 / lag);
     }

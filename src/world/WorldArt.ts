@@ -15,6 +15,7 @@ import { farTree, floraMaterials, growTree, seeThrough, type TreeKind } from '..
 import { randomStream } from '../core/roads/Crossing';
 import { GroundWeather } from './GroundWeather';
 import type { Weather } from '../core/world/Weather';
+import { inWay } from '../core/world/Ramps';
 import { roadNear } from '../core/world/Roads';
 
 /** Beyond this, water is the open sea. */
@@ -464,7 +465,7 @@ export class WorldArt {
       const { land: country, much } = countryAt(x, z);
       if (country && much > 0.4 && country.wood < 1 && rand() > country.wood) continue;
       const y = ground(x, z);
-      if (y < 0 || steep(x, z).ny < 0.85 || roadNear(x, z) < 5) continue;
+      if (y < 0 || steep(x, z).ny < 0.85 || roadNear(x, z) < 5 || inWay(x, z, 3)) continue;
       if (TOWNS.some((t) => Math.hypot(x - t.x, z - t.z) < t.r) || ASCENT_SITES.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3) || FOLK.some((f) => Math.hypot(x - f.x, z - f.z) < 5) || WONDERS.some((w) => Math.hypot(x - w.x, z - w.z) < 26) || DEEDS.some((d) => Math.hypot(x - d.x, z - d.z) < 9) || WYRMS.some((w) => Math.hypot(x - w.x, z - w.z) < 24)) continue; // (no trunk between you and a wyrm)
       const land = terrainAt(x, z);
       if (land === 'desert' && pick > 0.35) continue;

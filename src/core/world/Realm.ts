@@ -12,6 +12,7 @@ import { CAMPS, Camps, LAIR, TENTS, FOES, OPEN_FOR, PER_FOE, STAMINA_OF } from '
 import { WITH_FRIENDS, WYRMS } from './Wyrms';
 import { Quarry } from './Quarry';
 import { STALLS } from './Larder';
+import { raiseRamps } from './Ramps';
 
 /**
  * What every friend shares of the world: a clock, and a row of marks that only ever grow. (A lamp lit, a drum
@@ -98,6 +99,8 @@ export class Realm {
   marks: number[] = Array(MARKS).fill(0);
   readonly ascents: Ascent[] = buildAscents();
   readonly towns: Solid[] = [...townSolids(), ...wonderSolids(), ...isletSolids()];
+  /** Where a motorbike is thrown past the speed of light. (Their boards are among the towns' solids.) */
+  readonly ramps = raiseRamps(this.towns);
   /** Stones set down on the glass spire, by player. */
   readonly stones: Solid[][] = [[], [], []];
   told: Told[] = [];

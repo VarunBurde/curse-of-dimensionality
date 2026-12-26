@@ -39,7 +39,8 @@ the scarf and the ring at each traveller’s feet to tell players apart.
 - With a melee weapon drawn or on your back, press **R** or click as you fall to plunge. This costs one point of stamina. A harder landing sends a wider shockwave through nearby enemies. Shields can block the hit.
 - Face a cut or sweep with a sword, spear or mace. Tap **right click** or **P** (**LT** on a pad, **Parry** on touch) as the timing bar turns white. Hold to keep a target in sight. Dodge with **C** or **B** on a pad, and jump over ground waves.
 - After a parry or last-second dodge, press **R** or click (**RT** or **Counter**) while the blue bar lasts. You lunge back at the attacker with a heavy blow. Friends can strike the same opening for double damage.
-- Call the motorbike with **B** and hold **Shift**: it never stops gaining speed. At 225 km/h it touches the speed of light, which is slow in this land, and you choose the past or the future (**1**, **2**, or **3** to stay). Plant saplings with **E** outside the towns in the past, and find them grown in the present and the future. Touch the speed of light again to go home.
+- Call the motorbike with **B** and hold **Shift**: it gains speed all the way to 799 km/h. Light is slow in this land: 800 km/h. Only the ramp outside a town (marked on the map) throws you past it, and you choose the past or the future (**1**, **2**, or **3** to stay). Plant saplings with **E** outside the towns in the past, and find them grown in the present and the future. Ride up a ramp again to go home.
+- **Tag**, for two or three friends: stand within 30 m of each other, press **Y**, then **7**. They answer with **Y** and Yes or No. Whoever asked is it first, with a circle on the ground round them. Whoever it reaches is caught, and is it from then on. Whoever is it after two minutes loses.
 
 ### Banyan Run
 
