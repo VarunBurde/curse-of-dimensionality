@@ -3100,7 +3100,7 @@ export class WorldRun {
           v.shake = Math.max(v.shake, 0.5);
           rumble(0.5, 200);
           const name = g.short.replace(/^./, (c) => c.toUpperCase());
-          if (!this.seen.has('giant' + g.kind)) this.seen.add('giant' + g.kind), this.say(`${name}. ${this.touching ? g.power.word : `Click for ${g.power.word}`}: ${g.power.does[0].toLowerCase()}${g.power.does.slice(1)}${g.wing ? ' It flies.' : ''}`, 6);
+          if (!this.seen.has('giant' + g.kind)) this.seen.add('giant' + g.kind), this.say(`${name}. ${this.touching ? g.power.word : `${document.body.classList.contains('pad') ? this.hooks.key('KeyR') : 'Click'} for ${g.power.word}`}: ${g.power.does[0].toLowerCase()}${g.power.does.slice(1)}${g.wing ? ' It flies.' : ''}`, 6);
           else this.say(`${name} · ${g.power.word}${this.touching || this.nextAlly() === this.astride() ? '' : '. Press J for the next.'}`, 2.5);
           break;
         }

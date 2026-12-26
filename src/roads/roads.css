@@ -507,7 +507,8 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world.replying #world-sub, #world.filming.replying #world-sub { left:50%; bottom:calc(2.4vh + var(--reply,150px) + 10px); }
 #world.replying :is(.exp-keys,.world-info,#world-place,#world-chart,#world-belt,#world-message,#world-stick,#world-ask,#world-breath,#world-sunlight,#world-dial,#world-on) { visibility:hidden; }
 body.large-text #world #world-reply button { font-size:19px; }
-@media (pointer:coarse) { #world #world-reply button.at:not(:active) { background:#05101eee; border-color:#ffffff2e; } #world-reply { bottom:12px; width:min(640px,calc(100vw - 32px)); } #world.replying #world-sub, #world.filming.replying #world-sub { bottom:calc(var(--reply,150px) + 22px); max-width:min(640px,calc(100vw - 32px)); } }
+body.pad #world-reply button kbd { display:none; }
+@media (pointer:coarse) { body:not(.pad) #world #world-reply button.at:not(:active) { background:#05101eee; border-color:#ffffff2e; } #world-reply { bottom:12px; width:min(640px,calc(100vw - 32px)); } #world.replying #world-sub, #world.filming.replying #world-sub { bottom:calc(var(--reply,150px) + 22px); max-width:min(640px,calc(100vw - 32px)); } }
 @media (pointer:coarse) and (max-height:500px) { #world-reply { grid-template-columns:repeat(auto-fit,minmax(0,1fr)); grid-auto-flow:column; width:calc(100vw - max(48px,env(safe-area-inset-left) + env(safe-area-inset-right) + 24px)); } #world #world-reply button { min-height:52px; padding:6px 12px; } #world #world-reply kbd { display:none; } }
 @media (max-width:640px) { #world-reply { width:calc(100vw - 32px); } #world.replying #world-sub, #world.filming.replying #world-sub { max-width:calc(100vw - 32px); } }
 #world-place { position:absolute; left:50%; top:25vh; transform:translateX(-50%); text-align:center; opacity:0; text-shadow:0 0 24px #000,0 2px 6px #000; white-space:nowrap; }

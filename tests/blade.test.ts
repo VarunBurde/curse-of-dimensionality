@@ -179,6 +179,10 @@ describe('Controllers', () => {
     buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: +down.includes(i) })),
     axes,
   });
+  it('the D-pad draws weapons in the open world, and walks the answers while somebody waits for one', () => {
+    expect([12, 13, 14, 15].map((d) => [...padControls(pad([d]), 'open').values()][0])).toEqual(['Digit1', 'Digit2', 'Digit3', 'Digit4']);
+    expect([12, 13, 14, 15].map((d) => [...padControls(pad([d]), 'open', true).values()][0])).toEqual(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  });
   it('strikes and guards from the shoulders in a sword fight, and selects in menus', () => {
     expect([...padControls(pad([4, 5]), 'temple').values()]).toEqual(['KeyG', 'Space']);
     // the D-pad draws weapons in the open world, and walks elsewhere

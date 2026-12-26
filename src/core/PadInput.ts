@@ -42,7 +42,7 @@ interface PadState {
 }
 
 /** Everything held on the pad now, each control named with the key it presses in this place. */
-export function padControls(pad: PadState, place: PadPlace): Map<string, string> {
+export function padControls(pad: PadState, place: PadPlace, asked = false): Map<string, string> {
   const held = new Map<string, string>();
   const second = place === 'open' && pad.buttons[LB]?.pressed;
   BUTTONS[place].forEach((first, i) => {
@@ -52,7 +52,7 @@ export function padControls(pad: PadState, place: PadPlace): Map<string, string>
   });
   ARROWS.forEach((code, i) => {
     // out in the open world the D-pad draws the four weapons carried
-    if (pad.buttons[DPAD + i]?.pressed) held.set('d' + i, place === 'open' ? 'Digit' + (i + 1) : code);
+    if (pad.buttons[DPAD + i]?.pressed) held.set('d' + i, place === 'open' ? (asked ? ARROWS[i] : 'Digit' + (i + 1)) : code);
   });
   const [x = 0, y = 0] = pad.axes,
     size = Math.hypot(x, y);
@@ -124,7 +124,8 @@ export class PadInput {
     }
     const menu = openMenu(),
       place = menu ? 'menu' : where,
-      now = padControls(pad, place),
+      // (somebody waits for an answer: the D-pad goes up and down the answers, and not to the weapons)
+      now = padControls(pad, place, place === 'open' && !!document.querySelector('#world.replying')),
       lb = place === 'open' && pad.buttons[LB].pressed;
     // LB on its own acts as it is let go, once it is plain that nothing else was meant
     if (lb) this.alone = (this.alone || !this.lb) && !WITH_LB.some((code, i) => code && pad!.buttons[i].pressed);
