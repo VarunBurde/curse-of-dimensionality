@@ -24,7 +24,7 @@ import { Motorbike } from '../render/Motorbike';
 import { SEAT } from '../entities/WindSash';
 import { PLANTED, type Eras } from '../core/world/Eras';
 import { RAMP } from '../core/world/Ramps';
-import { CIRCLE, FIELD } from '../core/world/Tag';
+import { CIRCLE } from '../core/world/Tag';
 import { MODES, type Explorer } from '../core/world/Explorer';
 import type { Solid } from '../core/world/Solid';
 import type { Realm } from '../core/world/Realm';
@@ -226,8 +226,8 @@ export class WorldView {
   private fabled = new FabledView(this.scene, (x, z) => this.realm.hidden(x, z));
   islet: Islet | null = null;
   eras: Eras | null = null;
-  /** A game of tag: the middle of its ground, and who is it (their circle dull while they must still stand). */
-  tag: { x: number; z: number; it: { x: number; y: number; z: number } | null; ready: boolean } | null = null;
+  /** A game of tag: who is it (their circle dull while they must still stand). */
+  tag: { it: { x: number; y: number; z: number } | null; ready: boolean } | null = null;
   /** How far the light has gone over to the past's, and to the future's; and how tall each planted tree is drawn. */
   private then = { past: 0, future: 0 };
   private grown: number[] = [];
@@ -419,7 +419,7 @@ export class WorldView {
     this.fabled.draw(b, dt, this.t, this.realm.clock, me, calm, this.pals, this.cam.position, this.rides);
     if (this.islet && Math.hypot(me.x - ISLET.x, me.z - ISLET.z) < 230) liveIslet(b, this.islet, me, this.t, dt, calm);
     this.orchard(b, dt);
-    if (this.tag) this.tagGround(b, this.tag);
+    if (this.tag) this.tagCircle(b, this.tag);
     this.herd(dt, figures);
     this.crowd(dt, figures);
     this.camps(b, dt);
@@ -516,14 +516,8 @@ export class WorldView {
     }
   }
 
-  /** The ground a game of tag is played on, and the circle that catches. */
-  private tagGround(b: Batch, g: NonNullable<WorldView['tag']>): void {
-    for (let i = 0; i < 48; i++) {
-      const a = i * 0.1309,
-        x = g.x + Math.cos(a) * FIELD,
-        z = g.z + Math.sin(a) * FIELD;
-      b.add('dash', i % 2 ? 0xffffff : 0xff8a5a, x, ground(x, z) + 0.6, z, 0.12, 1.2, 0.12);
-    }
+  /** The circle that catches, in a game of tag. */
+  private tagCircle(b: Batch, g: NonNullable<WorldView['tag']>): void {
     const p = g.it;
     if (!p) return;
     const c = g.ready ? 0xff5a3a : 0x9aa4b0,

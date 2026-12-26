@@ -218,8 +218,9 @@ tasted once, for everyone. Each player has their own time and still sees friends
 goes along. The trees are shared and kept (`cod.eras`); the time you are in is not: a world always opens in the present.
 
 **Tag** (`Tag.ts`; Y, then 7, with a friend within 30 m): whoever asks is it first, then they take turns to begin. A circle of 3 m goes with
-whoever is it; who comes inside it is caught and is it, after standing still for a moment so that the other gets away. Two minutes, inside a
-ring of 45 m, on foot and without powers; doubts leave the players be. Whoever is it at the end loses. The host judges.
+whoever is it; who comes inside it is caught and is it, after standing still for a moment so that the other gets away. Five minutes, over
+the whole world and with everything anyone has, other times included; only map travel straight to a player is barred, and doubts leave the
+players be. Whoever is it at the end loses. The host judges.
 
 The scarf is a flying carpet (K, from the start): its own cloth opens under whoever sits on it (`WindSash.spread`), in their
 colour. It goes where you look, hangs still when left alone and never lands by itself; C at the bottom, F or K folds it. It is

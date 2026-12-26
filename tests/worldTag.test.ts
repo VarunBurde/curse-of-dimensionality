@@ -5,7 +5,7 @@ import type { SharedField } from '../src/core/types';
 
 /** A room of players joined by the real network layer; slot 0 is the host. */
 function room(n = 2) {
-  const at: (Runner | null)[] = [0, 1, 2].map((i) => (i < n ? { x: i * 10, y: 0, z: 0 } : null)),
+  const at: (Runner | null)[] = [0, 1, 2].map((i) => (i < n ? { x: i * 10, y: 0, z: 0, era: 0 } : null)),
     tags = Array.from({ length: n }, () => new Tag()),
     nets = tags.map((t, me) => {
       const w = new SharedWorld(),
@@ -88,6 +88,40 @@ describe('tag', () => {
     run(START + 3);
     expect(tags[0].it).toBe(0);
   });
+  it('is played over the whole world: far away, at any speed, on wings and in other times', () => {
+    const { at, tags, run, start } = room();
+    start();
+    Object.assign(at[1]!, { x: 400, z: -300 });
+    run(START + 2);
+    expect([tags[0].phase, tags[0].it]).toEqual([2, 0]);
+    // it rides past at 220 m a second, twenty-two metres between one word and the next
+    at[0] = { x: 389, y: 0, z: -298, era: 0 };
+    run(0.1);
+    expect(tags[0].it).toBe(0);
+    at[0]!.x = 411;
+    run(0.1);
+    expect(tags[0].it).toBe(1);
+    // …and back, but too high up; then in another time
+    run(GRACE + 0.5);
+    Object.assign(at[1]!, { x: 411, y: 9 });
+    run(0.5);
+    expect(tags[0].it).toBe(1);
+    Object.assign(at[1]!, { y: 0, era: -1 });
+    run(0.5);
+    expect(tags[0].it).toBe(1);
+    at[0]!.era = -1;
+    run(0.2);
+    expect(tags[0].it).toBe(0);
+  });
+  it('does not catch those whom a traveller only passes over on the map', () => {
+    const { at, tags, run, start } = room();
+    start();
+    at[1]!.x = 100;
+    run(START + 2);
+    at[0]!.x = 200;
+    run(0.3);
+    expect(tags[0].it).toBe(0);
+  });
   it('ends with the time, against whoever is it, and the next game begins with the other', () => {
     const { tags, run, start } = room();
     start();
@@ -114,7 +148,7 @@ describe('tag', () => {
   it('believes nothing that makes no sense', () => {
     const t = new Tag(),
       was = t.state;
-    for (const bad of [null, [], Array(9).fill(NaN), [1, 7, 0, 0, 3, 0, 0, 0, 0], [1, 2, 5, 0, 3, 0, 0, 0, 0], [1, 2, -1, 0, 3, 0, 0, 0, 0]]) t.hear(bad);
+    for (const bad of [null, [], Array(7).fill(NaN), [1, 7, 0, 0, 3, 0, 0], [1, 2, 5, 0, 3, 0, 0], [1, 2, -1, 0, 3, 0, 0]]) t.hear(bad);
     expect(t.state).toBe(was);
     t.hearRow(1, [1, -2, 0, 0]);
     expect(t.rows[1]).toEqual([0, 0, 0, 0]);
