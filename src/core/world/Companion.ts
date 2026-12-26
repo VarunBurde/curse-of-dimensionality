@@ -1,5 +1,6 @@
 import { girthOf, type Foe } from './Camps';
 import type { FabledKind } from './Fabled';
+import { GIANTS } from './Giants';
 import { FABLED } from './Fabled';
 import { SEA, ground } from './Land';
 import type { Realm } from './Realm';
@@ -34,7 +35,7 @@ export const SNARED = 1;
 /** Seconds between the hearts it gives back. */
 export const MENDS = 12;
 /** Left further behind than this, it is simply at your side again. */
-const LOST = 40;
+const LOST = 62;
 
 export interface Owner {
   x: number;
@@ -64,6 +65,8 @@ export class Companion {
   foe: Foe | null = null;
   readonly help: Help;
   private wing: boolean;
+  /** It is a giant: how many times over. */
+  readonly size: number;
   /** How much room it needs. */
   readonly wide: number;
   /** Its place among those who came: how far to the side of you, and how far ahead. */
@@ -82,15 +85,16 @@ export class Companion {
     const f = FABLED[kind];
     this.help = HELP[f.kind];
     this.wing = !!f.wing;
-    this.wide = ['simurgh', 'lamassu', 'sleipnir', 'pegasus'].includes(f.kind) ? 3.4 : f.kind === 'jackalope' ? 1.7 : 2.6;
+    this.wide = ['simurgh', 'lamassu', 'sleipnir', 'pegasus', 'anansi'].includes(f.kind) ? 7.8 : f.kind === 'jackalope' ? 5.4 : 6.8;
+    this.size = GIANTS[kind].size;
     this.out = this.wide;
   }
   /** Alone it walks beside you. In company they go in two files, one to each side, with the way before you left clear. */
   place(n: number, of: number): void {
     const row = Math.floor(n / 2);
     this.side = n % 2 ? -1 : 1;
-    this.out = of === 1 ? this.wide : 3.2 + (row % 3) * 4;
-    this.ahead = of === 1 ? -0.18 * this.wide : 0.4 + Math.floor(row / 3) * 4.4;
+    this.out = of === 1 ? this.wide : 6.8 + (row % 3) * 7.6;
+    this.ahead = of === 1 ? -0.18 * this.wide : 0.6 + Math.floor(row / 3) * 11.5;
     this.shift = 1;
     this.pair = of === 1;
   }
@@ -108,7 +112,7 @@ export class Companion {
   }
   private free(p: { x: number; z: number }): boolean {
     const y = ground(p.x, p.z);
-    return !this.realm.built(p.x, p.z).some((s) => s.y1 > y + 0.5 && s.y0 < y + 1.8 && Math.hypot(s.x - p.x, s.z - p.z) < Math.max(s.hx, s.hz, s.r) + 0.8);
+    return !this.realm.built(p.x, p.z).some((s) => s.y1 > y + 0.5 && s.y0 < y + 1.8 && Math.hypot(s.x - p.x, s.z - p.z) < Math.max(s.hx, s.hz, s.r) + 2);
   }
   private quarry(o: Owner): Foe | null {
     if (!HARD[this.help]) return null;
@@ -151,7 +155,7 @@ export class Companion {
     if (this.foe) {
       gx = this.foe.x;
       gz = this.foe.z;
-      stop = 1.5 + girthOf(this.foe);
+      stop = 1.5 + this.size * 0.55 + girthOf(this.foe);
     }
     const dx = gx - this.x,
       dz = gz - this.z,
@@ -170,9 +174,9 @@ export class Companion {
     if (d > 0.4 && (this.going || this.foe)) this.face += turn(Math.atan2(dx, dz) - this.face) * (1 - Math.exp(-8 * dt));
     if (!this.going && this.speed < 0.2) this.speed = 0;
     const floor = Math.max(ground(this.x, this.z), SEA - 0.25),
-      high = this.wing ? Math.max(o.y - floor > 2 ? o.y - floor : 0, this.speed > 8 && !this.foe ? 1.4 : 0) : 0;
+      high = this.wing ? Math.max(o.y - floor > 2 ? o.y - floor : 0, this.speed > 8 && !this.foe ? 2.6 : 0) : 0;
     this.y = floor;
-    this.up += (high + (this.leap ? 0.7 * Math.sin((this.leap / 0.4) * Math.PI) : 0) - this.up) * (1 - Math.exp(-(this.leap ? 20 : 4) * dt));
+    this.up += (high + (this.leap ? 1.6 * Math.sin((this.leap / 0.4) * Math.PI) : 0) - this.up) * (1 - Math.exp(-(this.leap ? 20 : 4) * dt));
     if (this.up < 0.02) this.up = 0;
     if (!this.foe || d > stop + 1.8 || this.cool > 0) return null;
     this.cool = EVERY;

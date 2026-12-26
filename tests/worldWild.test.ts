@@ -1,3 +1,4 @@
+import { GIANTS } from '../src/core/world/Giants';
 import { describe, expect, it } from 'vitest';
 import { FOES, LASTS, RUNS, girthOf, type Foe, type Shape } from '../src/core/world/Camps';
 import { AXE, ARMS, GREAT, FAMILIES, RINGS_AT } from '../src/core/world/Arms';
@@ -873,7 +874,7 @@ describe('the wyrms', () => {
     }
   });
   it('each player has their own of each to call', () => {
-    expect(RIDES.length).toBe(ALLY + WYRMS.length * 3);
+    expect(RIDES.length).toBe(ALLY + (WYRMS.length + GIANTS.length) * 3);
     expect(ALLY).toBe(BIKE + 3);
     const r = new Realm();
     r.befriend(2);

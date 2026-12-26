@@ -130,6 +130,8 @@ export class FabledModel {
   private look = 0;
   private open = 0;
   private spider = false;
+  /** Great wings beat slowly. */
+  beat = 9;
 
   constructor(readonly kind: FabledKind, private skin: THREE.Material, private shine: THREE.Material) {
     this.group.add(this.trunk);
@@ -259,7 +261,7 @@ export class FabledModel {
     }
     this.open += (+air - this.open) * ease(5);
     const o = this.open,
-      beat = calm ? 0.2 : Math.sin(t * 9);
+      beat = calm ? 0.2 : Math.sin(t * this.beat);
     for (const { turn, lie } of this.wings) {
       // shut, the wing lies back along the side with its feathers hanging; open, it beats
       turn.rotation.set(0, 1.32 * (1 - o), o * (0.15 + 0.62 * beat) + (1 - o) * 0.1, 'YXZ');

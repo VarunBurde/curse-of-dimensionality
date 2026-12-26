@@ -19,6 +19,7 @@ export const CAMPAIGN_KEYS = [
   'cod.world.shared',
   'cod.islet',
   'cod.fabled',
+  'cod.talks',
   'cod.expeditions',
   'cod.sadhana.v1',
   'cod.stageSiddhis.v1',

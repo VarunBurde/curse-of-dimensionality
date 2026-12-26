@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import { SEA, ground, steep, terrainAt } from '../core/world/Land';
 import { lightAt } from '../core/world/Sun';
 import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
-import { ALLY, BIKE, FOLK, QUESTS, SEEDS, STEEDS } from '../core/world/Towns';
+import { ALLY, BIKE, FOLK, QUESTS, SEEDS, STEEDS, giantRidden } from '../core/world/Towns';
+import { GIANTS, THIRD, type Giant } from '../core/world/Giants';
 import { ARMS, BEAT, noteAt, BOW, CHAKRA, FAMILIES, fly, loose, type Shot } from '../core/world/Arms';
 import { CHAMPIONS, DEEDS, type Deer } from '../core/world/Deeds';
 import { forge, lightOf } from '../entities/Smithy';
@@ -113,6 +114,7 @@ const haze = (hex: number): number => new THREE.Color(hex).lerp(new THREE.Color(
 const BOWS = 5.6,
   LAKE = { x: 10, z: 180 };
 const UP = new THREE.Vector3(0, 1, 0);
+const ACROSS = new THREE.Vector3(1, 0, 0);
 /** A riddle's three lamps: red, blue, gold. */
 /** (Their voices are not part of their looks.) */
 const FACES = PEOPLE.map(({ voice: _, ...look }) => look);
@@ -385,7 +387,8 @@ export class WorldView {
     b.eye = this.yaw;
     this.wilds.draw(b, dt, this.t, me, this.realm.quarry);
     this.lamps(b);
-    this.fabled.draw(b, dt, this.t, this.realm.clock, me, calm, this.pals, this.cam.position);
+    for (let i = 0; i < 3; i++) this.rides[i] = this.carrier(figures[i]);
+    this.fabled.draw(b, dt, this.t, this.realm.clock, me, calm, this.pals, this.cam.position, this.rides);
     if (this.islet && Math.hypot(me.x - ISLET.x, me.z - ISLET.z) < 230) liveIslet(b, this.islet, me, this.t, dt, calm);
     this.herd(dt, figures);
     this.crowd(dt, figures);
@@ -401,6 +404,7 @@ export class WorldView {
     const driver = this.me.pillion ? figures.find(f => f === this.me.pillion) : null;
     this.headlight(driver ?? figures[slot]!);
     this.mounts(b, dt, figures);
+    this.giants(b, dt, figures);
     this.loosed(b, dt, figures, slot);
     this.axes(b, dt, figures, slot);
     this.heroes.forEach((h) => h && (h.group.visible = false));
@@ -995,7 +999,8 @@ export class WorldView {
       bike = riding ? this.bikes[behind ? f.pitch : f.steed - BIKE] : undefined,
       steed = riding ? this.steeds[f.steed] : undefined,
       mount = behind ? f.pitch - 3 : f.steed - ALLY,
-      wyrm = riding && mount >= 0 ? this.wyrms[WYRMS.length + mount] : undefined,
+      wyrm = riding && mount >= 0 && mount < WYRMS.length * 3 ? this.wyrms[WYRMS.length + mount] : undefined,
+      giant = GIANTS[riding ? giantRidden(behind ? BIKE + f.pitch : f.steed) : -1],
       sun = !!(f.aura & AURA.radiant),
       soars = sun && mode === 'carpet',
       carpet = mode === 'carpet' && !soars,
@@ -1081,6 +1086,12 @@ export class WorldView {
       g.position.x -= Math.sin(f.face) * (behind ? 0.7 : 0);
       g.position.z -= Math.cos(f.face) * (behind ? 0.7 : 0);
       g.position.y -= 0.42;
+    }
+    if (giant) {
+      // high on its back, wherever that leans (and a friend behind)
+      const nose = behind ? 0 : -f.pitch * (f.fly ? 0.7 : 1);
+      this.seat.set(0, giant.seat - 0.42, behind ? -0.75 : 0).applyAxisAngle(ACROSS, nose).applyAxisAngle(UP, f.face);
+      g.position.set(f.x, f.y, f.z).add(this.seat);
     }
     if (f.roll > 0) {
       // Head over heels, about the middle of the body.
@@ -1392,14 +1403,100 @@ export class WorldView {
       else if (f.speed > 6 && Math.random() < 0.4) this.burst(f.x, f.y + 0.05, f.z, f.y < -1.1 ? 0xd8f4ff : (DUST[terrainAt(f.x, f.z)] ?? 0xa89878), 1, 1.4);
     }
   }
+  /** Which giant carries each of us, or −1. */
+  private rides = [-1, -1, -1];
+  private carrier(f: Figure | null): number {
+    return f && MODES[f.mode] === 'ride' && !(f.aura & AURA.pillion) ? giantRidden(f.steed) : -1;
+  }
+  /** Seconds since each giant used its power, and how many times the cù-sìth has barked. */
+  private spent = [9, 9, 9];
+  private struck = [false, false, false];
+  private barked = [0, 0, 0];
+  /** The giants under us, and what they do. */
+  private giants(b: Batch, dt: number, figures: (Figure | null)[]): void {
+    for (let i = 0; i < 3; i++) {
+      const f = figures[i],
+        k = this.rides[i],
+        g = GIANTS[k];
+      this.fabled.carry(b, i, k, f ? { x: f.x, y: f.y, z: f.z, face: f.face, speed: f.speed, pitch: f.pitch, fly: !!f.fly } : null, i === this.slot ? this.me.lean : 0, dt, this.t, this.me, this.calm);
+      const bite = !!g && !!f && !!(f.aura & AURA.whirl);
+      if (bite && !this.struck[i]) {
+        this.spent[i] = 0;
+        this.barked[i]++;
+        if (g.power.show.includes('ring')) this.burst(f.x, f.y + 0.4, f.z, g.breath, this.calm ? 12 : 40, 9);
+      }
+      this.struck[i] = bite;
+      this.spent[i] += dt;
+      if (!g || !f) continue;
+      if (this.spent[i] < 0.9) this.unleash(b, f, g, this.spent[i] / 0.9, g.kind === 'cusith' && this.barked[i] % 3 === 0 ? THIRD.reach : g.power.reach);
+      if (f.fly) for (let n = 0; n < 3; n++) b.add('ember', g.breath, f.x - Math.sin(f.face) * (3 + n * 2.4) + Math.sin(this.t * 3 + n) * 1.4, f.y + 1.6 + 0.6 * Math.sin(this.t * 4 + n * 2), f.z - Math.cos(f.face) * (3 + n * 2.4), 0.09);
+      else if (f.speed > 6 && Math.random() < 0.5) this.burst(f.x - Math.sin(f.face) * 2, f.y + 0.05, f.z - Math.cos(f.face) * 2, f.y < -1.1 ? 0xd8f4ff : (DUST[terrainAt(f.x, f.z)] ?? 0xa89878), 2, 2);
+    }
+  }
+  /** One power, `u` of the way through. */
+  private unleash(b: Batch, f: Figure, g: Giant, u: number, reach: number): void {
+    const p = g.power,
+      sx = Math.sin(f.face),
+      sz = Math.cos(f.face),
+      from = this.maw.set(f.x + sx * g.size * 1.05, f.y + g.seat * 1.12, f.z + sz * g.size * 1.05),
+      fade = 1 - u;
+    if (p.show.includes('ring')) {
+      const out = u * (2 - u) * reach;
+      for (let k = 0; k < 3; k++) b.add('ring', g.breath, f.x, f.y + 0.14 + k * 0.1, f.z, Math.max(0.2, out - k * 0.7 * fade));
+      for (let k = 0; k < 30; k++) {
+        const a = k * 0.2094 + 0.4 * u,
+          h = 0.3 + 0.9 * fade * ((k * 0.618) % 1);
+        b.add('ember', k % 4 ? g.breath : 0xfff4d8, f.x + Math.cos(a) * out, this.floor(f.x + Math.cos(a) * out, f.z + Math.sin(a) * out) + h, f.z + Math.sin(a) * out, 0.16 * fade, 0.6 * fade, 0.16 * fade, a);
+      }
+    }
+    if (p.show.includes('breath')) this.breathe(b, from, f.face, -(from.y - f.y - 1.1) / reach, g.breath, reach, p.wide > 0.9 ? 0.05 : p.wide > 0.5 ? 0.34 : 0.7, p.wide > 0.9 ? 1.4 : 2);
+    if (p.show.includes('light')) for (let k = 0; k < 22; k++) {
+      const a = k * 0.571 + this.t * 2.2,
+        h = (k / 22 + u) % 1;
+      b.add('ember', k % 3 ? g.breath : 0xfff4d8, f.x + Math.cos(a) * g.size * 1.15, f.y + h * g.seat * 1.7, f.z + Math.sin(a) * g.size * 1.15, 0.13 * fade, 0.34 * fade, 0.13 * fade, a);
+    }
+    const threads = p.show.includes('threads'),
+      flames = p.show.includes('flames');
+    if (!threads && !flames) return;
+    let n = 0;
+    const at = (x: number, z: number): void => {
+      const y = this.floor(x, z) + 1.3;
+      if (threads) {
+        const l = Math.hypot(x - from.x, y - from.y, z - from.z) || 1;
+        b.add('dash', g.breath, (x + from.x) / 2, (y + from.y) / 2, (z + from.z) / 2, 0.09 * fade + 0.02, 0.09 * fade + 0.02, l, Math.atan2(x - from.x, z - from.z), 0, -Math.asin((y - from.y) / l));
+        for (let k = 0; k < 6; k++) b.add('ember', g.breath, x + Math.cos(k * 1.047 + this.t * 3) * 0.8, y + 0.7 * Math.sin(k * 2.1), z + Math.sin(k * 1.047 + this.t * 3) * 0.8, 0.09, 0.2, 0.09);
+      } else {
+        // out in an arc, a tail's width apart, and in
+        const k = Math.min(1, u * 1.5),
+          arc = Math.sin(Math.PI * k) * (2.4 + (n % 3)),
+          side = (n % 2 ? 1 : -1) * Math.sin(Math.PI * k) * 2.2;
+        for (let q = 0; q < 4; q++) {
+          const v = Math.max(0, k - q * 0.05);
+          b.add('ember', q ? g.breath : 0xffffff, from.x + (x - from.x) * v + sz * side, from.y + (y - from.y) * v + arc, from.z + (z - from.z) * v - sx * side, 0.3 - q * 0.055, 0.5 - q * 0.09, 0.3 - q * 0.055, this.t * 7 + q);
+        }
+      }
+      n++;
+    };
+    for (const o of this.realm.camps.foes) {
+      const d = Math.hypot(o.x - f.x, o.z - f.z);
+      if (o.down > 1 || d > reach + 2 || n >= (p.most ?? 24) || (d > 1 && ((o.x - f.x) * sx + (o.z - f.z) * sz) / d < p.wide - 0.05)) continue;
+      at(o.x, o.z);
+    }
+    // nobody there: it is seen all the same
+    if (!n) for (let k = 0, all = flames ? 9 : 5; k < all; k++) {
+      const a = f.face + (k - (all - 1) / 2) * (flames ? 0.32 : 0.16);
+      at(f.x + Math.sin(a) * reach * 0.6, f.z + Math.cos(a) * reach * 0.6);
+    }
+  }
+  private maw = new THREE.Vector3();
   /** Fire (or lightning) out of a mouth: a cone that widens as it goes. */
-  private breathe(b: Batch, from: THREE.Vector3, face: number, fall: number, c: number, far: number): void {
+  private breathe(b: Batch, from: THREE.Vector3, face: number, fall: number, c: number, far: number, spread = 0.34, thick = 1): void {
     for (let i = 0; i < 46; i++) {
       const u = (this.t * 1.9 + i / 46) % 1,
         d = u * far,
-        a = face + Math.sin(i * 12.9) * 0.34,
-        k = 0.12 + u * 0.75;
-      b.add('ember', i % 4 ? c : 0xfff4d8, from.x + Math.sin(a) * d, from.y + fall * d + Math.cos(i * 7.7) * u * 1.3, from.z + Math.cos(a) * d, k * (1 - u * 0.5), k * (1.1 - u * 0.4), k * (1 - u * 0.5), i + this.t * 6);
+        a = face + Math.sin(i * 12.9) * spread,
+        k = (0.12 + u * 0.75) * thick;
+      b.add('ember', i % 4 ? c : 0xfff4d8, from.x + Math.sin(a) * d, from.y + fall * d + Math.cos(i * 7.7) * u * 1.3 * thick, from.z + Math.cos(a) * d, k * (1 - u * 0.5), k * (1.1 - u * 0.4), k * (1 - u * 0.5), i + this.t * 6);
     }
   }
   /** Lightning from one place to another, never twice the same way. */
@@ -2045,13 +2142,14 @@ export class WorldView {
       flat = MODES[f.mode] === 'flat',
       ride = me.mode === 'ride',
       inCar = me.driving || me.pillion?.car,
+      giant = me.giant ?? GIANTS[me.pillion ? giantRidden(me.pillion.steed) : -1],
       k = 1 - Math.exp(-11 * dt);
     // Let a jump rise in the frame. Limit lag on the way back down so a
     // plunging blade and the point of contact stay above the controls.
     const onFoot = !me.flip && (me.mode === 'air' || me.mode === 'walk');
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
     if (onFoot) this.eased = Math.min(this.eased, me.y + 0.28);
-    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (me.wyrm ? 3.1 : inCar ? 1.31 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55 - 0.8 * (1 - this.follow) * (1 - this.shoulder);
+    const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (giant ? giant.seat + 1 : me.wyrm ? 3.1 : inCar ? 1.31 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55 - 0.8 * (1 - this.follow) * (1 - this.shoulder);
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
     else this.want.set(me.x, this.eased + up, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.
@@ -2113,7 +2211,7 @@ export class WorldView {
     this.follow = THREE.MathUtils.damp(this.follow, trail, trail > this.follow ? 5 : 2.6, dt);
     const near = this.dist < 6.4 ? (this.dist - 3.4) / 3 : 1 - THREE.MathUtils.smoothstep(this.dist, 6.4, 9);
     const distance = this.dist - (1 - this.follow) * 6.4 * near;
-    const back = THREE.MathUtils.lerp(Math.max(3.4, distance), 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : me.wyrm ? 2.1 : inCar ? 1.19 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
+    const back = THREE.MathUtils.lerp(Math.max(3.4, distance), 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : giant ? 2.7 : me.wyrm ? 2.1 : inCar ? 1.19 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
       solids = this.close;
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z, back + 1)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)

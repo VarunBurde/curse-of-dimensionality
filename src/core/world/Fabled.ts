@@ -27,7 +27,7 @@ export interface Fabled {
 /** How far from its middle a creature walks. */
 export const ROAM = 7;
 /** How near one stands to greet it, and how near a friend must be to have the good of it too. */
-export const GREET = 5.2;
+export const GREET = 8;
 export const TOGETHER = 16;
 /** Seconds without tiring that a greeting gives. */
 export const RESTED = 90;

@@ -24,7 +24,7 @@ describe('a creature called to your side', () => {
       const c = new Companion(k, new Realm()),
         o = at();
       run(c, o, 1);
-      expect([c.waits, Math.hypot(c.x - o.x, c.z - o.z) < 4]).toEqual([false, true]);
+      expect([c.waits, Math.hypot(c.x - o.x, c.z - o.z) < 8.5]).toEqual([false, true]);
       for (const speed of [6, 40]) {
         o.speed = speed;
         run(c, o, 2.5, () => {
@@ -35,7 +35,7 @@ describe('a creature called to your side', () => {
       }
       Object.assign(o, at(), { speed: 0 });
       run(c, o, 4);
-      expect(Math.hypot(c.x - o.x, c.z - o.z)).toBeLessThan(6);
+      expect(Math.hypot(c.x - o.x, c.z - o.z)).toBeLessThan(8.5);
       expect([c.x, c.z, c.y, c.up, c.face, c.speed].every(Number.isFinite)).toBe(true);
     }
   });
@@ -115,9 +115,9 @@ describe('a creature called to your side', () => {
     go(4, 7);
     go(3, 0);
     for (const p of c.pals) {
-      expect([p.waits, Math.hypot(p.x - o.x, p.z - o.z) < 20]).toEqual([false, true]);
+      expect([p.waits, Math.hypot(p.x - o.x, p.z - o.z) < 34]).toEqual([false, true]);
       expect(Math.abs(p.x - o.x), 'none on the road').toBeGreaterThan(1.2);
-      for (const q of c.pals) if (q !== p) expect(Math.hypot(p.x - q.x, p.z - q.z), `${FABLED[p.kind].kind} and ${FABLED[q.kind].kind}`).toBeGreaterThan(1.6);
+      for (const q of c.pals) if (q !== p) expect(Math.hypot(p.x - q.x, p.z - q.z), `${FABLED[p.kind].kind} and ${FABLED[q.kind].kind}`).toBeGreaterThan(3.2);
     }
     // one sent home: the rest are the same ones, closed up
     const [first, ...rest] = c.pals;

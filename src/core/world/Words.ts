@@ -5,6 +5,7 @@ const SAID: [RegExp, string][] = [
   [/Press E\./g, 'Its button is on the right.'],
   [/Press O(?!\p{L})/gu, 'Open More, and tap Sūrya form'],
   [/Press L(?!\p{L})/gu, 'Open More, and tap Call'],
+  [/Press J(?!\p{L})/gu, 'Open More, and tap Call or Swap'],
   [/Press G to play\./g, 'Open More, and play.'],
   [/press Space again/g, 'tap Jump again'],
   [/Jump or F to get off/g, 'Tap Jump to get off'],

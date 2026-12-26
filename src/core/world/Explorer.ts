@@ -2,7 +2,8 @@ import { BEATS, MIST } from './Journey';
 import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
 import { budOver, BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, STONES, STONES_WITH, LINGER, COILS, plates, shivers, serpentAt } from './Ascents';
 import { CAMPS, CAMP_R } from './Sites';
-import { ALLY, BIKE, FOLK, RIDES, wyrmRidden } from './Towns';
+import { ALLY, BIKE, FOLK, GIANT, RIDES, giantRidden, wyrmRidden } from './Towns';
+import { GIANTS, type Giant } from './Giants';
 import { WYRMS, type Wyrm } from './Wyrms';
 import { outside, type Solid } from './Solid';
 import { Rally } from './Rally';
@@ -406,7 +407,7 @@ export class Explorer {
         this.vz = w.z * speed;
       } else this.bounds = 0;
       this.spring = 0;
-      this.vy = dir * (this.small ? 4.2 : riding ? (this.wyrm ? 11 : 9.4) : this.blaze ? BLAZE.jump : JUMP);
+      this.vy = dir * (this.small ? 4.2 : riding ? (this.beast ? 11 : 9.4) : this.blaze ? BLAZE.jump : JUMP);
       if (bike) this.springs += 1.6;
       if (this.on?.dy && dt) this.vy += Math.max(0, this.on.dy * 20);
       this.grounded = false;
@@ -488,7 +489,7 @@ export class Explorer {
           this.did.push('crash');
         }
       }
-    } else if (bike && !this.wyrm) this.knock(w, wish);
+    } else if (bike && !this.beast) this.knock(w, wish);
     if (bike && onEarth && this.grounded) this.crest(along, dt);
     if (!riding && this.grounded && this.dash.t <= 0) this.makeWay();
 
@@ -562,7 +563,7 @@ export class Explorer {
       if (this.wall.into <= 8) this.rally.score(dt, this);
       return;
     }
-    if (bike && !this.wyrm && s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && s.y1 > this.y + 1 && this.free(s)) {
+    if (bike && !this.beast && s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && s.y1 > this.y + 1 && this.free(s)) {
       this.hold = s;
       this.grounded = false;
       this.on = null;
@@ -589,9 +590,17 @@ export class Explorer {
   get wyrm(): Wyrm | undefined {
     return this.mode === 'ride' ? WYRMS[wyrmRidden(this.steed)] : undefined;
   }
+  /** Or the giant. */
+  get giant(): Giant | undefined {
+    return this.mode === 'ride' ? GIANTS[giantRidden(this.steed)] : undefined;
+  }
+  /** Whichever living thing answered my call and carries me. */
+  get beast(): Wyrm | Giant | undefined {
+    return this.wyrm ?? this.giant;
+  }
   /** Whether what you ride can fly. */
   private get wings(): boolean {
-    return !this.wyrm || !!this.wyrm.wing;
+    return !this.beast || !!this.beast.wing;
   }
   /** How steeply the ground rises the way it points. */
   private grade(): number {
@@ -654,7 +663,7 @@ export class Explorer {
       slide = this.vx * sz - this.vz * sx,
       pull = 0;
     const was = v,
-      wyrm = this.wyrm;
+      wyrm = this.beast;
     // (along a wall it has brushed, not into it)
     const by = this.brush.t > 0 ? Math.min(0, w.x * this.brush.nx + w.z * this.brush.nz) : 0,
       to = Math.atan2(w.x - by * this.brush.nx, w.z - by * this.brush.nz) - this.face,
@@ -911,7 +920,7 @@ export class Explorer {
   private flyStep(dt: number, w: Wish, near: Solid[]): void {
     const l = Math.hypot(w.aim.x, w.aim.z) || 1,
       ahead = (w.x * w.aim.x + w.z * w.aim.z) / l,
-      top = this.wyrm?.wing ? this.wyrm.wing[+w.sprint] : w.sprint ? 40 : 25,
+      top = this.beast?.wing ? this.beast.wing[+w.sprint] : w.sprint ? 40 : 25,
       k = 1 - Math.exp(-2.6 * dt),
       level = 1 - Math.abs(ahead) * (1 - l),
       // (the eye rests looking a little down on you: that much is level flight, or every flight would end at once)
@@ -1368,10 +1377,19 @@ export class Explorer {
   callAlly(kind: number): void {
     if (this.realm.ally(kind)) this.summon(ALLY + kind * 3 + this.slot);
   }
+  /** A creature of the old tales that is my friend (the Menagerie knows who is). */
+  callGiant(kind: number): void {
+    this.summon(GIANT + kind * 3 + this.slot);
+  }
   private summon(mine: number): void {
     if (this.mode === 'ride' && this.steed === mine) return this.dismount();
     if ((this.mode === 'flat' && !this.hold) || this.cramped() || this.taken(mine)) return void this.did.push('no');
-    if (this.mode === 'ride') this.dismount();
+    if (this.mode === 'ride') {
+      // (from one straight onto the next, and not a step aside each time)
+      const { x, z } = this;
+      this.dismount();
+      if (this.mode !== 'ride') (this.x = x), (this.z = z);
+    }
     if (this.mode === 'flat') this.paint();
     if (this.mode === 'swim') this.y = SEA;
     this.small = this.flip = false;

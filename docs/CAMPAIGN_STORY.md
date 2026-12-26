@@ -244,6 +244,18 @@ below while you climb an ascent. In co-op only who called whom is sent (one numb
 clock (`stance`), so friends see them in the same place and nothing is sent. Gods, and beings that living peoples hold sacred
 (the Rainbow Serpent, the Thunderbird, taniwha), are left out on purpose: they are not ours to put in a game.
 
+**They are giants** (`Giants.ts`: size, seat, pace, wings and power of each). A friend among them comes to be ridden with J, which goes on to
+the next with each press; F gets off. Those with wings fly. Strike uses the one power that beast has and no other: the griffin's talons take
+one doubt, the sphinx's riddle holds all of them, the kitsune's nine flames each find their own, the cù-sìth's third bark is the one to fear,
+the qilin harms nothing and blesses (`Fight.power`). Six do good to friends within 18 m as well (`Fight.favour`): each player's own game sees
+the friend's giant use its power and takes its share, so nothing more is sent. A beast that carries somebody is not at their side or at home.
+A pull or a throw by a guest lasts until the host's next word, as with the motorbike's shove; harm and openings are shared.
+
+**Conversations** (`Talks.ts`, the panel `#world-reply`): the townspeople and Anumā are written, not generated, and need no server. Each has
+a greeting for coming back, for being a friend, and for what they notice: Sūrya form, a creature at your side, rain, night. You answer with
+one of two or three replies (1–3, W/S and Space, a pad, or a tap), and sometimes they ask you something and remember the answer. Walking off
+or C ends it. Kept under `cod.talks`. Lines without a recording are shown and not fetched (`unvoiced`).
+
 Hold right click to aim: a blade, spear, mace or axe keeps to one enemy, a bow or chakra shoots where the crosshair points.
 The wheel changes weapon (− and = zoom). E uses the selected power, after people and quests; Z and X step through the powers held.
 
@@ -266,7 +278,7 @@ a hood brought down breaks off whatever he was winding up. Azhdahā's fire sprea
 shot, and his thunder comes twice. At half strength each stops, roars, says so, and is quicker from there. With friends, the hardest
 hitter's harm counts in full and the others' by a fifth (`WITH_FRIENDS`), so company shortens a fight only a little. None is killed: it
 bows (Kāliya one hood at a time), goes home to the lake or the sky, and the town dances. From then on it comes when called (J, and J
-again for the next), to be ridden like the bike. Kāliya crosses water, the dragons fly, and strike makes them bite or breathe. Each player has their own of each.
+again for the next: wyrms and giants in one round), to be ridden like the bike. Kāliya crosses water, the dragons fly, and strike makes them bite or breathe. Each player has their own of each.
 With friends there, a wyrm looks at one of them for a round of five and then at the next: each has turns to dodge and turns to strike.
 
 ## The forgotten city (the open world's own story)

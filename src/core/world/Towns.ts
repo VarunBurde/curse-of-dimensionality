@@ -1,3 +1,4 @@
+import { GIANTS } from './Giants';
 import { SEA, TOWNS, ground } from './Land';
 import { BELL, HOUSES, MILLS, OBSERVATORY, WORKS, type House, type Build } from './Cities';
 import { box, type Solid } from './Solid';
@@ -69,9 +70,12 @@ export const BIKE = STEEDS.length;
 const called = (name: string, speed: number) => [0, 1, 2].map(() => ({ name, x: 9999, z: 9999, speed, home: 'village' as const }));
 /** …then the wyrms who have given their word: one of each for each player, for a wyrm can be in more than one place. */
 export const ALLY = BIKE + 3;
-export const RIDES: Omit<Steed, 'kind'>[] = [...STEEDS, ...called('the motorbike', 21), ...WYRMS.flatMap((w) => called(w.short, w.pace[0]))];
-/** Which wyrm this mount is, or −1. */
-export const wyrmRidden = (steed: number): number => (steed >= ALLY ? Math.floor((steed - ALLY) / 3) : -1);
+export const RIDES: Omit<Steed, 'kind'>[] = [...STEEDS, ...called('the motorbike', 21), ...WYRMS.flatMap((w) => called(w.short, w.pace[0])), ...GIANTS.flatMap((g) => called(g.short, g.pace[0]))];
+/** …and last the giants of the old tales, called the same way. */
+export const GIANT = ALLY + WYRMS.length * 3;
+/** Which wyrm this mount is, or which giant, or −1. */
+export const wyrmRidden = (steed: number): number => (steed >= ALLY && steed < GIANT ? Math.floor((steed - ALLY) / 3) : -1);
+export const giantRidden = (steed: number): number => (steed >= GIANT && steed < RIDES.length ? Math.floor((steed - GIANT) / 3) : -1);
 
 export interface Quest {
   name: string;

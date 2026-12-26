@@ -23,6 +23,7 @@
   import { TOWNS } from '/src/core/world/Land.ts';
   import { Islet } from '/src/core/world/Islet.ts';
   import { Menagerie } from '/src/core/world/Fabled.ts';
+  import { Talks } from '/src/core/world/Talks.ts';
   import { WYRMS } from '/src/core/world/Wyrms.ts';
   import { SHRINES, TEMPLES, VILLAGERS } from '/src/overworld/Villagers.ts';
 
@@ -67,6 +68,12 @@
     beasts.met.fill(true);
     beasts.friends.fill(true);
     beasts.save(localStorage);
+
+    // Everybody already a friend, so that every question can be asked
+    const talks = new Talks();
+    talks.load(localStorage);
+    talks.befriend();
+    talks.save(localStorage);
 
     // The chapters: bell roads, climbs (lowest rank, slowest time, so any real climb is a new best), expeditions, letters
     const roads = new RoadJournal(localStorage);

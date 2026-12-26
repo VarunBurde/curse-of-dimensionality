@@ -7,9 +7,10 @@ import { ARMS, AXE, stretch, BOW, CHAKRA, FAMILIES, FISTS, RINGS_AT, fly, loose,
 import { FAST, LEASH, call, falls, homeward, hurl, soar, stick, type Thrown } from './Axe';
 import { SORTS, type Beast } from './Quarry';
 import { MAUL, WYRMS } from './Wyrms';
-import { BIKE, wyrmRidden } from './Towns';
+import { BIKE, giantRidden, wyrmRidden } from './Towns';
+import { BLINDED, FAVOUR, GIANTS, THIRD, type Giant } from './Giants';
 
-export type Fought = 'bolt' | 'beam' | 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'saved' | 'plunge' | 'parry' | 'counter';
+export type Fought = 'bolt' | 'beam' | 'swing' | 'hit' | 'heavy' | 'clang' | 'dodge' | 'swap' | 'perfect' | 'hurt' | 'down' | 'up' | 'wake' | 'turned' | 'returned' | 'throw' | 'stick' | 'call' | 'catch' | 'rings' | 'great' | 'game' | 'maul' | 'power' | 'risen' | 'saved' | 'plunge' | 'parry' | 'counter';
 export const ROLL = 0.46;
 export const PLUNGE = { speed: 11.5, min: 2.7, max: 4.35, recovery: 0.36 } as const;
 const SAFE = 0.36;
@@ -153,6 +154,7 @@ export class Fight {
     m.chased = this.hunted;
     this.roused = Math.max(0, this.roused - dt);
     this.twice = Math.max(0, this.twice - dt);
+    this.phoenix = Math.max(0, this.phoenix - dt);
     this.stay = Math.max(0, this.stay - dt);
     if (this.fed && (this.fed = Math.max(0, this.fed - dt)) === 0) this.hp = Math.min(this.hp, this.most);
     this.ready -= dt;
@@ -199,13 +201,15 @@ export class Fight {
     }
     // On your own motorbike the blow is the machine's: it spins about its front wheel.
     const ally = WYRMS[wyrmRidden(m.steed)],
-      rest = ally ? MAUL[ally.kind].rest : 0.5;
-    this.whirl = Math.max(-rest, this.whirl - dt);
+      giant = GIANTS[giantRidden(m.steed)],
+      rest = ally ? MAUL[ally.kind].rest : giant ? giant.power.rest : 0.5;
+    this.whirl = Math.max(-9, this.whirl - dt); // (time since the last one, whoever it was that struck)
     if (w.strike && !m.driving && m.mode === 'ride' && m.steed >= BIKE && !m.hold && this.whirl <= -rest) {
       this.whirl = WHIRL;
-      this.did.push(ally ? 'maul' : 'swing');
+      if (giant) this.power(giant);
+      this.did.push(giant ? 'power' : ally ? 'maul' : 'swing');
     }
-    if (this.whirl > 0 && !m.driving && m.mode === 'ride') ally ? this.maul(MAUL[ally.kind]) : this.sweep();
+    if (this.whirl > 0 && !m.driving && !giant && m.mode === 'ride') ally ? this.maul(MAUL[ally.kind]) : this.sweep();
     if (w.dodge && this.able && m.grounded && !this.roll && !m.tired) this.tumble(w.x, w.z);
     else if (w.parry && !w.strike && this.canParry) {
       this.guard = PARRY;
@@ -850,6 +854,59 @@ export class Fight {
       if (this.realm.quarry.alive(b) && d < w.reach && this.ahead(b, d) > w.wide && Math.abs(this.realm.floor(b.x, b.z) - m.y) < 14) this.fell(b, 9);
     }
   }
+  /** The cù-sìth's barks so far. */
+  barks = 0;
+  /** Seconds in which the phoenix would have me rise again. */
+  phoenix = 0;
+  /** What a giant does that no other can. */
+  private power(g: Giant): void {
+    const m = this.me,
+      c = this.realm.camps,
+      p = g.power,
+      third = g.kind === 'cusith' && ++this.barks % 3 === 0,
+      reach = third ? THIRD.reach : p.reach,
+      off = (o: { x: number; z: number }): number => Math.hypot(o.x - m.x, o.z - m.z),
+      level = (o: { x: number; z: number }): boolean => Math.abs(this.realm.floor(o.x, o.z) - m.y) < 14,
+      sx = Math.sin(m.face),
+      sz = Math.cos(m.face);
+    let hit = c.foes.filter((f) => !f.down && level(f) && off(f) < reach + girthOf(f) && this.ahead(f, off(f)) >= p.wide).sort((a, b) => off(a) - off(b));
+    if (g.kind === 'ahuizotl') hit.reverse();
+    if (p.most) hit = hit.slice(0, p.most);
+    for (const f of hit) {
+      // (whoever faces the boitatá is looking at it)
+      const stares = g.kind === 'boitata' && ((m.x - f.x) * Math.sin(f.face) + (m.z - f.z) * Math.cos(f.face)) / (off(f) || 1) > 0.3,
+        opens = stares ? BLINDED.opens : (p.opens ?? 0),
+        harm = third ? THIRD.harm : stares ? BLINDED.harm : g.kind === 'haetae' && f.at >= 0 ? p.harm * 2 : p.harm;
+      if (harm) this.harm(f, harm, true, m.x, m.z, 2); // (no shield is any use against it)
+      if (opens && c.opens(f)) this.realm.unguard(f.id, opens);
+      if (p.push === 1) for (let k = 0; k < 2; k++) c.shove(f, f.x - m.x, f.z - m.z);
+      else if (p.push) {
+        const to = { x: m.x + sx * 5.5, z: m.z + sz * 5.5 };
+        for (let k = 0; k < 10 && Math.hypot(to.x - f.x, to.z - f.z) > 2.6; k++) c.shove(f, to.x - f.x, to.z - f.z);
+      }
+    }
+    if (p.harm) for (const b of this.realm.quarry.beasts) if (this.realm.quarry.alive(b) && off(b) < Math.min(reach, 15) && level(b) && this.ahead(b, off(b)) >= p.wide) this.fell(b, 9);
+    if (g.kind === 'jackalope') {
+      m.vy = 23;
+      m.grounded = false;
+      m.on = null;
+    } else if (g.kind === 'sleipnir') {
+      [m.vx, m.vz] = [sx * 62, sz * 62];
+      m.rush = Math.max(m.rush, 1.2);
+      m.ghost = Math.max(m.ghost, 0.9);
+    }
+    if (p.shared) this.favour(g);
+  }
+  /** The good a giant's power does, to whoever rides it and to friends beside it alike. */
+  favour(g: Giant): void {
+    if (this.down) return;
+    if (g.kind === 'phoenix') this.phoenix = FAVOUR.risen;
+    else if (g.kind === 'pegasus') this.me.brisk = Math.max(this.me.brisk, FAVOUR.tireless);
+    else if (g.kind === 'qilin') (this.shield = Math.max(this.shield, FAVOUR.blows)), (this.shieldT = Math.max(this.shieldT, FAVOUR.blessed));
+    else if (g.kind === 'simurgh') this.hp = Math.max(this.hp, Math.min(this.most, this.hp + FAVOUR.hearts));
+    else if (g.kind === 'lamassu') this.safe = Math.max(this.safe, FAVOUR.gate);
+    else if (g.kind === 'sarimanok') this.twice = Math.max(this.twice, FAVOUR.fortune);
+  }
   private ahead(o: { x: number; z: number }, d: number): number {
     return d < 1 ? 1 : ((o.x - this.me.x) * Math.sin(this.me.face) + (o.z - this.me.z) * Math.cos(this.me.face)) / d;
   }
@@ -872,7 +929,7 @@ export class Fight {
     const now = this.realm.clock;
     for (const b of this.realm.quarry.beasts) if (this.realm.quarry.alive(b) && Math.hypot(b.x - m.x, b.z - m.z) < 1.5 && Math.abs(this.realm.floor(b.x, b.z) - m.y) < 1.5 && b.hurt > 0.8) this.fell(b, 4);
     for (const f of this.realm.camps.foes) {
-      if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > 1.7 + girthOf(f) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 1.5 || now - (this.rammed.get(f.id) ?? -9) < 1.2) continue;
+      if (f.down || Math.hypot(f.x - m.x, f.z - m.z) > (m.giant ? 3.4 : 1.7) + girthOf(f) || Math.abs(this.realm.floor(f.x, f.z) - m.y) > 1.5 || now - (this.rammed.get(f.id) ?? -9) < 1.2) continue;
       this.rammed.set(f.id, now);
       // the faster, the harder; a rush goes through a guard, and what is light is thrown out of the way
       if (m.rush && this.realm.camps.opens(f)) this.realm.unguard(f.id);
@@ -996,6 +1053,14 @@ export class Fight {
     }
     this.hp = Math.max(0, this.hp - (m.blaze ? 1 : much));
     if (this.stay) this.hp = Math.max(1, this.hp);
+    if (!this.hp && this.phoenix > 0) {
+      // out of its own ash, as it does itself: once
+      this.phoenix = 0;
+      this.hp = this.most;
+      this.safe = 1.6;
+      this.did.push('risen');
+      return false;
+    }
     this.calm = 0;
     this.safe = m.blaze ? 1.4 : 0.7;
     this.guard = this.counterTime = 0;
