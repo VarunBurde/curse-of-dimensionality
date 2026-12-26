@@ -311,6 +311,44 @@ describe('the motorbike has weight', () => {
     q.run(0.5, {}, { z: -1 });
     expect(fast - q.me.speed).toBeGreaterThan(rolled * 2);
   });
+  it('has no top speed while Shift is held, on the ground or in the air, and settles again without it', () => {
+    const p = rider();
+    p.realm.near = () => [];
+    let last = 0;
+    for (let i = 0; i < 12; i++) {
+      // (kept on the same flat ground: the world itself has an edge)
+      for (let t = 0; t < 1; t += DT) {
+        p.step({}, { z: 1, sprint: true });
+        [p.me.x, p.me.z] = [OPEN.x, OPEN.z];
+      }
+      expect(p.me.speed).toBeGreaterThan(last + 4);
+      last = p.me.speed;
+    }
+    expect(last).toBeGreaterThan(100);
+    for (let t = 0; t < 4; t += DT) p.step({}, { z: 1 }), ([p.me.x, p.me.z] = [OPEN.x, OPEN.z]);
+    expect(p.me.speed).toBeLessThan(23);
+
+    const q = rider();
+    q.realm.near = () => [];
+    q.me.y += 60;
+    q.me.grounded = false;
+    q.me.fly = true;
+    last = 0;
+    for (let i = 0; i < 12; i++) {
+      for (let t = 0; t < 1; t += DT) q.step({}, { z: 1, sprint: true, aim: { x: 0, y: -0.25, z: 0.968 } }), ([q.me.x, q.me.z] = [OPEN.x, OPEN.z]);
+      expect(q.me.speed).toBeGreaterThan(last + 4);
+      last = q.me.speed;
+    }
+    expect(last).toBeGreaterThan(100);
+  });
+  it('does not pass through a wall, however fast', () => {
+    for (const v of [60, 200, 600]) {
+      const p = walled(0, 25, 8, 0.5, 30);
+      p.me.vz = v;
+      p.run(0.5, {}, { z: 1, sprint: true });
+      expect(p.me.z, `${v}`).toBeLessThan(OPEN.z + 25);
+    }
+  });
   it('leans into a bend, one way and the other, and comes upright on the straight', () => {
     const lean = (x: number) => {
       const p = rider();
@@ -441,7 +479,8 @@ describe('the motorbike has weight', () => {
         a += Math.sin(t * 0.8 + k) * 0.5 * DT;
         p.did.length = 0;
         const was = p.me.grounded;
-        p.step({}, { x: Math.sin(a), z: Math.cos(a), sprint: true });
+        // (at the 30 it was tuned for: with no top speed, Shift held all the way leaves the ground more)
+        p.step({}, { x: Math.sin(a), z: Math.cos(a), sprint: p.me.speed < 30 });
         since += DT;
         if (was && !p.me.grounded && since < 0.12) again++;
         if (p.did.includes('land') || p.did.includes('thud')) since = 0;

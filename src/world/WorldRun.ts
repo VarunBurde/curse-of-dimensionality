@@ -968,7 +968,7 @@ export class WorldRun {
         continue;
       }
       const wasPlunge = old && MODES[old.mode] === 'walk' && old.pitch >= PLUNGE.min;
-      const near = old && Math.hypot(m[1] - old.x, m[3] - old.z) < 9,
+      const near = old && Math.hypot(m[1] - old.x, m[3] - old.z) < Math.max(9, m[6] * 0.3), // (a fast motorbike is far on by the next message)
         k = near ? 1 - Math.exp(-14 * dt) : 1,
         f = old ?? ({ x: m[1], y: m[2], z: m[3], steed: -1 } as Figure);
       if (!old) this.known.add(this.hooks.name(i));

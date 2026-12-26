@@ -49,6 +49,8 @@ const GRAVITY = 22;
 const JUMP = 8.7;
 /** A hop on the motorbike is 0.85 s on the flat; this much needs a hillside or a roof. */
 const LONG = 1.1;
+/** The motorbike with Shift held never stops gaining: at least this much each second, whatever it does already. */
+const SURGE = 8;
 const ACT_FOR = 0.75;
 /** The scarf as a carpet: how high it floats over whatever is below, and how fast it goes, hurried or not. Faster than feet,
  * slower than the motorbike; but it stays up by itself, and hangs still in the air. */
@@ -272,7 +274,9 @@ export class Explorer {
     if (this.blaze || !w.sprint || this.tired || this.pace < SPRINT || this.dash.t > 0 || this.small || this.flip ||
         this.feather || (this.mode !== 'walk' && this.mode !== 'air' && !this.mantling)) this.bounds = this.spring = 0;
     if (this.mode !== 'climb' || this.hold !== this.mantling?.wall) this.mantling = null;
-    const n = Math.max(1, Math.ceil(dt / 0.017));
+    // (the motorbike has no top speed: the faster it goes the shorter its steps, so that it still meets the walls)
+    const far = this.boundless ? Math.min(64, Math.ceil((Math.hypot(this.speed, this.vy) * dt) / 0.55)) : 1,
+      n = Math.max(1, Math.ceil(dt / 0.017), far);
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
     this.shiver();
     this.bar();
@@ -598,6 +602,10 @@ export class Explorer {
   get beast(): Wyrm | Giant | undefined {
     return this.wyrm ?? this.giant;
   }
+  /** On my own motorbike, neither car nor beast: what has no top speed. */
+  private get boundless(): boolean {
+    return this.mode === 'ride' && this.steed >= BIKE && !this.driving && !this.beast;
+  }
   /** Whether what you ride can fly. */
   private get wings(): boolean {
     return !this.beast || !!this.beast.wing;
@@ -644,9 +652,10 @@ export class Explorer {
       this.brush.nz = nz;
       this.brush.t = 0.25;
     } else if (into > 6 && !(wish > 0.1 && -(w.x * nx + w.z * nz) > 0.4 && this.free(s))) {
-      this.vx += nx * into * 0.22;
-      this.vz += nz * into * 0.22;
-      this.springs -= into * 0.12;
+      const back = Math.min(into, 45);
+      this.vx += nx * back * 0.22;
+      this.vz += nz * back * 0.22;
+      this.springs -= back * 0.12;
       this.pull = -34;
       if (into > 10) this.did.push('thud');
     }
@@ -686,6 +695,8 @@ export class Explorer {
         // (taking you somewhere, it slows as it comes in)
         top = this.auto ? Math.min(full, 5 + Math.hypot(this.auto.x - this.x, this.auto.z - this.z) * 0.8) : full;
       const land = this.on ? 'village' : terrainAt(this.x, this.z);
+      // Shift held, and nobody else steering: from here on it only ever gains
+      const surge = w.sprint && !this.auto && !own && !wyrm;
       let turn = 0;
       const hill = this.on || own ? 0 : this.grade(),
         // coming round takes a moment: quick at a walk, heavier at speed
@@ -694,7 +705,7 @@ export class Explorer {
         // Pulled right back, it brakes to a stand, and only then turns about.
         if (Math.abs(d) > 2.3 && (v > 5 || (this.halt > 0 && !wyrm))) {
           this.halt = v > 0.5 ? 0.18 : this.halt - dt;
-          v = Math.max(0, v - 32 * dt);
+          v = Math.max(0, v - (32 + Math.max(0, v - 40) * 1.5) * dt); // (from any speed, a stand within a few seconds)
         } else {
           this.halt = 0;
           // (no faster round than its tyres and its lean can carry)
@@ -704,8 +715,11 @@ export class Explorer {
           // (easing off as it comes to where it is wanted, so it does not swing past)
           turn = Math.max(-most, Math.min(most, wyrm ? d * 9 : (d - this.swerve / quick) * 9));
           // the engine: hardest from a stand, and less and less toward the top; too fast for the bend, and it eases off
-          if (v > want) v += (want - v) * (1 - Math.exp(-2.4 * dt));
-          else v = Math.min(want, v + (this.rush ? 62 : w.sprint ? 27 : 23) * (1 - 0.88 * Math.max(0, v / want) ** 2) * dt);
+          const gain = (this.rush ? 62 : w.sprint ? 27 : 23) * (1 - 0.88 * Math.max(0, v / want) ** 2);
+          if (surge && Math.cos(d) > 0.9) v += Math.max(SURGE, gain) * dt;
+          else if (surge && v > want) v += (Math.max(want, v * Math.max(0.3, Math.cos(d))) - v) * (1 - Math.exp(-2.4 * dt));
+          else if (v > want) v += (want - v) * (1 - Math.exp(-2.4 * dt));
+          else v = Math.min(want, v + gain * dt);
         }
       } else v -= Math.sign(v) * Math.min(Math.abs(v), (2.6 + 0.42 * Math.abs(v)) * dt); // (engine and wind: it rolls to a stand, and stops)
       this.swerve += (turn - this.swerve) * (1 - Math.exp(-quick * dt));
@@ -888,6 +902,12 @@ export class Explorer {
     if (out <= WORLD_R + 12) return;
     this.x *= (WORLD_R + 12) / out;
     this.z *= (WORLD_R + 12) / out;
+    if (!this.boundless) return;
+    // (held at the world's edge, it does not go on gathering speed outward)
+    const away = (this.vx * this.x + this.vz * this.z) / (WORLD_R + 12);
+    if (away <= 0) return;
+    this.vx -= (this.x / (WORLD_R + 12)) * away;
+    this.vz -= (this.z / (WORLD_R + 12)) * away;
   }
   private nose(to: number, dt: number): void {
     this.pitch += (to - this.pitch) * (1 - Math.exp(-9 * dt));
@@ -922,9 +942,12 @@ export class Explorer {
   private flyStep(dt: number, w: Wish, near: Solid[]): void {
     const l = Math.hypot(w.aim.x, w.aim.z) || 1,
       ahead = (w.x * w.aim.x + w.z * w.aim.z) / l,
-      top = this.beast?.wing ? this.beast.wing[+w.sprint] : w.sprint ? 40 : 25,
       k = 1 - Math.exp(-2.6 * dt),
       level = 1 - Math.abs(ahead) * (1 - l),
+      wish = Math.hypot(w.x, w.z),
+      // (with Shift held always a little more than it has, so it goes on gaining in the air too)
+      more = this.boundless && w.sprint && wish > 0.1 ? (this.speed + SURGE / 2.6) / Math.max(0.5, level * Math.min(1, wish)) : 0,
+      top = this.beast?.wing ? this.beast.wing[+w.sprint] : w.sprint ? Math.max(40, more) : 25,
       // (the eye rests looking a little down on you: that much is level flight, or every flight would end at once)
       rise = (w.aim.y < 0 ? Math.min(0, w.aim.y + REST) * 1.3 : w.aim.y) * ahead * top + (w.lift ? 13 : 0) - (w.sink ? 15 : 0),
       was = this.y;

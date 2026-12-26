@@ -2216,8 +2216,13 @@ export class WorldView {
       if (!calm && this.idleLook > 0.6 && me.speed > 5 && Math.abs(behind) < 0.52 && Math.abs(angle) < 1.8)
         this.yaw += angle * (1 - Math.exp(-5.5 * dt));
     } else if (!foe && !flat && this.idleLook > (bike ? 0.6 : 1.4) && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-(bike ? 2 : 1.1) * dt));
-    if (this.aim.distanceTo(this.want) > 12) this.aim.copy(this.want);
-    else this.aim.lerp(this.want, inCar ? 1 - Math.exp(-27 * dt) : k);
+    if (this.aim.distanceTo(this.want) > 12 + (ride ? me.speed * dt : 0)) this.aim.copy(this.want);
+    else {
+      this.aim.lerp(this.want, inCar ? 1 - Math.exp(-27 * dt) : k);
+      // (the motorbike has no top speed: on a short leash the eye never falls so far behind that it has to jump)
+      const lag = ride ? this.aim.distanceTo(this.want) : 0;
+      if (lag > 4) this.aim.lerp(this.want, 1 - 4 / lag);
+    }
     // …but never so softly that a long fall, up or down, takes you out of the picture
     const slack = me.flip ? 0.5 : 1.6;
     if (!out) this.aim.y = THREE.MathUtils.clamp(this.aim.y, me.y + up - slack, me.y + up + (onFoot ? 0.4 : slack));
