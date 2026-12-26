@@ -814,6 +814,8 @@ export class Explorer {
   checkSeat(present: boolean): void {
     const driver = this.pillion;
     if (!driver) return;
+    // From one friendly beast straight onto the next: whoever sits behind goes along.
+    if (present && !this.inCar && !driver.car && this.seatedOn >= ALLY && driver.steed >= ALLY && this.seatFree(driver.steed, this.slot)) this.seatedOn = driver.steed;
     if (present && driver.steed === this.seatedOn && !!driver.car === this.inCar && this.seatFree(this.seatedOn, this.slot)) return;
     this.dismount();
     this.launch(2);

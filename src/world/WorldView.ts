@@ -2315,7 +2315,8 @@ export class WorldView {
     this.foes.forEach((f) => f?.dispose());
     this.bikes.forEach((k) => k?.dispose());
     this.cars.forEach((k) => k?.dispose());
-    for (const w of this.wings) (w.geometry.dispose(), (w.material as THREE.Material).dispose());
+    // (forEach passes over the empty places: a guest's own is made before the host's is)
+    this.wings.forEach((w) => (w.geometry.dispose(), (w.material as THREE.Material).dispose()));
     for (const g of [...this.steeds, ...this.goats.map((q) => q.g), ...(this.deer ? [this.deer] : [])]) g.traverse((o) => o instanceof THREE.Mesh && (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
   }
 }

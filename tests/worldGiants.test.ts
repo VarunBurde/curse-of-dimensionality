@@ -58,6 +58,16 @@ describe('the giants', () => {
     expect(me.mode).not.toBe('ride');
     expect(me.steeds[GIANT].x).toBe(9999);
   });
+  it('a friend sitting behind stays on when the driver swaps, and not when the driver gets off or takes the motorbike', () => {
+    for (const [next, stays] of [[GIANT + 3, true], [-1, false], [BIKE, false]] as const) {
+      const me = new Explorer(new Realm(), 1),
+        host = { x: 0, y: 5, z: 0, face: 0, steed: GIANT };
+      me.sitBehind(host);
+      host.steed = next;
+      me.checkSeat(true);
+      expect(!!me.pillion, `${next}`).toBe(stays);
+    }
+  });
   it('only some fly', () => {
     for (const kind of ['simurgh', 'sleipnir']) {
       const { me, r } = ride(kind, []);
