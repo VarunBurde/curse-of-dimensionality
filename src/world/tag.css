@@ -21,15 +21,18 @@
 .tag-chip.mine b { justify-content:flex-end; }
 .tag-chip b::before, #tag-over tbody th::before { content:''; flex:none; width:9px; height:9px; border-radius:50%; background:var(--hue); box-shadow:0 0 0 1.5px #04101c; }
 .tag-chip span { font-size:13px; color:#c6d0da; }
+/* a second wind runs out along the foot of the chip */
+.tag-chip { position:relative; overflow:hidden; }
+.tag-chip.wind::after { content:''; position:absolute; left:0; right:0; bottom:0; height:4px; background:var(--gold); transform-origin:left; transform:scaleX(var(--wind,1)); }
+.tag-chip.mine.wind::after { transform-origin:right; }
 .tag-chip.it { background:var(--hot-deep); color:#fff; } .tag-chip.it span { color:#ffe3da; }
 #tag-board.late #tag-clock { color:#ffb09a; }
 #tag-board.last #tag-clock { background:var(--hot-deep); color:#fff; }
-#world:is(.filming,.busy,.mapping,.replying) :is(#tag-board,#tag-stamp,#tag-count,#tag-ask,#tag-over,#tag-heat) { visibility:hidden; }
+#world:is(.filming,.busy,.mapping,.replying) :is(#tag-board,#tag-stamp,#tag-count,#tag-over,#tag-heat), #world:is(.filming,.replying) #tag-ask { visibility:hidden; }
 /* what else stands at the top makes room */
-#world.tagging #world-lap { display:none; }
-#world.tagging:not(.driving,.passenger) #world-boss { top:calc(3vh + 66px); }
+#world.tagging :is(#world-lap,#world-lights,#world-boss) { display:none; }
+#world:has(#tag-count.on) #world-message { visibility:hidden; }
 #world.tagging:not(.driving,.passenger) #world-message { top:max(14vh,calc(3vh + 72px)); }
-#world.tagging:not(.driving,.passenger) #world-boss:not(.hidden) + #world-message { top:calc(3vh + 126px); }
 #world:is(.driving,.passenger) .world-alerts > #tag-board { position:relative; inset:auto; transform:none; }
 
 /* Who is it wears it */
@@ -45,14 +48,17 @@
 #tag-stamp strong { display:block; font:600 clamp(40px,6.4vw,88px)/1.05 var(--display); text-wrap:balance; }
 #tag-stamp span { display:block; margin-top:8px; font:500 clamp(16px,1.5vw,21px)/1.35 var(--ui); }
 #tag-stamp.hot strong { color:#ff9378; }
-#tag-stamp.on { animation:tag-stamp 2.2s linear both; }
+/* (at speed: smaller, higher, shorter) */
+#tag-stamp.quick { top:max(16vh,74px); } #tag-stamp.quick::before { inset:-3vh 18%; }
+#tag-stamp.quick strong { font-size:clamp(30px,3.6vw,50px); } #tag-stamp.quick span { margin-top:4px; font-size:clamp(15px,1.2vw,18px); }
+#tag-stamp.on { animation:tag-stamp 2.2s linear both; } #tag-stamp.quick.on { animation-duration:1.5s; }
 @keyframes tag-stamp {
   0% { opacity:0; transform:translateX(-50%) scale(1.5); filter:blur(10px); animation-timing-function:cubic-bezier(.16,1,.3,1); }
   16% { opacity:1; transform:translateX(-50%); filter:none; }
   88% { opacity:1; transform:translateX(-50%); filter:none; animation-timing-function:ease-in; }
   100% { opacity:0; transform:translateX(-50%) scale(.97); filter:none; }
 }
-#tag-count { font:600 clamp(56px,8vw,96px)/1 var(--display); font-variant-numeric:lining-nums; }
+#tag-count { top:13vh; font:600 clamp(56px,8vw,96px)/1 var(--display); font-variant-numeric:lining-nums; }
 #tag-count.on { animation:tag-count 1s linear both; }
 @keyframes tag-count {
   0% { opacity:0; transform:translateX(-50%) scale(1.45); animation-timing-function:cubic-bezier(.16,1,.3,1); }
@@ -64,7 +70,7 @@
 
 /* A friend's challenge */
 #tag-ask {
-  position:absolute; left:50%; bottom:24vh; transform:translateX(-50%); z-index:3; box-sizing:border-box; width:min(380px,86vw);
+  position:absolute; left:50%; bottom:30vh; transform:translateX(-50%); z-index:30; box-sizing:border-box; width:min(380px,86vw);
   padding:18px 20px 20px; border-radius:10px; overflow:hidden; background:#050f1cf2; box-shadow:0 0 0 1px #f6bc5766,0 18px 50px #000a;
   text-align:center; animation:tag-ask .4s cubic-bezier(.16,1,.3,1);
 }
@@ -79,11 +85,12 @@
 #world :is(#tag-ask,#tag-over) button:active { filter:brightness(.88); }
 :is(#tag-yes,#tag-again) kbd { color:#322615; background:#fff8; border-color:#5f451c75; }
 :is(#tag-ask,#tag-over) kbd { margin-right:6px; }
+#world #tag-yes:disabled { opacity:.45; cursor:default; }
 .tag-drain { position:absolute; left:0; right:0; bottom:0; height:3px; background:#ffffff14; } .tag-drain i { display:block; height:100%; background:var(--gold); transform-origin:left; transform:scaleX(var(--left,1)); }
 
 /* How it ended */
 #tag-over {
-  position:absolute; left:50%; top:20vh; transform:translateX(-50%); z-index:2; box-sizing:border-box; width:min(460px,90vw);
+  position:absolute; left:50%; top:20vh; transform:translateX(-50%); z-index:2; box-sizing:border-box; width:min(540px,92vw);
   padding:24px 28px 26px; border-radius:10px; background:#050f1cf2; box-shadow:0 0 0 1px #f6bc5766,0 24px 80px #000c;
   text-align:center; animation:tag-over .6s cubic-bezier(.16,1,.3,1);
 }
@@ -97,12 +104,20 @@
 #tag-over :is(th,td) { text-align:right; } #tag-over th:first-child { text-align:left; }
 #tag-over tbody th { font-weight:600; overflow-wrap:anywhere; } #tag-over tbody th::before { display:inline-block; margin-right:9px; }
 #tag-over .it :is(th,td) { background:#a92f1759; }
-#world #tag-again { width:100%; } #tag-again[hidden], #tag-far[hidden] { display:none; }
+#tag-over thead th { white-space:nowrap; }
+#tag-over #tag-over-best { margin:-2px 0 16px; color:var(--gold); font-weight:500; text-wrap:balance; } #tag-over :is(#tag-over-best,#tag-far):empty { display:none; }
+#tag-over .tag-choice { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:1fr; } #tag-over .tag-choice [hidden] { display:none; }
+#tag-over #tag-far { margin-top:12px; font-size:14px; color:#c6d0da; }
+
+/* Among the quick messages the two kinds of game have a row of their own */
+#world #world-calls { grid-template-columns:repeat(6,auto); } #world #world-calls.hidden { display:none; } #world #world-calls button { grid-column:span 2; } #world #world-calls :is(#world-tag,#world-tag-road) { grid-column:span 3; }
+#world #world-calls #world-tag-road[hidden] { display:none; } #world #world-calls #world-tag:has(+ [hidden]) { grid-column:span 6; }
+@media (pointer:fine) { #world #world-calls { bottom:30vh; } }
 
 /* On a pad the D-pad answers */
-body.pad :is(#tag-ask,#tag-over) kbd, body.pad #world-tag kbd { font-size:0; }
-body.pad :is(#tag-yes,#tag-again) kbd::after { content:'D-pad up'; font-size:12px; } body.pad #tag-no kbd::after { content:'D-pad down'; font-size:12px; }
-body.pad #world-tag kbd::after { content:'X'; font-size:13px; }
+body.pad :is(#tag-ask,#tag-over) kbd, body.pad :is(#world-tag,#world-tag-road) kbd { font-size:0; }
+body.pad :is(#tag-yes,#tag-again) kbd::after { content:'D-pad up'; font-size:12px; } body.pad :is(#tag-no,#tag-other) kbd::after { content:'D-pad down'; font-size:12px; }
+body.pad #world-tag kbd::after { content:'X'; font-size:13px; } body.pad #world-tag-road kbd::after { content:'Y'; font-size:13px; }
 
 body.large-text .tag-chip b { font-size:18px; } body.large-text .tag-chip span { font-size:15px; } body.large-text :is(#tag-ask p,#tag-over p) { font-size:17px; }
 
@@ -114,13 +129,18 @@ body.large-text .tag-chip b { font-size:18px; } body.large-text .tag-chip span {
 @media (max-width:640px) {
   #world.tagging:not(.driving,.passenger) .world-info { max-width:58vw; }
   #world:not(.driving,.passenger) #tag-board { top:24vh; } #world.tagging:not(.driving,.passenger) #world-message { top:calc(24vh + 60px); }
-  #tag-stamp, #tag-count { top:36vh; }
+  #tag-stamp, #tag-stamp.quick, #tag-count { top:36vh; }
 }
 @media (max-height:500px) {
   #world:has(:is(#tag-stamp.on,#tag-ask:not(.hidden))) #world-boss, #world:has(#tag-over:not(.hidden)) .world-info { visibility:hidden; }
+  /* (the weapon in hand has no part in it, and what is asked or offered covers what is said) */
+  #world.tagging #world-belt, #world:has(:is(#tag-ask,#world-calls):not(.hidden)) :is(#world-message,#world-sub) { visibility:hidden; }
+  #world #world-calls { top:20vh; bottom:auto; }
   #tag-over { top:3vh; padding:12px 20px 14px; } #tag-over table { margin:8px 0 10px; font-size:14px; } #tag-over tbody :is(th,td) { padding-block:4px; } #tag-over h2 { font-size:28px; } #tag-over p { margin-top:3px; font-size:14px; }
   #tag-ask { bottom:auto; top:22vh; padding:12px 16px 14px; }
 }
+/* on a phone the speed stands clear of the thumb's buttons */
+@media (max-height:500px) and (pointer:coarse) { #world #world-dial:not(.kite) { left:21vw; right:auto; bottom:3vh; margin:0; } }
 @media (prefers-reduced-motion:reduce) {
   #tag-stamp.on { animation:none; opacity:1; transform:translateX(-50%); } #tag-count.on { animation:none; opacity:1; } #tag-ask, #tag-over { animation:none; }
 }

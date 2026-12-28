@@ -1,5 +1,6 @@
 import type { StorageLike } from '../ProgressStore';
 import { Realm } from './Realm';
+import { foundIn } from './Found';
 
 /** One open world as a browser keeps it. */
 export interface Save {
@@ -9,6 +10,8 @@ export interface Save {
   with?: string[];
   when?: number;
   marks?: unknown;
+  /** The places of the outland that have been found, one bit each. (None, in a save from before they were counted.) */
+  found?: unknown;
   at?: [number, number];
   bag?: unknown;
   hand?: unknown;
@@ -58,7 +61,7 @@ export const met = (a: Save | undefined, b: string[]): string[] => [...new Set([
 export function keep(store: StorageLike | null, s: Save & { marks: number[] }): void {
   const all = shared(store),
     old = all.find((o) => o.id === s.id);
-  store?.setItem(SHARED, JSON.stringify([{ ...s, marks: old ? joined(old.marks, s.marks) : s.marks, with: met(old, names(s)) }, ...all.filter((o) => o !== old)]));
+  store?.setItem(SHARED, JSON.stringify([{ ...s, marks: old ? joined(old.marks, s.marks) : s.marks, found: foundIn(s.found) | foundIn(old?.found), with: met(old, names(s)) }, ...all.filter((o) => o !== old)]));
 }
 
 /** What the lobby offers: my own world (0), those shared, and a new one (−1); and which was played last. */

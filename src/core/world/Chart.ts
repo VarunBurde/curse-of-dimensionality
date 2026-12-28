@@ -1,7 +1,7 @@
 import { SPAN, gap, wrap } from './Globe';
 
 /** What the map is drawn with: a shape for each kind of place, so that colour never has to say it alone. */
-export type Mark = 'disc' | 'gem' | 'home' | 'tent' | 'star' | 'spike' | 'hoof' | 'flag' | 'wyrm' | 'stall' | 'post' | 'burst';
+export type Mark = 'disc' | 'gem' | 'home' | 'tent' | 'star' | 'spike' | 'hoof' | 'flag' | 'wyrm' | 'stall' | 'post' | 'lantern' | 'burst';
 const CORNERS: Record<Exclude<Mark, 'disc'>, [number, number][]> = {
   gem: [[0, -1.25], [1.1, 0], [0, 1.25], [-1.1, 0]],
   home: [[0, -1.2], [1, -0.3], [1, 1], [-1, 1], [-1, -0.3]],
@@ -14,6 +14,8 @@ const CORNERS: Record<Exclude<Mark, 'disc'>, [number, number][]> = {
   stall: [[-1.2, -1], [1.2, -1], [1.2, 0], [0.8, 0], [0.8, 1.1], [-0.8, 1.1], [-0.8, 0], [-1.2, 0]],
   // (a milestone on its foot; a sun with eight points, to go behind whoever is it)
   post: [[-0.6, 0.8], [-0.6, -0.8], [0, -1.6], [0.6, -0.8], [0.6, 0.8], [1.1, 0.8], [1.1, 1.4], [-1.1, 1.4], [-1.1, 0.8]],
+  // (a paper lantern: a place that has been found)
+  lantern: [[-0.45, -1.6], [0.45, -1.6], [0.45, -1.15], [1.15, -0.5], [1.15, 0.35], [0.5, 1.15], [0.5, 1.6], [-0.5, 1.6], [-0.5, 1.15], [-1.15, 0.35], [-1.15, -0.5], [-0.45, -1.15]],
   burst: Array.from({ length: 16 }, (_, i): [number, number] => [Math.sin((i * Math.PI) / 8) * (i % 2 ? 1.18 : 1.8), -Math.cos((i * Math.PI) / 8) * (i % 2 ? 1.18 : 1.8)]),
   flag: [[-0.8, 1.6], [-0.8, -1.6], [1.4, -0.75], [-0.35, 0.1], [-0.35, 1.6]],
 };

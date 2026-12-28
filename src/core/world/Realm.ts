@@ -14,7 +14,8 @@ import { Quarry } from './Quarry';
 import { STALLS } from './Larder';
 import { raiseRamps } from './Ramps';
 import { openLane } from './Lane';
-import { gatherWaymarks } from './Waymarks';
+import { WAYMARKS, gatherWaymarks } from './Waymarks';
+import { foundIn } from './Found';
 import { HALF, beside } from './Globe';
 
 /**
@@ -68,7 +69,9 @@ const HELD = PALM + 3;
 const TOOK = HELD + 3;
 // …and which wyrms have given their word.
 const WORD = TOOK + 3;
-export const MARKS = WORD + WYRMS.length;
+// …and which places of the outland have been found.
+const FOUND = WORD + WYRMS.length;
+export const MARKS = FOUND + WAYMARKS.length;
 /** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
  * would be saved, and read back as none. */
 const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
@@ -88,6 +91,8 @@ export type Told =
   | { kind: 'wonder'; n: number }
   | { kind: 'rally'; camp: number }
   | { kind: 'ally'; n: number }
+  /** A place of the outland, by its number among the waymarks. */
+  | { kind: 'place'; n: number }
   | { kind: 'piece'; n: number }
   /** `last`: what was found in the very moment that ended the part before. */
   | { kind: 'beat'; beat: number; last?: number }
@@ -248,6 +253,21 @@ export class Realm {
   }
   befriend(i: number): void {
     this.marks[WORD + i] = 1;
+  }
+  /** The places of the outland that have been found, one bit each: what a save keeps as `found`. */
+  get places(): number {
+    let bits = 0;
+    for (let i = 0; i < WAYMARKS.length; i++) if (this.marks[FOUND + i] > 0) bits |= 1 << i;
+    return bits;
+  }
+  /** Somebody has come to these, or a save says so. */
+  findPlaces(bits: number): void {
+    for (let i = 0; i < WAYMARKS.length; i++) if (bits & (1 << i)) this.marks[FOUND + i] = 1;
+  }
+  /** After load(): what was found before. None of it is told again. */
+  loadPlaces(v: unknown): void {
+    this.findPlaces(foundIn(v));
+    this.last = [...this.marks];
   }
   /** The wyrm that lies before this town, or −1. */
   trouble(town: number): number {
@@ -480,7 +500,7 @@ export class Realm {
       camps = CAMPS.map((_, c) => +this.camps.beaten(c));
     return [
       ...this.marks.slice(0, 12), ...quests.slice(0, OLD.quests), ...seeds.slice(0, OLD.seeds), ...camps.slice(0, OLD.camps), ...this.marks.slice(DONE, BEAT),
-      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, 0, ...this.marks.slice(LAMP, RALLY), ...this.marks.slice(WORD, MARKS), this.beat,
+      ...quests.slice(OLD.quests), ...seeds.slice(OLD.seeds), ...camps.slice(OLD.camps), ...this.marks.slice(VISIT, LAMP), this.answer, 0, ...this.marks.slice(LAMP, RALLY), ...this.marks.slice(WORD, FOUND), this.beat,
     ];
   }
   /** What is begun and not finished: the story's part, and errands (a timed one only once all of it is found). */
@@ -640,6 +660,7 @@ export class Realm {
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
       else if (i >= BEAT) {
         if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i], last: ended });
+        else if (i >= FOUND) this.told.push({ kind: 'place', n: i - FOUND });
         else if (i >= WORD) this.told.push({ kind: 'ally', n: i - WORD });
         else if (i >= MEND) continue;
         else if (i >= RALLY) this.told.push({ kind: 'rally', camp: i - RALLY });

@@ -1,6 +1,7 @@
 import { CAMPS } from '../core/world/Sites';
 import { HOME, countryAt } from '../core/world/Countries';
 import { ASCENT_SITES, SEA, TOWNS, ground, terrainAt } from '../core/world/Land';
+import { HIGHWAY_HALF, highwayNear } from '../core/world/Outland';
 import * as THREE from 'three';
 import type { Batch } from '../roads/Archipelago';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -73,13 +74,15 @@ export class Wild {
     }
     if (!wild) return;
     const colours = (land ?? HOME).petals,
-      glow = night > 0.5;
+      glow = night > 0.5,
+      // (there is nothing for them on the tarmac)
+      out = me.x * me.x + me.z * me.z > 700 * 700;
     for (let i = 0; i < (glow ? 46 : 12); i++) {
       const w = S * (glow ? 1 : 0.75),
         x = me.x + ((((i * 9.7 + Math.sin(t * 0.3 + i) * 2 - me.x) % w) + w) % w) - w / 2,
         z = me.z + ((((i * 13.3 + Math.cos(t * 0.27 + i * 2) * 2 - me.z) % w) + w) % w) - w / 2,
         y = ground(x, z) + 0.5 + 0.5 * Math.sin(t * 0.9 + i * 1.7) + (i % 3) * 0.35;
-      if (y < SEA + 0.8) continue;
+      if (y < SEA + 0.8 || (out && highwayNear(x, z) < HIGHWAY_HALF + 1)) continue;
       if (glow) b.add('ember', 0xdcff7a, x, y, z, 0.05 * Math.max(0, Math.sin(t * 1.6 + i * 2.1)));
       else {
         const flap = 0.9 * Math.sin(t * 13 + i * 2),

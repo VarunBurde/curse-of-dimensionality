@@ -149,6 +149,20 @@ describe('a world that goes all the way round', () => {
       expect(Math.abs(ground(HALF - 0.01, v) - ground(-HALF, v))).toBeLessThan(0.05);
     }
   });
+  it('snows on the white fells, blows dust over the red dunes, and rains between them', () => {
+    const w = new Weather(),
+      most = (x: number, z: number) => {
+        const m = { rain: 0, snow: 0, dust: 0 };
+        for (let t = 0; t < 240; t += 3) {
+          w.sample(t, x, 5, z);
+          for (const k of ['rain', 'snow', 'dust'] as const) m[k] = Math.max(m[k], w[k]);
+        }
+        return Object.entries(m).filter(([, v]) => v > 0.5).map(([k]) => k);
+      };
+    expect(most(-1780, -1700)).toEqual(['snow']);
+    expect(most(1720, -420)).toEqual(['dust']);
+    expect(most(0, 1310)).toEqual(['rain']);
+  });
   it('is never under the mist out there, whatever the story has come to', () => {
     const r = new Realm();
     r.misty = true;
@@ -264,6 +278,95 @@ describe('how fast my own motorbike may go', () => {
       for (let i = 0; i < 30; i++) step(m, { x: 1, sprint: true }), (least = Math.min(least, m.speed));
       expect(least * 3.6, `from ${from}`).toBeGreaterThan(300);
       expect(m.x).toBeGreaterThan(1040);
+    }
+  });
+  /** A straight piece of road with something built on it, `at` metres on: how wide it is and how high each board of it stands. */
+  const built = (at: number, tops: number[], wide = 6) => {
+    const s = STRAIGHTS.find((r) => r.kind === 'x')!,
+      r = new Realm(),
+      m = new Explorer(r),
+      y0 = ground(1000, s.at),
+      near = r.near.bind(r),
+      boards = tops.map((top, i) => ({ look: 'house', a: -1, x: 1000 + at + i * 2, z: s.at, y0: y0 - 1, y1: y0 + top, hx: 1, hz: wide, r: 0 }));
+    r.near = ((...a: Parameters<Realm['near']>) => [...near(...a), ...boards]) as Realm['near'];
+    const go = (from: number, y: number, kmh: number, vy: number, air = true) => {
+      m.put(1000 + from, y0 + y, s.at);
+      m.callBike();
+      m.face = Math.PI / 2;
+      m.vx = kmh / 3.6;
+      m.vz = 0;
+      m.vy = vy;
+      m.grounded = !air;
+    };
+    return { m, go, y0 };
+  };
+  it('is not lost on the foot of rising boards, however fast it is still going up off a crest', () => {
+    const { m, go } = built(10, Array.from({ length: 24 }, (_, i) => 0.28 * (i + 1)));
+    for (const kmh of [320, 560, 799]) for (const up of [4.5, 7, 11]) for (const from of [4, 7, 8.5, 9.5]) for (const dt of [1 / 30, 1 / 60, 1 / 144]) {
+      go(from, 0.05, kmh, up);
+      let least = Infinity;
+      for (let t = 0; t < 0.4; t += dt) step(m, { x: 1, sprint: true }, dt), (least = Math.min(least, m.speed));
+      expect(least * 3.6, `${kmh} km/h, ${up} up, from ${from}`).toBeGreaterThan(kmh * 0.93);
+    }
+  });
+  it('keeps the whole of its jump over a kerb, and gets no further into a wall than its face', () => {
+    const top = (tops: number[]): number => {
+      const { m, go, y0 } = built(4, tops);
+      go(0, 0, 600, 0, false);
+      step(m, { x: 1, sprint: true, jump: true });
+      let most = 0;
+      for (let i = 0; i < 90; i++) step(m, { x: 1, sprint: true }), (most = Math.max(most, m.y - y0));
+      return most;
+    };
+    expect(top([0.3])).toBeGreaterThan(top([]) - 0.02);
+    for (const kmh of [300, 799]) for (const up of [0, 5, 11]) {
+      const { m, go } = built(20, [4, 4]);
+      go(0, 0.02, kmh, up);
+      for (let i = 0; i < 12; i++) step(m, { x: 1, sprint: true }), expect(m.x < 1019 || m.y > ground(1000, m.z) + 3).toBe(true);
+    }
+  });
+  it('is kept in a long fall, and by a landing a little turned from the way it flew', () => {
+    for (const kmh of [300, 550, 799]) for (const turned of [0, 0.25, 0.5]) {
+      const { m, go } = built(0, []);
+      go(0, 30, kmh, 0);
+      m.fleet = kmh / 3.6;
+      const [x, z] = [Math.cos(turned), Math.sin(turned)];
+      let least = Infinity;
+      for (let i = 0; i < 240; i++) step(m, { x, z, sprint: true }), (least = Math.min(least, m.speed));
+      expect(m.did).toContain('thud');
+      expect(least * 3.6, `${kmh}, turned ${turned}`).toBeGreaterThan(kmh * 0.97);
+      expect(m.speed).toBeLessThanOrEqual(MOST + 1e-6);
+      expect(Math.abs(Math.atan2(m.vx, m.vz) - m.face)).toBeLessThan(0.05);
+    }
+  });
+  it('follows a highway with keys alone, the eye coming round behind it, and hardly slows', () => {
+    const ang = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+    for (const kmh of [450, 700]) {
+      const road = HIGHWAYS.find((h) => h.name === 'The South Road')!,
+        n = road.points.length - 1,
+        at = (k: number) => road.points[k % n],
+        m = new Explorer(new Realm());
+      m.put(wrap(at(0)[0]), ground(...at(0)), wrap(at(0)[1]));
+      m.callBike();
+      m.fleet = kmh / 3.6;
+      m.face = Math.atan2(at(1)[0] - at(0)[0], at(1)[1] - at(0)[1]);
+      m.vx = Math.sin(m.face) * m.fleet;
+      m.vz = Math.cos(m.face) * m.fleet;
+      let eye = m.face,
+        i = 1,
+        off = 0,
+        least = Infinity;
+      for (let t = 0; t < 40; t += DT) {
+        while (apart(m.x, m.z, ...at(i)) < 20 + m.speed * 0.9) i++;
+        const e = ang(Math.atan2(gap(m.x, at(i)[0]), gap(m.z, at(i)[1])) - m.face),
+          key = Math.abs(e) > 0.05 ? Math.sign(e) : 0,
+          to = (eye += ang(m.face - eye) * (1 - Math.exp(-2 * DT))) + (key * Math.PI) / 4;
+        step(m, { x: Math.sin(to), z: Math.cos(to), sprint: true, throttle: 1, steer: key });
+        off = Math.max(off, highwayNear(m.x, m.z));
+        least = Math.min(least, m.speed);
+      }
+      expect(off).toBeLessThan(16);
+      expect(least * 3.6).toBeGreaterThan(kmh * 0.85);
     }
   });
   it('is nothing to a ramp', () => {
@@ -423,6 +526,10 @@ describe('two friends with the seam between them', () => {
       expect(Math.hypot(gap(b.me.x, f.x), gap(b.me.z, f.z))).toBeLessThan(0.6);
       expect(b.me.speed).toBeLessThan(400);
     }
+    // (and on the driver's own page they sit on the seat, not where they said they were a moment ago)
+    const back = a.run.figures[1],
+      seat = a.run.others[1];
+    for (const p of [back, seat]) expect(Math.hypot(gap(a.me.x, p.x), gap(a.me.z, p.z))).toBeCloseTo(0.5, 3);
     expect(over).toBe(1);
     expect(a.me.x).toBeLessThan(0);
     expect(apart(a.me.x, a.me.z, b.me.x, b.me.z)).toBeLessThan(40);

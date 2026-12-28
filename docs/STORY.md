@@ -100,6 +100,11 @@ carry whoever held the wheel last; in the Wish Tree each turns the branch the ot
 Spire each has two stones, and the last two walls want three. Quests are shared out too:
 one has a riddle’s question and the other its answers, a stone listens only to two, rings and lamps are taken in turns.
 
+Beyond the homeland lie fifteen places nobody at home has seen (`Waymarks.ts`). Whoever comes by one hears a dry word from
+Nārada, and a paper lantern goes up over it that everyone can see from far off. Tārā, who counts lights instead of sheep, hangs
+one more over the village for each; when all fifteen are found she strings them together (`src/world/Lanterns.ts`). The places,
+their names and the lanterns are this game's own invention.
+
 Tārā’s map and her drawings are shown as paper on the screen when she speaks of them (`src/world/Paper.ts`).
 The small one who is followed in chapter one is a hooded child with a lantern. The three rings of Jyotirnagar
 are dials: gold is where a ring points, blue is where the sighting stone says it stood.

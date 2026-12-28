@@ -81,7 +81,8 @@ export class RallyAudio {
       gear = rallyGear(speed, rally.reverse),
       boost = Math.min(1, rush * 4),
       load = Math.min(1, Math.max(0, (rally.reverse ? -pull : pull) / 12) + .5 * boost),
-      hz = crankHz(speed, gear, load);
+      // (past its gears it only sings a little higher)
+      hz = crankHz(speed, gear, load) * (1 + .22 * Math.min(1, Math.max(0, speed - 50) / 172));
     // Let torque fall away momentarily as the higher gear takes over.
     if (this.active && this.gear > 0 && gear > this.gear && t - this.shifted > .22) this.shifted = t;
     this.gear = gear;

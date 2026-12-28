@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { HALF, SPAN, beside, wrap } from '../core/world/Globe';
 import { SEA, ground } from '../core/world/Land';
 import { HIGHWAYS, HIGHWAY_HALF, LANDING, LINKS, OUTLANDS, PLAINS, RING_R, highwayNear, outAt } from '../core/world/Outland';
+import { gateAt, luck, passing, rowsAt } from '../core/world/Roadside';
 import { waymarkNear } from '../core/world/Waymarks';
 import { farTree, growTree } from '../render/Flora';
 
@@ -266,30 +267,32 @@ const BROAD = 0,
   PALM = 2,
   ROCK = 3,
   TUSSOCK = 4,
-  POST = 5;
+  POST = 5,
+  BANNER = 6,
+  TOWER = 7,
+  GATE = 8;
 /** How far off each sort is still drawn, and where trees change to their simpler selves. */
-const SEEN = [430, 430, 430, 230, 120, 330],
+const SEEN = [430, 430, 430, 230, 120, 330, 300, 430, 430],
   CLOSE = 62,
   MIDDLE = 180;
 /** Numbers kept for each plant: x, y, z, kind, size, height, sin and cos of its turn, r, g, b. */
 const NUMBERS = 11,
   /** Throws of the dice along each side of a square, and room for the roadside. */
   THROWS = 12,
-  PER = THROWS * THROWS + 60;
+  PER = THROWS * THROWS + 100;
 /** How far a marker stone stands from the middle of the road, and an avenue's trees. */
 const VERGE = HIGHWAY_HALF + 1.6,
-  AVENUE = HIGHWAY_HALF + 8;
+  AVENUE = HIGHWAY_HALF + 8,
+  /** Banners and standing stones: near enough to rush past, far enough from the tarmac. */
+  CLOSE_BY = HIGHWAY_HALF + 4.4;
+/** How bright the bands on the marker stones shine back, 0–1: OutlandLife sets it with the dark. */
+export const roadGlow = { value: 0 };
 interface Bed {
   tile: number;
   n: number;
   whole: boolean;
   data: Float32Array;
 }
-const luck = (n: number): number => {
-  n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d);
-  n = Math.imul(n ^ (n >>> 12), 0x297a2d39);
-  return ((n ^ (n >>> 15)) >>> 0) / 4294967296;
-};
 const T = (2 * Math.PI) / SPAN;
 /** For each country of the outland, the plains last: how stony it is, how many tussocks, and its stone. */
 const STONY = [0.05, 0.12, 0.05, 0.06, 0.2, 0.008, 0.04, 0.16, 0.06, 0.05],
@@ -298,6 +301,25 @@ const STONY = [0.05, 0.12, 0.05, 0.06, 0.2, 0.008, 0.04, 0.16, 0.06, 0.05],
   BLOSSOM = OUTLANDS.findIndex((c) => c.name === 'The flower sea'),
   COLD = OUTLANDS.findIndex((c) => c.terrain === 'snow');
 const WHITE = new THREE.Color(1, 1, 1);
+/** What a road is lined with where it passes each country, the plains last: the trees of its avenues and their two colours (or none),
+ * its banners' two colours (or none), and, of every ten steps, how many have a standing stone; how tall, and of what colour. */
+interface Lining {
+  tree: [kind: number, a: number, b: number, size: number, tall: number] | null;
+  cloth: [number, number] | null;
+  stones: [often: number, tall: number, hue: number] | null;
+}
+const LINING: Lining[] = [
+  { tree: [PALM, 0x7a9a48, 0x96a04c, 1, 1.35], cloth: [0xf0a020, 0xc03028], stones: null },
+  { tree: [PINE, 0x5d8577, 0x7a9a8c, 0.95, 1.3], cloth: [0xc83a2e, 0xf2eee0], stones: [2, 1.5, 0x98a2ac] },
+  { tree: [PINE, 0x3c6a46, 0x56804a, 1.25, 1.35], cloth: null, stones: [1.5, 1.2, 0x7a7a6e] },
+  { tree: [BROAD, 0x7c9c44, 0x94ac58, 0.85, 1.3], cloth: [0xf4f0e4, 0x4a7ab0], stones: null },
+  { tree: null, cloth: null, stones: [5, 2.6, 0x3e383a] },
+  { tree: null, cloth: [0xe8462e, 0xf0a020], stones: [4, 0.95, 0xf0ebe0] },
+  { tree: [BROAD, 0xef9fbe, 0xf6d4e2, 0.9, 1.35], cloth: [0xf2c83a, 0xd84a7a], stones: null },
+  { tree: null, cloth: [0xe8a030, 0x9a3a2a], stones: [4, 2.1, 0xb06a44] },
+  { tree: [BROAD, 0xd0a03a, 0xc47c2e, 0.9, 1.4], cloth: [0xe86a28, 0xf2d060], stones: null },
+  { tree: [BROAD, 0x5f8a3c, 0x799638, 0.86, 1.5], cloth: null, stones: null },
+];
 
 export class OutlandArt {
   readonly group = new THREE.Group();
@@ -313,7 +335,10 @@ export class OutlandArt {
   private digging: Bed | null = null;
   private dug = 0;
   private batches: { near: PlantBatch[]; mid: PlantBatch | null; far: PlantBatch }[] = [];
-  private counts = new Int32Array(18);
+  private counts = new Int32Array(27);
+  private breeze = { value: 0 };
+  /** Trees are only drawn as far as the haze lets them be seen: past that they would stand white against the painted hills. */
+  private haze = 1e9;
   private x = 1e9;
   private z = 0;
   private planX = 1e9;
@@ -404,6 +429,8 @@ export class OutlandArt {
       round = !set && (Math.abs(sx) > HALF || Math.abs(sz) > HALF);
     this.x = x;
     this.z = z;
+    this.breeze.value = (this.breeze.value + dt) % 1000;
+    if (Math.abs(far - this.haze) > 25) (this.haze = far), (this.sownDirty = true);
     if (set) this.vx = this.vz = 0;
     else if (dt > 0) {
       const k = Math.min(1, dt * 6);
@@ -602,7 +629,27 @@ export class OutlandArt {
     this.owned.push(stone);
     this.batches.push({ near: [], mid: null, far: all(boulder(), stone, 900, true) });
     this.batches.push({ near: [], mid: null, far: all(tussock(), leaves, 900, false) });
-    this.batches.push({ near: [], mid: null, far: all(post(), stone, 400, false) });
+    const marker = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 }),
+      cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+      { breeze } = this;
+    // (the band is the one thing on it that is strongly coloured, and in the dark it shines back)
+    marker.onBeforeCompile = (sh) => {
+      sh.uniforms.uGlow = roadGlow;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=uGlow*smoothstep(.25,.6,vColor.r-vColor.b)*vec3(2.6,1.,.22);');
+    };
+    marker.customProgramCacheKey = () => 'marker-stone';
+    cloth.onBeforeCompile = (sh) => {
+      sh.uniforms.uBreeze = breeze;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uBreeze; attribute float loose;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float w=uBreeze*5.2+instanceMatrix[3].x*.7+instanceMatrix[3].z*.9; transformed.z+=loose*(.26*sin(w-position.x*3.6-position.y*.8)+.12*sin(w*1.7-position.x*6.)); transformed.y+=loose*.08*sin(w*.8-position.x*2.); }');
+    };
+    cloth.customProgramCacheKey = () => 'road-banner';
+    this.owned.push(marker, cloth);
+    this.batches.push({ near: [], mid: null, far: all(post(), marker, 400, false) });
+    this.batches.push({ near: [], mid: null, far: all(banner(), cloth, 160, true) });
+    this.batches.push({ near: [], mid: null, far: all(tower(), stone, 24, true) });
+    this.batches.push({ near: [], mid: null, far: all(gate(), stone, 8, true) });
   }
 
   /** One more row of throws for the bed that is wanted most. False when all are dug. */
@@ -690,58 +737,77 @@ export class OutlandArt {
       }
     }
   }
-  /** Something beside a highway, if it falls in this square: a marker stone, or a tree of an avenue. */
-  private verge(b: Bed, x: number, z: number, kind: number, n: number): void {
+  /** Something beside a highway, if it falls in this square: at least `clear` metres from the middle of every road. */
+  private verge(b: Bed, x: number, z: number, kind: number, clear: number, size: number, tall: number, turn: number, hue: THREE.Color, down = 0.08): void {
     const i = b.tile % MANY,
       k = (b.tile / MANY) | 0;
     // (into this square's own numbers)
     x = from(i) + mod(x - from(i), SPAN);
     z = from(k) + mod(z - from(k), SPAN);
-    if (x >= from(i) + wide(i) || z >= from(k) + wide(k) || highwayNear(x, z) < (kind === POST ? VERGE : AVENUE) - 1) return;
+    if (x >= from(i) + wide(i) || z >= from(k) + wide(k) || highwayNear(x, z) < clear - 1) return;
     const y = ground(x, z);
-    if (y < SEA + 1) return;
-    if (kind === POST) return this.put(b, x, y - 0.05, z, POST, 1, 1, 0, WHITE);
-    if (waymarkNear(x, z, 4)) return;
-    const a = luck(n * 7 + 5);
-    this.put(b, x, y - 0.1, z, kind, 0.8 + 0.12 * a, 1.5, a * 6.28, this.hue.setHex(a < 0.5 ? 0x5f8a3c : 0x799638));
+    if (y < SEA + 1 || (kind !== POST && kind !== GATE && waymarkNear(x, z, 4))) return;
+    this.put(b, x, y - down, z, kind, size, tall, turn, hue);
   }
-  /** Marker stones along every highway, and here and there an avenue: they are what one's speed is read from. */
+  /** Marker stones along every highway, and whatever each country lines its roads with: they are what one's speed is read from. */
   private roadside(b: Bed): void {
     const i = b.tile % MANY,
       k = (b.tile / MANY) | 0,
       x0 = from(i),
       z0 = from(k),
       mx = wrap(x0 + wide(i) / 2),
-      mz = wrap(z0 + wide(k) / 2);
+      mz = wrap(z0 + wide(k) / 2),
+      h = this.hue;
     LOOPS.forEach((l, no) => {
       if (Math.abs(aside(l, mx, mz)) > OUT_W * 0.5 + 40) return;
       const v0 = l.along ? x0 : z0,
-        v1 = v0 + wide(l.along ? i : k);
+        v1 = v0 + wide(l.along ? i : k),
+        spot = (v: number, off: number, kind: number, clear: number, size: number, tall: number, turn: number, hue: THREE.Color, down?: number): void =>
+          l.along ? this.verge(b, v, middle(l, v) + off, kind, clear, size, tall, turn, hue, down) : this.verge(b, middle(l, v) + off, v, kind, clear, size, tall, turn, hue, down);
       // every 24 m, 200 round the world
       for (let n = Math.ceil(v0 / 24); n * 24 < v1; n++) {
         const v = wrap(n * 24),
           m = middle(l, v),
-          // avenues: about a third of the way, in stretches of 480 m
-          rows = luck(no * 40 + Math.floor((v + HALF) / 480) + 11) < 0.36,
-          { land, much } = l.along ? outAt(v, m) : outAt(m, v),
-          bare = !!land && much > 0.3 && land.wood < 0.05;
+          land = passing(l.along ? v : m, l.along ? m : v),
+          { tree, cloth, stones } = LINING[land],
+          rows = rowsAt(no, v),
+          step = no * 1000 + mod(n, 200) * 2,
+          // (a cloth streams out along the road, and a gate stands across it)
+          way = Math.atan2(middle(l, v + 4) - middle(l, v - 4), 8),
+          turn = l.along ? -way : way - Math.PI / 2;
         for (const side of [-1, 1]) {
-          const s = m + side * VERGE,
-            t = m + side * AVENUE;
-          l.along ? this.verge(b, v, s, POST, 0) : this.verge(b, s, v, POST, 0);
-          if (rows && !bare) l.along ? this.verge(b, v, t, BROAD, no * 1000 + mod(n, 200) * 2 + side) : this.verge(b, t, v, BROAD, no * 1000 + mod(n, 200) * 2 + side);
+          const a = luck((step + side) * 7 + 5),
+            c = luck((step + side) * 7 + 6);
+          spot(v, side * VERGE, POST, VERGE, 1, 1, 0, WHITE, 0.05);
+          if (rows && tree) spot(v, side * AVENUE, tree[0], AVENUE, tree[3] * (0.93 + 0.14 * a), tree[4], a * 6.28, h.setHex(tree[1]).lerp(this.other.setHex(tree[2]), c), 0.1);
+          // banners in runs of 240 m, two colours in turn
+          else if (cloth && luck(no * 90 + Math.floor((v + HALF) / 240) + 400) < 0.62) spot(v + 6, side * CLOSE_BY, BANNER, CLOSE_BY, 0.95 + 0.12 * a, 1, turn + (a - 0.5) * 0.3, h.setHex(cloth[mod(n, 2)]), 0.1);
+          if (stones && a * 10 < stones[0]) spot(v + 12 + 8 * (c - 0.5), side * (CLOSE_BY + 1.2 + 4 * c), ROCK, CLOSE_BY, 0.7 + 0.6 * c, stones[1] * (0.7 + 0.6 * luck((step + side) * 7 + 7)), c * 6.28, h.setHex(stones[2]).multiplyScalar(0.85 + 0.3 * a), 0.2);
         }
+        // a tower to count the way by, every 480 m, now on one side and now on the other
+        if (mod(n, 20) === 3) spot(v, (mod(n, 40) < 20 ? 1 : -1) * (HIGHWAY_HALF + 7), TOWER, HIGHWAY_HALF + 7, 1, 1, turn, h.setHex(0xc9b795).lerp(this.other.setHex(STONE[land]), 0.3));
+        if (gateAt(no, mod(n, 200), l.along ? v : m, l.along ? m : v)) spot(v, 0, GATE, -1, 1, 1, turn, h.setHex(0xb58a5e).lerp(this.other.setHex(STONE[land]), 0.25), 0.5);
       }
     });
     if (Math.abs(Math.hypot(mx, mz) - RING_R) < 140)
       for (let n = 0; n < 230; n++) {
-        const a = (n / 230) * Math.PI * 2;
-        for (const r of [RING_R - VERGE, RING_R + VERGE]) this.verge(b, Math.cos(a) * r, Math.sin(a) * r, POST, 0);
+        const a = (n / 230) * Math.PI * 2,
+          x = Math.cos(a),
+          z = Math.sin(a);
+        for (const r of [RING_R - VERGE, RING_R + VERGE]) this.verge(b, x * r, z * r, POST, VERGE, 1, 1, 0, WHITE, 0.05);
+        // (palms along the shore, in stretches)
+        if (n % 2 && luck(Math.floor(n / 23) + 2100) < 0.6) for (const s of [-1, 1]) this.verge(b, x * (RING_R + s * AVENUE), z * (RING_R + s * AVENUE), PALM, AVENUE, 0.95 + 0.2 * luck(n * 3 + s), 1.3, n, h.setHex(luck(n + 900) < 0.5 ? 0x6f9a42 : 0x86a04a), 0.1);
       }
     for (const l of LINKS) {
-      const far = mx * l.ux + mz * l.uz;
+      const far = mx * l.ux + mz * l.uz,
+        turn = Math.atan2(-l.uz, l.ux);
       if (Math.abs(mx * l.uz - mz * l.ux) > 140) continue;
-      for (let r = Math.max(LANDING + 20, Math.ceil((far - 140) / 24) * 24); r < Math.min(l.end - 12, far + 140); r += 24) for (const side of [-VERGE, VERGE]) this.verge(b, l.ux * r + side * l.uz, l.uz * r - side * l.ux, POST, 0);
+      for (let r = Math.max(LANDING + 24, Math.ceil((far - 140) / 24) * 24); r < Math.min(l.end - 12, far + 140); r += 24)
+        for (const s of [-1, 1]) {
+          this.verge(b, l.ux * r + s * VERGE * l.uz, l.uz * r - s * VERGE * l.ux, POST, VERGE, 1, 1, 0, WHITE, 0.05);
+          // (banners over the water: whoever goes out goes out in style)
+          if (r < 860) this.verge(b, l.ux * (r + 8) + s * CLOSE_BY * l.uz, l.uz * (r + 8) - s * CLOSE_BY * l.ux, BANNER, CLOSE_BY, 1, 1, turn, h.setHex((r / 24) % 2 ? 0xe8842a : 0xf2e8cc), 0.1);
+        }
     }
   }
 
@@ -766,7 +832,8 @@ export class OutlandArt {
           pz = d[o + 2] + oz,
           kind = d[o + 3],
           far = Math.hypot(px - x, pz - z),
-          seen = SEEN[kind];
+          // (what the haze has all but swallowed is left out)
+          seen = Math.min(SEEN[kind], this.haze * 0.8);
         if (far > seen) continue;
         // (they grow up out of the ground at the edge, so that none pops in)
         const up = Math.min(1, ((seen - far) / seen) * 6),
@@ -886,4 +953,61 @@ function post(): THREE.BufferGeometry {
   const c = new THREE.Color(),
     part = (lo: number, hi: number, a: number, b: number, hue: number) => shade(new THREE.CylinderGeometry(b, a, hi - lo, 6, 1).translate(0, (lo + hi) / 2, 0), () => c.setHex(hue));
   return mergeGeometries([part(0, 0.72, 0.17, 0.145, 0xa89f8c), part(0.72, 0.94, 0.16, 0.155, 0xd9822b), part(0.94, 1.12, 0.14, 0.09, 0xa89f8c)])!;
+}
+/** A banner on a bamboo pole: a long cloth, cut to a point below, held out by a rod at the top. (Dyed one by one; `loose`, how freely it blows.) */
+function banner(): THREE.BufferGeometry {
+  const c = new THREE.Color(),
+    pole = shade(new THREE.CylinderGeometry(0.045, 0.075, 5.9, 5).translate(0, 2.95, 0), () => c.setRGB(0.2, 0.13, 0.07)),
+    rod = shade(new THREE.CylinderGeometry(0.03, 0.03, 1.15, 4).rotateZ(Math.PI / 2).translate(0.5, 5.6, 0), () => c.setRGB(0.2, 0.13, 0.07)),
+    knob = shade(new THREE.OctahedronGeometry(0.13).translate(0, 6, 0), () => c.setRGB(0.75, 0.5, 0.16)),
+    cloth = new THREE.PlaneGeometry(1, 3, 3, 6),
+    p = cloth.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) + 0.5,
+      v = (1.5 - p.getY(i)) / 3;
+    p.setXYZ(i, 0.07 + u * 0.98, 5.56 - v * (3 - 0.7 * u), 0);
+  }
+  const sheet = shade(cloth, (y) => c.setScalar(y > 5.2 ? 0.95 : 0.82));
+  sheet.computeVertexNormals();
+  for (const g of [pole, rod, knob, sheet]) {
+    const n = g.attributes.position,
+      l = new Float32Array(n.count);
+    if (g === sheet) for (let i = 0; i < l.length; i++) l[i] = Math.max(0, (5.56 - n.getY(i)) / 3) * (0.35 + 0.65 * n.getX(i));
+    g.setAttribute('loose', new THREE.BufferAttribute(l, 1));
+  }
+  return mergeGeometries([pole, rod, knob, sheet])!;
+}
+/** A tower such as emperors had put up along their roads, to say how far one has come: eight-sided, tapering, with a round cap. */
+function tower(): THREE.BufferGeometry {
+  const c = new THREE.Color(),
+    part = (lo: number, hi: number, a: number, b: number, k: number, sides = 8) => shade(new THREE.CylinderGeometry(b, a, hi - lo, sides, 1).translate(0, (lo + hi) / 2, 0), () => c.setScalar(k));
+  return mergeGeometries([part(-0.6, 0.5, 1.75, 1.7, 0.7), part(0.5, 3.6, 1.35, 1.15, 0.9), part(3.6, 3.9, 1.3, 1.3, 0.68), part(3.9, 7.4, 1.08, 0.72, 0.92), part(7.4, 7.7, 0.86, 0.86, 0.68), part(7.7, 8.4, 0.72, 0.42, 0.88), part(8.4, 8.9, 0.4, 0.04, 0.8)])!;
+}
+/** A gate over the road (across its z): two carved posts and three beams, bowed upward, with a string of flowers between. */
+function gate(): THREE.BufferGeometry {
+  const c = new THREE.Color(),
+    parts: THREE.BufferGeometry[] = [],
+    block = (x: number, y: number, z: number, w: number, h: number, d: number, k: number, lean = 0): void => void parts.push(shade(new THREE.BoxGeometry(w, h, d).rotateX(lean).translate(x, y, z), () => c.setScalar(k)));
+  for (const s of [-1, 1]) {
+    const z = s * (HIGHWAY_HALF + 3.2);
+    block(0, 0.6, z, 2.3, 2.2, 2.3, 0.72);
+    block(0, 5.4, z, 1.5, 8.6, 1.5, 0.92);
+    for (const y of [3.4, 6.2]) block(0, y, z, 1.75, 0.35, 1.75, 0.7);
+    block(0, 9.8, z, 2.1, 0.5, 2.1, 0.75);
+    block(0, 12.2, z, 1.1, 4.6, 1.1, 0.9);
+    parts.push(shade(new THREE.SphereGeometry(0.75, 8, 5).scale(1, 0.8, 1).translate(0, 14.9, z), () => c.setScalar(0.8)), shade(new THREE.ConeGeometry(0.16, 1, 6).translate(0, 15.9, z), () => c.setRGB(0.9, 0.62, 0.2)));
+  }
+  // each beam in five lengths, highest in the middle, its ends curling out past the posts
+  for (const [y, wide, deep] of [[10.6, 15.4, 0.95], [12.3, 14.6, 0.8], [13.9, 13.8, 0.7]])
+    for (let i = -3; i <= 3; i++) {
+      const at = (i / 3.5) * wide,
+        up = (u: number): number => 0.75 * Math.cos((u / wide) * 1.5) - 0.4 + (Math.abs(u) > wide * 0.8 ? 0.35 : 0),
+        w = wide / 3.5;
+      block(0, y + up(at), at, deep, deep, w * 1.03, i % 2 ? 0.88 : 0.96, -Math.atan2(up(at + w / 2) - up(at - w / 2), w));
+    }
+  for (let i = -8; i <= 8; i++) {
+    const z = i * 1.28;
+    parts.push(shade(new THREE.OctahedronGeometry(0.3).translate(0, 9.9 - 0.9 * Math.abs(Math.sin(i * 0.785)), z), () => (i % 2 ? c.setRGB(1.05, 0.5, 0.05) : c.setRGB(1.1, 0.78, 0.12))));
+  }
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
 }

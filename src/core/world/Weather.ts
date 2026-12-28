@@ -1,5 +1,6 @@
 import { HALF, wrap } from './Globe';
 import { TOWNS } from './Land';
+import { outAt } from './Outland';
 
 function fade(a: number, b: number, t: number): number {
   const u = Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -29,8 +30,9 @@ export class Weather {
 
   sample(clock: number, x: number, y: number, z: number): void {
     const t = (clock - .029 * late(x) - .013 * late(z) + 240) % 240,
-      cold = Math.max(fade(102, 60, Math.hypot(x - TOWNS[2].x, z - TOWNS[2].z)), fade(23, 40, y)),
-      dry = fade(99, 52, Math.hypot(x - TOWNS[1].x, z - TOWNS[1].z)),
+      { land, much } = outAt(x, z), // (it snows on the white fells too, and the red dunes have dust, not rain)
+      cold = Math.max(fade(102, 60, Math.hypot(x - TOWNS[2].x, z - TOWNS[2].z)), fade(23, 40, y), land?.terrain === 'snow' ? much : 0),
+      dry = Math.max(fade(99, 52, Math.hypot(x - TOWNS[1].x, z - TOWNS[1].z)), land?.terrain === 'desert' ? much : 0) * (1 - cold),
       front = fade(70, 93, t) * fade(136, 115, t),
       shower = front * (.91 + .09 * Math.cos(.74 * t)),
       // Light and sound travel from the same distant strike for nearby players.

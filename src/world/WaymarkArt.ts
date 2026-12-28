@@ -6,6 +6,7 @@ import {
   ductTop, lieOf, type Waymark, type WaymarkKind,
 } from '../core/world/Waymarks';
 import { FINE, Kit, cityWall } from './CityArt';
+import { Lanterns } from './Lanterns';
 
 const LIT = 0xffc070,
   GOLD = 0xd8a83a,
@@ -402,6 +403,31 @@ function drawLeap(k: Kit, on: Lie, { long, high, over }: typeof LEAP.roadleap, h
     }
   }
 }
+/** The highest point of each, near its middle: a found place's lantern is tied there. */
+const TOPS: Record<WaymarkKind, (on: Lie) => [x: number, y: number, z: number]> = {
+  aqueduct: () => [1, ductTop(DUCT.spans / 2), DUCT.wide / 2 - 0.2],
+  stupa: () => [0, DOME.plinth + DOME.tall + 23, 0],
+  stepwell: () => { const c = BOWL.half + BOWL.stairs * BOWL.tread + BOWL.rim - 6; return [c, BOWL.stairs * BOWL.rise + 15.6, c]; },
+  pillars: () => { const [x, z] = PILLARS.filter((p) => p[2] === PILLAR.tall).reduce((a, b) => (Math.hypot(b[0], b[1]) < Math.hypot(a[0], a[1]) ? b : a)); return [x, PILLAR.tall, z]; },
+  mills: (on) => { const [x, z] = mill(MILL.many >> 1); return [x, on(x, z) + MILL.hub + 8.4, z]; },
+  rocks: (on) => [0, on(0, 0) + ROCKS[0][3] + 1, 0],
+  lakeleap: (on) => mast(on, LEAP.lakeleap),
+  roadleap: (on) => mast(on, LEAP.roadleap),
+  arches: (on) => [0, Math.max(on(0, ARCHES.open / 2), on(0, -ARCHES.open / 2), on(0, 0)) + 36, 0],
+  elephants: (on) => [-1, on(0, 0) + 42, 0],
+  wheels: () => [0, WHEEL.hub + WHEEL.r + 1.6, WHEEL.side],
+  lamps: () => [0, TOWER.tall + 7.6, 0],
+  sundial: (on) => [DIAL.from + DIAL.boards * DIAL.tread - 0.6, on(DIAL.from, 0) + DIAL.boards * DIAL.rise + 19, DIAL.half + 0.6],
+  umbrellas: (on) => [0, on(0, 0) + (SHADE.tall + 9.4) * SHADES[0][2] + 1.4, 0],
+  serpent: (on) => { const x = (SNAKE.humps / 2) * SNAKE.apart + 4; return [x + 5, on(x, 0) + 28, 0]; },
+};
+/** The plain mast of a leap. */
+const mast = (on: Lie, { long, high, over }: typeof LEAP.roadleap): [number, number, number] => [-over / 2, on(-(over / 2 + long), LEAP.side) + high + 17, LEAP.side - LEAP.wide - 1.6];
+const topOf = (m: Waymark): { x: number; y: number; z: number } => {
+  const [x, y, z] = TOPS[m.kind](lieOf(m)),
+    a = (m.turn * Math.PI) / 2;
+  return { x: x * Math.cos(a) + z * Math.sin(a), y, z: z * Math.cos(a) - x * Math.sin(a) };
+};
 const BLANK = new THREE.MeshBasicMaterial();
 /** Six cloth sails on a wheel of spars, turning about z. */
 function sails(k: Kit): THREE.BufferGeometry {
@@ -446,7 +472,10 @@ export class WaymarkArt {
   private drawn: Drawn[] = [];
   private left = WAYMARKS.map((_, i) => i);
   private o = new THREE.Object3D();
-  constructor(private glow: THREE.Material) {
+  /** Over every place that has been found, and over the village: say which in `lanterns.found`. */
+  readonly lanterns = new Lanterns(this.kit, WAYMARKS.map(topOf));
+  constructor(private glow: THREE.MeshBasicMaterial) {
+    this.group.add(this.lanterns.group);
     // (its grain is laid by the stone's own numbers, not the world's, which jump at the seam)
     const stone = this.wall.onBeforeCompile;
     this.wall.onBeforeCompile = (s, r) => {
@@ -457,6 +486,8 @@ export class WaymarkArt {
   }
   update(x: number, z: number, t = 0): void {
     if (this.left.length) this.raise(x, z);
+    // (what shines at night is dimmed by day: so much is it night)
+    this.lanterns.update(x, z, t, Math.max(0, Math.min(1, (this.glow.color.r - 0.1) / 1.9)));
     for (const d of this.drawn) {
       const { mark: m, group: g } = d,
         px = beside(m.x, x),
@@ -513,6 +544,7 @@ export class WaymarkArt {
     for (const d of this.drawn) d.group.traverse((o) => o instanceof THREE.Mesh && (o.geometry.dispose(), o instanceof THREE.InstancedMesh && o.dispose()));
     if (this.left.length) this.kit.dispose();
     this.wall.dispose();
+    this.lanterns.dispose();
     this.group.removeFromParent();
   }
 }

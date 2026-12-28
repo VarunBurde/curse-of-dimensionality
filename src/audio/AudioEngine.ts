@@ -1,6 +1,9 @@
 import { AudioHooks, Footing } from '../core/types';
-import type { Scape } from '../core/world/Soundscape';
+import type { Ear, Rider, Scape } from '../core/world/Soundscape';
 import { Ambience } from './Ambience';
+import { ChaseScore } from './ChaseScore';
+import { Riders } from './Riders';
+import { CUES, type TagCue } from './TagCues';
 import { Voices } from './Voices';
 import type { Foley } from './WorldSamples';
 
@@ -50,6 +53,9 @@ const STEPS: Record<Footing, [BiquadFilterType, number, number, number, number]>
 
 /** Eight-beat drums for a fight: [skin in Hz, how loud]. */
 const DRUMS: [number, number][] = [[66, 0.42], [0, 0], [198, 0.16], [132, 0.2], [66, 0.3], [198, 0.14], [132, 0.26], [198, 0.18]];
+
+/** Seconds from one heartbeat to the next at this heat of a chase; 0 is none, as in a calm game. */
+export const heartGap = (chase: number): number => (chase > 0.6 ? 1.05 - 0.63 * Math.min(1, (chase - 0.6) / 0.4) : 0);
 
 export class AudioEngine implements AudioHooks {
   private ctx: BaseAudioContext | null = null;
@@ -355,24 +361,28 @@ export class AudioEngine implements AudioHooks {
   private noise: AudioBuffer | null = null;
   private lastImpact = -1;
 
-  /** Shaped noise: the breath and crack of a blow, which no pure tone can give. */
-  private playNoise(type: BiquadFilterType, from: number, to: number, gain: number, seconds: number, out = this.masterGain): void {
-    if (!this.ctx || !out) return;
+  private hiss(): AudioBuffer {
     if (!this.noise) {
-      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate / 2, this.ctx.sampleRate);
+      this.noise = this.ctx!.createBuffer(1, this.ctx!.sampleRate / 2, this.ctx!.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
+    return this.noise;
+  }
+
+  /** Shaped noise: the breath and crack of a blow, which no pure tone can give. */
+  private playNoise(type: BiquadFilterType, from: number, to: number, gain: number, seconds: number, out = this.masterGain, top = 0.08): void {
+    if (!this.ctx || !out) return;
     const now = this.now();
     const src = this.ctx.createBufferSource();
     const filter = this.ctx.createBiquadFilter();
     const env = this.ctx.createGain();
-    src.buffer = this.noise;
+    src.buffer = this.hiss();
     filter.type = type;
     filter.frequency.setValueAtTime(from, now);
     filter.frequency.exponentialRampToValueAtTime(to, now + seconds);
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(gain, now + seconds * 0.08);
+    env.gain.linearRampToValueAtTime(gain, now + seconds * top);
     env.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
     src.connect(filter);
     filter.connect(env);
@@ -470,13 +480,39 @@ export class AudioEngine implements AudioHooks {
   private step = 0;
   private stepAt = 0;
   private phraseAt = 0;
+  private heartAt = 0;
+  private score?: ChaseScore;
+  private riders?: Riders;
+  /** How fast we go, past what the engine's own power tells: 0 at 115 km/h, 1 at 799. */
+  private fast = 0;
   setScape(s: Scape | null): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.now();
     if (s) this.ambience ??= new Ambience(this.ctx, this.masterGain);
     this.ambience?.set(s, now);
-    if (!s || this.muted || !this.musicOn) return;
-    if (s.fight > 0) {
+    this.fast = s?.fast ?? 0;
+    if (!s || this.muted || !this.musicOn || !this.musicLevel) {
+      this.score?.quiet(now);
+      // without music, a chaser who is near is still heard: a heart, faster the nearer
+      const gap = heartGap(s?.chase ?? 0);
+      if (!s || !gap || this.muted || s.fight >= 0.9) this.heartAt = 0;
+      else if (now >= this.heartAt) {
+        const loud = (0.3 + 0.3 * (1.05 - gap)) * (s.hush ? 0.4 : 1);
+        this.playInstrument(1, 66, loud);
+        this.later(now + 0.16, () => this.playInstrument(1, 66, loud * 0.6));
+        this.heartAt = now + gap;
+      }
+      return;
+    }
+    this.heartAt = 0;
+    const chase = s.chase ?? 0,
+      fought = s.fight >= 0.9;
+    if (chase) this.score ??= new ChaseScore(this.ctx, this.musicGain!);
+    this.score?.set(chase, s.hush, fought, now);
+    if (chase && !fought) {
+      // the chase has the drums, and the flute waits
+      this.phraseAt = now + 8;
+    } else if (s.fight > 0) {
       // drums, written a little ahead so that no slow frame trips them
       if (this.stepAt < now) (this.stepAt = now + 0.05), (this.step = 0);
       for (; this.stepAt < now + 0.15; this.stepAt += 0.17, this.step++) {
@@ -504,6 +540,41 @@ export class AudioEngine implements AudioHooks {
     this.offset = was;
   }
 
+  private cueAt = -9;
+  playTag(kind: TagCue): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.now();
+    // slipping away never talks over a cue that matters more, nor over itself
+    if (kind === 'close' && now - this.cueAt < 0.9) return;
+    this.cueAt = now;
+    if (kind !== 'close' && kind !== 'start') this.score?.breathe(now);
+    const { tones, breaths } = CUES[kind];
+    for (const [at, from, to, loud, rise, long, wave] of tones) {
+      const osc = this.ctx.createOscillator(),
+        env = this.ctx.createGain(),
+        t = now + at;
+      osc.type = wave;
+      osc.frequency.setValueAtTime(from, t);
+      if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, t + Math.min(long * 0.8, from > to ? 0.45 : rise + 0.05));
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(loud, t + rise);
+      env.gain.exponentialRampToValueAtTime(loud * 0.002, t + long);
+      env.gain.linearRampToValueAtTime(0, t + long + 0.02);
+      osc.connect(env).connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + long + 0.03);
+      osc.onended = () => env.disconnect();
+    }
+    for (const [at, type, from, to, loud, long, top] of breaths) this.later(now + at, () => this.playNoise(type, from, to, loud, long, this.masterGain, top));
+  }
+
+  /** The others on the road, as `ear` hears them while looking along `look`; `mine` is the place in `all` that is our own. */
+  hearRiders(ear: Ear, look: { readonly x: number; readonly z: number }, all: readonly (Rider | null | undefined)[], mine: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    this.riders ??= new Riders(this.ctx, this.masterGain, () => this.hiss());
+    this.riders.set(ear, look, all, mine, this.now());
+  }
+
   private engine?: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   setEngine(power: number, flying = false): void {
     if (!this.ctx || !this.masterGain) return;
@@ -527,12 +598,12 @@ export class AudioEngine implements AudioHooks {
       this.engine = { a, b, filter, gain };
     }
     const { a, b, filter, gain } = this.engine,
-      hz = 44 + power * (flying ? 150 : 95);
+      hz = (44 + power * (flying ? 150 : 95)) * (1 + 0.45 * this.fast + 0.012 * Math.sin(now * 1.7) * Math.sin(now * 0.43));
     a.frequency.setTargetAtTime(hz, now, 0.08);
     b.frequency.setTargetAtTime(hz * (flying ? 1.5 : 0.502), now, 0.08);
-    filter.frequency.setTargetAtTime(180 + power * 900, now, 0.08);
+    filter.frequency.setTargetAtTime(180 + power * 900 + 260 * this.fast, now, 0.08);
     gain.gain.cancelScheduledValues(now);
-    gain.gain.setTargetAtTime(this.muted || power <= 0 ? 0 : 0.028 + 0.035 * power, now, 0.1);
+    gain.gain.setTargetAtTime(this.muted || power <= 0 ? 0 : (0.028 + 0.035 * power) * (1 + 0.4 * this.fast), now, 0.1);
     gain.gain.setTargetAtTime(0, now + 0.4, 0.1); // (it stops by itself when the game is paused)
   }
 
@@ -581,6 +652,9 @@ export class AudioEngine implements AudioHooks {
     if (live && live.state !== 'closed' && !('startRendering' in live) && typeof live.close === 'function') void live.close();
     this.ctx = null;
     this.ambience = undefined;
+    this.score = undefined;
+    this.riders = undefined;
+    this.noise = null;
     this.engine = undefined;
   }
 

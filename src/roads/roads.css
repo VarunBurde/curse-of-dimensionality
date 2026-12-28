@@ -583,6 +583,10 @@ body.pad #world-reply button kbd { display:none; }
   #world .exp-keys [data-press="Space"] { right:0; bottom:0; } #world .exp-keys #world-drop { right:94px; bottom:0; } #world .exp-keys #world-more { right:188px; bottom:0; }
   #world .exp-keys #world-strike { right:0; bottom:56px; } #world .exp-keys [data-press="KeyF"] { right:94px; bottom:56px; } #world .exp-keys [data-press="KeyE"] { right:188px; bottom:56px; }
   #world .exp-keys #world-aim.parry:not(.hidden) { display:block; position:absolute; width:86px; height:48px; right:94px; bottom:56px; color:#b8f4ff; border-color:#9be8ff9e; }
+  /* riding in a game of tag: hold to look behind, where the power is otherwise */
+  #world .exp-keys #world-aim.rear:not(.hidden) { display:block; position:absolute; width:86px; height:48px; padding:2px 6px; right:188px; bottom:56px; line-height:1.15; }
+  #world:not(.driving,.more) .exp-keys #world-auto:not(.hidden) { display:block; position:absolute; right:0; bottom:112px; width:86px; height:48px; padding:2px 6px; line-height:1.15; }
+  #world.tagging:not(.driving,.more) .exp-keys #world-auto:not(.hidden) { display:none; }
   #world-timing { top:61%; font-size:13px; }
   #world .exp-keys button { min-width:56px; min-height:48px; padding:8px 12px; background:#05101ed0; border-color:#ffffff2e; border-radius:12px; font-size:14px; }
   #world #world-more { display:block; }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER, CIRCLE, GRACE, NEAR, PLAY, SHOWN, START, Tag, reach, type Runner } from '../src/core/world/Tag';
-import { HALF } from '../src/core/world/Globe';
+import { ANSWER, CIRCLE, FLEET, GRACE, NEAR, PLAY, READY, RESTED, SECOND_WIND, SHOWN, START, Tag, reach, type Runner } from '../src/core/world/Tag';
+import { Explorer, still } from '../src/core/world/Explorer';
+import { HALF, apart, gap, wrap } from '../src/core/world/Globe';
+import { ground } from '../src/core/world/Land';
+import { HIGHWAY_HALF, HIGHWAYS, highwayNear } from '../src/core/world/Outland';
+import { MOST } from '../src/core/world/Ramps';
+import { Realm } from '../src/core/world/Realm';
+import { LEAD, STARTS, standAt } from '../src/core/world/StartLine';
 import { SharedWorld } from '../src/net/SharedWorld';
 import type { SharedField } from '../src/core/types';
 
@@ -13,6 +19,7 @@ function room(n = 2) {
         fields: SharedField[] = [
           { key: 's', kind: 'host', get: () => t.state, set: (v) => t.hear(v) },
           ...[0, 1, 2].map((i): SharedField => ({ key: 'r' + i, kind: 'any', get: () => t.rows[i], set: (v) => i !== me && t.hearRow(i, v) })),
+          { key: 'e', kind: 'host', get: () => t.tally, set: (v) => t.hearTally(v) },
         ];
       w.bind(1, fields);
       return w;
@@ -28,8 +35,8 @@ function room(n = 2) {
       });
     }
   };
-  const start = (by = 0) => {
-    tags[by].challenge(by);
+  const start = (by = 0, road = false) => {
+    tags[by].challenge(by, road);
     run(0.5);
     tags.forEach((t, i) => t.asks(i) && t.answer(i, true));
     run(0.5);
@@ -194,5 +201,236 @@ describe('tag', () => {
     expect(t.state).toBe(was);
     t.hearRow(1, [1, -2, 0, 0]);
     expect(t.rows[1]).toEqual([0, 0, 0, 0]);
+  });
+  it('counts a close call once a runner beside the circle is clear of it, on every screen, and not twice in a row', () => {
+    const { at, tags, run, start, kinds } = room();
+    start();
+    at[1]!.x = 30;
+    run(START + 0.5);
+    const pass = () => ((at[1]!.x = CIRCLE + 1), run(0.4), (at[1]!.x = 20), run(0.7));
+    at[1]!.x = CIRCLE + 1;
+    run(0.4);
+    expect(tags.map((t) => t.closes(1))).toEqual([0, 0]); // (not clear of it yet)
+    at[1]!.x = 20;
+    run(0.2);
+    expect(tags[0].closes(1)).toBe(0); // (one late word looks like a leap away)
+    run(0.5);
+    for (const t of tags) expect([t.closes(1), t.wind(1, t.state[11 + 1] - 1), t.wind(0, 0)]).toEqual([1, 1, 0]);
+    expect(kinds(1).at(-1)).toBe('close');
+    expect(tags[1].told.at(-1)).toEqual({ kind: 'close', who: 1 });
+    pass();
+    expect(tags[0].closes(1)).toBe(1);
+    run(RESTED);
+    pass();
+    expect(tags.map((t) => t.closes(1))).toEqual([2, 2]);
+    expect(SECOND_WIND).toBeLessThan(RESTED / 2);
+  });
+  it('gives nothing for being near without having been clear, for the map, or for another time', () => {
+    const { at, tags, run, start } = room();
+    start();
+    at[1]!.x = CIRCLE + 1;
+    run(START + 1); // it stood there from the start
+    at[1]!.x = 20;
+    run(1);
+    expect(tags[0].closes(1)).toBe(0);
+    at[1]!.x = CIRCLE + 1;
+    run(0.3);
+    at[1]!.x = 900; // by the map
+    run(0.5);
+    expect(tags[0].closes(1)).toBe(0);
+    at[1]!.x = CIRCLE + 1;
+    run(0.3);
+    at[1]!.era = 1;
+    run(0.3);
+    Object.assign(at[1]!, { era: 0, x: 25 });
+    run(1);
+    expect(tags[0].closes(1)).toBe(0);
+  });
+  it('sees a close call between two words at 799 km/h, over the seam', () => {
+    const { at, tags, run, start } = room();
+    start();
+    at[0] = { x: HALF - 60, y: 0, z: 0, era: 0, pace: MOST };
+    at[1] = { x: 60 - HALF, y: 0, z: reach(MOST) + 4, era: 0, pace: MOST };
+    run(START + 0.5);
+    // they rush at each other and are past before the next word
+    for (let k = 0; k < 12; k++) {
+      at[0]!.x = wrap(at[0]!.x + 12);
+      at[1]!.x = wrap(at[1]!.x - 12);
+      run(0.1);
+    }
+    expect([tags[0].it, tags[1].closes(1)]).toEqual([0, 1]);
+  });
+  it('lets all three take their turn at being it first, whoever asks', () => {
+    const { at, tags, run, start } = room(3),
+      first: number[] = [];
+    at[1]!.x = 12;
+    at[2]!.x = 24;
+    for (let k = 0; k < 3; k++) {
+      start();
+      first.push(tags[2].it);
+      run(START + PLAY + SHOWN + 1);
+    }
+    expect([...first].sort()).toEqual([0, 1, 2]);
+    expect(first[0]).toBe(0);
+  });
+  it('is over for whoever was it when they leave before the go, and nobody is charged for it', () => {
+    const { at, tags, run, start } = room(3);
+    start();
+    at[0] = null;
+    run(1);
+    expect([tags[1].it, tags[2].it, tags[1].opening(tags[1].state[5] - PLAY - 1)]).toEqual([1, 1, true]);
+    run(START + PLAY + 1);
+    for (const t of tags.slice(1)) expect([t.phase, Math.round(t.heldFor(1, 0)), t.catches]).toEqual([3, PLAY, [0, 0, 0]]);
+  });
+  it('shows the same result on every screen, with one true line', () => {
+    const { at, tags, run, start } = room();
+    start();
+    at[1]!.x = 100;
+    at[1]!.pace = FLEET;
+    run(START + 100);
+    at[1]!.x = at[0]!.x + 1;
+    run(0.3);
+    at[0]!.x = 500;
+    run(PLAY - 99);
+    for (const t of tags) {
+      expect([t.phase, t.settled, t.tops[1]]).toEqual([3, true, 700]);
+      expect(t.highlight!.kind).toBe('run');
+      expect(t.highlight!.who).toBe(0);
+      expect(t.highlight!.much).toBeCloseTo(PLAY - 100, -1);
+    }
+    expect(tags[0].runs).toEqual(tags[1].runs);
+  });
+  it('goes to the open road from anywhere, with everybody ready at once', () => {
+    const { at, tags, run, start } = room(3);
+    at[2]!.x = 900;
+    start(1, true);
+    for (const t of tags) expect([t.road, t.phase, t.it, t.plays(2), t.place >= 0 && t.place < STARTS.length]).toEqual([true, 2, 1, true, true]);
+    const was = tags[0].place;
+    run(READY + PLAY + SHOWN + 1);
+    expect(tags[2].road).toBe(false);
+    start(1, true);
+    expect(tags[2].place).not.toBe(was);
+  });
+  it('catches nobody in one saddle, and gives whoever gets down the time to get away', () => {
+    const { at, tags, run, start } = room();
+    start();
+    run(START - 1);
+    Object.assign(at[0]!, { aboard: 8 });
+    Object.assign(at[1]!, { x: 0.5, aboard: 8 });
+    run(30);
+    expect(tags.map((t) => [t.it, t.closes(1), t.catches])).toEqual([[0, 0, [0, 0, 0]], [0, 0, [0, 0, 0]]]);
+    // whoever is it gets down: enough, whatever the other does
+    at[0]!.aboard = -1;
+    run(GRACE - 0.3);
+    expect(tags[0].it).toBe(0);
+    run(0.6);
+    expect(tags.map((t) => t.it)).toEqual([1, 1]);
+    // and so when it is the runner who does, who is well away by then: no close call for having sat there
+    at[1]!.aboard = at[0]!.aboard = 9;
+    run(GRACE + 5);
+    at[0]!.aboard = -1;
+    run(0.2);
+    at[0]!.x = 20;
+    run(GRACE + 1);
+    expect([tags[1].it, tags[1].closes(0), tags[1].closes(1)]).toEqual([1, 0, 0]);
+  });
+  it('still catches a third from a shared saddle, and whoever rides close beside on their own', () => {
+    const { at, tags, run, start } = room(3);
+    at[2]!.x = 25;
+    start();
+    run(START - 1);
+    at[0]!.aboard = 8;
+    Object.assign(at[1]!, { x: 0, aboard: 8 });
+    Object.assign(at[2]!, { x: 60, aboard: 10 });
+    run(5);
+    expect(tags[2].it).toBe(0);
+    at[2]!.x = 1;
+    run(0.3);
+    expect([tags[2].it, tags[2].catches]).toEqual([2, [1, 0, 0]]);
+    run(GRACE + 0.2);
+    expect(tags[2].it).not.toBe(2); // (and it may catch either of those two)
+  });
+  it('lets nobody of three stay safe behind whoever is it, once either of them gets down', () => {
+    for (const down of [0, 1]) {
+      const { at, tags, run, start } = room(3);
+      at[2]!.x = 25;
+      start();
+      run(START - 1);
+      at[0]!.aboard = 8;
+      Object.assign(at[1]!, { x: 0, aboard: 8 });
+      at[2]!.x = 600;
+      run(20);
+      expect(tags[0].it).toBe(0);
+      at[down]!.aboard = -1;
+      run(GRACE - 0.3);
+      expect(tags[0].it).toBe(0);
+      run(0.6);
+      expect(tags.map((t) => t.it)).toEqual([1, 1, 1]);
+    }
+  });
+  it('understands a friend with an older game', () => {
+    const t = new Tag();
+    t.hear([3, 2, 1, 0, 3, 400, 90]);
+    expect([t.phase, t.it, t.road, t.closes(1), t.wind(0, 10)]).toEqual([2, 1, false, 0, 0]);
+    t.hear([4, 1, 1, 0, 3, 400, 0, 9999, 0, 0, 0, 0, 0, 0]);
+    expect(t.state[0]).toBe(3);
+  });
+});
+
+describe('the start on the open road', () => {
+  it('stands everybody on tarmac, facing along it, the runners ahead and side by side', () => {
+    expect(STARTS.length).toBeGreaterThan(20);
+    STARTS.forEach((_, place) => {
+      const it = standAt(place, 0, 2),
+        [a, b] = [1, 2].map((rank) => standAt(place, rank, 2));
+      for (const p of [it, a, b]) {
+        expect(highwayNear(p.x, p.z)).toBeLessThan(HIGHWAY_HALF - 1.5);
+        expect(p.x >= -HALF && p.x < HALF && p.z >= -HALF && p.z < HALF).toBe(true);
+        // a hundred metres on, the way they look, it is still the road
+        expect(highwayNear(p.x + Math.sin(p.face) * 100, p.z + Math.cos(p.face) * 100)).toBeLessThan(HIGHWAY_HALF + 9);
+      }
+      expect(apart(a.x, a.z, b.x, b.z)).toBeCloseTo(9, 0);
+      expect(Math.abs(apart(it.x, it.z, a.x, a.z) - LEAD)).toBeLessThan(6);
+      expect(gap(it.x, a.x) * Math.sin(it.face) + gap(it.z, a.z) * Math.cos(it.face)).toBeGreaterThan(LEAD * 0.9);
+    });
+  });
+  it('makes a chase of the first minute: felt early, and lost by a runner who only rides on', () => {
+    for (const place of [0, STARTS.length >> 1, STARTS.length - 1]) {
+      const road = HIGHWAYS.find((h) => h === STARTS[place].road)!,
+        line = road.points.slice(0, -1),
+        step = STARTS[place].way,
+        riders = [0, 1].map((rank) => {
+          const p = standAt(place, rank, 1),
+            m = new Explorer(new Realm());
+          m.put(p.x, ground(p.x, p.z), p.z);
+          m.face = p.face;
+          m.callBike();
+          let i = 0;
+          line.forEach((q, k) => apart(p.x, p.z, ...q) < apart(p.x, p.z, ...line[i]) && (i = k));
+          return { m, i: i + step * 3 };
+        });
+      riders[1].m.fleet = FLEET;
+      const n = line.length,
+        at = (k: number) => line[((k % n) + n) % n];
+      let caught = 0,
+        felt = 0;
+      for (let t = 0; t < 90 && !caught; t += 1 / 60) {
+        for (const r of riders) {
+          while (apart(r.m.x, r.m.z, ...at(r.i)) < 60) r.i += step;
+          const dx = gap(r.m.x, at(r.i)[0]),
+            dz = gap(r.m.z, at(r.i)[1]),
+            l = Math.hypot(dx, dz);
+          r.m.update(1 / 60, { ...still(), x: dx / l, z: dz / l, sprint: true });
+        }
+        const [a, b] = riders.map((r) => r.m),
+          far = apart(a.x, a.z, b.x, b.z);
+        if (!felt && far < 38 + 0.9 * a.speed) felt = t;
+        if (far < reach(a.speed)) caught = t;
+      }
+      expect(felt).toBeGreaterThan(8);
+      expect(felt).toBeLessThan(35);
+      expect(caught).toBeGreaterThan(30);
+      expect(caught).toBeLessThan(60);
+    }
   });
 });

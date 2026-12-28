@@ -67,6 +67,8 @@ const BLAZE = { feet: [11, 19], air: [20, 34], jump: 13.6 };
 /** How far below level the view looks when it is left alone (`WorldView.pitch`). */
 const REST = 0.25;
 const STEP = 0.55;
+/** What a fast motorbike still gets on top of: a kerb it meets, or an edge it comes down a little too low for. */
+const CLIP = 0.8;
 /** Where a beast stands that is nowhere until it is called. */
 const AWAY = 9999;
 export const TALL = 1.7;
@@ -192,6 +194,12 @@ export class Explorer {
   private lost = 0;
   /** Sitting behind a friend on their motorbike. It moves by itself: this is read every frame. */
   pillion: { x: number; y: number; z: number; face: number; steed: number; car?: boolean } | null = null;
+  /** Rising up a row of boards faster than its own jump: the board it is on. And just down, and still drifting: it is caught. */
+  private lifted: Solid | null = null;
+  private caught = false;
+  /** The way it was last steered by a key, and seconds left of keeping to it. */
+  private given = 0;
+  private keeps = 0;
   private seatedOn = -1;
   private inCar = false;
   /** Up here by motorbike: an unlit ascent will not be entered this way. */
@@ -336,12 +344,13 @@ export class Explorer {
       n = Math.max(1, Math.ceil(dt / 0.017), far);
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
     // (its engine never quite catches light)
-    const pace = this.boundless ? Math.hypot(this.speed, this.vy) : 0;
+    // (a fall is not the engine's: it costs nothing of the way ahead)
+    const pace = this.boundless ? Math.hypot(this.speed, this.fly || this.hold ? this.vy : 0) : 0;
     if (pace > Math.min(MOST, this.fleet)) {
       const k = Math.min(MOST, Math.max(this.fleet, pace - EASE * dt)) / pace;
       this.vx *= k;
       this.vz *= k;
-      this.vy *= k;
+      if (this.fly || this.hold) this.vy *= k;
     }
     this.shiver();
     this.bar();
@@ -564,7 +573,7 @@ export class Explorer {
     if (!riding && this.grounded && this.dash.t <= 0) this.makeWay();
 
     // what holds me up
-    const step = this.grounded ? STEP : 0.3;
+    const step = this.stride;
     // (the motorbike skims the water, so it can come for you anywhere)
     let floor = this.flip ? Infinity : bike && !this.driving ? Math.max(SEA, ground(this.x, this.z)) : ground(this.x, this.z),
       under: Solid | null = null;
@@ -596,6 +605,7 @@ export class Explorer {
             !this.flip && !this.feather && this.pace >= SPRINT && this.dash.t <= 0) this.spring = SPRING_FOR;
         else this.spring = this.bounds = 0;
         this.did.push(Math.abs(this.vy) > 17 ? 'thud' : 'land');
+        this.caught = this.boundless;
         if (bike) this.springs -= Math.min(20, Math.abs(this.vy)) * 0.3;
         if (Math.abs(this.vy) > 24) this.spend(3);
         if (bike && this.aloft > LONG && !this.barred() && Math.hypot(this.vx, this.vz) > 8) {
@@ -609,6 +619,7 @@ export class Explorer {
         this.springs -= (floor - was) * 3;
       }
       this.aloft = 0;
+      this.lifted = null;
       this.y = floor;
       this.vy = 0;
       this.grounded = true;
@@ -621,6 +632,15 @@ export class Explorer {
       this.aloft += dt;
       // (leaping at a steep slope, the feet go up along it, not into it)
       if (gap < 0 && !under && !this.flip && !swimming) this.y = floor;
+      // (rising, but not as fast as the boards under it: up along them, its jump kept, and off the last as any wheels are)
+      if (this.boundless && gap < 0 && under) {
+        this.hang = Math.max(-0.5, this.hang + gap);
+        this.y = floor;
+        this.lifted = under;
+      } else if (this.lifted) {
+        if (this.boundless) this.vy = Math.max(this.vy, kick(this.lifted, this.vx, this.vz));
+        this.lifted = null;
+      }
       this.grounded = false;
       this.on = null;
       if (this.mode === 'walk' || this.mode === 'swim') this.mode = 'air';
@@ -672,6 +692,10 @@ export class Explorer {
   /** On my own motorbike, neither car nor beast: what gains all the way to `MOST`. */
   private get boundless(): boolean {
     return this.mode === 'ride' && this.steed >= BIKE && !this.driving && !this.beast;
+  }
+  /** How much higher than my feet something may be, and still be stepped on to, not run into. */
+  private get stride(): number {
+    return this.boundless && this.speed > 15 ? CLIP : this.grounded ? STEP : 0.3;
   }
   /** On to a ramp at a ride, it takes the machine: faster and faster to its lip, and off. True while it does. */
   private upRamp(dt: number): boolean {
@@ -783,7 +807,7 @@ export class Explorer {
     // (along a wall it has brushed, not into it)
     const by = this.brush.t > 0 ? Math.min(0, w.x * this.brush.nx + w.z * this.brush.nz) : 0,
       to = Math.atan2(w.x - by * this.brush.nx, w.z - by * this.brush.nz) - this.face,
-      d = Math.atan2(Math.sin(to), Math.cos(to));
+      d = this.settled(Math.atan2(Math.sin(to), Math.cos(to)), v, w, dt);
     if (this.grounded) {
       // On an ascent's own stones it goes no faster than feet: those are for climbing.
       const own = !!this.on && !this.free(this.on),
@@ -816,7 +840,7 @@ export class Explorer {
         } else {
           this.halt = 0;
           // (no faster round than its tyres and its lean can carry)
-          const most = Math.min((4.7 - 2.6 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1), wyrm || sliding ? 9 : 46 / Math.max(1, Math.abs(v))),
+          const most = Math.min((4.7 - 2.6 * Math.min(1, Math.abs(v) / 24)) * (sliding ? 1.7 : 1), wyrm || sliding ? 9 : (46 + (land === 'snow' || land === 'desert' ? 0 : 14 * Math.max(0, Math.min(1, (v - 70) / 80)))) / Math.max(1, Math.abs(v))),
             // up a hill it has less to give, and down one a little more
             want = top * Math.max(0.3, Math.cos(d)) * (wyrm ? 1 : 1 - 0.3 * Math.max(-0.7, Math.min(0.9, hill)));
           // (easing off as it comes to where it is wanted, so it does not swing past)
@@ -824,7 +848,9 @@ export class Explorer {
           // the engine: hardest from a stand, and less and less toward the top; too fast for the bend, and it eases off
           const gain = (this.rush ? 62 : w.sprint ? 27 : 23) * (1 - 0.88 * Math.max(0, v / want) ** 2);
           if (surge && Math.cos(d) > 0.9) v += v < this.fleet ? Math.max(SURGE, gain) * dt : 0;
-          else if (surge && v > want) v += (Math.max(want, v * Math.max(0.3, Math.cos(d))) - v) * (1 - Math.exp(-2.4 * dt));
+          // (a bend costs less and less of its pace the faster it goes: keys and sticks steer by whole eighths of a turn, and
+          // else no road could be followed with them at more than a hundred)
+          else if (surge && v > want) v += (Math.max(want, v * Math.max(0.3, Math.cos(d))) - v) * (1 - Math.exp(-2.4 * (1 - 0.95 * Math.max(0, Math.min(1, (v - 30) / 32))) * dt));
           else if (v > want) v += (want - v) * (1 - Math.exp(-2.4 * dt));
           else v = Math.min(want, v + gain * dt);
         }
@@ -836,7 +862,11 @@ export class Explorer {
       // what the tyres can hold back in a second, and no more
       const slip = slide * (1 - Math.exp(-(sliding ? 1.8 : land === 'snow' ? 2.9 : land === 'desert' ? 5.5 : wyrm ? 7.5 : 10) * dt)),
         hold = (land === 'snow' ? 26 : land === 'desert' ? 44 : 64) * dt;
+      const drift = slide;
       slide -= Math.max(-hold, Math.min(hold, slip));
+      // (come down turned a little from the way it flew, it swings round to where it points and keeps its pace; turned far, it scrubs)
+      if (sliding || v < 15 || Math.abs(drift) < 2) this.caught = false;
+      else if (this.caught) v += (Math.sqrt(v * v + drift * drift - slide * slide) - v) * Math.max(0, Math.min(1, 2 - Math.abs(drift) / v));
       pull = (v - was) / Math.max(dt, 1e-4);
     } else {
       // In the air it cannot push, only turn a little on itself; how it comes down is how it goes on.
@@ -854,6 +884,14 @@ export class Explorer {
     this.vz = v * sz - slide * sx;
   }
 
+  /** Let go of a key, or of the stick, and the eye is still coming round behind it: at speed it holds the line it was given, and is
+   * not steered back to where the eye still looks. */
+  private settled(d: number, v: number, w: Wish, dt: number): number {
+    if (w.steer) (this.given = Math.sign(w.steer)), (this.keeps = 0.9);
+    else if ((this.keeps -= dt) > 0 && v > 35 && w.throttle && d * this.given < 0 && Math.abs(d) < 0.2) return 0;
+    else this.keeps = 0;
+    return d;
+  }
   /** To there, by itself (nothing: stop). */
   rideTo(to: { x: number; z: number } | null): void {
     this.auto = to && { x: wrap(to.x), z: wrap(to.z) };
@@ -1098,7 +1136,7 @@ export class Explorer {
     this.nose(Math.atan2(this.vy, Math.max(6, this.speed)) * 0.8, dt);
     let floor = Math.max(SEA, ground(this.x, this.z)),
       under: Solid | null = null;
-    for (const s of near) if (this.solid(s) && s.y1 <= was + 0.3 && s.y1 > floor && outside(s, this.x, this.z, this.n) < 0.2) (floor = s.y1), (under = s);
+    for (const s of near) if (this.solid(s) && s.y1 <= was + this.stride && s.y1 > floor && outside(s, this.x, this.z, this.n) < 0.2) (floor = s.y1), (under = s);
     this.aloft = 0;
     if (this.y > floor) return;
     this.y = floor;
@@ -1254,7 +1292,7 @@ export class Explorer {
     this.wall.s = null;
     this.wall.into = 0;
     const dir = this.flip ? -1 : 1,
-      step = this.grounded ? STEP : 0.3;
+      step = this.stride;
     for (const s of near) {
       if (!this.solid(s)) continue;
       // (what the feet have come down through in this very step is a floor, not a wall)

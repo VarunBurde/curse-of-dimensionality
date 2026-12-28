@@ -1,4 +1,4 @@
-import type { Scape } from './world/Soundscape';
+import type { Ear, Rider, Scape } from './world/Soundscape';
 import * as THREE from 'three';
 import type { TeamInfo } from './TeamParts';
 
@@ -121,6 +121,12 @@ export interface AudioHooks {
   setEngine: (power: number, flying?: boolean) => void;
   /** The open world's own sound: the place, the hour, and drums in a fight. Null is silence. Called every frame there. */
   setScape: (scape: Scape | null) => void;
+  /** Tag: a game begins; whoever is it may run; you are caught; you caught them; you slipped away; you won; you lost.
+   * Each is whole by itself: no other sound need be played with it. */
+  playTag?: (kind: 'start' | 'go' | 'caught' | 'got' | 'close' | 'win' | 'lose') => void;
+  /** The others' motorbikes and cars, and the air as they go by. Called every frame in the open world: fades by itself when it is not.
+   * `ear` is ourselves, `look` the way the camera looks, `all` everyone by slot, `mine` our own slot. */
+  hearRiders?: (ear: Ear, look: { readonly x: number; readonly z: number }, all: readonly (Rider | null | undefined)[], mine: number) => void;
   setDimensionAmbience: (dimIndex: number) => void;
   setTensionModulation: (amount: number, wOffset?: number) => void;
 }

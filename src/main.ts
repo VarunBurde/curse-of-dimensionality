@@ -555,6 +555,8 @@ class CurseOfDimensionalityApp {
         p.stage === this.director.getCurrentStageIndex()) ?? false,
       name: (i) => this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.name ?? 'Your friend',
       quiet: (i) => (performance.now() - (this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.lastSeen ?? 0)) / 1000,
+      // (another guest's word comes by way of the host: there, and on)
+      lag: (i) => (this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.rtt || (this.coop?.host?.rtt ?? 0) * 2) / 2000,
       call: (i) => this.sendEmote(i),
       key: (code) => (document.body.classList.contains('pad') && padGlyph(code, 'open')) || keyName(this.settings.prefs.keys[code] ?? code),
     }, this.post.renderer.domElement, this.audio.dialogue);

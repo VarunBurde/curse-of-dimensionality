@@ -362,7 +362,7 @@ export class WorldArt {
   private then = 0;
   private wall = cityWall();
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
-  private marks = new WaymarkArt(this.glow);
+  readonly marks = new WaymarkArt(this.glow);
   private ash = new THREE.MeshStandardMaterial({ color: 0x9a9690, roughness: 1 });
   private moss = new THREE.MeshStandardMaterial({ color: 0x6d8a5a, roughness: 1 });
   /** Each town's buildings, and all their true colours: the lost city sleeps in ash, and in the future moss has every one. */

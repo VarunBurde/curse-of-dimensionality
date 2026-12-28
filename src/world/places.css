@@ -1,0 +1,20 @@
+/* A place of the outland, the first time: its name, which it is, and what Nārada says of it */
+#world-place.told { width:min(620px,74vw); white-space:normal; animation-duration:7.5s; animation-name:world-place-told; }
+#world-place p { margin:14px auto 0; max-width:46ch; font:400 clamp(15px,2vh,19px)/1.5 var(--ui); color:#fff6df; text-shadow:0 1px 4px #000,0 0 14px #04101c; text-wrap:balance; }
+#world-place p b { margin-right:8px; color:var(--gold); font-weight:600; }
+@keyframes world-place-told { 0%,100% { opacity:0; } 7%,90% { opacity:1; } }
+/* At speed: a name in the sky, clear of the road and of what else is being said */
+#world-place.brief { top:23vh; animation-duration:3s; }
+#world-place.brief strong { font-size:clamp(20px,2.1vw,28px); }
+#world-place.brief small { margin-top:1px; font-size:15px; }
+#world-place.brief::before { inset:-3vh -5vw; }
+#world:is(.driving,.passenger):has(#world-message:not(:empty)) #world-place.brief { visibility:visible; }
+#world:is(.mapping,.busy,.filming,.racing) #world-place.brief { visibility:hidden; }
+body.large-text #world-place p { font-size:21px; } body.large-text #world-place small { font-size:19px; }
+body.calm #world-place.on { animation:none; opacity:1; }
+/* The map's list of them: the place, and beside it the marker that leads the arrow there */
+#world-stops .ways li { display:grid; grid-template-columns:minmax(0,1fr) 44px; gap:2px; }
+#world-stops .ways + p, #world-stops h3 + p { margin:0 8px 6px; color:#d3dae2; font-variant-numeric:tabular-nums; }
+#world #world-stops .lead { display:grid; grid-template-columns:22px; place-content:center; width:44px; padding:0; }
+#world #world-stops .lead[aria-pressed="true"] { background:#3a1f30; border-color:#ff9ad5; }
+@media (max-height:500px) { #world-place.told { top:28vh; width:min(560px,58vw); } #world-place.told strong { font-size:26px; } #world-place p { margin-top:8px; font-size:15px; line-height:1.4; } #world-place.brief { top:29vh; } #world:has(#world-place:is(.brief,.told).on) #world-lights { visibility:hidden; } }

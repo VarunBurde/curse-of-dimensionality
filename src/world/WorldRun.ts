@@ -45,14 +45,18 @@ import { readingTime, spoken } from '../ui/Cutscene';
 import { clickOnly, joystick } from '../ui/TouchControls';
 import { AURA, DAY, WorldView, type Figure } from './WorldView';
 import { AFTER, ERAS, Eras, LIGHT, STAY, type Era } from '../core/world/Eras';
-import { CIRCLE, FLEET, GRACE, NEAR as ASKED_WITHIN, PLAY, START as START_WAIT, Tag, ZEAL, reach, type Runner } from '../core/world/Tag';
+import { CIRCLE, FLEET, GRACE, KEPT, NEAR as ASKED_WITHIN, PLAY, ROLLS, SECOND_WIND, Tag, ZEAL, reach, together, type Runner } from '../core/world/Tag';
+import { LEAD, standAt } from '../core/world/StartLine';
 import { TagHud } from './TagHud';
 import { HALF, SPAN, apart, beside, gap, wrap, sunk } from '../core/world/Globe';
 import { HIGHWAYS, HIGHWAY_HALF, OUTLANDS, highwayNear } from '../core/world/Outland';
 import { WAYMARKS } from '../core/world/Waymarks';
+import { Borders, COME_BY, EVERY_PLACE, broughtHome, comeBy, foundIn, howMany } from '../core/world/Found';
+import './places.css';
 import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
+import { FAST, Reckon, isGoing, type Going } from '../net/Reckon';
 import { lens, placeLabels, rim, towards, trace, turns, wayside, type Label, type Mark } from '../core/world/Chart';
 import { COIN, FIST, POWER, TUNE, armIcon, PAW } from '../ui/ArmIcons';
 import { mapSpan, paintMap, pavedAt, type MapSheet } from './WorldArt';
@@ -71,11 +75,14 @@ interface Hooks {
   name: (slot: number) => string;
   /** Seconds since anything was heard from them. */
   quiet: (slot: number) => number;
+  /** Seconds a word takes from them to here. */
+  lag?: (slot: number) => number;
   /** Say one of the quick messages to friends. */
   call: (word: number) => void;
   /** What this player presses for one of the game's keys: rebound, or a pad's button. */
   key: (code: string) => string;
 }
+const STILL: Going = [];
 const empty = new Set<string>(),
   WALKS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 /** How far from its stone a quest is let go, and how close the story's next step must be to come before other things. */
@@ -97,6 +104,11 @@ const NOWHERE = 9999;
 const FIELDS = 32 + STONES * 3;
 /** What would carry off whoever stands and counts, in tag. */
 const COUNTS = ['KeyK', 'KeyJ', 'KeyO', 'KeyV', 'KeyE', 'KeyQ', 'KeyH'];
+/** A close call pushes a rider on by this much, in metres a second. */
+const PUSH = 14;
+/** What is said less than this long after a key was pressed is an answer to it (the keys for moving about do not count). */
+const ANSWERED = 0.8;
+const MOVES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyC'];
 /** From this near, whoever is it is felt coming; and further off for each metre a second they do, so that there is time to turn. */
 const HUNTED = 38,
   COMING = 0.9;
@@ -146,7 +158,7 @@ const TALES_AT = SKY + 1;
 /** …and the marks of the outland. */
 const WAYS_AT = TALES_AT + FABLED.length;
 const PLACES = WAYS_AT + WAYMARKS.length;
-const LEGEND: [Mark, string, string][] = [['gem', '#6fdcff', 'A light, ready'], ['gem', '#ffc65c', 'A light that burns'], ['gem', '#5a6474', 'A light asleep'], ['home', '#fff6df', 'City'], ['star', '#ffe2a0', 'Wonder'], ['disc', '#ffffff', 'Your story'], ['disc', '#ffe08a', 'Someone who needs help'], ['spike', '#c89aff', 'Weapon or power quest'], ['spike', '#ffffff', 'The quest you follow, or the one under way'], ['tent', '#ff5a4a', 'Camp'], ['wyrm', '#ff5a4a', 'A wyrm that troubles a town'], ['stall', '#8fd0a0', 'Food and potions'], ['hoof', '#d98a72', 'Game'], ['hoof', '#c89a68', 'Animal to ride'], ['hoof', '#d9b8ff', 'Creature of the old tales'], ['post', '#ffb8a0', 'Waymark of the outland'], ['flag', '#ff9ad5', 'Your marker'], ['burst', '#ff6a4a', 'Who is it, in a game of tag']];
+const LEGEND: [Mark, string, string][] = [['gem', '#6fdcff', 'A light, ready'], ['gem', '#ffc65c', 'A light that burns'], ['gem', '#5a6474', 'A light asleep'], ['home', '#fff6df', 'City'], ['star', '#ffe2a0', 'Wonder'], ['disc', '#ffffff', 'Your story'], ['disc', '#ffe08a', 'Someone who needs help'], ['spike', '#c89aff', 'Weapon or power quest'], ['spike', '#ffffff', 'The quest you follow, or the one under way'], ['tent', '#ff5a4a', 'Camp'], ['wyrm', '#ff5a4a', 'A wyrm that troubles a town'], ['stall', '#8fd0a0', 'Food and potions'], ['hoof', '#d98a72', 'Game'], ['hoof', '#c89a68', 'Animal to ride'], ['hoof', '#d9b8ff', 'Creature of the old tales'], ['lantern', '#ffb8a0', 'Place found in the outland'], ['post', '#8fa0b0', 'Place you have only heard of'], ['flag', '#ff9ad5', 'Your marker'], ['burst', '#ff6a4a', 'Who is it, in a game of tag']];
 
 /** What a singing stone hums. */
 const SONG = [264, 330, 396, 352];
@@ -198,6 +210,11 @@ export class WorldRun {
   private figures: (Figure | null)[] = [null, null, null];
   private messages: number[][] = [[], [], []];
   private heard: number[][] = [[], [], []];
+  /** Which way each of us is going, by whose clock, and what I make of it (see Reckon); my own clock, and how high I last was by it. */
+  private goings?: Going[];
+  private reckons?: Reckon[];
+  private ran?: number;
+  private rose?: [y: number, at: number];
   private others: (Friend | null)[] = [null, null, null];
   private stood: ({ x: number; y: number; z: number; layer: number } | null)[] = [null, null, null];
   /** Marks that arrive before this world has opened. */
@@ -251,8 +268,10 @@ export class WorldRun {
         b.onclick = () => this.shout(i);
         return b;
       }),
-      Object.assign(document.createElement('button'), { id: 'world-tag', onclick: () => this.tagged() })
+      Object.assign(document.createElement('button'), { id: 'world-tag', onclick: () => this.tagged() }),
+      Object.assign(document.createElement('button'), { id: 'world-tag-road', onclick: () => this.tagged(true) })
     );
+    el('world-tag-road').append(Object.assign(document.createElement('kbd'), { textContent: '8' }), 'Tag on the open road');
     el('world-tag').append(Object.assign(document.createElement('kbd'), { textContent: '7' }), Object.assign(document.createElement('span'), { id: 'world-tag-word', textContent: 'Play tag' }));
     for (const b of document.querySelectorAll<HTMLButtonElement>('#world-bag-tabs button')) b.onclick = () => this.shelve(+b.dataset.shelf!);
     el('world-more').onclick = () => el('world-more').setAttribute('aria-expanded', String(el('world').classList.toggle('more')));
@@ -522,7 +541,7 @@ export class WorldRun {
   /** Friends met in it, while I was here. */
   private known = new Set<string>();
   /** In a world that is not my own: my own save as it was, and how this one stood when I came in. */
-  private guest: { kept: Save; base?: number[] } | null = null;
+  private guest: { kept: Save; base?: number[]; found?: number } | null = null;
   private save(): void {
     if (!this.realm || !this.me) return;
     try {
@@ -531,14 +550,14 @@ export class WorldRun {
       this.talks.save(this.store);
       this.beasts.save(this.store); // (whom I have met, I have met, in anybody's world)
       const marks = this.realm.save(),
-        now = { id: this.id, with: [...this.known], when: Date.now(), marks, at: [wrap(Math.round(this.me.x)), wrap(Math.round(this.me.z))] as [number, number], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, larder: this.larder.save(), owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() };
+        now = { id: this.id, with: [...this.known], when: Date.now(), marks, found: this.realm.places, at: [wrap(Math.round(this.me.x)), wrap(Math.round(this.me.z))] as [number, number], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, larder: this.larder.save(), owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() };
       if (!this.guest) return keepOwn(this.store, now);
-      const { kept, base } = this.guest;
+      const { kept, base, found = 0 } = this.guest;
       if (!base) return;
       // My own world, carried on by a friend: all of it is mine. Any other is kept beside my own, which gains what is won here.
-      if (this.id === kept.id) return keepOwn(this.store, { ...now, marks: joined(kept.marks, marks) });
+      if (this.id === kept.id) return keepOwn(this.store, { ...now, marks: joined(kept.marks, marks), found: now.found | foundIn(kept.found) });
       if (this.id) keep(this.store, now);
-      keepOwn(this.store, { ...kept, larder: this.larder.save(), marks: this.realm.gained(kept.marks, base) });
+      keepOwn(this.store, { ...kept, larder: this.larder.save(), marks: this.realm.gained(kept.marks, base), found: broughtHome(kept.found, now.found, found) });
     } catch {
       /* private mode: progress lasts the session */
     }
@@ -571,6 +590,7 @@ export class WorldRun {
     this.rallyBoard.reset(serial);
     this.done = false;
     this.messages = [[], [], []];
+    this.goings = this.reckons = undefined;
     this.figures = [null, null, null];
     const r = (this.realm = new Realm()),
       me = (this.me = new Explorer(r, this.slot)),
@@ -587,7 +607,8 @@ export class WorldRun {
     if (!this.slot) {
       r.load(kept.marks);
       r.resume(kept.half);
-      if (this.guest) this.guest.base = r.save();
+      r.loadPlaces(kept.found);
+      if (this.guest) (this.guest.base = r.save()), (this.guest.found = r.places);
     }
     this.fight = new Fight(r, me);
     this.surya = new Surya(r, me, this.fight);
@@ -600,8 +621,9 @@ export class WorldRun {
     this.crossing = false;
     this.tag = new Tag();
     this.tagHud.reset();
-    this.tagBeat = this.heart = 0;
-    this.chased = false;
+    this.tagBeat = this.tension = 0;
+    this.lining = this.lined = this.rolling = false;
+    this.pressedAt = -9;
     this.thing = null;
     this.beasts = new Menagerie();
     this.beasts.load(this.store);
@@ -684,6 +706,10 @@ export class WorldRun {
     this.note = this.saveT = 0;
     this.hush = 0;
     this.place = this.later = this.beaten = this.announced = this.warned = '';
+    this.borders = new Borders();
+    this.trod = null;
+    this.passed.length = 0;
+    this.lanternsDue = false;
     this.titleT = this.walked = this.turnedBy = 0;
     this.novice = !Array.isArray(kept.at);
     this.touching = matchMedia('(pointer:coarse)').matches;
@@ -763,11 +789,12 @@ export class WorldRun {
     r.update(1e-4);
     r.told.length = r.camps.told.length = 0;
     this.guest!.base = r.save();
+    this.guest!.found = r.places;
     this.outfit((this.id !== this.guest!.kept.id && shared(this.store).find((w) => w.id === this.id)) || this.guest!.kept);
   }
   /** Something about the room, said where it can be seen. */
   tell(text: string, seconds = 5): void {
-    this.say(text, seconds);
+    this.say(text, seconds, true);
     this.bulletin = seconds;
   }
   private bulletin = 0;
@@ -857,33 +884,34 @@ export class WorldRun {
   private calls(jp: Set<string>, dt: number): void {
     const me = this.me!,
       open = (this.calling -= dt) > 0;
-    // a friend's challenge, or the chance of another game, is answered straight away
-    if (!open && !this.crossing && (this.tagHud.asking || this.tagHud.offering)) {
-      const yes = jp.has('Digit1');
-      if (this.tagHud.offering) yes && this.tagged();
-      else if (yes || jp.has('Digit2')) this.tag.answer(this.slot, yes);
-      jp.delete('Digit1');
-      if (this.tagHud.asking) jp.delete('Digit2');
-    }
     if (jp.has('KeyY') && me.friends.length) {
       if (this.fight!.down) this.hooks.call(2);
       else this.calling = open ? 0 : 6;
     } else if (open) {
       const n = jp.has('Space') ? 4 : jp.has('KeyC') ? 5 : CALLS.findIndex((_, i) => jp.has('Digit' + (i + 1)));
       if (n >= 0) this.shout(n);
-      // (a pad has no 7)
-      const seven = document.body.classList.contains('pad') && jp.has('KeyE') ? 'KeyE' : 'Digit7';
-      if (jp.has(seven)) this.tagged();
-      jp.delete(seven);
+      // (a pad has no 7 and no 8)
+      const pad = document.body.classList.contains('pad');
+      if (jp.has('Digit7') || (pad && jp.has('KeyE'))) this.tagged();
+      else if ((jp.has('Digit8') || (pad && jp.has('KeyF'))) && !el('world-tag-road').hidden) this.tagged(true);
+      for (const k of pad ? ['Digit7', 'Digit8', 'KeyE', 'KeyF'] : ['Digit7', 'Digit8']) jp.delete(k);
       // (the press was an answer, not a jump or a change of weapon)
       if (n >= 0) for (const k of ['Space', 'KeyC', ...CALLS.map((_, i) => 'Digit' + (i + 1))]) jp.delete(k);
     }
     el('world-calls').classList.toggle('hidden', this.calling <= 0);
   }
+  /** A friend's challenge, or the chance of another game, is answered straight away, from the map and the satchel too. */
+  private tagKeys(jp: Set<string>): void {
+    if (this.calling > 0 || this.crossing || !(this.tagHud.asking || this.tagHud.offering)) return;
+    const yes = jp.has('Digit1');
+    if (yes || jp.has('Digit2')) this.tagHud.offering ? this.tagHud.rematch(!yes) : this.answerTag(yes);
+    jp.delete('Digit1');
+    jp.delete('Digit2');
+  }
   private shout(n: number): void {
     const [word] = CALLS[n];
     // (to a friend who asks for a game, yes and no are the answer)
-    if ((word === 5 || word === 6) && this.tag.asks(this.slot)) this.tag.answer(this.slot, word === 5);
+    if ((word === 5 || word === 6) && this.tag.asks(this.slot)) this.answerTag(word === 5);
     if (word === LOOK_THERE) {
       this.pointed = this.aimed();
       this.pings++;
@@ -893,23 +921,88 @@ export class WorldRun {
     this.calling = 0;
   }
   // ── tag ────────────────────────────────────────────────────────────────
-  /** From the quick messages: challenge whoever is near, or leave the game under way. */
-  private tagged(): void {
-    const t = this.tag,
-      me = this.me!;
+  /** From the quick messages: challenge whoever is near, or everybody to a game on the open road, or leave the game under way. */
+  private tagged(road = false): void {
+    const t = this.tag;
     this.calling = 0;
     if (t.plays(this.slot) || (t.phase === 1 && t.asker === this.slot)) return t.quit(this.slot);
-    if (t.asks(this.slot)) return t.answer(this.slot, true);
-    if (t.phase === 1 || t.phase === 2) return this.say('Your friends are playing. Wait for the next game.', 3);
+    if (t.asks(this.slot)) return this.answerTag(true);
+    if (t.phase === 1 || t.phase === 2) return this.tell('Your friends are playing. Wait for the next game.', 3);
     if (this.fight!.down) return;
-    if (!this.playmate()) return this.say(`Nobody is near enough. Come within ${ASKED_WITHIN} m of a friend to play tag.`, 4);
-    t.challenge(this.slot);
+    if (road) {
+      const no = this.kept();
+      if (no) return this.tell(no, 4);
+      if (!this.awake) return this.tell('Your friends are away just now. Ask them again when they are back.', 4);
+    } else if (!this.playmate()) return this.tell(`Nobody is near enough. Come within ${ASKED_WITHIN} m of a friend, or play on the open road from anywhere.`, 4);
+    t.challenge(this.slot, road);
+  }
+  private answerTag(yes: boolean): void {
+    if (!this.tag.asks(this.slot)) return;
+    const no = yes && this.tag.road ? this.kept() : '';
+    if (no) return this.tell(no, 4);
+    this.tag.answer(this.slot, yes);
+  }
+  /** Why I cannot be taken to the open road just now, or nothing. */
+  private kept(): string {
+    const hurry = this.hurry();
+    return this.fight!.down ? 'You are down. Get up first, then play on the open road.' : hurry >= 0 ? `“${QUESTS[hurry].name}” is a race against time. Finish it first, then play on the open road.` : '';
+  }
+  /** Whether any friend is there to be asked, wherever they are. */
+  private get awake(): boolean {
+    return this.me!.friends.some((f) => !f.away);
   }
   /** Whether a friend is near enough to be asked. */
   private playmate(): boolean {
     const me = this.me!;
     return me.friends.some((f) => !f.away && apart(f.x, f.z, me.x, me.z) <= ASKED_WITHIN);
   }
+  /** Whether I play, or read how it ended: whatever else there is to say waits. */
+  private get gaming(): boolean {
+    return this.tag.phase > 1 && this.tag.has(this.slot);
+  }
+  /** Off to the start: out of whatever I was at, on to the road, and on my motorbike. (Somebody who has just gone down gets up first;
+   * and if a friend still sits on my motorbike, it comes as soon as they are off it.) */
+  private lineUp(): void {
+    const t = this.tag,
+      me = this.me!,
+      v = this.view!,
+      mine = BIKE + this.slot;
+    if (!t.plays(this.slot)) this.lining = this.lined = false;
+    if (!this.lining || this.fight!.down) return;
+    if (!this.lined) {
+      this.dismiss();
+      this.vista = null;
+      if (this.film) this.wrap();
+      this.clearDialogue();
+      if (this.gifts!.spirit) this.gifts!.wake();
+      if (this.circuit.active) this.circuit.toggle();
+      if (me.mode === 'ride') me.dismount();
+      this.eras!.era = 0;
+      const others = [0, 1, 2].filter((i) => t.plays(i) && i !== t.it),
+        at = standAt(t.place, others.indexOf(this.slot) + 1, others.length);
+      me.small = false;
+      me.auto = null;
+      me.put(at.x, ground(at.x, at.z), at.z);
+      me.face = at.face;
+      this.pressedAt = -9;
+      this.lined = true;
+      v.snap(at.face);
+      v.warp = 1;
+    }
+    if (me.mode === 'ride' && me.steed === mine) this.lining = this.lined = false;
+    else if (!me.taken(mine)) me.callBike();
+  }
+  private lining = false;
+  private lined = false;
+  /** Caught at speed: I roll on while I count. */
+  private rolling = false;
+  /** I must stand still. (Known only once the news that I am it has been told: until then I may be going very fast.) */
+  private frozen = false;
+  /** How tense the game is, for the music. */
+  private tension = 0;
+  private readonly sensed = { heat: 0, late: false, wind: false };
+  /** When a key was last pressed that is not for moving about. */
+  private pressedAt = -9;
   /** The game itself, over the whole world and with everything we have. The host judges. */
   private playTag(dt: number): void {
     const t = this.tag,
@@ -921,22 +1014,21 @@ export class WorldRun {
         p = i === this.slot ? (this.awayFor > 10 ? null : me) : f && this.absent[i] < 10 ? this.others[i] : null,
         at = this.spots[i];
       this.runners[i] = p ? at : null;
-      if (p) (at.x = p.x), (at.y = p.y), (at.z = p.z), (at.pace = i === this.slot ? me.speed : f!.speed), (at.era = i === this.slot ? this.eras!.era : f!.aura & AURA.past ? -1 : f!.aura & AURA.future ? 1 : 0);
+      if (!p) continue;
+      (at.x = p.x), (at.y = p.y), (at.z = p.z), (at.pace = i === this.slot ? me.speed : f!.speed), (at.aboard = i === this.slot ? (me.pillion?.steed ?? me.steed) : (this.others[i]!.seat ?? f!.steed)), (at.era = i === this.slot ? this.eras!.era : f!.aura & AURA.past ? -1 : f!.aura & AURA.future ? 1 : 0);
     }
     t.update(now, !this.slot, this.runners);
     const plays = t.plays(this.slot),
       it = plays && t.it === this.slot;
-    me.zeal = it ? ZEAL : 1;
-    me.fleet = plays && !it ? FLEET : MOST;
     const v = this.view!,
       left = plays ? Math.ceil(t.left(now)) : 0,
       wait = Math.ceil(t.waits(now)),
-      opening = plays && left > PLAY;
+      opening = plays && t.opening(now);
     for (const n of t.told) {
       if (!t.has(this.slot)) continue;
       const own = 'it' in n && n.it === this.slot;
       if (n.kind === 'asked') {
-        if (t.asker === this.slot) this.tell('You have asked for a game of tag. Waiting for an answer…', 5);
+        if (t.asker === this.slot) this.tell(t.road ? 'You have asked for tag on the open road. Waiting for an answer…' : 'You have asked for a game of tag. Waiting for an answer…', 5);
         else {
           this.audio.playTwoTones(440, 660, 0.9, 0.1);
           rumble(0.4, 200);
@@ -944,24 +1036,45 @@ export class WorldRun {
       } else if (n.kind === 'nobody') this.tell('No game of tag this time.', 3);
       else if (n.kind === 'off') this.tell('The game of tag is over: somebody left.', 4);
       else if (n.kind === 'over') {
-        this.audio.playImpact(0.8);
-        this.audio.playLockChime(own ? 1 : 3);
+        this.audio.playTag?.(own ? 'lose' : 'win');
         if (!own) v.warp = 0.7;
         rumble(0.6, 300);
       } else if (n.kind === 'begun') {
-        this.tagHud.stamp(own ? 'You are it' : 'Run!', own ? 'Count to ten, then get a friend inside your circle.' : `${who(n.it)} is it, and counts to ten.`, own);
-        this.audio.playHorn(0.7);
+        if (t.road) (this.lining = true), (this.lined = false);
+        // (whoever was speaking from somewhere is not heard out)
+        if (this.beside() < 0) this.subT = 0, this.voices.hush();
+        this.tagHud.stamp(
+          own ? 'You are it' : t.road ? 'Get ready' : 'Run!',
+          t.road ? (own ? `They start ${LEAD} m ahead. Everybody goes at once.` : `${who(n.it)} is it, ${LEAD} m behind you. Everybody goes at once.`) : own ? 'Count to ten, then get a friend inside your circle.' : `${who(n.it)} is it, and counts to ten.`,
+          own
+        );
+        this.audio.playTag?.('start');
         rumble(0.4, 220);
+      } else if (n.kind === 'close') {
+        if (n.who === this.slot) {
+          this.tagHud.stamp('So close!', `Second wind for ${SECOND_WIND} seconds.`, false, true);
+          this.audio.playTag?.('close');
+          rumble(0.5, 180);
+          const k = me.mode === 'ride' && me.speed > ROLLS ? Math.max(1, Math.min(MOST, me.speed + PUSH) / me.speed) : 1;
+          me.vx *= k;
+          me.vz *= k;
+          me.stamina = me.most;
+          me.tired = false;
+        } else if (it) this.tell(`${who(n.who)} slipped away, with a second wind.`, 2.5);
       } else {
         const p = this.runners[n.it],
           mine = own || n.by === this.slot,
           by = n.by < 0 ? null : this.runners[n.by];
         if (p) v.caught(by, p), v.burst(p.x, p.y + 1, p.z, 0xff6a4a, 46, 5);
         this.tagHud.stamp(own ? (by ? 'Caught!' : 'You are it') : n.by === this.slot ? 'Got them!' : `${who(n.it)} is it`, own ? (by ? `You are it. ${who(n.by)} is getting away.` : 'Whoever was it has left.') : by ? (n.by === this.slot ? `${who(n.it)} is it. Run!` : `Caught by ${who(n.by)}.`) : 'Whoever was it has left.', own);
-        this.audio.playImpact(mine ? 1 : 0.4);
-        this.audio.playTwoTones(own ? 330 : 660, own ? 220 : 880, 0.6, 0.1);
+        if (mine) this.audio.playTag?.(own ? 'caught' : 'got');
+        else this.audio.playImpact(0.4); // (between two others, somewhere)
+        if (own && me.mode === 'ride' && me.speed > ROLLS) {
+          this.rolling = true;
+          me.vx *= KEPT;
+          me.vz *= KEPT;
+        }
         if (mine) {
-          this.audio.playWhoosh(0.9);
           v.punch = 0.9;
           v.shake = Math.max(v.shake, 0.6);
         }
@@ -970,42 +1083,66 @@ export class WorldRun {
     }
     t.told.length = 0;
     // the count before the chase, the last half minute, and the last ten seconds
+    this.lineUp();
+    if (!it || !wait) this.rolling = false;
+    this.frozen = plays && !!wait && !this.rolling && (it || (t.road && opening));
+    const wind = t.wind(this.slot, now) > 0;
+    me.zeal = it || wind ? ZEAL : 1;
+    me.fleet = this.rolling ? Math.max(30, me.speed) : plays && !it && !wind ? FLEET : MOST;
     const beat = opening ? (it || wait <= 3 ? wait : 0) : left <= 30 ? left : 0;
     if (plays && beat !== this.tagBeat) {
       if (opening) {
         if (beat) this.audio.playPulse(beat > 3 ? 440 : 550, 0.07, 'triangle');
       } else if (this.tagBeat && !left) this.tagBeat = 0;
       else if (this.tagBeat && !beat) {
-        this.tagHud.stamp('Go!', it ? 'Get a friend inside your circle.' : `${who(t.it)} is coming.`, it);
-        this.audio.playTwoTones(660, 990, 0.7, 0.1);
+        this.tagHud.stamp('Go!', it ? 'Get a friend inside your circle.' : `${who(t.it)} is coming.`, it, t.road);
+        this.audio.playTag?.('go');
         rumble(0.5, 160);
       } else if (beat === 30) this.tell('Thirty seconds left.', 3);
       else if (beat && beat <= 10) this.audio.playPulse(beat > 3 ? 660 : 880, 0.07, 'triangle');
     }
     this.tagBeat = plays ? beat : 0;
-    // being hunted is felt, and heard as a heart that beats faster
+    // being hunted is felt
     const by = plays && !it ? this.runners[t.it] : null,
       dx = by ? gap(me.x, by.x) : 0,
       dz = by ? gap(me.z, by.z) : 0,
       far = Math.hypot(dx, dz),
       felt = HUNTED + COMING * (by?.pace ?? 0),
-      look = v.look,
+      look = v.sees,
       flat = Math.hypot(look.x, look.z) * far || 1,
       heat = by && by.era === this.eras!.era && !this.film ? Math.max(0, Math.min(1, (felt - far) / (felt - CIRCLE))) : 0;
     this.tagSide[0] = 50 + (50 * (dz * look.x - dx * look.z)) / flat;
     this.tagSide[1] = 50 - (50 * (dx * look.x + dz * look.z)) / flat;
-    if (heat && !this.scape?.fight && (this.heart -= dt) <= 0) {
-      this.heart = 1.05 - 0.7 * heat;
-      this.audio.playInstrument(1, 58, 0.25 + 0.6 * heat);
+    // (and whoever hunts hears how near they are)
+    let near = heat;
+    if (it) for (let i = 0; i < 3; i++) {
+      const p = i !== this.slot && t.plays(i) ? this.runners[i] : null;
+      if (p && p.era === this.eras!.era) near = Math.max(near, 0.7 * Math.min(1, (HUNTED + COMING * me.speed - apart(p.x, p.z, me.x, me.z)) / HUNTED));
     }
-    this.chased = plays && !opening && left <= 30;
-    v.tag = t.phase === 2 ? { it: this.runners[t.it], ready: !t.waits(now), charge: 1 - t.waits(now) / (t.left(now) > PLAY ? START_WAIT : GRACE), mine: it, reach: reach(this.runners[t.it]?.pace) } : null;
-    this.tagHud.draw({ tag: t, slot: this.slot, now, name: (i) => this.hooks.name(i), colours: PLAYER_COLORS, dt, heat, side: this.tagSide, busy: this.calling > 0 || this.crossing, near: t.phase === 3 && this.playmate() });
+    const late = plays && !opening && left <= 30;
+    this.tension = plays ? (opening ? 0.25 : Math.max(late ? 1 - left / 200 : 0, 0.35 + 0.65 * near)) : 0;
+    this.sensed.heat = heat;
+    this.sensed.late = late;
+    this.sensed.wind = wind;
+    v.chase = plays ? this.sensed : null;
+    // (the circle lies under the feet we see, not where a friend's last word put them)
+    v.tag = t.phase === 2 ? { it: t.it === this.slot ? this.runners[t.it] : this.runners[t.it] && this.figures[t.it], ready: !t.waits(now), charge: 1 - t.waits(now) / (opening ? t.opens : GRACE), mine: it, reach: reach(this.runners[t.it]?.pace), who: t.it, plays: t.state[4] } : null;
+    this.tagHud.draw({ tag: t, slot: this.slot, now, name: (i) => this.hooks.name(i), colours: PLAYER_COLORS, dt, heat, side: this.tagSide, busy: this.calling > 0 || this.crossing, near: t.phase === 3 && this.playmate(), there: t.phase === 3 && this.awake, kept: t.phase === 1 && t.road ? this.kept() : '', home: this.home });
     const label = plays || (t.phase === 1 && t.asker === this.slot) ? 'Stop playing tag' : t.asks(this.slot) ? 'Play tag: yes' : 'Play tag';
     this.text('world-tag-word', label);
+    el('world-tag-road').hidden = label !== 'Play tag';
   }
-  /** Whether I am it, and must still stand and count. */
+  private get home(): string {
+    return this.touching ? 'The map takes you home.' : this.worded('The map (Tab) takes you home.');
+  }
+  /** Nobody aims from a saddle or a driver's seat: there the button for it looks behind. */
+  private get looksBack(): boolean {
+    const me = this.me!;
+    return me.mode === 'ride' && (!me.pillion || !!me.pillion.car);
+  }
+  /** Whether I am it, and must still stand and count; on the open road everybody waits for the start. */
   private get counting(): boolean {
+    if (this.tag.road && this.tag.plays(this.slot) && this.tag.opening(this.realm!.clock)) return true;
     return this.tag.it === this.slot && this.tag.plays(this.slot) && this.tag.waits(this.realm!.clock) > 0;
   }
   /** What the lines at the top say while you play, and where the arrow leads: whoever is it is shown the nearest of the others. */
@@ -1028,9 +1165,15 @@ export class WorldRun {
       name = who < 0 ? '' : this.hooks.name(who),
       // (how far off they are stands beside their name)
       where = !p || p.era === era ? ' ' : `${name} is in ${p.era ? ERAS[p.era as Era].name.toLowerCase() : 'our own time'}.${mine ? ' Ride up a ramp to follow.' : ''}`;
+    // (in one saddle nobody is caught)
+    const by = mine ? [0, 1, 2].find((i) => i !== this.slot && t.plays(i) && together(this.runners[i], this.runners[this.slot])) : together(this.runners[t.it], this.runners[this.slot]) ? t.it : undefined;
+    if (by !== undefined && !t.opening(now)) {
+      const other = this.hooks.name(by);
+      return { goal: mine ? `You are it, and share a ride with ${other}.` : `${other} is it, and you share a ride.`, beside: mine ? `To catch ${other}, one of you must get down first.` : 'Nobody is caught in one saddle. If one of you gets down, run!', to: null };
+    }
     return mine
-      ? { goal: wait ? 'You are it. Wait…' : 'You are it! Get a friend inside your circle.', beside: where, to: wait ? null : p && p.era !== era ? this.nearRamp(me) : p }
-      : { goal: `${name} is it. ${wait ? 'Run, ride or fly!' : 'Stay out of the circle.'}`, beside: where, to: null };
+      ? { goal: wait ? (this.rolling ? 'You are it. Your circle is waking…' : 'You are it. Wait…') : 'You are it! Get a friend inside your circle.', beside: where, to: wait ? null : p && p.era !== era ? this.nearRamp(me) : p }
+      : { goal: `${name} is it. ${!wait ? 'Stay out of the circle.' : t.road && t.opening(now) ? 'Wait for the go.' : 'Run, ride or fly!'}`, beside: where, to: null };
   }
   /** Places pointed at, for the picture. */
   private beacons(dt: number): { x: number; z: number; hue: number }[] {
@@ -1069,7 +1212,32 @@ export class WorldRun {
     out.push(f.swing, f.roll, f.down ? 0.1 + this.fight!.left : -this.aside, f.arm, f.tune, f.aura, f.pitch, f.spin, +f.fly, f.spirit?.x ?? 0, f.spirit?.y ?? 0, f.spirit?.z ?? 0, f.spirit?.face ?? 0);
     out.push(axe?.arm ?? -1, axe ? ['out', 'stuck', 'back'].indexOf(axe.state) : 0, axe?.x ?? 0, axe?.y ?? 0, axe?.z ?? 0, axe?.face ?? 0, this.fire?.x ?? NOWHERE, this.fire?.z ?? NOWHERE);
     this.messages[this.slot] = out;
+    const quick = m.speed >= FAST && !m.pillion && (m.mode === 'ride' || m.mode === 'carpet' || m.mode === 'glide' || m.mode === 'air'),
+      now = this.ran ?? 0,
+      was = (this.rose ??= [m.y, now]),
+      // (up a row of boards the machine has no speed upward of its own: what it rose since the last picture tells)
+      up = !m.on && !m.ramping ? (m.grounded ? 0 : m.vy) : now > was[1] ? Math.max(-34, Math.min(34, (m.y - was[0]) / (now - was[1]))) : 0;
+    (this.goings ??= [[], [], []])[this.slot] = quick ? [now, m.vx, up, m.vz] : STILL;
+    was[0] = m.y;
+    was[1] = now;
+    this.seatThem();
     this.signs[this.slot] = [+!!this.flag, this.flag?.x ?? 0, this.flag?.z ?? 0, this.pings, this.pointed.x, this.pointed.z];
+  }
+  /** Whoever sits behind is where the seat is: their own word of it is a tenth of a second old, thirty metres of road at full speed. */
+  private seatThem(): void {
+    for (let i = 0; i < 3; i++) {
+      const o = i === this.slot ? null : this.others[i],
+        f = this.figures[i];
+      if (!o || !f || o.seat === undefined) continue;
+      const d = this.figures.find((g, k) => g && k !== i && g.steed === o.seat && MODES[g.mode] === 'ride');
+      if (!d) continue;
+      const [side, back] = d.car ? [0.44, 0] : [0, 0.5];
+      f.x = o.x = beside(d.x, this.me!.x) + Math.cos(d.face) * side - Math.sin(d.face) * back;
+      f.z = o.z = beside(d.z, this.me!.z) - Math.sin(d.face) * side - Math.cos(d.face) * back;
+      f.y = o.y = d.y;
+      f.face = d.face;
+      f.speed = d.speed;
+    }
   }
   /** Hidden things still to be found, which only the astral body sees from afar. */
   private hidden(): { x: number; y?: number; z: number }[] {
@@ -1091,14 +1259,11 @@ export class WorldRun {
   /** Tag with friends, and who is here to play it. */
   private tag = new Tag();
   private readonly tagHud = new TagHud(
-    (yes) => this.tag.asks(this.slot) && this.tag.answer(this.slot, yes),
-    () => this.tagged()
+    (yes) => this.answerTag(yes),
+    (road) => this.tagged(road)
   );
   private tagBeat = 0;
   private tagSide: [number, number] = [50, 100];
-  private heart = 0;
-  /** The last half minute of a game: the drums join in. */
-  private chased = false;
   private runners: (Runner | null)[] = [null, null, null];
   private spots: Runner[] = [0, 1, 2].map(() => ({ x: 0, y: 0, z: 0, era: 0 }));
   /** The sun in you, the island in the sky, whether my own save knows all its lessons, and what there is in reach of my hand. */
@@ -1120,7 +1285,7 @@ export class WorldRun {
     return QUESTS.findIndex((q, i) => q.limit && r.questStage(i) === 1 && r.questLeft(i) > 0);
   }
   /** A place marked on the map by hand, and where the line at the top leads, fighting or not. */
-  private flag: { x: number; z: number } | null = null;
+  private flag: { x: number; z: number; place?: number } | null = null;
   private goal: { x: number; z: number } | null = null;
   private rideThere(): void {
     const me = this.me!,
@@ -1177,10 +1342,14 @@ export class WorldRun {
       dz = far(f.z, me.z);
     if (dx || dz) for (const p of [f, f.spirit, f.axe, this.stood[i], this.others[i]]) if (p) (p.x += dx), (p.z += dz);
   }
+  /** Seconds since each friend's last word. */
   private meet(dt: number): void {
     const r = this.realm!,
       me = this.me!;
     me.friends.length = 0;
+    this.ran = (this.ran ?? 0) + dt;
+    this.goings ??= [[], [], []];
+    this.reckons ??= [];
     for (let i = 0; i < 3; i++) {
       if (i === this.slot) continue;
       const m = this.messages[i],
@@ -1194,15 +1363,24 @@ export class WorldRun {
       const mx = beside(m[1], me.x),
         mz = beside(m[3], me.z);
       const wasPlunge = old && MODES[old.mode] === 'walk' && old.pitch >= PLUNGE.min;
-      const near = old && Math.hypot(mx - old.x, mz - old.z) < Math.max(9, m[6] * 0.3), // (a fast motorbike is far on by the next message)
-        k = near ? 1 - Math.exp(-14 * dt) : 1,
-        f = old ?? ({ x: mx, y: m[2], z: mz, steed: -1 } as Figure);
+      // where they are by now, if they are fast; else where they said they were
+      const by = (this.reckons![i] ??= new Reckon()),
+        fast = by.tell(mx, m[2], mz, this.goings![i], this.ran!, this.hooks.lag?.(i) ?? 0),
+        px = fast ? by.x : mx,
+        py = fast ? by.y : m[2],
+        pz = fast ? by.z : mz,
+        near = old && Math.hypot(px - old.x, pz - old.z) < Math.max(9, m[6] * 0.3), // (a fast motorbike is far on by the next message)
+        k = near ? 1 - Math.exp(-(fast ? 9 : 14) * dt) : 1,
+        f = old ?? ({ x: px, y: py, z: pz, face: m[4], steed: -1 } as Figure);
       if (!old) this.known.add(this.hooks.name(i));
       if (!old) this.tell(`${this.hooks.name(i)} is here in the world with you.`, 4);
-      f.x += (mx - f.x) * k;
-      f.y += (m[2] - f.y) * k;
-      f.z += (mz - f.z) * k;
-      [f.face, f.mode, f.speed] = [m[4], m[5], m[6]];
+      if (fast && near) (f.x += by.vx * dt), (f.z += by.vz * dt);
+      f.x += (px - f.x) * k;
+      f.y += (py - f.y) * (near ? 1 - Math.exp(-14 * dt) : 1);
+      f.z += (pz - f.z) * k;
+      const turn = m[4] - f.face;
+      f.face = fast && near ? f.face + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt)) : m[4];
+      [f.mode, f.speed] = [m[5], m[6]];
       f.small = !!m[7];
       f.flip = !!m[8];
       f.layer = m[9];
@@ -1250,9 +1428,9 @@ export class WorldRun {
       }
       if (f.steed >= 0 && f.steed === me.steed && i < this.slot) me.dismount();
       this.figures[i] = f;
-      // Judged by where they said they are, not by where the picture has caught up to.
+      // Judged by where they said they are (or, if they are fast, have come to since), not by where the picture has caught up to.
       const o = (this.others[i] ??= { x: 0, y: 0, z: 0, mode: 'walk', layer: 0, small: false, flip: false });
-      [o.x, o.y, o.z, o.layer, o.small, o.flip] = [mx, m[2], mz, m[9], !!m[7], !!m[8]];
+      [o.x, o.y, o.z, o.layer, o.small, o.flip] = [px, py, pz, m[9], !!m[7], !!m[8]];
       o.mode = MODES[m[5]] ?? 'walk';
       o.down = f.down;
       o.away = this.gone(i);
@@ -1317,6 +1495,17 @@ export class WorldRun {
           if (i === this.slot || !Array.isArray(v) || v.length !== FIELDS || !v.every(Number.isFinite)) return;
           const m = v as number[];
           if (MODES[m[5]] && [0, 1, 2].includes(m[9]) && Number.isInteger(m[10]) && m[10] >= -1 && m[10] < RIDES.length && ARMS[m[14 + STONES * 3]] && (m[15 + STONES * 3] === -1 || TUNES[m[15 + STONES * 3]]) && (m[24 + STONES * 3] === -1 || ARMS[m[24 + STONES * 3]]?.family === AXE) && [0, 1, 2].includes(m[25 + STONES * 3])) this.messages[i] = m;
+        },
+      })
+    );
+    // (a row of their own, so that whoever has an older page open still sees everybody)
+    const goings = [0, 1, 2].map(
+      (i): SharedField => ({
+        key: 'worldGoing' + i,
+        kind: 'any',
+        get: () => (this.goings?.[i] ?? STILL) as number[],
+        set: (v) => {
+          if (i !== this.slot && isGoing(v)) (this.goings ??= [[], [], []])[i] = v;
         },
       })
     );
@@ -1428,7 +1617,15 @@ export class WorldRun {
         },
       })
     );
-    return [which, world, marks, islet, eras, tag, ...tags, fabled, ...pals, wheels, foes, deer, game, ...players, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
+    const tally: SharedField = {
+      key: 'worldTagEnd',
+      kind: 'host',
+      get: () => (this.realm ? this.tag.tally : []),
+      set: (v) => {
+        if (this.slot && this.realm) this.tag.hearTally(v);
+      },
+    };
+    return [which, world, marks, islet, eras, tag, ...tags, tally, fabled, ...pals, wheels, foes, deer, game, ...players, ...goings, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -1485,6 +1682,9 @@ export class WorldRun {
     }
     // (whoever is it stands and counts: nothing carries them off meanwhile)
     if (this.counting) for (const k of COUNTS) jp.delete(k);
+    if (this.counting && this.tag.road) jp.delete('KeyB');
+    for (const k of jp) if (!MOVES.includes(k)) this.pressedAt = r.clock;
+    if (!filmed) this.tagKeys(jp);
     const mapping = this.big; // (the press that picks a light must not also jump there)
     const bagged = this.bag || this.offer >= 0 || this.pantry.shown;
     if (this.pantry.shown && (fight.down || filmed || this.pantry.browse(jp, real))) this.eat(false);
@@ -1583,8 +1783,9 @@ export class WorldRun {
     el('world-cross').classList.toggle('hidden', !this.view.sighting && !(me.blaze && me.mode === 'carpet'));
     el('world-cross').classList.toggle('on', !!(fight.locked ?? fight.sees));
     this.held = document.pointerLockElement === this.canvas;
-    if (fight.down || this.counting) Object.assign(w, still());
-    if (this.counting) (me.auto = null), (me.vx = me.vz = 0);
+    const stands = this.counting && this.frozen;
+    if (fight.down || stands) Object.assign(w, still());
+    if (stands) (me.auto = null), (me.vx = me.vz = 0);
     const best = me.rally.best;
     me.update(this.crossing && me.friends.length ? dt * 0.03 : dt, w); // (with friends, their time runs on and only mine stands)
     if (me.shifted.x || me.shifted.z) this.overSeam(me.shifted.x, me.shifted.z);
@@ -1643,6 +1844,7 @@ export class WorldRun {
     for (const t of r.told) this.told(t);
     r.told.length = 0;
     this.arrive();
+    this.wander();
     this.together();
     this.report();
     this.subtitles(dt);
@@ -1650,7 +1852,8 @@ export class WorldRun {
     if ((!me.driving || fight.hunted || this.circuit.active) && this.reading.startsWith('Kite ·')) this.note = 0;
     if ((this.note -= dt) <= 0 && this.reading) (this.reading = this.aloud = ''), this.put(el('world-message'), '');
     if (this.titleT > 0 && (this.titleT -= dt) <= 0) el('world-place').classList.remove('on');
-    const quiet = this.note <= 0 && !this.subs.length && this.subT <= 0 && this.voices.left <= 0 && !fight.hunted;
+    // (news, and how a hill works, wait until a game of tag is over)
+    const quiet = !this.gaming && this.note <= 0 && !this.subs.length && this.subT <= 0 && this.voices.left <= 0 && !fight.hunted;
     if (quiet && this.news.length) this.say(...this.news.shift()!);
     // (how the drums work is said on the first of them, where it can be tried)
     else if (this.later && quiet && (this.later !== LORE[0].how || me.on)) {
@@ -1667,6 +1870,10 @@ export class WorldRun {
     this.runCircuit(real);
     const riding = me.mode === 'ride' && me.steed >= BIKE && me.steed < ALLY;
     this.hearths();
+    const lamps = this.view.art.marks.lanterns;
+    lamps.found = r.places;
+    lamps.away = this.eras!.era !== 0;
+    lamps.calm = calm;
     this.view.axe = fight.thrown;
     // heard once in every turn it makes, louder the nearer it is
     const over = fight.thrown && fight.thrown.state !== 'stuck' ? Math.floor(fight.thrown.turn / 6.28) : 0;
@@ -1682,6 +1889,7 @@ export class WorldRun {
     this.view.quarry = this.deed!.quarry;
     this.view.beacons = this.beacons(dt);
     this.view.spot = borne(me.mode) ? null : this.gifts!.ready === 7 && !this.gifts!.rest[7] ? this.gifts!.foldSpot(this.view.look) : this.gifts!.ready === 13 && !this.gifts!.rest[13] ? this.gifts!.foldSpot(this.view.look, REACHES[13]) : null;
+    this.view.behind = able && this.looksBack && (input!.keys.has('MouseRight') || input!.keys.has('KeyP'));
     this.view.draw(renderer, dt, this.slot, this.figures, calm);
     this.steps(dt);
   }
@@ -2014,14 +2222,24 @@ export class WorldRun {
     const m = MISSIONS[i];
     return `${m.side ? 'Side' : 'Main'} mission ${m.nth} of 3 · ${townName(m.town)}`;
   }
-  /** A place's name, and below it what it is. */
-  private title(under: string, name: string): void {
-    const card = el('world-place');
-    card.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: under }));
+  /** A place's name, and below it what it is. `brief`: at speed, small and clear of the road. `line`: what Nārada says of it,
+   * to be read (at speed, only on the map). */
+  private title(under: string, name: string, brief = false, line = ''): void {
+    const card = el('world-place'),
+      put = (tag: string, text: string) => Object.assign(document.createElement(tag), { textContent: text });
+    card.replaceChildren(put('strong', name), put('small', under));
+    if (line && !brief) {
+      const [who, words] = spoken(line),
+        p = put('p', '');
+      p.append(put('b', who), words);
+      card.append(p);
+    }
     card.classList.remove('on');
+    card.classList.toggle('brief', brief);
+    card.classList.toggle('told', !!line && !brief);
     void card.offsetWidth;
     card.classList.add('on');
-    this.titleT = 4.2;
+    this.titleT = brief ? 3 : line ? 7.5 : 4.2;
   }
   /** The story's own line under the goal: what to do, how far on, and where. */
   private thread(): string {
@@ -2501,7 +2719,9 @@ export class WorldRun {
 
   private reading = '';
   private aloud = '';
-  private say(text: string, seconds = 3.5): void {
+  private say(text: string, seconds = 3.5, now = false): void {
+    // In a game of tag only what belongs to it is said, and what answers a key just pressed. A lesson waits; the rest is not missed.
+    if (!now && this.gaming && !this.fight!.down && this.realm!.clock - this.pressedAt > ANSWERED) return void (seconds >= 5 && this.soon(text, seconds));
     this.note = seconds;
     if (text === this.reading) return;
     this.reading = text;
@@ -2825,6 +3045,8 @@ export class WorldRun {
     // (what you were asked stays until you answer)
     if (this.answers && (this.crossing || !this.subs.length)) return;
     if (this.answers) this.hushReplies();
+    // (nobody talks over a chase, unless you stand there and listen)
+    if (this.gaming && this.subs.length && this.beside() < 0) return void (box.classList.remove('on'), this.voices.hush());
     const line = this.subs.shift();
     box.classList.toggle('on', !!line);
     if (!line) {
@@ -2964,7 +3186,7 @@ export class WorldRun {
       town = sky ? null : townAt(me.x, me.z),
       wonder = a || town || sky ? -1 : WONDERS.findIndex((w) => Math.hypot(me.x - w.x, me.z - w.z) < 24),
       { land, much } = countryAt(me.x, me.z),
-      name = sky ? ISLET.name.split(',')[0] : a ? LORE[a.dim].name : town?.name ?? WONDERS[wonder]?.name ?? (land && much > 0.6 && terrainAt(me.x, me.z) === 'village' ? land.name : '');
+      name = sky ? ISLET.name.split(',')[0] : a ? LORE[a.dim].name : town?.name ?? WONDERS[wonder]?.name ?? (land && much > 0.6 && me.x * me.x + me.z * me.z < WORLD_R * WORLD_R && terrainAt(me.x, me.z) === 'village' ? land.name : '');
     if (name === this.place) return;
     // Racing through, or with someone after you, only a city says its name: the rest waits until you slow down.
     if (name && !town && ((me.mode === 'ride' && me.speed > 12) || this.fight!.hunted)) return;
@@ -2996,6 +3218,71 @@ export class WorldRun {
     }
     if (r.lit(a.dim) || this.seen.has(LORE[a.dim].how)) return;
     this.later = LORE[a.dim].how; // (after Nārada: never two things to read at once)
+  }
+
+  // ── the outland's places and countries ─────────────────────────────────
+  private borders = new Borders();
+  /** Where I was at the last look. */
+  private trod: { x: number; z: number } | null = null;
+  /** Places come to in a game of tag: told when it is over. */
+  private readonly passed: number[] = [];
+  /** Too fast for more than a name. */
+  private get rushing(): boolean {
+    return this.me!.mode !== 'walk' && this.me!.speed > 16;
+  }
+  /** Out beyond the homeland: what I come by is found, and a country says its name. */
+  private wander(): void {
+    const me = this.me!,
+      r = this.realm!,
+      { x, z } = me,
+      was = this.trod;
+    this.trod ??= { x, z };
+    if (!this.aloft) r.findPlaces(comeBy(was?.x ?? x, was?.z ?? z, x, z) & ~r.places);
+    (this.trod.x = x), (this.trod.z = z);
+    const playing = this.tag.plays(this.slot);
+    if (this.passed.length && !playing && !this.tag.phase) {
+      const names = this.passed.map((n) => WAYMARKS[n].name.replace(/^The /, 'the ')),
+        last = names.pop();
+      this.soon(`While you played, you found ${names.length > 2 ? `${names.length + 1} new places. They are on your map` : names.length ? `${names.join(', ')} and ${last}` : last}.`, 6);
+      this.passed.length = 0;
+      this.lanternsDue = true;
+    }
+    if (this.lanternsDue && !playing && this.titleT <= 0) this.placesNews();
+    const out = x * x + z * z > WORLD_R * WORLD_R,
+      { land, much } = countryAt(x, z),
+      free = !playing && this.titleT <= 0 && !this.film && !this.big && !this.fight!.hunted && !this.fight!.down && r.clock > this.hush,
+      name = this.borders.cross(out ? (land?.name ?? '') : '', much, r.clock, free);
+    if (name) this.title('Open country', name, this.rushing);
+  }
+  /** A place of the outland was found, by me or a friend. */
+  private placed(n: number): void {
+    const w = WAYMARKS[n],
+      r = this.realm!,
+      near = (p: { x: number; z: number }, more: number) => apart(p.x, p.z, w.x, w.z) - w.r - COME_BY < more;
+    this.save();
+    if (near(this.me!, 40)) {
+      if (this.tag.plays(this.slot)) return void this.passed.push(n);
+      this.title(`Place ${howMany(r.places)} of ${WAYMARKS.length}`, w.name, this.rushing, w.said);
+      this.audio.playLockChime(1 + (n % 4));
+      rumble(0.3, 160);
+      if (this.me!.mode === 'walk') this.view!.lift = -0.16; // up after its lantern
+    } else {
+      if (this.tag.plays(this.slot)) return;
+      const i = this.figures.findIndex((f, k) => f && k !== this.slot && near(f, 160));
+      this.soon(`${i < 0 ? 'A friend' : this.hooks.name(i)} has found ${w.name.replace(/^The /, 'the ')}.`, 4);
+    }
+    this.lanternsDue = true;
+  }
+  /** Something of the lanterns is still to be said, once the card is gone. */
+  private lanternsDue = false;
+  /** The first lantern, and the last. */
+  private placesNews(): void {
+    this.lanternsDue = false;
+    const all = this.realm!.places === EVERY_PLACE,
+      key = all ? 'lanterns all' : 'lanterns';
+    if (this.seen.has(key) || (!all && howMany(this.realm!.places) > 1)) return;
+    this.seen.add(key).add('lanterns');
+    this.soon(all ? 'All fifteen places found. Tārā has strung their lanterns together. Go home and look up.' : 'A lantern goes up over every place you find, and Tārā hangs one more over the village to match.', 8);
   }
 
   /** Something of the story was found, by me or a friend. */
@@ -3044,6 +3331,7 @@ export class WorldRun {
       this.audio.playBreakoutRiser(1);
       return this.say(`${c.name} is back at its fire, ${this.realm!.lights ? 'and stronger than before' : 'as strong as before'}. Make ready.`, 5);
     }
+    if (t.kind === 'place') return this.placed(t.n);
     if (t.kind === 'cast') return this.cast(t.who, t.power);
     if (t.kind === 'deed') return this.quest(t.deed, t.stage);
     if (t.kind === 'piece') {
@@ -3524,7 +3812,7 @@ export class WorldRun {
   }
   /** Show a hint once, where the move is possible. */
   private lesson(id: string, keys: string, touch: string): void {
-    if (this.note > 0 || this.seen.has('lesson:' + id)) return;
+    if (this.gaming || this.note > 0 || this.seen.has('lesson:' + id)) return;
     this.seen.add('lesson:' + id);
     this.say(this.touching ? touch : keys, 5);
   }
@@ -3554,7 +3842,8 @@ export class WorldRun {
       this.scapeT = 0.25;
       this.scape = scapeAt(at.x, at.y, at.z, (r.clock / DAY) % 1, Math.hypot(me.speed, me.vy), r.woken);
     }
-    this.scape.fight = this.fight!.hunted && !this.fight!.down ? 1 : this.chased ? 0.6 : 0;
+    this.scape.fight = this.fight!.hunted && !this.fight!.down ? 1 : 0;
+    this.scape.chase = this.tension;
     this.scape.hush = this.subT > 0 || this.voices.left > 0;
     this.scape.weather = me.weather;
     this.scape.car = me.driving ? me : undefined;
@@ -3574,6 +3863,7 @@ export class WorldRun {
       }
     }
     this.audio.setScape(this.scape);
+    this.audio.hearRiders?.(me, this.view!.look, this.figures, this.slot);
   }
   private footing(): Footing {
     const me = this.me!,
@@ -3712,12 +4002,13 @@ export class WorldRun {
     if (this.eras!.era && hurry < 0 && !(deed && far < LET_GO) && !climbs && !this.aloft) ({ goal, beside, to } = this.errandOfTime(eye));
     if (this.tag.plays(this.slot)) ({ goal, beside, to } = this.tagLine());
     // A marker set by hand takes the arrow. What there is to do, and its clock, stay on the line above.
-    if (this.flag && apart(this.flag.x, this.flag.z, eye.x, eye.z) < 12) {
+    const chosen = WAYMARKS[this.flag?.place ?? -1];
+    if (this.flag && (apart(this.flag.x, this.flag.z, eye.x, eye.z) < 12 || (chosen && apart(chosen.x, chosen.z, eye.x, eye.z) < chosen.r + 12))) {
       this.flag = null;
-      if (this.note <= 0) this.say('You are at your marker.', 3);
+      if (this.note <= 0 && !chosen) this.say('You are at your marker.', 3);
     } else if (this.flag && !(this.tag.plays(this.slot) && this.tag.it === this.slot)) {
       to = this.flag;
-      beside = `The arrow leads to your marker: ${way(to)}.`;
+      beside = `The arrow leads to ${chosen?.name.replace(/^The /, 'the ') ?? 'your marker'}: ${way(to)}.`;
     }
     // the last ten seconds are heard, and seen
     const last = left <= 10 ? Math.ceil(left) : 0;
@@ -3754,7 +4045,8 @@ export class WorldRun {
     }
     // In a fight nothing hangs over your head or asks for you elsewhere.
     const fighting = this.fight!.hunted || this.fight!.down > 0 || r.camps.foes.some((f) => !f.down && f.at >= 0 && Math.hypot(f.x - me.x, f.z - me.z) < 16);
-    this.bound = to && !fighting ? { x: me.x + gap(me.x, to.x), y: to.y ?? ground(to.x, to.z), z: me.z + gap(me.z, to.z) } : null;
+    // (nor before a place that is being told of)
+    this.bound = to && !fighting && !(this.titleT > 0 && el('world-place').classList.contains('told')) ? { x: me.x + gap(me.x, to.x), y: to.y ?? ground(to.x, to.z), z: me.z + gap(me.z, to.z) } : null;
     // What friends must do for each other here comes before anything else, lit or not, until you stand by its light.
     const shared = a && me.mates.length && r.open(a.dim) && !(r.lit(a.dim) && me.y > a.summit.y - 3) ? WITH[a.dim] : undefined;
     if (shared) beside ||= goal;
@@ -3837,9 +4129,11 @@ export class WorldRun {
     const fight = this.fight!;
     el('world-strike').classList.toggle('hidden', me.driving || !!me.pillion?.car || (!(carpet && me.blaze) && (carpet || (me.mode === 'ride' && !own && !me.pillion) || (!fighting && camp < 0 && !wild && !away && !fight.canDive && !fight.diving && !(fight.aiming && fight.hurls) && deed?.kind !== 'champion' && deed?.kind !== 'targets' && !this.clash && !own))));
     this.text('world-strike-word', carpet ? (fight.beam >= RINGS_AT ? 'Sunbeam: let go' : 'Throw light') : me.giant ? this.powerWord(me.giant) : beast ? (beast.kind === 'naga' ? 'Seven strikes' : 'Breathe') : own ? 'Spin' : fight.counter ? 'Counter' : fight.canDive || fight.diving ? 'Plunge' : fight.charge >= RINGS_AT ? `${GREAT[ARMS[fight.arm].family].name}: let go` : fight.aiming && fight.hurls && !fight.with.flies ? 'Throw axe' : fight.bare ? 'Punch' : 'Strike');
-    el('world-aim').classList.toggle('hidden', !!me.pillion?.car || !!out || carpet || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies));
+    const rear = this.looksBack && this.tag.plays(this.slot) && !out;
+    el('world-aim').classList.toggle('hidden', !rear && (!!me.pillion?.car || !!out || carpet || own || (me.mode === 'ride' && !me.pillion) || (el('world-strike').classList.contains('hidden') && !fight.with.flies)));
+    el('world-aim').classList.toggle('rear', rear);
     const parry = !fight.hurls && !fight.bare && me.mode === 'walk' && !me.small && !me.flip;
-    this.text('world-aim-word', parry ? this.touching ? 'Parry' : 'Parry · hold to aim' : 'Aim');
+    this.text('world-aim-word', rear ? 'Look behind' : parry ? this.touching ? 'Parry' : 'Parry · hold to aim' : 'Aim');
     el('world-aim').classList.toggle('parry', parry && fighting && !fight.down && el('world-ride').parentElement!.classList.contains('hidden'));
     el('world-wheel').classList.toggle('hidden', fight.belt.length < 2);
     for (let i = 0; i < BELT; i++) {
@@ -4156,6 +4450,18 @@ export class WorldRun {
     this.text('world-tip', near ? 'Marker taken away.' : 'Marker set. Close the map and press V: the motorbike takes you there. Click the marker, or press E there again, to take it away.');
     this.mapT = 0;
   }
+  /** Lead the arrow to a place of the outland (to the wayside by it, where one can stand), or no longer. */
+  private leadTo(n: number): void {
+    const w = WAYMARKS[n],
+      on = this.flag?.place !== n;
+    this.flag = on ? { ...this.wayside(w), place: n } : null;
+    this.text('world-tip', on ? `The arrow leads to ${w.name.replace(/^The /, 'the ')}. Close the map and press V: the motorbike takes you there.` : 'Marker taken away.');
+    this.mapT = 0;
+  }
+  /** Level ground by the highway, in sight of this place. */
+  private wayside(to: { x: number; z: number }): { x: number; z: number } {
+    return wayside(to, { road: highwayNear, high: ground, clear: (x, z) => !this.realm!.near(x, z).some((s) => Math.hypot(gap(x, s.x), gap(z, s.z)) < Math.max(s.hx, s.hz, s.r) + 3), sea: SEA, lane: HIGHWAY_HALF });
+  }
   /** The place in the world under the pointer. */
   private over(e: MouseEvent): { x: number; z: number } {
     const box = el('world-chart').getBoundingClientRect(),
@@ -4188,7 +4494,7 @@ export class WorldRun {
   private stops(): void {
     const box = el('world-stops'),
       know = Array.from({ length: PLACES + 3 }, (_, i) => i).filter((i) => this.stop(i).known),
-      key = know.map((i) => i + this.stop(i).name).join() + this.jobs().map((j) => j.lead + j.name + (j.lead === this.leads())).join() + this.realm!.beat;
+      key = know.map((i) => i + this.stop(i).name).join() + this.jobs().map((j) => j.lead + j.name + (j.lead === this.leads())).join() + this.realm!.beat + ':' + this.realm!.places + ':' + this.flag?.place;
     if (key !== this.listed) {
       this.listed = key;
       this.far.length = 0;
@@ -4202,6 +4508,7 @@ export class WorldRun {
         const head = document.createElement('h3'),
           list = document.createElement('ul');
         head.textContent = title;
+        list.className = from === WAYS_AT ? 'ways' : '';
         for (const i of here) {
           const b = document.createElement('button'),
             name = document.createElement('span'),
@@ -4210,11 +4517,34 @@ export class WorldRun {
           b.dataset.stop = String(i);
           b.append(this.mark(...this.sign(i)), name, e);
           b.onclick = () => this.big && this.travelTo(i);
-          b.onpointerenter = b.onfocus = () => this.seek(i);
-          list.appendChild(document.createElement('li')).append(b);
+          b.onpointerenter = b.onfocus = () => {
+            this.seek(i);
+            const w = WAYMARKS[i - WAYS_AT];
+            if (w) this.text('world-tip', this.realm!.places & (1 << (i - WAYS_AT)) ? w.said : 'You have only heard of this place. Go there, and a lantern goes up over it.');
+          };
+          const row = list.appendChild(document.createElement('li'));
+          row.append(b);
+          if (from === WAYS_AT) {
+            const lead = document.createElement('button'),
+              on = this.flag?.place === i - WAYS_AT;
+            lead.className = 'lead';
+            lead.append(this.mark('flag', on ? '#ff9ad5' : '#8fa0b0'));
+            lead.setAttribute('aria-pressed', String(on));
+            lead.setAttribute('aria-label', `Lead the arrow to ${this.stop(i).name}`);
+            lead.title = on ? 'Take the marker away' : 'Lead the arrow here';
+            lead.onfocus = () => void ((this.pick = i), (this.mapT = 0));
+            lead.onclick = () => {
+              this.leadTo(i - WAYS_AT);
+              this.stops(); // (the list is written anew: whoever pressed this stays on it)
+              el('world-stops').querySelector<HTMLElement>(`[data-stop="${i}"] + .lead`)?.focus({ preventScroll: true });
+            };
+            row.append(lead);
+          }
           this.far.push({ i, e });
         }
-        box.append(head, list);
+        box.append(head);
+        if (from === WAYS_AT) box.append(Object.assign(document.createElement('p'), { textContent: this.realm!.places === EVERY_PLACE ? `All ${WAYMARKS.length} places found.` : `Places found: ${howMany(this.realm!.places)} of ${WAYMARKS.length}` }));
+        box.append(list);
       }
       if (!know.some((i) => i < WAYS_AT)) box.appendChild(document.createElement('p')).textContent = 'Light a hill or walk into a city, and you can travel back to it from here.';
     }
@@ -4296,7 +4626,7 @@ export class WorldRun {
   }
   /** The shape and colour that stand for a stop. */
   private sign(i: number): [Mark, string, string?] {
-    return i >= PLACES ? ['disc', PLAYER_COLORS[i - PLACES], this.stop(i).name] : i < 12 ? ['gem', '#ffc65c'] : i < 12 + TOWNS.length ? ['home', '#fff6df'] : i < TALES_AT ? ['star', '#ffe2a0'] : i < WAYS_AT ? ['hoof', '#d9b8ff'] : ['post', '#ffb8a0'];
+    return i >= PLACES ? ['disc', PLAYER_COLORS[i - PLACES], this.stop(i).name] : i < 12 ? ['gem', '#ffc65c'] : i < 12 + TOWNS.length ? ['home', '#fff6df'] : i < TALES_AT ? ['star', '#ffe2a0'] : i < WAYS_AT ? ['hoof', '#d9b8ff'] : this.realm!.places & (1 << (i - WAYS_AT)) ? ['lantern', '#ffb8a0'] : ['post', '#8fa0b0'];
   }
   private mark(shape: Mark, hue: string, name = ''): HTMLCanvasElement {
     const c = document.createElement('canvas'),
@@ -4510,7 +4840,10 @@ export class WorldRun {
     // (one that is nowhere is kept far outside the world)
     me.steeds.forEach((s) => Math.abs(s.x) < SPAN * 1.5 && !r.hidden(wrap(s.x), wrap(s.z)) && dot(s.x, s.z, '#c89a68', this.big ? 5 : 3, '', false, 'hoof'));
     this.figures.forEach((f, i) => f?.spirit && i !== this.slot && dot(f.spirit.x, f.spirit.z, '#ffffff', this.big ? 6 : 4));
-    WAYMARKS.forEach((w, i) => dot(w.x, w.z, '#ffb8a0', this.big ? 7 : 5, w.name, false, 'post', asked(WAYS_AT + i, 3)));
+    WAYMARKS.forEach((w, i) => {
+      const [shape, hue] = this.sign(WAYS_AT + i);
+      dot(w.x, w.z, hue, this.big ? 7 : 5, w.name, false, shape, asked(WAYS_AT + i, 3));
+    });
     if (this.big) for (const c of OUTLANDS) names.push({ text: c.name, x: X(c.x), y: Z(c.z), gap: 0, wide: g.measureText(c.name).width, rank: 8 });
     if (this.flag) dot(this.flag.x, this.flag.z, '#ff9ad5', this.big ? 9 : 6, 'Your marker', true, 'flag', 1);
     this.signs.forEach((s, i) => i !== this.slot && this.figures[i] && s[0] && dot(s[1], s[2], PLAYER_COLORS[i], this.big ? 9 : 6, `${this.hooks.name(i)}’s marker`, true, 'flag', 1));
@@ -4707,8 +5040,9 @@ export class WorldRun {
       this.seek(lit[n]);
       this.text('world-tip', `Travel to ${this.stop(this.pick).name}? Space goes. E sets a marker there.`);
     }
-    const on = document.activeElement?.closest('.job');
+    const on = document.activeElement?.closest('.job, .lead');
     if (on && (jp.has('Space') || jp.has('Enter'))) return (on as HTMLElement).click();
+    if (jp.has('KeyE') && this.pick >= WAYS_AT && this.pick < PLACES) return this.leadTo(this.pick - WAYS_AT);
     if (jp.has('KeyE')) return this.plant(this.pick >= 0 ? this.stop(this.pick) : { x: this.pane.x, z: this.pane.z });
     if (this.pick >= 0 && (jp.has('Space') || jp.has('Enter'))) this.travelTo(this.pick);
   }
@@ -4716,6 +5050,7 @@ export class WorldRun {
     const to = this.stop(d),
       beside = d >= PLACES ? this.stood[d - PLACES] : null;
     if (this.fight!.down) return this.text('world-tip', 'You cannot travel while you are down.');
+    if (this.tag.road && this.tag.plays(this.slot)) return this.text('world-tip', 'No travelling in a game on the open road. Stop playing first, from the quick messages (Y).');
     if (this.counting) return this.text('world-tip', 'You are it: count first.');
     // (else one press on the map would be the whole chase)
     if (d >= PLACES && this.tag.plays(this.slot) && this.tag.plays(d - PLACES)) return this.text('world-tip', 'Not straight to a friend while you play tag. Travel to a place near them.');
@@ -4741,7 +5076,7 @@ export class WorldRun {
     } else if (d >= WAYS_AT) {
       // on level ground by the highway, looking at what stands there
       const me = this.me!,
-        at = wayside(to, { road: highwayNear, high: ground, clear: (x, z) => !this.realm!.near(x, z).some((s) => Math.hypot(gap(x, s.x), gap(z, s.z)) < Math.max(s.hx, s.hz, s.r) + 3), sea: SEA, lane: HIGHWAY_HALF });
+        at = this.wayside(to);
       if (me.mode === 'ride') me.dismount();
       me.put(at.x, ground(at.x, at.z), at.z);
       me.face = Math.atan2(gap(at.x, to.x), gap(at.z, to.z));

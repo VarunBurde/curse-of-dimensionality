@@ -34,23 +34,24 @@ const mid = (i: number): number => wrap((STRAIGHTS[i].from + STRAIGHTS[i].to) / 
 /** The smallest lake. */
 const POOL = LAKES.reduce((a, b) => (b.r < a.r ? b : a));
 /** Beside the highways or over them, on the ground the outland keeps level, or where it is open. The snake lies across the seam
- * itself, the gates and the umbrellas and the lamps close by it: whoever plays there plays on both sides of the map. */
+ * itself, the gates and the umbrellas and the lamps close by it: whoever plays there plays on both sides of the map.
+ * (Saves count on their order: a new one goes at the end.) */
 const SPOTS: (Omit<Waymark, 'r'> & { h?: number })[] = [
   { kind: 'aqueduct', name: 'The Thirsty Bridge', x: mid(1), z: STRAIGHTS[1].at + 34, turn: 0, said: 'Nārada: It carried water once. Then the river moved house and did not leave an address.' },
-  { kind: 'stupa', name: 'The Patient Dome', ...LEVELS[1], turn: 0, said: 'Nārada: One walks round it, slowly, thinking of nothing. You may also do it at six hundred kilometres an hour. It has seen worse.' },
-  { kind: 'stepwell', name: 'The Well of a Thousand Stairs', ...LEVELS[0], turn: 0, said: 'Nārada: Every stair was cut by somebody who wanted a drink. Nobody thought of what a wheel would make of it.' },
-  { kind: 'pillars', name: 'The Hall Without a Roof', x: -1180, z: 180, turn: 0, said: 'Nārada: They finished the pillars and then argued about the roof. That was nine hundred years ago. They are still arguing.' },
+  { kind: 'stupa', name: 'The Patient Dome', ...LEVELS[1], turn: 0, said: 'Nārada: One walks round it slowly, thinking of nothing. At six hundred kilometres an hour you may manage the second half.' },
+  { kind: 'stepwell', name: 'The Well Without a Rope', ...LEVELS[0], turn: 0, said: 'Nārada: All these stairs, because one bucket had no rope. Mind the last stair. Everybody forgets the last one.' },
+  { kind: 'pillars', name: 'The Hall Without a Roof', x: -1180, z: 180, turn: 0, said: 'Nārada: They finished the pillars and stopped to talk about the roof. That was nine hundred years ago. Somebody has just made a good point.' },
   { kind: 'mills', name: 'The Nine Arguing Mills', x: STRAIGHTS[9].at - 36, z: mid(9), turn: 1, said: 'Nārada: All nine say the wind is theirs. The wind has never been asked.' },
   { kind: 'rocks', name: 'The Herd That Lay Down', x: 1700, z: -1030, turn: 0, said: 'Nārada: A cowherd told them to wait here. He was very well obeyed.' },
   { kind: 'lakeleap', name: 'The Heron’s Leap', x: POOL.x, z: POOL.z, turn: 1, said: 'Nārada: A heron crosses this lake with two beats of her wings. She would like to see you try it with none.' },
-  { kind: 'roadleap', name: 'The Monkey’s Short Cut', x: STRAIGHTS[8].at, z: mid(8), turn: 0, said: 'Nārada: Why wait for a road to be empty? So a monkey asked me. I had no answer then, and I have none now.' },
-  { kind: 'arches', name: 'The Procession of Gates', x: mid(4), z: STRAIGHTS[4].at, turn: 0, said: 'Nārada: Nine gates and not one wall. Whoever built them wished only to say welcome, and to go on saying it.' },
-  { kind: 'elephants', name: 'The Three Who Carry Evening', ...LEVELS[5], turn: 0, said: 'Nārada: They have walked west since the stone was young. At this pace they will be home for supper, but I cannot say whose.' },
-  { kind: 'wheels', name: 'The Axle of the World', ...LEVELS[4], turn: 0, said: 'Nārada: Two wheels and an axle, and no cart. Somewhere there is a very large bullock with nothing to do.' },
+  { kind: 'roadleap', name: 'The Monkey’s Short Cut', x: STRAIGHTS[8].at, z: mid(8), turn: 0, said: 'Nārada: Why wait for the road to be empty? A monkey asked me that. I am still thinking, and he is already across.' },
+  { kind: 'arches', name: 'The Procession of Gates', x: mid(4), z: STRAIGHTS[4].at, turn: 0, said: 'Nārada: Nine gates and not one wall. Somebody wished only to say welcome, and found it hard to stop.' },
+  { kind: 'elephants', name: 'The Three Who Carry Evening', ...LEVELS[5], turn: 0, said: 'Nārada: They are carrying the evening home. Nobody told them to hurry, and see how careful they have been.' },
+  { kind: 'wheels', name: 'The Axle of the World', ...LEVELS[4], turn: 0, said: 'Nārada: Two wheels, one axle, no cart. Somewhere there is a very large bullock with the day off.' },
   { kind: 'lamps', name: 'The Tower of a Thousand Lamps', ...LEVELS[2], turn: 0, said: 'Nārada: One lamp for everybody who ever lost the road. Yours is on the left, a little higher than you would like.' },
-  { kind: 'sundial', name: 'The Stair That Tells the Hour', ...LEVELS[3], turn: 0, said: 'Nārada: It is right about the hour and silent about the rest. I wish more teachers were like that.' },
-  { kind: 'umbrellas', name: 'The Queens’ Umbrellas', ...LEVELS[6], turn: 0, said: 'Nārada: Thirteen queens came out to see the rain. It was late. They left their umbrellas so that it would know the place.' },
-  { kind: 'serpent', name: 'The Thread of Stone', x: -60, z: -2310, turn: 1, said: 'Nārada: See how he goes under and over, under and over. He is sewing one end of the world to the other, so that nobody falls off.' },
+  { kind: 'sundial', name: 'The Stair That Tells the Hour', ...LEVELS[3], turn: 0, said: 'Nārada: It is right about the hour and silent about everything else. I tried that once. I lasted until noon.' },
+  { kind: 'umbrellas', name: 'The Queens’ Umbrellas', ...LEVELS[6], turn: 0, said: 'Nārada: Thirteen queens came out to meet the rain. It was late. They left their umbrellas, so that it would know the place.' },
+  { kind: 'serpent', name: 'The Thread of Stone', x: -60, z: -2310, turn: 1, said: 'Nārada: Under and over, under and over. He is sewing one end of the world to the other, so that nobody falls off.' },
 ];
 
 /** One row of boards that rises to a lip: its foot, the way it points (along one axis), and its size. */
