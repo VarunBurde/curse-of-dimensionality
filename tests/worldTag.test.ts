@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER, CIRCLE, GRACE, NEAR, PLAY, SHOWN, START, Tag, type Runner } from '../src/core/world/Tag';
+import { ANSWER, CIRCLE, GRACE, NEAR, PLAY, SHOWN, START, Tag, reach, type Runner } from '../src/core/world/Tag';
+import { HALF } from '../src/core/world/Globe';
 import { SharedWorld } from '../src/net/SharedWorld';
 import type { SharedField } from '../src/core/types';
 
@@ -144,6 +145,47 @@ describe('tag', () => {
     b.at[0] = null; // (it is gone)
     b.run(0.5);
     expect([b.tags[2].phase, b.tags[2].it, b.tags[2].plays(0)]).toEqual([2, 1, false]);
+  });
+  it('keeps the same score on every screen: how long each was it, and whom they caught', () => {
+    const { at, tags, run, start } = room();
+    start();
+    run(START + 20);
+    at[1]!.x = 1;
+    run(0.5);
+    at[1]!.x = 60;
+    run(PLAY - 18);
+    for (const t of tags) {
+      expect([t.phase, t.it, t.catches]).toEqual([3, 1, [1, 0, 0]]);
+      expect(t.heldFor(0, 0)).toBeCloseTo(20, 0);
+      expect(t.heldFor(0, 0) + t.heldFor(1, 0)).toBeCloseTo(PLAY, 0);
+    }
+    expect(tags[0].heldFor(1, 0)).toBeCloseTo(tags[1].heldFor(1, 0), 5);
+  });
+  it('credits nobody with a catch when whoever is it goes home', () => {
+    const { at, tags, run, start } = room(3);
+    start();
+    run(START + 1);
+    at[0] = null;
+    run(0.5);
+    expect([tags[2].told.at(-1), tags[2].catches]).toEqual([{ kind: 'caught', it: 1, by: -1 }, [0, 0, 0]]);
+  });
+  it('is played over the seam of the world, and reaches further at speed', () => {
+    const { at, tags, run, start } = room();
+    start();
+    Object.assign(at[0]!, { x: HALF - 1 });
+    Object.assign(at[1]!, { x: 30 - HALF });
+    run(START + 1);
+    expect(tags[0].it).toBe(0);
+    at[1]!.x = 1 - HALF;
+    run(0.2);
+    expect(tags.map((t) => t.it)).toEqual([1, 1]);
+    at[0]!.x = HALF - 10;
+    run(GRACE + 0.5);
+    expect(tags[0].it).toBe(1);
+    at[1]!.pace = 200;
+    run(0.2);
+    expect(tags[0].it).toBe(0);
+    expect([reach(), reach(8), reach(999)]).toEqual([CIRCLE, CIRCLE, 12]);
   });
   it('believes nothing that makes no sense', () => {
     const t = new Tag(),

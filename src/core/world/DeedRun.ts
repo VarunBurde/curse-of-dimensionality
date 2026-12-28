@@ -4,6 +4,7 @@ import type { Explorer } from './Explorer';
 import type { Fight } from './Fight';
 import type { Realm } from './Realm';
 import { company, mine } from './Team';
+import { wrap } from './Globe';
 
 /** Which weapon or gift a quest gives: gifts are 12–23, arms from 1. */
 export const prize = (deed: number): { gift: number } | { arm: number } => {
@@ -84,7 +85,7 @@ export class DeedRun {
         const p = this.quarry!;
         this.near_.length = 1;
         this.near_[0] = m;
-        for (const f of m.friends) this.near_.push(f);
+        for (const f of m.friends) this.near_.push({ x: wrap(f.x), z: wrap(f.z) }); // (she is in the homeland, wherever I am)
         p.step(dt, this.near_);
         if (Math.hypot(p.x - m.x, p.z - m.z) < 2.5 && Math.abs(r.floor(p.x, p.z) - m.y) < 3) {
           if (!with_.length || with_.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 15)) r.winDeed();

@@ -1,5 +1,6 @@
-import { BEATS, MIST } from './Journey';
-import { ASCENT_SITES, SEA, WORLD_R, ground, steep, terrainAt } from './Land';
+import { BEATS, MIST, countryOf } from './Journey';
+import { HALF, SPAN, beside, gap, wrap } from './Globe';
+import { ASCENT_SITES, SEA, TOWNS, WORLD_R, ground, steep, terrainAt } from './Land';
 import { budOver, BREATHER, PILLARS, SHIVER_EVERY, CREASES, FALLS, FOLD_REACH, MURAL, STONE, STONE_H, STONES, STONES_WITH, LINGER, COILS, plates, shivers, serpentAt } from './Ascents';
 import { CAMPS, CAMP_R } from './Sites';
 import { ALLY, BIKE, FOLK, GIANT, RIDES, giantRidden, wyrmRidden } from './Towns';
@@ -9,6 +10,8 @@ import { outside, type Solid } from './Solid';
 import { Rally } from './Rally';
 import { Weather } from './Weather';
 import type { Realm } from './Realm';
+import { laneAhead, laneBack, openLane } from './Lane';
+import { kick } from './Waymarks';
 import { MOST, RAMP, THROW, TOSS, rampAt, type Ramp } from './Ramps';
 
 /** What the player asks for this frame. x/z are a direction in the world; aim is where the camera looks. */
@@ -50,8 +53,10 @@ const GRAVITY = 22;
 const JUMP = 8.7;
 /** A hop on the motorbike is 0.85 s on the flat; this much needs a hillside or a roof. */
 const LONG = 1.1;
-/** The motorbike with Shift held goes on gaining at least this much each second, up to `MOST`. */
+/** The motorbike with Shift held goes on gaining at least this much each second, up to its `fleet`. */
 const SURGE = 8;
+/** Faster than it may be, it loses this much each second until it is not. */
+const EASE = 25;
 const ACT_FOR = 0.75;
 /** The scarf as a carpet: how high it floats over whatever is below, and how fast it goes, hurried or not. Faster than feet,
  * slower than the motorbike; but it stays up by itself, and hangs still in the air. */
@@ -62,6 +67,8 @@ const BLAZE = { feet: [11, 19], air: [20, 34], jump: 13.6 };
 /** How far below level the view looks when it is left alone (`WorldView.pitch`). */
 const REST = 0.25;
 const STEP = 0.55;
+/** Where a beast stands that is nowhere until it is called. */
+const AWAY = 9999;
 export const TALL = 1.7;
 /** Sheer enough that feet alone will not hold: about 50°. */
 const SHEER = 0.64;
@@ -142,6 +149,11 @@ export class Explorer {
   brisk = 0;
   /** How much faster my own feet are, for whoever is it in a game of tag. */
   zeal = 1;
+  /** The most my own motorbike does by its engine, in metres a second (a game of tag may hold it lower). */
+  fleet = MOST;
+  /** How far my own numbers jumped this frame, going over the world's seam: 0, or ±SPAN each way. Whatever else is remembered
+   * by its place near me must move by as much. */
+  readonly shifted = { x: 0, z: 0 };
   /** Going up a ramp by motorbike: which, how far along it, and how fast it was at the foot. */
   private ramp: { on: Ramp; s: number; v0: number; side: number } | null = null;
   get ramping(): boolean {
@@ -251,6 +263,42 @@ export class Explorer {
   }
 
   update(dt: number, w: Wish): void {
+    this.shifted.x = this.shifted.z = 0;
+    this.move(dt, w);
+    this.goRound();
+  }
+  /** Past the last metre of the world is its first: my own place is always told by the same numbers, and all I remember goes along. */
+  private goRound(): void {
+    const { x, z } = this,
+      dx = x >= -HALF && x < HALF ? 0 : -SPAN * Math.floor((x + HALF) / SPAN),
+      dz = z >= -HALF && z < HALF ? 0 : -SPAN * Math.floor((z + HALF) / SPAN);
+    if (dx || dz) {
+      this.shifted.x = dx;
+      this.shifted.z = dz;
+      this.x += dx;
+      this.z += dz;
+      this.clearX += dx;
+      this.clearZ += dz;
+      // what I stand on, hold or climb is the same thing, numbered from this side
+      const near = this.realm.near(this.x, this.z),
+        twin = (s: Solid | null): Solid | null => (s && near.find((o) => o === s || (Math.abs(o.x - s.x - dx) < 1e-6 && Math.abs(o.z - s.z - dz) < 1e-6 && o.y1 === s.y1 && o.hx === s.hx && o.hz === s.hz))) ?? null;
+      this.on = twin(this.on);
+      this.hold = twin(this.hold);
+      if (this.mantling) {
+        const wall = twin(this.mantling.wall);
+        if (wall) this.mantling.wall = wall;
+        else this.mantling = null;
+      }
+      this.wall.s = twin(this.wall.s);
+    }
+    // (a beast that waits somewhere waits at the place of that number nearest to me)
+    for (const s of this.steeds) {
+      if (s.x === AWAY) continue;
+      if (Math.abs(s.x - this.x) > HALF) s.x = beside(s.x, this.x);
+      if (Math.abs(s.z - this.z) > HALF) s.z = beside(s.z, this.z);
+    }
+  }
+  private move(dt: number, w: Wish): void {
     this.weather.sample(this.realm.clock, this.x, this.y, this.z);
     this.ghost = Math.max(0, this.ghost - dt);
     this.great = Math.max(0, this.great - dt);
@@ -288,8 +336,9 @@ export class Explorer {
       n = Math.max(1, Math.ceil(dt / 0.017), far);
     for (let i = 0; i < n; i++) this.step(dt / n, w, i === 0 && w.jump);
     // (its engine never quite catches light)
-    if (this.boundless && Math.hypot(this.speed, this.vy) > MOST) {
-      const k = MOST / Math.hypot(this.speed, this.vy);
+    const pace = this.boundless ? Math.hypot(this.speed, this.vy) : 0;
+    if (pace > Math.min(MOST, this.fleet)) {
+      const k = Math.min(MOST, Math.max(this.fleet, pace - EASE * dt)) / pace;
       this.vx *= k;
       this.vz *= k;
       this.vy *= k;
@@ -539,7 +588,8 @@ export class Explorer {
     }
     if (swimming && !deep) this.mode = 'walk';
     // (down a steep hill at speed the wheels keep to it, however few steps a second it is ridden in)
-    if (gap <= (this.grounded ? (bike && onEarth && !under ? Math.max(0.4, 0.1 + this.speed * dt * 1.3) : 0.4) : 0) && this.vy * dir <= 0.01) {
+    // (off a crest and still rising a little, wheels that are already in a board are on it: else the next board stops them dead)
+    if (gap <= (this.grounded ? (bike && onEarth && !under ? Math.max(0.4, 0.1 + this.speed * dt * 1.3) : 0.4) : 0) && (this.vy * dir <= 0.01 || (bike && !!under && gap < -0.01 && this.vy < 4))) {
       if (!this.grounded) {
         this.landingSpeed = Math.abs(this.vy);
         if (this.mode === 'air' && sprint && this.landingSpeed >= 4 && this.landingSpeed <= 17 && this.speed > 6 &&
@@ -567,7 +617,7 @@ export class Explorer {
       this.sky = false;
       if (this.mode !== 'ride') this.mode = 'walk';
     } else {
-      if (this.grounded) this.vy = 0;
+      if (this.grounded) this.vy = bike && this.on ? kick(this.on, this.vx, this.vz) : 0;
       this.aloft += dt;
       // (leaping at a steep slope, the feet go up along it, not into it)
       if (gap < 0 && !under && !this.flip && !swimming) this.y = floor;
@@ -750,7 +800,7 @@ export class Explorer {
       this.rush = own ? 0 : Math.max(0, this.rush - dt);
       const full = own ? RUN : wyrm ? wyrm.pace[+w.sprint] * (this.rush ? 1.25 : 1) : this.rush ? 38 : w.sprint ? 30 : 21,
         // (taking you somewhere, it slows as it comes in)
-        top = this.auto ? Math.min(full, 5 + Math.hypot(this.auto.x - this.x, this.auto.z - this.z) * 0.8) : full;
+        top = this.auto ? Math.min(full, 5 + Math.hypot(gap(this.x, this.auto.x), gap(this.z, this.auto.z)) * 0.8) : full;
       const land = this.on ? 'village' : terrainAt(this.x, this.z);
       // Shift held, and nobody else steering: from here on it only ever gains
       const surge = w.sprint && !this.auto && !own && !wyrm;
@@ -773,7 +823,7 @@ export class Explorer {
           turn = Math.max(-most, Math.min(most, wyrm ? d * 9 : (d - this.swerve / quick) * 9));
           // the engine: hardest from a stand, and less and less toward the top; too fast for the bend, and it eases off
           const gain = (this.rush ? 62 : w.sprint ? 27 : 23) * (1 - 0.88 * Math.max(0, v / want) ** 2);
-          if (surge && Math.cos(d) > 0.9) v += Math.max(SURGE, gain) * dt;
+          if (surge && Math.cos(d) > 0.9) v += v < this.fleet ? Math.max(SURGE, gain) * dt : 0;
           else if (surge && v > want) v += (Math.max(want, v * Math.max(0.3, Math.cos(d))) - v) * (1 - Math.exp(-2.4 * dt));
           else if (v > want) v += (want - v) * (1 - Math.exp(-2.4 * dt));
           else v = Math.min(want, v + gain * dt);
@@ -806,14 +856,28 @@ export class Explorer {
 
   /** To there, by itself (nothing: stop). */
   rideTo(to: { x: number; z: number } | null): void {
-    this.auto = to && { x: to.x, z: to.z };
+    this.auto = to && { x: wrap(to.x), z: wrap(to.z) };
     this.way = this.lost = 0;
     this.nearest = Infinity;
   }
+  /** Where to steer for on the way there: the lane, if the mist holds the straight way in or out; or there itself. */
+  private via(to: { x: number; z: number }): { x: number; z: number } {
+    const r = this.realm;
+    if (!r.misty || !TOWNS.some((_, t) => r.lost(t))) return to;
+    const out = Math.hypot(this.x, this.z) > WORLD_R,
+      there = Math.hypot(to.x, to.z) > WORLD_R;
+    if (!out && there) return this.beyond(1);
+    return (out && !there) || (!out && r.lost(countryOf(this.x, this.z))) ? this.beyond(-1) : to;
+  }
+  private beyond(way: 1 | -1): { x: number; z: number } {
+    const p = laneAhead(this.x, this.z, 0);
+    return Math.hypot(p.x - this.x, p.z - this.z) > 45 ? p : laneAhead(this.x, this.z, way * 30);
+  }
   private pilot(dt: number, w: Wish): void {
     const to = this.auto!,
-      dx = to.x - this.x,
-      dz = to.z - this.z,
+      via = this.via(to),
+      dx = gap(this.x, to.x),
+      dz = gap(this.z, to.z),
       d = Math.hypot(dx, dz),
       hill = this.realm.ascentAt(to.x, to.z);
     if (this.mode !== 'ride' || this.steed < BIKE || this.pace < 1 || Math.hypot(w.x, w.z) > 0.1) return this.rideTo(null);
@@ -828,7 +892,7 @@ export class Explorer {
       return this.rideTo(null);
     }
     // Straight there, or by the least turn that is clear; the side once chosen is kept to while it will do.
-    const ahead = Math.atan2(dx, dz),
+    const ahead = via === to ? Math.atan2(dx, dz) : Math.atan2(gap(this.x, via.x), gap(this.z, via.z)),
       side = Math.sign(this.way) || 1;
     let turn = side * 2.6;
     for (const t of [0, 0.3, -0.3, 0.6, -0.6, 0.95, -0.95, 1.35, -1.35, 1.8, -1.8, 2.2]) if (this.clear(ahead + t * side, Math.min(26, d - 4))) {
@@ -906,8 +970,8 @@ export class Explorer {
   }
   private carriedBehind(dt: number, w: Wish): void {
     const p = this.pillion!,
-      x = p.x + (p.car ? Math.cos(p.face) * .44 : -Math.sin(p.face) * .5),
-      z = p.z - (p.car ? Math.sin(p.face) * .44 : Math.cos(p.face) * .5);
+      x = beside(p.x, this.x) + (p.car ? Math.cos(p.face) * .44 : -Math.sin(p.face) * .5),
+      z = beside(p.z, this.z) - (p.car ? Math.sin(p.face) * .44 : Math.cos(p.face) * .5);
     this.vx = (x - this.x) / Math.max(dt, 1e-3);
     this.vz = (z - this.z) / Math.max(dt, 1e-3);
     [this.x, this.y, this.z, this.face] = [x, p.y, z, p.face];
@@ -931,6 +995,7 @@ export class Explorer {
     if (!r.hidden(this.x, this.z)) return void ((this.clearX = this.x), (this.clearZ = this.z));
     if (r.hidden(this.clearX, this.clearZ)) ({ x: this.clearX, z: this.clearZ } = r.haven(this.x, this.z));
     const far = Math.hypot(this.x - this.clearX, this.z - this.clearZ) > 6;
+    if (!far && this.alongLane()) return;
     if (!far && !r.hidden(this.x, this.clearZ)) (this.z = this.clearZ), (this.vz = 0);
     else if (!far && !r.hidden(this.clearX, this.z)) (this.x = this.clearX), (this.vx = 0);
     else (this.x = this.clearX), (this.z = this.clearZ), (this.vx *= -0.4), (this.vz *= -0.4);
@@ -939,6 +1004,26 @@ export class Explorer {
     this.dash.t = 0;
     if (this.grounded || this.y < ground(this.x, this.z)) this.y = Math.max(far ? -99 : this.y, ground(this.x, this.z));
     this.did.push('mist');
+  }
+  /** At the side of the lane that leads out: along it, as along a wall. */
+  private alongLane(): boolean {
+    if (!openLane(this.clearX, this.clearZ)) return false;
+    const to = laneBack(this.x, this.z);
+    if (!to || this.realm.hidden(to.x, to.z)) return false;
+    const dx = to.x - this.x,
+      dz = to.z - this.z,
+      d = Math.hypot(dx, dz) || 1,
+      into = -(this.vx * dx + this.vz * dz) / d;
+    this.x = this.clearX = to.x;
+    this.z = this.clearZ = to.z;
+    if (into <= 0) return true;
+    if (into > 0.8 * this.speed) this.did.push('mist');
+    this.vx += (dx / d) * into;
+    this.vz += (dz / d) * into;
+    this.brush.nx = dx / d;
+    this.brush.nz = dz / d;
+    this.brush.t = 0.25;
+    return true;
   }
   private shore(): void {
     this.turnBack();
@@ -955,16 +1040,6 @@ export class Explorer {
       if (this.grounded || this.y < ground(this.x, this.z)) this.y = Math.max(this.y, ground(this.x, this.z));
       this.did.push('mist');
     }
-    const out = Math.hypot(this.x, this.z);
-    if (out <= WORLD_R + 12) return;
-    this.x *= (WORLD_R + 12) / out;
-    this.z *= (WORLD_R + 12) / out;
-    if (!this.boundless) return;
-    // (held at the world's edge, it does not go on gathering speed outward)
-    const away = (this.vx * this.x + this.vz * this.z) / (WORLD_R + 12);
-    if (away <= 0) return;
-    this.vx -= (this.x / (WORLD_R + 12)) * away;
-    this.vz -= (this.z / (WORLD_R + 12)) * away;
   }
   private nose(to: number, dt: number): void {
     this.pitch += (to - this.pitch) * (1 - Math.exp(-9 * dt));
@@ -1771,8 +1846,8 @@ export class Explorer {
   left(steed: number, at: { x: number; z: number; face: number }): void {
     const s = this.steeds[steed];
     // (a wyrm does not wait about: it is gone until it is called)
-    s.x = steed >= ALLY ? 9999 : at.x;
-    s.z = steed >= ALLY ? 9999 : at.z;
+    s.x = steed >= ALLY ? AWAY : at.x;
+    s.z = steed >= ALLY ? AWAY : at.z;
     s.face = at.face;
   }
   dismount(): void {

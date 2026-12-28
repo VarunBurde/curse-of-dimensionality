@@ -1,0 +1,127 @@
+/* A game of tag in the open world. --hot is whoever is it: on the ground, over their head and on the glass. */
+#world { --hot:#ff6a4a; --hot-deep:#a92f17; }
+
+/* The score: you, the clock, your friends */
+#tag-board {
+  position:absolute; left:50%; top:3vh; transform:translateX(-50%); z-index:1;
+  display:grid; grid-template-columns:1fr auto 1fr; grid-auto-flow:column; align-items:stretch; gap:4px;
+  font-variant-numeric:tabular-nums; line-height:1.2; text-shadow:none;
+}
+#tag-board.hidden, .tag-chip[hidden] { display:none; }
+#tag-clock {
+  grid-column:2; grid-row:1; display:grid; place-items:center; min-width:104px; padding:4px 12px; box-sizing:border-box;
+  background:#04101cf0; border-radius:5px; font:600 30px/1 var(--ui); letter-spacing:-.01em;
+}
+.tag-chip {
+  grid-row:1; display:grid; align-content:center; min-width:104px; padding:7px 14px; border-radius:5px;
+  background:#0a1927e6; transition:background .3s,color .3s;
+}
+.tag-chip.mine { grid-column:1; text-align:right; }
+.tag-chip b { display:flex; align-items:center; gap:7px; max-width:150px; font-size:15px; font-weight:600; white-space:nowrap; }
+.tag-chip.mine b { justify-content:flex-end; }
+.tag-chip b::before, #tag-over tbody th::before { content:''; flex:none; width:9px; height:9px; border-radius:50%; background:var(--hue); box-shadow:0 0 0 1.5px #04101c; }
+.tag-chip span { font-size:13px; color:#c6d0da; }
+.tag-chip.it { background:var(--hot-deep); color:#fff; } .tag-chip.it span { color:#ffe3da; }
+#tag-board.late #tag-clock { color:#ffb09a; }
+#tag-board.last #tag-clock { background:var(--hot-deep); color:#fff; }
+#world:is(.filming,.busy,.mapping,.replying) :is(#tag-board,#tag-stamp,#tag-count,#tag-ask,#tag-over,#tag-heat) { visibility:hidden; }
+/* what else stands at the top makes room */
+#world.tagging #world-lap { display:none; }
+#world.tagging:not(.driving,.passenger) #world-boss { top:calc(3vh + 66px); }
+#world.tagging:not(.driving,.passenger) #world-message { top:max(14vh,calc(3vh + 72px)); }
+#world.tagging:not(.driving,.passenger) #world-boss:not(.hidden) + #world-message { top:calc(3vh + 126px); }
+#world:is(.driving,.passenger) .world-alerts > #tag-board { position:relative; inset:auto; transform:none; }
+
+/* Who is it wears it */
+#world-names span.it { background:var(--hot-deep); box-shadow:0 0 0 1px #ffc2b0; font-weight:600; } #world-names .it.off::after { background:var(--hot); }
+
+/* Being hunted: heat from the side they come from */
+#tag-heat { position:absolute; inset:0; opacity:0; transition:opacity .25s; pointer-events:none; background:radial-gradient(ellipse 42% 56% at var(--hx,50%) var(--hy,100%),#ff5a2ec9,#ff5a2e00); }
+
+/* The great moments: tag, caught, go */
+#tag-stamp, #tag-count { position:absolute; left:50%; top:25vh; transform:translateX(-50%); opacity:0; text-align:center; pointer-events:none; text-shadow:0 2px 6px #000a,0 6px 28px #000; }
+#tag-stamp { width:min(86vw,900px); }
+#tag-stamp::before { content:''; position:absolute; z-index:-1; inset:-6vh 0; background:radial-gradient(closest-side,#04101cd0,#04101c8c 50%,transparent); }
+#tag-stamp strong { display:block; font:600 clamp(40px,6.4vw,88px)/1.05 var(--display); text-wrap:balance; }
+#tag-stamp span { display:block; margin-top:8px; font:500 clamp(16px,1.5vw,21px)/1.35 var(--ui); }
+#tag-stamp.hot strong { color:#ff9378; }
+#tag-stamp.on { animation:tag-stamp 2.2s linear both; }
+@keyframes tag-stamp {
+  0% { opacity:0; transform:translateX(-50%) scale(1.5); filter:blur(10px); animation-timing-function:cubic-bezier(.16,1,.3,1); }
+  16% { opacity:1; transform:translateX(-50%); filter:none; }
+  88% { opacity:1; transform:translateX(-50%); filter:none; animation-timing-function:ease-in; }
+  100% { opacity:0; transform:translateX(-50%) scale(.97); filter:none; }
+}
+#tag-count { font:600 clamp(56px,8vw,96px)/1 var(--display); font-variant-numeric:lining-nums; }
+#tag-count.on { animation:tag-count 1s linear both; }
+@keyframes tag-count {
+  0% { opacity:0; transform:translateX(-50%) scale(1.45); animation-timing-function:cubic-bezier(.16,1,.3,1); }
+  28%,70% { opacity:1; transform:translateX(-50%); }
+  100% { opacity:.25; transform:translateX(-50%) scale(.92); }
+}
+/* a great moment, a question and the result have the middle to themselves */
+#world:has(#tag-stamp.on) #world-place, #world:has(:is(#tag-stamp.on,#tag-ask:not(.hidden),#tag-over:not(.hidden))) #world-message, #world:has(#tag-over:not(.hidden)) #world-boss { visibility:hidden; }
+
+/* A friend's challenge */
+#tag-ask {
+  position:absolute; left:50%; bottom:24vh; transform:translateX(-50%); z-index:3; box-sizing:border-box; width:min(380px,86vw);
+  padding:18px 20px 20px; border-radius:10px; overflow:hidden; background:#050f1cf2; box-shadow:0 0 0 1px #f6bc5766,0 18px 50px #000a;
+  text-align:center; animation:tag-ask .4s cubic-bezier(.16,1,.3,1);
+}
+#tag-ask.hidden, #tag-over.hidden { display:none; }
+@keyframes tag-ask { from { opacity:0; transform:translate(-50%,18px); } }
+#tag-ask strong { display:block; font:500 21px/1.25 var(--display); color:var(--gold); text-wrap:balance; }
+#tag-ask p { margin:6px 0 14px; font-size:14px; line-height:1.45; color:#d3dae2; }
+.tag-choice { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+#world :is(#tag-ask,#tag-over) button { min-height:44px; padding:8px 14px; border:1px solid #ffffff38; border-radius:6px; font-size:15px; font-weight:600; text-shadow:none; }
+#world :is(#tag-ask,#tag-over) button:hover { background:#14283c; color:var(--ivory); }
+#world :is(#tag-yes,#tag-again):is(button,button:hover) { background:var(--gold); border-color:var(--gold); color:#1c1204; } #world :is(#tag-yes,#tag-again):hover { filter:brightness(1.1); }
+#world :is(#tag-ask,#tag-over) button:active { filter:brightness(.88); }
+:is(#tag-yes,#tag-again) kbd { color:#322615; background:#fff8; border-color:#5f451c75; }
+:is(#tag-ask,#tag-over) kbd { margin-right:6px; }
+.tag-drain { position:absolute; left:0; right:0; bottom:0; height:3px; background:#ffffff14; } .tag-drain i { display:block; height:100%; background:var(--gold); transform-origin:left; transform:scaleX(var(--left,1)); }
+
+/* How it ended */
+#tag-over {
+  position:absolute; left:50%; top:20vh; transform:translateX(-50%); z-index:2; box-sizing:border-box; width:min(460px,90vw);
+  padding:24px 28px 26px; border-radius:10px; background:#050f1cf2; box-shadow:0 0 0 1px #f6bc5766,0 24px 80px #000c;
+  text-align:center; animation:tag-over .6s cubic-bezier(.16,1,.3,1);
+}
+@keyframes tag-over { from { opacity:0; transform:translateX(-50%) scale(1.08); filter:blur(8px); } }
+#tag-over h2 { margin:0; font:600 clamp(34px,4.4vw,52px)/1.05 var(--display); color:var(--gold); }
+#tag-over.lost h2 { color:#ff9378; }
+#tag-over p { margin:8px 0 0; font-size:15px; line-height:1.45; }
+#tag-over table { width:100%; margin:18px 0; border-collapse:collapse; font-size:16px; font-variant-numeric:tabular-nums; }
+#tag-over thead th { padding:0 10px 6px; font-size:13px; font-weight:500; color:#b9c4d0; }
+#tag-over tbody :is(th,td) { padding:9px 10px; border-top:1px solid #ffffff1c; font-weight:500; }
+#tag-over :is(th,td) { text-align:right; } #tag-over th:first-child { text-align:left; }
+#tag-over tbody th { font-weight:600; overflow-wrap:anywhere; } #tag-over tbody th::before { display:inline-block; margin-right:9px; }
+#tag-over .it :is(th,td) { background:#a92f1759; }
+#world #tag-again { width:100%; } #tag-again[hidden], #tag-far[hidden] { display:none; }
+
+/* On a pad the D-pad answers */
+body.pad :is(#tag-ask,#tag-over) kbd, body.pad #world-tag kbd { font-size:0; }
+body.pad :is(#tag-yes,#tag-again) kbd::after { content:'D-pad up'; font-size:12px; } body.pad #tag-no kbd::after { content:'D-pad down'; font-size:12px; }
+body.pad #world-tag kbd::after { content:'X'; font-size:13px; }
+
+body.large-text .tag-chip b { font-size:18px; } body.large-text .tag-chip span { font-size:15px; } body.large-text :is(#tag-ask p,#tag-over p) { font-size:17px; }
+
+@media (max-width:1080px),(pointer:coarse) {
+  #tag-clock { min-width:78px; padding:4px 8px; font-size:22px; } .tag-chip { min-width:78px; padding:5px 10px; } .tag-chip b { max-width:92px; font-size:14px; }
+}
+/* the goal on the left, and the map or the weapons on the right */
+@media (max-width:900px) { #world.tagging:not(.driving,.passenger) .world-info { max-width:26vw; } #world.tagging .world-info > * { max-width:100%; } }
+@media (max-width:640px) {
+  #world.tagging:not(.driving,.passenger) .world-info { max-width:58vw; }
+  #world:not(.driving,.passenger) #tag-board { top:24vh; } #world.tagging:not(.driving,.passenger) #world-message { top:calc(24vh + 60px); }
+  #tag-stamp, #tag-count { top:36vh; }
+}
+@media (max-height:500px) {
+  #world:has(:is(#tag-stamp.on,#tag-ask:not(.hidden))) #world-boss, #world:has(#tag-over:not(.hidden)) .world-info { visibility:hidden; }
+  #tag-over { top:3vh; padding:12px 20px 14px; } #tag-over table { margin:8px 0 10px; font-size:14px; } #tag-over tbody :is(th,td) { padding-block:4px; } #tag-over h2 { font-size:28px; } #tag-over p { margin-top:3px; font-size:14px; }
+  #tag-ask { bottom:auto; top:22vh; padding:12px 16px 14px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #tag-stamp.on { animation:none; opacity:1; transform:translateX(-50%); } #tag-count.on { animation:none; opacity:1; } #tag-ask, #tag-over { animation:none; }
+}
+body.calm :is(#tag-stamp,#tag-count).on { animation:none; opacity:1; } body.calm :is(#tag-ask,#tag-over) { animation:none; }

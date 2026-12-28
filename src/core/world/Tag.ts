@@ -1,3 +1,5 @@
+import { apart, gap } from './Globe';
+
 /** How near a friend must be to be asked, and the circle that catches: how far to each side, and up and down. */
 export const NEAR = 30,
   CIRCLE = 3,
@@ -13,12 +15,19 @@ export const ANSWER = 20,
 /** Whoever is it runs this much faster, or nobody would ever be caught. */
 export const ZEAL = 1.15;
 
+/** On wheels or wings whoever is it reaches further, or two who pass at 700 km/h would never touch: 3 m on foot, 12 at the most. */
+export const reach = (pace = 0): number => CIRCLE + Math.min(9, Math.max(0, pace - 14) * 0.05);
+/** The most a motorbike or a car does for those who run, in metres a second: whoever is it has all 799 km/h, and gains on them. */
+export const FLEET = 700 / 3.6;
+
 export interface Runner {
   x: number;
   y: number;
   z: number;
   /** The time they are in (−1 the past, 0 now, 1 the future). */
   era: number;
+  /** Metres a second, over the ground. */
+  pace?: number;
 }
 export type Phase = 0 | 1 | 2 | 3;
 export type TagTold =
@@ -26,7 +35,8 @@ export type TagTold =
   | { kind: 'nobody' }
   | { kind: 'off' }
   | { kind: 'begun'; it: number }
-  | { kind: 'caught'; it: number }
+  /** `by` is −1 when nobody caught them: whoever was it went home. */
+  | { kind: 'caught'; it: number; by: number }
   | { kind: 'over'; it: number };
 
 const PHASE = 1,
@@ -48,6 +58,10 @@ export class Tag {
   state = [0, 0, -1, -1, 0, 0, 0];
   rows = [0, 1, 2].map(() => [0, 0, 0, 0]);
   told: TagTold[] = [];
+  /** For the score, by slot: how many each has caught in this game (or the last one). */
+  catches = [0, 0, 0];
+  private spent = [0, 0, 0];
+  private since = 0;
   private seen = [0, 0, 0];
   private was = [...this.state];
   /** Where everyone was when last judged (NaN: not known). */
@@ -75,6 +89,10 @@ export class Tag {
   }
   left(now: number): number {
     return Math.max(0, this.state[UNTIL] - now);
+  }
+  /** Seconds this one has been it in this game, or was in the last one. */
+  heldFor(slot: number, now: number): number {
+    return this.spent[slot] + (this.phase === 2 && this.it === slot ? Math.max(0, now - this.since) : 0);
   }
   /** Seconds "it" must still stand. */
   waits(now: number): number {
@@ -114,7 +132,7 @@ export class Tag {
     const a = who[by];
     if (!a) return;
     let mask = 0;
-    who.forEach((p, i) => p && Math.hypot(p.x - a.x, p.z - a.z) <= NEAR && (mask |= 1 << i));
+    who.forEach((p, i) => p && apart(p.x, p.z, a.x, a.z) <= NEAR && (mask |= 1 << i));
     if (count(mask) < 2) return;
     this.state = [this.state[0] + 1, 1, this.it, by, mask, now + ANSWER, 0];
   }
@@ -154,7 +172,7 @@ export class Tag {
       if (now < this.state[HELD]) return;
       const a = who[this.it]!;
       let best = -1,
-        d0 = CIRCLE;
+        d0 = reach(a.pace);
       for (let i = 0; i < 3; i++) {
         const p = who[i];
         if (i === this.it || !p || !this.has(i) || p.era !== a.era) continue;
@@ -171,15 +189,15 @@ export class Tag {
   private passed(i: number, p: Runner, a: Runner): number {
     const l = this.last[i],
       m = this.last[this.it],
-      x = p.x - a.x,
+      x = gap(a.x, p.x),
       y = p.y - a.y,
-      z = p.z - a.z;
+      z = gap(a.z, p.z);
     let k = 0,
       dx = 0,
       dy = 0,
       dz = 0;
-    if (Math.hypot(p.x - l.x, p.z - l.z) < LEAP && Math.hypot(a.x - m.x, a.z - m.z) < LEAP) {
-      (dx = l.x - m.x - x), (dy = l.y - m.y - y), (dz = l.z - m.z - z);
+    if (apart(p.x, p.z, l.x, l.z) < LEAP && apart(a.x, a.z, m.x, m.z) < LEAP) {
+      (dx = gap(m.x, l.x) - x), (dy = l.y - m.y - y), (dz = gap(m.z, l.z) - z);
       k = Math.max(0, Math.min(1, -(x * dx + z * dz) / (dx * dx + dz * dz || 1)));
     }
     return Math.abs(y + dy * k) > REACH ? Infinity : Math.hypot(x + dx * k, z + dz * k);
@@ -196,13 +214,33 @@ export class Tag {
     if (a === b) return;
     this.was = b;
     const p = a[PHASE],
-      q = b[PHASE];
+      q = b[PHASE],
+      by = b[MASK] & (1 << a[IT]) ? a[IT] : -1;
+    this.score(a, b, by);
     if (q === 1 && (p !== 1 || a[0] !== b[0])) this.told.push({ kind: 'asked' });
     else if (q === 2 && p !== 2) this.told.push({ kind: 'begun', it: b[IT] });
-    else if (q === 2 && a[IT] !== b[IT]) this.told.push({ kind: 'caught', it: b[IT] });
+    else if (q === 2 && a[IT] !== b[IT]) this.told.push({ kind: 'caught', it: b[IT], by });
     else if (q === 3 && p !== 3) this.told.push({ kind: 'over', it: b[IT] });
     else if (!q && p === 1) this.told.push({ kind: 'nobody' });
     else if (!q && p === 2) this.told.push({ kind: 'off' });
+  }
+
+  /** Counted on every screen from the host's own times, so that all of them show the same score. */
+  private score(a: number[], b: number[], by: number): void {
+    if (b[PHASE] === 2 && (a[PHASE] !== 2 || a[0] !== b[0])) {
+      this.catches = [0, 0, 0];
+      this.spent = [0, 0, 0];
+      this.since = b[HELD];
+      return;
+    }
+    if (a[PHASE] !== 2 || b[PHASE] < 2) return;
+    if (a[IT] !== b[IT]) {
+      const at = b[HELD] - GRACE;
+      this.spent[a[IT]] += Math.max(0, at - this.since);
+      this.since = at;
+      if (by >= 0) this.catches[by]++;
+    }
+    if (b[PHASE] === 3) this.spent[b[IT]] += Math.max(0, b[UNTIL] - SHOWN - this.since);
   }
 
   // ── from friends ───────────────────────────────────────────────────────

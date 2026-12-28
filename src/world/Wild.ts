@@ -63,7 +63,7 @@ export class Wild {
     const { land, much } = countryAt(me.x, me.z),
       wild = terrainAt(me.x, me.z) === 'village' && !TOWNS.some((s) => Math.hypot(me.x - s.x, me.z - s.z) < s.r);
     // The bits in the air hang in a box that comes along with you: each wraps round as you walk.
-    const S = 34,
+    const S = 32, // (it and three quarters of it go evenly into the way round the world, so that nothing jumps at the seam)
       petals = land?.drift && much > 0.35 ? 70 : 0;
     for (let i = 0; i < petals; i++) {
       const x = me.x + ((((i * 7.31 + t * 0.9 - me.x) % S) + S) % S) - S / 2,
@@ -75,7 +75,7 @@ export class Wild {
     const colours = (land ?? HOME).petals,
       glow = night > 0.5;
     for (let i = 0; i < (glow ? 46 : 12); i++) {
-      const w = S * (glow ? 1 : 0.7),
+      const w = S * (glow ? 1 : 0.75),
         x = me.x + ((((i * 9.7 + Math.sin(t * 0.3 + i) * 2 - me.x) % w) + w) % w) - w / 2,
         z = me.z + ((((i * 13.3 + Math.cos(t * 0.27 + i * 2) * 2 - me.z) % w) + w) % w) - w / 2,
         y = ground(x, z) + 0.5 + 0.5 * Math.sin(t * 0.9 + i * 1.7) + (i % 3) * 0.35;

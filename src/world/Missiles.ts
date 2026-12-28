@@ -30,6 +30,14 @@ const JOIN = 0.16;
 /** The hub of a wheel lies this far from the fist that holds it (see Smithy). */
 const HUB = 0.21;
 
+/** A ribbon keeps the last few places its blade was at: they go along when the numbers of the place jump (see Globe). */
+export function carryTrail(trail: BladeTrail | undefined, dx: number, dz: number): void {
+  if (!trail) return;
+  const held = trail['held'],
+    n = trail['count'] * 7;
+  for (let i = 0; i < n; i += 7) (held[i] += dx), (held[i + 2] += dz), (held[i + 3] += dx), (held[i + 5] += dz);
+}
+
 /** Arrows and wheels in the air: the same ones that were in the hand, kept and used again. */
 export class Missiles {
   private pieces: Piece[] = [];
@@ -134,6 +142,13 @@ export class Missiles {
       }
       if (!p.shot) for (const w of p.wakes) w.update(dt, false);
       p.seen = false;
+    }
+  }
+  /** (The shots themselves belong to whoever loosed them, and are moved there.) */
+  shift(dx: number, dz: number): void {
+    for (const p of this.pieces) {
+      for (const o of [p.g, p.wake]) (o.position.x += dx), (o.position.z += dz);
+      for (const w of p.wakes) carryTrail(w, dx, dz);
     }
   }
   dispose(): void {

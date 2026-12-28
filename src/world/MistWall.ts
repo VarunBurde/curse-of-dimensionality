@@ -1,10 +1,19 @@
 import * as THREE from 'three';
 import { TOWNS, WORLD_R, ground } from '../core/world/Land';
 import { countryOf } from '../core/world/Journey';
+import { openLane } from '../core/world/Lane';
 import type { Realm } from '../core/world/Realm';
 
 const MOST = 1500,
-  STEP = 15;
+  STEP = 15,
+  /** Nobody's country, and never shut: the way out, and all that lies past the homeland. */
+  OPEN = TOWNS.length;
+const open = (x: number, z: number): boolean => Math.hypot(x, z) > WORLD_R || openLane(x, z);
+/** A bank is wide: it stands back from the way out by as much, so that this can be seen to be one. */
+const crowds = (x: number, z: number): boolean => {
+  for (let a = 0; a < 8; a++) for (const r of [8, 16]) if (openLane(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r)) return true;
+  return false;
+};
 /** The mist along the edge of every country the story has not come to. It stands where walking in is walking out again. */
 export class MistWall {
   private mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
@@ -45,7 +54,7 @@ export class MistWall {
       at = (i: number) => (i + 0.5) * STEP - (n * STEP) / 2;
     if (!MistWall.land) {
       MistWall.land = new Int8Array(n * n);
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) MistWall.land[j * n + i] = countryOf(at(i), at(j));
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) MistWall.land[j * n + i] = open(at(i), at(j)) ? OPEN : countryOf(at(i), at(j));
     }
     const land = MistWall.land,
       shut = TOWNS.map((_, t) => this.realm.lost(t)),
@@ -54,14 +63,14 @@ export class MistWall {
     for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
       const x = at(i),
         z = at(j);
-      if (!shut[land[j * n + i]] || Math.hypot(x, z) > WORLD_R + 20) continue;
+      if (!shut[land[j * n + i]] ) continue;
       // how deep in: on the edge itself, or one or two steps behind it
       let deep = 9;
       for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
         const c = land[Math.min(n - 1, Math.max(0, j + b)) * n + Math.min(n - 1, Math.max(0, i + a))];
         if (!shut[c]) deep = Math.min(deep, Math.max(Math.abs(a), Math.abs(b)));
       }
-      if (deep > 2) continue;
+      if (deep > 2 || crowds(x, z)) continue;
       for (let up = 0; up < deep + 1 && k < MOST; up++) {
         const w = i * 5 + j * 11 + up * 3;
         o.position.set(x + ((w * 7) % 9) - 4, Math.max(-1, ground(x, z)) + 4 + up * 17 + (w % 5), z + ((w * 5) % 9) - 4);

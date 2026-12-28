@@ -2,6 +2,7 @@ import type { StorageLike } from '../ProgressStore';
 import { ASCENT_SITES, SEA, TOWNS, ground } from './Land';
 import type { Realm } from './Realm';
 import { roadNear } from './Roads';
+import { apart } from './Globe';
 import { CAMPS, CAMP_R } from './Sites';
 
 /** A hundred years back, now, and a hundred years on. */
@@ -104,7 +105,7 @@ export class Eras {
     let best = -1,
       d0 = Infinity;
     this.plots.forEach((p, i) => {
-      const d = Math.hypot(p.x - x, p.z - z);
+      const d = apart(p.x, p.z, x, z);
       if (d < d0 && this.wants(i)) (best = i), (d0 = d);
     });
     return best;

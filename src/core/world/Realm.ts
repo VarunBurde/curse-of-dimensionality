@@ -1,5 +1,5 @@
 import { WONDERS, wonderSolids } from './Countries';
-import { ASCENT_SITES, TOWNS, ground } from './Land';
+import { ASCENT_SITES, TOWNS, WORLD_R, ground } from './Land';
 import { BEATS, COUNTRY_OF_CLIMB, MISSIONS, PER_TOWN, REVEAL, WOKEN, arrival, countryOf, fromOld } from './Journey';
 import {
   BALLS, BLOW, BLUE, BLUE_PACE, BUDS, CREASES, FERRY, HUM_FOR, HUM_REST, COILS, DRUMS, PER_DRUM, PILLARS, RUNGS_PER, sounding, STILL_FOR, STEPS, STONE, STONES, STONE_H, buildAscents, ferryAt, isOpen, paperAt, pillarY, plates, rung, serpentAt, sliceR, type Ascent,
@@ -13,6 +13,9 @@ import { WITH_FRIENDS, WYRMS } from './Wyrms';
 import { Quarry } from './Quarry';
 import { STALLS } from './Larder';
 import { raiseRamps } from './Ramps';
+import { openLane } from './Lane';
+import { gatherWaymarks } from './Waymarks';
+import { HALF, beside } from './Globe';
 
 /**
  * What every friend shares of the world: a clock, and a row of marks that only ever grow. (A lamp lit, a drum
@@ -348,9 +351,9 @@ export class Realm {
   gone(town: number): boolean {
     return this.misty && town > (BEATS[this.beat]?.chapter ?? TOWNS.length) && !this.visited(town);
   }
-  /** Whether this very place lies under it. */
+  /** Whether this very place lies under it. (Never out beyond the homeland, nor in the one lane that leads there.) */
   hidden(x: number, z: number): boolean {
-    return this.misty && this.lost(countryOf(x, z));
+    return this.misty && x * x + z * z < WORLD_R * WORLD_R && this.lost(countryOf(x, z)) && !openLane(x, z);
   }
   /** Missions done in a town, of three each. */
   done(town: number): { main: number; side: number } {
@@ -673,12 +676,22 @@ export class Realm {
   near(x: number, z: number, reach = 4): Solid[] {
     const out = this.near_;
     out.length = 0;
+    for (const mine of this.stones) for (const s of mine) {
+      // (one set down by the seam stands at the place of that number nearest to whoever asks)
+      if (Math.abs(s.x - x) > HALF) s.x = beside(s.x, x);
+      if (Math.abs(s.z - z) > HALF) s.z = beside(s.z, z);
+      out.push(s);
+    }
+    if (x * x + z * z > AWAY * AWAY) {
+      // (nothing of the homeland is out there)
+      gatherWaymarks(x, z, out, reach);
+      return out;
+    }
     for (const s of this.towns) if (Math.abs(s.x - x) < 24 && Math.abs(s.z - z) < 24) out.push(s);
     const a = this.ascentAt(x, z);
     for (const t of TENTS) if (Math.abs(t.solid.x - x) < 6 && Math.abs(t.solid.z - z) < 6) out.push(t.solid);
     for (const t of STALLS) if (Math.abs(t.solid.x - x) < 6 && Math.abs(t.solid.z - z) < 6) out.push(t.solid);
     if (a) for (const s of a.solids) if (Math.abs(s.x - x) < s.hx + reach && Math.abs(s.z - z) < s.hz + reach) out.push(s);
-    for (const mine of this.stones) for (const s of mine) out.push(s);
     return out;
   }
   /** The same, for whoever asks about the ground: without the island that hangs in the sky over it. */
@@ -718,6 +731,9 @@ export class Realm {
     return !this.misty || (!this.hidden(FOLK[QUESTS[q].who].x, FOLK[QUESTS[q].who].z) && QUESTS[q].spots.every((p) => !this.hidden(p.x, p.z)));
   }
 }
+
+/** From here out, nothing built in the homeland can be touched. */
+const AWAY = WORLD_R + 160;
 
 /** The countries each quest reaches into, one bit each; worked out when first asked. */
 const LIES: number[] = [];

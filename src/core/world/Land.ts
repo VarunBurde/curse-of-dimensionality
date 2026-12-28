@@ -1,3 +1,6 @@
+import { CAUSEWAYS, DECK, LANDING, causeway, hills, outTerrain, outland } from './Outland';
+import { wrap } from './Globe';
+
 /** The one world every ascent stands in: its ground, waters and places. +x east, +z south, metres. */
 export const WORLD_R = 640;
 export const SEA = -1.2;
@@ -103,12 +106,27 @@ function mountain(x: number, z: number): number {
   return 6 * Math.min(1, u / 66) + (1 - m) * (8 * wall(9, 12, u) + 15 * wall(24, 29.5, u)) + 23 * m * wall(21.5, 29.5, u) + 34 * (k * (wall(42, 47.5, u) * 0.5 + wall(52, 57.5, u) * 0.5) + (1 - k) * wall(42, 53, u)) + 5 * Math.min(1, Math.max(0, (u - 58) / 18));
 }
 
-const hills = (x: number, z: number): number =>
-  3.2 + 2.6 * Math.sin(x * 0.031 + 1.3) * Math.cos(z * 0.027) + 1.7 * Math.sin(x * 0.013 - z * 0.019) + 1.1 * Math.sin(z * 0.058 + x * 0.021);
-
 const HIGH = { ...TOWNS[2], r: 20 };
-/** Height of the bare ground. */
+/** How high the homeland is where each causeway leaves it: a road goes down from there to the level of the deck. */
+const LEAVES: number[] = [];
+/** Height of the bare ground, anywhere in the world: whoever goes past the seam is brought round. */
 export function ground(x: number, z: number): number {
+  x = wrap(x);
+  z = wrap(z);
+  const r2 = x * x + z * z;
+  if (r2 > WORLD_R * WORLD_R) return outland(x, z);
+  const y = homeland(x, z);
+  // where a causeway comes ashore, and nowhere else, the beach is built up to meet it
+  if (r2 < LANDING * LANDING) return y;
+  const k = causeway(x, z);
+  if (!k) return y;
+  if (!LEAVES.length) for (const a of CAUSEWAYS) LEAVES.push(Math.max(DECK, homeland(Math.cos(a) * LANDING, Math.sin(a) * LANDING)));
+  const r = Math.sqrt(r2),
+    from = LEAVES[(Math.round((Math.atan2(z, x) / Math.PI) * 3 - 0.25) + 6) % 6],
+    deck = from + (DECK - from) * smooth(LANDING, WORLD_R - 4, r);
+  return y + (deck - y) * k * smooth(LANDING, LANDING + 12, r);
+}
+function homeland(x: number, z: number): number {
   let level = 0;
   for (const s of TOWNS) level = Math.max(level, within(s, x, z, 26));
   for (let i = 0; i < ASCENT_SITES.length; i++) level = Math.max(level, within(ASCENT_SITES[i], x, z, 18));
@@ -141,9 +159,12 @@ export function steep(x: number, z: number): { nx: number; ny: number; nz: numbe
 }
 
 export function terrainAt(x: number, z: number): Town['terrain'] {
+  x = wrap(x);
+  z = wrap(z);
+  if (x * x + z * z > WORLD_R * WORLD_R) return outTerrain(x, z);
   for (const s of TOWNS) if ((s.terrain === 'high' || s.terrain === 'wind' || s.terrain === 'ash') && within(s, x, z, 60) > 0.5) return s.terrain;
   if (within({ ...TOWNS[1], r: 62 }, x, z, 40) > 0.5) return 'desert';
-  if (within({ ...TOWNS[2], r: 70 }, x, z, 40) > 0.5 || ground(x, z) > 30) return 'snow';
+  if (within({ ...TOWNS[2], r: 70 }, x, z, 40) > 0.5 || homeland(x, z) > 30) return 'snow';
   return 'village';
 }
 export const townAt = (x: number, z: number): Town | null => TOWNS.find((t) => Math.hypot(x - t.x, z - t.z) < t.r) ?? null;

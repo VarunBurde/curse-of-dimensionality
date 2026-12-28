@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ASCENT_SITES, MOUNTAIN, SEA, TOWNS, WORLD_R, coast, ground, steep, terrainAt, within } from '../core/world/Land';
+import { ASCENT_SITES, MOUNTAIN, SEA, TOWNS, WORLD_R, ground, steep, terrainAt, within } from '../core/world/Land';
 import { MURAL } from '../core/world/Ascents';
 import { FOLK, HOUSES, type House } from '../core/world/Towns';
 import { SQUARES, WORKS } from '../core/world/Cities';
@@ -17,6 +17,10 @@ import { GroundWeather } from './GroundWeather';
 import type { Weather } from '../core/world/Weather';
 import { inWay } from '../core/world/Ramps';
 import { roadNear } from '../core/world/Roads';
+import { HIGHWAY_HALF, LANDING, OUTLANDS, PLAINS, highwayNear } from '../core/world/Outland';
+import { SPAN, beside, wrap as short } from '../core/world/Globe';
+import { OutlandArt, PlantBatch, Ways } from './OutlandArt';
+import { WaymarkArt } from './WaymarkArt';
 
 /** Beyond this, water is the open sea. */
 const SHORE_R = 540;
@@ -33,11 +37,40 @@ const LANDS: Record<string, [THREE.Color, THREE.Color]> = Object.fromEntries(
   ([['lagoon', 0x7a9a5a, 0xb8a68c], ['forest', 0x567a3c, 0x7d6a48], ['high', 0x8a8a78, 0xc8ac94], ['wind', 0xa08a50, 0xa89a86], ['ash', 0x85827c, 0x8f8b86]] as const).map(([k, a, b]) => [k, [new THREE.Color(a), new THREE.Color(b)]])
 );
 
-const EARTH = COUNTRIES.map((c) => new THREE.Color(c.earth)),
-  BLADES = [...COUNTRIES, HOME].map((c) => c.grass.map((h) => new THREE.Color(h))),
-  PETALS = [...COUNTRIES, HOME].map((c) => c.petals.map((h) => new THREE.Color(h)));
+/** Every country there is, those of the outland after the homeland's: the order of BLADES and PETALS. */
+const ALL: readonly unknown[] = [...COUNTRIES, HOME, ...OUTLANDS, PLAINS],
+  EARTH = COUNTRIES.map((c) => new THREE.Color(c.earth)),
+  // (the palest are kept from glowing under the noon sun, like the homeland's snow)
+  OUTER = [...OUTLANDS, PLAINS].map((c) => { const k = new THREE.Color(c.earth); return k.multiplyScalar(Math.min(1, 0.52 / Math.max(k.r, k.g, k.b))); }),
+  BLADES = [...COUNTRIES, HOME, ...OUTLANDS, PLAINS].map((c) => c.grass.map((h) => new THREE.Color(h))),
+  PETALS = [...COUNTRIES, HOME, ...OUTLANDS, PLAINS].map((c) => c.petals.map((h) => new THREE.Color(h))),
+  // (their cliffs are of the same stuff as their sand)
+  RED = new Set<unknown>(OUTLANDS.filter((c) => c.terrain === 'desert')),
+  TARMAC = new THREE.Color(0x8f8476),
+  MOSS = new THREE.Color(0x5f7a3e);
+/** Once round the world, in radians a metre: every drift of colour out there is a whole multiple of it. */
+const TURN = (2 * Math.PI) / SPAN;
+/** The ground past the homeland: the plains, each country fading into them, sand by the water, rock where it is steep. */
+function outTint(x: number, z: number, y: number, ny: number, c: THREE.Color, roads: boolean): void {
+  const u = x * TURN,
+    v = z * TURN,
+    // broad drifts of drier and greener ground, and smaller ones in them
+    broad = Math.sin(19 * u + 1.7 * Math.sin(11 * v)) * Math.sin(17 * v - 1.3 * Math.sin(13 * u + 2)),
+    small = Math.sin(97 * u + 2 * Math.sin(41 * v)) * Math.sin(89 * v + 1);
+  c.copy(OUTER[OUTER.length - 1]).lerp(MEADOW, 0.35 + 0.3 * broad).lerp(MOSS, Math.max(0, 0.32 - 0.4 * broad + 0.16 * small));
+  const { land, much } = countryAt(x, z);
+  if (land) c.lerp(OUTER[OUTLANDS.indexOf(land as (typeof OUTLANDS)[number])], much * (0.86 + 0.1 * small)).multiplyScalar(1 + much * (0.09 * broad + 0.05 * small));
+  c.lerp(BEACH, 1 - Math.min(1, Math.max(0, (y - SEA - 0.5) / (x * x + z * z < 800 * 800 ? 4.2 : 1.8))));
+  c.lerp(ROCK, (land && RED.has(land) ? 0.35 : 1) * Math.min(1, Math.max(0, (0.9 - ny) / 0.2)));
+  // (drawn as ground, it has its highways from the shader; a map has them from here)
+  if (roads) {
+    const d = highwayNear(x, z);
+    if (d < HIGHWAY_HALF + 4) c.lerp(TARMAC, Math.min(1, (HIGHWAY_HALF + 4 - d) / 5));
+  }
+}
 
-function tint(x: number, z: number, y: number, ny: number, c: THREE.Color): void {
+function tint(x: number, z: number, y: number, ny: number, c: THREE.Color, roads = true): void {
+  if (x * x + z * z > WORLD_R * WORLD_R) return outTint(x, z, y, ny, c, roads);
   const desert = within({ ...TOWNS[1], r: 62 }, x, z, 40),
     snow = Math.max(within({ ...TOWNS[2], r: 70 }, x, z, 40), Math.min(1, Math.max(0, (y - 24) / 14)));
   c.copy(GRASS).lerp(MEADOW, 0.5 + 0.2 * Math.sin(x * 0.043 + 1.7 * Math.sin(z * 0.021)) + 0.2 * Math.sin(z * 0.037 - 1.3 * Math.sin(x * 0.029 + 2)) + 0.1 * Math.sin(x * 0.13 + z * 0.11));
@@ -51,7 +84,7 @@ function tint(x: number, z: number, y: number, ny: number, c: THREE.Color): void
   // (a broad beach by the open sea, a strip of it by a lake)
   c.lerp(BEACH, 1 - Math.min(1, Math.max(0, (y - SEA - 0.4) / (x * x + z * z > SHORE_R * SHORE_R ? 3.4 : 1.2))));
   c.lerp(ROCK, Math.min(1, Math.max(0, (0.86 - ny) / 0.16)));
-  const road = roadNear(x, z);
+  const road = roads || x * x + z * z < LANDING * LANDING ? roadNear(x, z) : 9;
   if (road < 3 && ny > 0.8) c.lerp(DIRT, (1 - snow * 0.6) * Math.min(1, (3 - road) / 1.4));
 }
 
@@ -76,16 +109,20 @@ void lay(vec3 town,float how,inout float laid,inout float stone,inout float crac
 }
 `;
 
-/** `hem`: the outermost row is folded down, so that no gap shows beside a coarser or finer neighbour. */
-function sheet(x0: number, z0: number, size: number, cells: number, drop: (x: number, z: number) => number, hem = false): THREE.BufferGeometry {
+/** `hem`: the outermost row is folded down, so that no gap shows beside a coarser or finer neighbour. It is laid a few points at a time. */
+function* weave(x0: number, z0: number, size: number, cells: number, drop: (x: number, z: number) => number, hem = false): Generator<void, THREE.BufferGeometry> {
+  const ways = new Ways();
+  ways.pick(x0, z0, size * 0.71);
   if (hem) (size *= 1 + 2 / cells), (cells += 2);
   const edge = size / 2 - size / cells,
     g = new THREE.PlaneGeometry(size, size, cells, cells).rotateX(-Math.PI / 2).translate(x0, 0, z0),
     p = g.attributes.position as THREE.BufferAttribute,
     col = new Float32Array(p.count * 3),
+    way = new Float32Array(p.count * 3),
     c = new THREE.Color(),
     nor = g.attributes.normal as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
+    if (i % 32 === 31) yield;
     let x = p.getX(i),
       z = p.getZ(i),
       low = 0;
@@ -98,11 +135,21 @@ function sheet(x0: number, z0: number, size: number, cells: number, drop: (x: nu
       n = steep(x, z);
     p.setXYZ(i, x, y - drop(x, z) - low, z);
     nor.setXYZ(i, n.nx, n.ny, n.nz);
-    tint(x, z, y, n.ny, c);
+    tint(x, z, y, n.ny, c, false);
     c.toArray(col, i * 3);
+    ways.put(x, z, way, i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('way', new THREE.BufferAttribute(way, 3));
   return g;
+}
+/** The same, all at once. */
+function sheet(...how: Parameters<typeof weave>): THREE.BufferGeometry {
+  const loom = weave(...how);
+  for (;;) {
+    const row = loom.next();
+    if (row.done) return row.value;
+  }
 }
 
 /** One mesh for every material in a crowd of models: a town costs a few draws, not hundreds. */
@@ -188,7 +235,8 @@ function bendOf(bark: THREE.BufferGeometry): number[] {
   return out;
 }
 /** Where grass stands. */
-const GREEN = ['village', 'wind', 'high'];
+const GREEN = ['village', 'wind', 'high'],
+  BARE = ['desert', 'ash', 'snow'];
 /** The land is drawn in squares: coarse ones from the start, a fine one in its place once you come near. */
 const TILES = 8,
   TILE = (WORLD_R * 2 + 40) / TILES;
@@ -202,7 +250,9 @@ const dip = (x: number, z: number): number =>
   Math.hypot(x - FINE[0].x, z - FINE[0].z) < FINE[0].r - 5 || Math.max(Math.abs(x - FINE[1].x), Math.abs(z - FINE[1].z)) < FINE[1].r - 5 ? 9 : 0;
 
 /** Grass is sown in squares this wide, this many of them out from the traveller. */
-const CELL = 0.92,
+/** (cells round the world, 0.92 m each) */
+const ACRE = 5217,
+  CELL = SPAN / ACRE,
   LAWN = 36,
   BUDS = 9600;
 // The lawn moves by whole cells. Its circular rows and capacity never change.
@@ -222,63 +272,43 @@ export interface Tuft {
   at: number;
   blooms: number;
 }
-/** What grows in a cell of the lawn: always the same. Null where nothing does. */
+/** What grows in a cell of the lawn: always the same, also when it is counted from further round the world. Null where nothing does. */
 export function tuft(gx: number, gz: number): Tuft | null {
-  const h = Math.abs(Math.sin(gx * 127.1 + gz * 311.7) * 43758.5453) % 1,
+  const ax = gx - ACRE * Math.round(gx / ACRE),
+    az = gz - ACRE * Math.round(gz / ACRE),
+    h = Math.abs(Math.sin(ax * 127.1 + az * 311.7) * 43758.5453) % 1,
     h2 = (h * 57.31) % 1,
-    x = (gx + h - 0.5) * CELL,
-    z = (gz + h2 - 0.5) * CELL,
-    y = ground(x, z);
-  if (y < SEA + (x * x + z * z > SHORE_R * SHORE_R ? 2.6 : 0.6) || y > 26 || !GREEN.includes(terrainAt(x, z)) || TOWNS.some((s) => LANDS[s.terrain] && Math.hypot(x - s.x, z - s.z) < s.r - 2) || roadNear(x, z) < 2.4 || steep(x, z).ny < 0.8) return null;
-  const { land, much } = countryAt(x, z),
-    // (at a border the two grow among each other)
-    own = land && much > h2 ? land : HOME,
+    x = (ax + h - 0.5) * CELL,
+    z = (az + h2 - 0.5) * CELL,
+    r2 = x * x + z * z,
+    out = r2 > WORLD_R * WORLD_R;
+  if (out && highwayNear(x, z) < HIGHWAY_HALF + 1.2) return null;
+  const y = ground(x, z);
+  if (y < SEA + (r2 > SHORE_R * SHORE_R && r2 < 760 * 760 ? 2.6 : 0.6) || y > (out ? 70 : 26)) return null;
+  if (!out && (!GREEN.includes(terrainAt(x, z)) || TOWNS.some((s) => LANDS[s.terrain] && Math.hypot(x - s.x, z - s.z) < s.r - 2) || roadNear(x, z) < 2.4 || steep(x, z).ny < 0.8)) return null;
+  const { land, much } = countryAt(x, z);
+  // (thin on sand, salt, ash and snow)
+  if (out && ((land && BARE.includes((land as (typeof OUTLANDS)[number]).terrain) && h2 * 0.93 < much) || Math.abs(ground(x + 0.7, z) - y) + Math.abs(ground(x, z + 0.7) - y) > 0.6)) return null;
+  // (at a border the two grow among each other)
+  const own = land && much > h2 ? land : out ? PLAINS : HOME,
     // flowers come in drifts
     h3 = (h2 * 91.7) % 1,
     drift = h3 < own.bloom * (0.55 + 0.9 * Math.sin(x * 0.13 + 2 * Math.sin(z * 0.05)) * Math.sin(z * 0.11 + 1));
-  return { x, y, z, h, h2, tall: own.tall, at: own === HOME ? COUNTRIES.length : COUNTRIES.indexOf(land!), blooms: !drift ? 0 : own.bloom > 0.3 ? 3 : 1 };
+  return { x: x + (gx - ax) * CELL, y, z: z + (gz - az) * CELL, h, h2, tall: own.tall, at: ALL.indexOf(own), blooms: !drift ? 0 : own.bloom > 0.3 ? 3 : 1 };
 }
-/** `tuft`, remembered for the cells round the traveller: a new one takes the place of the one a lawn's width behind it. */
-export function lawn(): typeof tuft {
+/** `tuft`, remembered for the cells round the traveller: a new one takes the place of the one a lawn's width behind it.
+ * Undefined: not known yet, and past `till` (performance.now) it is not looked up. */
+export function lawn(): (gx: number, gz: number, till?: number) => Tuft | null | undefined {
   const wide = LAWN * 2 + 1,
     kept: { gx: number; gz: number; is: Tuft | null }[] = [],
     wrap = (g: number) => ((g % wide) + wide) % wide;
-  return (gx, gz) => {
+  return (gx, gz, till) => {
     const i = wrap(gx) * wide + wrap(gz);
     let k = kept[i];
+    if (till !== undefined && (k?.gx !== gx || k.gz !== gz) && performance.now() > till) return undefined;
     if (k?.gx !== gx || k.gz !== gz) k = kept[i] = { gx, gz, is: tuft(gx, gz) };
     return k.is;
   };
-}
-
-/** Keep the buffers at capacity, but upload only the plants in view. The renderer
- * clears updateRanges after each upload, so retain the two descriptors here. */
-class PlantBatch extends THREE.InstancedMesh {
-  private readonly matrices = { start: 0, count: 0 };
-  private readonly colours = { start: 0, count: 0 };
-
-  constructor(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, coloured = false) {
-    super(geometry, material, capacity);
-    this.frustumCulled = false; // The contents move with the traveller.
-    this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    if (coloured) this.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
-  }
-
-  private upload(attribute: THREE.InstancedBufferAttribute, range: { start: number; count: number }): void {
-    range.count = this.count * attribute.itemSize;
-    // A previous update may still be waiting if we moved twice between draws.
-    attribute.clearUpdateRanges();
-    attribute.updateRanges.push(range);
-    attribute.needsUpdate = true;
-  }
-
-  commit(count: number): void {
-    this.count = count;
-    this.visible = count > 0;
-    if (!count) return;
-    this.upload(this.instanceMatrix, this.matrices);
-    if (this.instanceColor) this.upload(this.instanceColor, this.colours);
-  }
 }
 
 /** Everything that never moves: the ground, sea, towns, woods and the painted wall. */
@@ -313,6 +343,7 @@ export class WorldArt {
   private fill: { mesh: PlantBatch; at: THREE.Matrix4[] }[] = [];
   private surface = new GroundWeather(this.brush);
   private surf!: THREE.MeshStandardMaterial;
+  private water!: THREE.Mesh;
   /** Panes and doorways of the older towns: dark by day, lit from inside at night. */
   private hearth = new THREE.MeshBasicMaterial();
   private snow = new THREE.MeshStandardMaterial({ color: 0xaab4c4, roughness: 0.96 });
@@ -320,8 +351,18 @@ export class WorldArt {
   private shade = new THREE.Color();
   private earth: THREE.MeshStandardMaterial;
   private tiles: { x: number; z: number; far: THREE.Mesh; near?: THREE.Mesh }[] = [];
+  /** The fine sheet being laid, and for which square. */
+  private loom: { tile: { far: THREE.Mesh; near?: THREE.Mesh }; rows: ReturnType<typeof weave> } | null = null;
+  /** Everything past the homeland. */
+  readonly out: OutlandArt;
+  /** How far the grass is up: none is sown by whoever goes too fast to see it. */
+  private grown = { value: 1 };
+  private unsown = false;
+  private at = new THREE.Vector2(1e9, 0);
+  private then = 0;
   private wall = cityWall();
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private marks = new WaymarkArt(this.glow);
   private ash = new THREE.MeshStandardMaterial({ color: 0x9a9690, roughness: 1 });
   private moss = new THREE.MeshStandardMaterial({ color: 0x6d8a5a, roughness: 1 });
   /** Each town's buildings, and all their true colours: the lost city sleeps in ash, and in the future moss has every one. */
@@ -331,6 +372,7 @@ export class WorldArt {
   constructor(at: { x: number; z: number }) {
     const earth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
     this.surface.earth(earth, LAY, PAVED);
+    this.group.add(this.marks.group);
     this.earth = earth;
     for (const f of FINE) this.land(sheet(f.x, f.z, f.r * 2, f.cells, () => -0.02)).castShadow = true;
     for (let i = 0; i < TILES; i++)
@@ -339,11 +381,14 @@ export class WorldArt {
           z = (k + 0.5 - TILES / 2) * TILE;
         this.tiles.push({ x, z, far: this.land(sheet(x, z, TILE, 13, dip, true)) });
       }
-    while (this.refine(at.x, at.z));
+    while (this.refine(at.x, at.z, Infinity));
     this.owned.push(this.surface, earth, this.wall, this.glow, this.ash, this.moss, this.hearth, this.snow);
     this.sea();
     this.towns();
-    this.woods();
+    const { bark, leaves } = this.woods();
+    this.out = new OutlandArt(earth, (x, z, y, ny, c) => tint(x, z, y, ny, c, false), bark, leaves);
+    this.group.add(this.out.group);
+    this.owned.push(this.out);
     this.mural();
     this.grass = this.tufts();
     this.blooms = this.flowers();
@@ -357,8 +402,8 @@ export class WorldArt {
     this.owned.push(g);
     return m;
   }
-  /** Draws the nearest square that still lacks its fine sheet. False once all those near have one. */
-  private refine(x: number, z: number): boolean {
+  /** Draws the nearest square that still lacks its fine sheet, for as long as there is time. False once all those near have one. */
+  private refine(x: number, z: number, till: number): boolean {
     let best: (typeof this.tiles)[number] | undefined,
       least = 170;
     for (const t of this.tiles) {
@@ -366,20 +411,51 @@ export class WorldArt {
       if (t.near) t.near.visible = !(t.far.visible = d > 230);
       else if (d < least) (least = d), (best = t);
     }
-    if (!best) return false;
-    best.near = this.land(sheet(best.x, best.z, TILE, 52, dip, true));
-    best.far.visible = false;
+    if (!this.loom) {
+      if (!best) return false;
+      this.loom = { tile: best, rows: weave(best.x, best.z, TILE, 52, dip, true) };
+    }
+    do {
+      const row = this.loom.rows.next();
+      if (!row.done) continue;
+      this.loom.tile.near = this.land(row.value);
+      this.loom.tile.far.visible = false;
+      this.loom = null;
+      break;
+    } while (performance.now() < till);
     return true;
   }
 
   private sea(): void {
     const m = (this.surf = new THREE.MeshStandardMaterial({ color: 0x1d6a80, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.86 }));
     this.surface.sea(m);
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(2200, 64).rotateX(-Math.PI / 2), m);
+    // One round sheet of water goes along with the traveller: sea, lakes and all. It is made in rings, as the world bends.
+    const spokes = 128,
+      p = [0, 0, 0],
+      index: number[] = [];
+    let r = 0;
+    for (let ring = 0; r < 2700; ring++) {
+      r += Math.max(8, Math.min(50, r * 0.06));
+      const b = 1 + ring * spokes,
+        c = b - spokes;
+      for (let i = 0; i < spokes; i++) {
+        const a = (i / spokes) * Math.PI * 2,
+          j = (i + 1) % spokes;
+        p.push(Math.cos(a) * r, 0, -Math.sin(a) * r);
+        if (!ring) index.push(0, b + i, b + j);
+        else index.push(c + i, b + i, b + j, c + i, b + j, c + j);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => +(i % 3 === 1)), 3));
+    g.setIndex(index);
+    const mesh = (this.water = new THREE.Mesh(g, m));
     mesh.position.y = SEA;
+    mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     this.group.add(mesh);
-    this.owned.push(m, mesh.geometry);
+    this.owned.push(m, g);
   }
 
   private towns(): void {
@@ -438,7 +514,7 @@ export class WorldArt {
     for (const [mesh, { town, own }] of this.colours) mesh.material = era > 0 ? this.moss : town === 7 && !era && !woken ? this.ash : own;
   }
 
-  private woods(): void {
+  private woods(): { bark: THREE.Material; leaves: THREE.Material } {
     const { bark, leaves } = floraMaterials();
     seeThrough(bark, this.focus, 'world-bark');
     seeThrough(leaves, this.focus, 'world-leaf');
@@ -525,6 +601,7 @@ export class WorldArt {
       this.owned.push(full.leaves, mesh);
       this.fill.push({ mesh, at });
     });
+    return { bark, leaves };
   }
 
   /** The painter's wall: dusk, hills, a procession and one bird that may have moved. */
@@ -582,13 +659,15 @@ export class WorldArt {
       sh.uniforms.uT = this.surface.time;
       sh.uniforms.uBrush = this.brush;
       sh.uniforms.uWeather = this.surface.storm;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; uniform vec4 uBrush[3], uWeather;').replace(
+      sh.uniforms.uGrown = this.grown;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uGrown; uniform vec4 uBrush[3], uWeather;').replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        { vec3 o=instanceMatrix[3].xyz;
-          ${flower ? '' : 'transformed.x+=position.y*(.22*sin(uT*1.8+o.x*.35+o.z*.2)+.08*sin(uT*4.1+o.x));'}
+        { // where it stands, and where it was sown: over the seam the wind goes on by that
+          vec3 s=instanceMatrix[3].xyz, o=(modelMatrix*vec4(s,1.)).xyz;
+          ${flower ? '' : 'transformed.x+=position.y*(.22*sin(uT*1.8+s.x*.35+s.z*.2)+.08*sin(uT*4.1+s.x));'}
           // Gusts cross a whole patch in world space, despite the tufts' random yaw.
-          float gust=uWeather.w*(.67+.33*sin(o.x*.41+o.z*.32-uT*2.2));
+          float gust=uWeather.w*(.67+.33*sin(s.x*.41+s.z*.32-uT*2.2));
           vec2 wind=vec2(.59,.18)*gust*${flower ? '.31' : 'position.y'};
           transformed.xz+=vec2(dot(wind,instanceMatrix[0].xz),dot(wind,instanceMatrix[2].xz))/max(.16,length(instanceMatrix[0].xz));
           for (int i=0; i<3; i++) {
@@ -603,6 +682,7 @@ export class WorldArt {
             }
           }
           ${CLEAR}
+          transformed*=uGrown;
         }`
       );
     };
@@ -714,10 +794,34 @@ export class WorldArt {
 
   /** Grass stands only round the traveller: the same tuft at the same spot every time you pass. */
   update(t: number, x: number, z: number): void {
+    const dt = Math.min(0.1, Math.max(0, t - this.then)),
+      went = Math.hypot(short(x - this.at.x), short(z - this.at.y)),
+      wild = x * x + z * z > 700 * 700,
+      // (as fast as this through open country, the grass goes by in a blur)
+      fast = wild && went < 60 && went > 55 * dt && dt > 0,
+      fog = (this.group.parent as THREE.Scene | null)?.fog;
+    this.then = t;
+    this.at.set(x, z);
     this.surface.update(t, x, z);
-    this.refine(x, z);
-    if (Math.hypot(x - this.grassAt.x, z - this.grassAt.y) < 5) return;
-    this.grassAt.set(x, z);
+    this.water.position.set(x, SEA, z);
+    this.marks.update(x, z, t);
+    this.refine(x, z, performance.now() + (wild ? 1.5 : 3));
+    this.out.update(x, z, dt, fog instanceof THREE.Fog ? fog.far : 950);
+    this.grown.value = Math.max(0, Math.min(1, this.grown.value + (fast ? -3 : 2) * dt));
+    // Over the seam the lawn stays as it was sown, and is only drawn a world's width to the side.
+    let gx = beside(x, this.grassAt.x),
+      gz = beside(z, this.grassAt.y);
+    if (Math.abs(gx) > SPAN * 8 || Math.abs(gz) > SPAN * 8) (gx = x), (gz = z), (this.unsown = true);
+    this.grass.position.set(x - gx, 0, z - gz);
+    this.blooms.position.copy(this.grass.position);
+    this.grass.visible = this.grass.count > 0 && this.grown.value > 0;
+    this.blooms.visible = this.blooms.count > 0 && this.grown.value > 0;
+    if (fast && this.grown.value <= 0) return void (this.unsown = true);
+    if (!this.unsown && Math.hypot(gx - this.grassAt.x, gz - this.grassAt.y) < 5) return;
+    this.unsown = false;
+    this.grassAt.set(gx, gz);
+    // (out there it is sown over a few frames, by whoever has just come to a halt)
+    const till = wild ? performance.now() + 1.6 : undefined;
     // what is a long way off is drawn simply
     for (const { mesh, near, far } of this.stands) {
       const { center, radius } = mesh.boundingSphere!;
@@ -733,13 +837,14 @@ export class WorldArt {
     }
     const n = LAWN,
       o = this.dummy,
-      cx = Math.round(x / CELL),
-      cz = Math.round(z / CELL);
+      cx = Math.round(gx / CELL),
+      cz = Math.round(gz / CELL);
     let count = 0,
       buds = 0;
     for (let i = -n; i <= n; i++)
       for (let k = -ROWS[i + n]; k <= ROWS[i + n]; k++) {
-        const is = this.sown(cx + i, cz + k);
+        const is = this.sown(cx + i, cz + k, till);
+        if (is === undefined) this.unsown = true;
         if (!is) continue;
         const { h, h2, tall } = is,
           // shrink to nothing at the edge, so none pops in
@@ -767,43 +872,86 @@ export class WorldArt {
 
   dispose(): void {
     for (const o of this.owned) o.dispose();
+    this.marks.dispose();
     this.group.removeFromParent();
   }
 }
-/** A small painted map of the whole land, for the HUD. It fills in a few rows each time `more` is called. */
-export function paintMap(size: number): { canvas: HTMLCanvasElement; more: () => boolean } {
+/** What the map's paper holds: so many pixels each way for `span` metres round the middle of the homeland. */
+export interface MapSheet { canvas: HTMLCanvasElement; span: number; done: boolean; more: (till: number) => boolean }
+/**
+ * A painted map of the homeland, or, `span` = SPAN, of the whole world: that one meets itself at its edges, to be laid side by
+ * side without end. It fills in row by row, as many as there is time for before `till` (performance.now) and one at least,
+ * beginning with those just north of `z`.
+ */
+export function paintMap(size: number, span = mapSpan, z = 0): MapSheet {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const g = canvas.getContext('2d')!,
-    img = g.createImageData(size, 8),
+    ROWS = 16,
+    img = g.createImageData(size, ROWS),
     col = new THREE.Color(),
-    shoal = new THREE.Color(0x2f8296);
-  let j0 = 0;
-  /** False once it is all there. */
-  const more = (): boolean => {
-    if (j0 >= size) return false;
-    for (let j = 0; j < 8; j++)
-      for (let i = 0; i < size; i++) {
-        const x = ((i + 0.5) / size - 0.5) * mapSpan,
-          z = ((j0 + j + 0.5) / size - 0.5) * mapSpan,
-          at = (j * size + i) * 4,
-          y = Math.hypot(x, z) > coast(x, z) + 30 ? -12 : ground(x, z);
-        if (y < SEA) col.setRGB(0.05, 0.2, 0.3).lerp(shoal, Math.max(0, 1 + (y - SEA) / 5));
+    shoal = new THREE.Color(0x2f8296),
+    step = span / size,
+    // (the homeland's small sheet looks for its walls between its own pixels: rock is drawn by how steep it is)
+    apiece = step > 1 && step < 2.5,
+    at = (i: number) => ((i + 0.5) / size - 0.5) * span,
+    // the ground of three rows, with a column more on each side: the others read their slopes off these
+    line = (j: number, into: Float32Array = new Float32Array(size + 2)): Float32Array => {
+      for (let i = -1; i <= size; i++) into[i + 1] = ground(at(i), at(j));
+      return into;
+    };
+  const first = Math.max(0, Math.min(size - 1, Math.floor((z / span + 0.44) * size)));
+  let painted = 0,
+    up: Float32Array | null = null,
+    mid: Float32Array,
+    low: Float32Array;
+  const row = (j: number, k: number): void => {
+    if (!up) (up = line(j - 1)), (mid = line(j)), (low = line(j + 1));
+    else [up, mid, low] = [mid, low, line(j + 1, up)];
+    const z = at(j);
+    for (let i = 0; i < size; i++) {
+      const x = at(i),
+        to = (k * size + i) * 4,
+        y = mid[i + 1];
+      if (y < SEA) col.setRGB(0.05, 0.2, 0.3).lerp(shoal, Math.max(0, 1 + (y - SEA) / 5));
+      else {
+        let nx, ny, nz;
+        if (apiece) ({ nx, ny, nz } = steep(x, z));
         else {
-          const n = steep(x, z);
-          tint(x, z, y, n.ny, col);
-          col.multiplyScalar(0.75 + 0.5 * Math.max(-0.5, n.nx * -0.6 + n.nz * -0.6));
+          const dx = (mid[i + 2] - mid[i]) / (2 * step),
+            dz = (low[i + 1] - up[i + 1]) / (2 * step);
+          ny = 1 / Math.hypot(dx, 1, dz);
+          nx = -dx * ny;
+          nz = -dz * ny;
         }
-        col.convertLinearToSRGB();
-        img.data[at] = col.r * 255;
-        img.data[at + 1] = col.g * 255;
-        img.data[at + 2] = col.b * 255;
-        img.data[at + 3] = 255;
+        tint(x, z, y, ny, col);
+        col.multiplyScalar(0.75 + 0.5 * Math.max(-0.5, nx * -0.6 + nz * -0.6));
       }
-    g.putImageData(img, 0, j0);
-    j0 += 8;
-    return true;
+      col.convertLinearToSRGB();
+      img.data[to] = col.r * 255;
+      img.data[to + 1] = col.g * 255;
+      img.data[to + 2] = col.b * 255;
+      img.data[to + 3] = 255;
+    }
   };
-  return { canvas, more };
+  const sheet: MapSheet = {
+    canvas,
+    span,
+    done: false,
+    /** False once it is all there. */
+    more: (till) => {
+      if (sheet.done) return false;
+      let k = 0;
+      const j0 = (first + painted) % size;
+      if (!j0) up = null; // (round from the bottom row to the top)
+      do row(j0 + k, k);
+      while (++k < ROWS && j0 + k < size && painted + k < size && performance.now() < till);
+      g.putImageData(img, 0, j0, 0, 0, size, k);
+      painted += k;
+      sheet.done = painted >= size;
+      return true;
+    },
+  };
+  return sheet;
 }
 export const mapSpan = WORLD_R * 2 + 20;

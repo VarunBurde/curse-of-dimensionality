@@ -9,6 +9,8 @@ import { REACH, CAMPS, LASTS, RUNS, TENTS, slamOf, wyrmOf, type Foe, type Rank }
 import { PLUNGE, ROLL } from '../core/world/Fight';
 import * as THREE from 'three';
 import { SEA, ground, steep, terrainAt } from '../core/world/Land';
+import { CURVE, beside, gap } from '../core/world/Globe';
+import { bend, dipAt, horizonAt, planet } from '../render/Planet';
 import { lightAt } from '../core/world/Sun';
 import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
 import { ALLY, BIKE, FOLK, QUESTS, SEEDS, STEEDS, giantRidden } from '../core/world/Towns';
@@ -25,6 +27,8 @@ import { SEAT } from '../entities/WindSash';
 import { PLANTED, type Eras } from '../core/world/Eras';
 import { RAMP } from '../core/world/Ramps';
 import { CIRCLE } from '../core/world/Tag';
+/** The colour of whoever is it, in a game of tag. */
+const HOT = 0xff5a3a;
 import { MODES, type Explorer } from '../core/world/Explorer';
 import type { Solid } from '../core/world/Solid';
 import type { Realm } from '../core/world/Realm';
@@ -41,7 +45,7 @@ import { WyrmBody } from '../render/WyrmBody';
 import { DREAD, ECHO, LANES, MAUL, WYRMS } from '../core/world/Wyrms';
 import { STALLS } from '../core/world/Larder';
 import type { Thrown } from '../core/world/Axe';
-import { Missiles, type Thrower } from './Missiles';
+import { Missiles, carryTrail, type Thrower } from './Missiles';
 import { PEOPLE } from '../core/world/People';
 import { WONDERS, crownOf } from '../core/world/Countries';
 import { pavedAt, WorldArt } from './WorldArt';
@@ -174,6 +178,7 @@ export class WorldView {
   private post?: ArenaPost;
   private env?: THREE.WebGLRenderTarget;
   private fog = new THREE.Fog(0xffffff, 110, 950);
+  private dip = { value: 0 };
   private heroes: (HumanCharacter | undefined)[] = [];
   private tracks = new Footprints(this.scene);
   private floors = [0, 1, 2].map(() => ({ nx: 0, ny: 1, nz: 0, dx: 0, dz: 0 }));
@@ -192,6 +197,9 @@ export class WorldView {
   private close: Solid[] = [];
   private aim = new THREE.Vector3();
   private want = new THREE.Vector3();
+  /** Where that was a frame ago; and how much the view has opened out for speed (0–1). */
+  private wanted = new THREE.Vector3();
+  private rush = 0;
   private ca = new THREE.Color();
   private cb = new THREE.Color();
   private mine: Figure | null = null;
@@ -227,7 +235,12 @@ export class WorldView {
   islet: Islet | null = null;
   eras: Eras | null = null;
   /** A game of tag: who is it (their circle dull while they must still stand). */
-  tag: { it: { x: number; y: number; z: number } | null; ready: boolean } | null = null;
+  tag: { it: { x: number; y: number; z: number } | null; ready: boolean; charge: number; mine: boolean; reach: number } | null = null;
+  /** A catch: the fire leaps from one to the other, and breaks over whoever it reaches. */
+  private leap: { x: number; y: number; z: number; to: { x: number; y: number; z: number }; t: number } | null = null;
+  caught(from: { x: number; y: number; z: number } | null, to: { x: number; y: number; z: number }): void {
+    this.leap = { x: (from ?? to).x, y: (from ?? to).y, z: (from ?? to).z, to, t: 0 };
+  }
   /** How far the light has gone over to the past's, and to the future's; and how tall each planted tree is drawn. */
   private then = { past: 0, future: 0 };
   private grown: number[] = [];
@@ -269,6 +282,17 @@ export class WorldView {
     this.sky.material.uniforms.uDir.value = new THREE.Vector3(); // (its own: the arenas share theirs)
     this.live.seeThrough(this.art.focus);
     this.sky.material.uniforms.uFoot.value = 1; // (the far sea is pure haze)
+    // On a globe the horizon lies lower the higher one is: the foot of the painted sky goes down with it, and what is
+    // overhead stays. It is drawn behind everything, however far the land reaches.
+    this.sky.material.uniforms.uDip = this.dip;
+    this.sky.material.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z=gl_Position.w; }';
+// (the sun is moved the same way, so that it is still seen where its light comes from)
+      sh.fragmentShader =
+        'uniform float uDip; vec3 sunAt; vec3 lowered(vec3 v){ return normalize(vec3(v.x, v.y + uDip * (1. - v.y) / (1. + uDip), v.z)); }\n' +
+        sh.fragmentShader.replace(/\buDir\b/g, 'sunAt').replace('uRidge,sunAt;', 'uRidge,uDir;').replace('vec3 dir = normalize(d);', 'vec3 dir = lowered(normalize(d)); sunAt = lowered(uDir);');
+    };
+    this.sky.material.customProgramCacheKey = () => 'sky-of-a-globe';
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(2048, 2048);
     this.key.shadow.bias = -0.0006;
@@ -318,15 +342,49 @@ export class WorldView {
     // (always there, dark by day: lights that come and go make every material compile anew)
     this.scene.add(this.beam, ...this.street);
     this.yaw = Math.atan2(-Math.sin(me.face), -Math.cos(me.face));
-    this.aim.set(me.x, me.y + 1.5, me.z);
+    this.wanted.copy(this.aim.set(me.x, me.y + 1.5, me.z));
     this.eased = me.y;
   }
 
   /** Arrived somewhere else in one step: do not sweep the camera across the land. */
   snap(face?: number): void {
     if (face !== undefined) this.yaw = Math.atan2(-Math.sin(face), -Math.cos(face));
-    this.aim.set(this.me.x, this.me.y + 1.5, this.me.z);
+    this.wanted.copy(this.aim.set(this.me.x, this.me.y + 1.5, this.me.z));
     this.eased = this.me.y;
+  }
+
+  /**
+   * I have gone over the seam, and my own numbers have jumped by this much: everything that remembers a place jumps with me,
+   * so that the next picture is the one that would have come anyway. (What stands in the homeland stays: it is far off then.)
+   */
+  shift(dx: number, dz: number): void {
+    if (!dx && !dz) return;
+    const go = (p: { x: number; z: number } | null | undefined): void => {
+      if (p) (p.x += dx), (p.z += dz);
+    };
+    for (const p of [this.cam.position, this.aim, this.want, this.wanted]) go(p);
+    for (const list of [this.puffs, this.waves]) for (const p of list) go(p);
+    for (const f of this.flying) go(f.shot);
+    for (const h of this.hewn) if (h) go(h), go(h.g.position), carryTrail(h.wake, dx, dz);
+    // (whom the fire leaps to may be a live figure, and moved already)
+    if (this.leap) go(this.leap), (this.leap.to.x = beside(this.leap.to.x, this.me.x)), (this.leap.to.z = beside(this.leap.to.z, this.me.z));
+    this.tracks.shift(dx, dz);
+    this.missiles.shift(dx, dz);
+    for (const h of [...this.heroes, ...this.spirits]) if (h) go(h.group.position), carryTrail(h['wield']?.trail, dx, dz);
+    for (const w of this.wyrms.slice(WYRMS.length)) if (w) {
+      for (const q of w['nodes']) go(q);
+      go(w.seat), go(w.mouth), go(w['chest']);
+    }
+    for (const f of this.wild['flocks']) go(f);
+    for (const g of this.towns['going']) go(g);
+    for (const c of this.towns['coats']) go(c);
+    this.key.position.x += dx;
+    this.key.position.z += dz;
+    go(this.key.target.position);
+    this.beam.position.x += dx;
+    this.beam.position.z += dz;
+    go(this.beam.target.position);
+    this.cam.updateMatrixWorld(); // (names are put on the glass before the next picture is taken)
   }
 
   turn(dx: number, dy: number, zoom: number): void {
@@ -420,6 +478,7 @@ export class WorldView {
     if (this.islet && Math.hypot(me.x - ISLET.x, me.z - ISLET.z) < 230) liveIslet(b, this.islet, me, this.t, dt, calm);
     this.orchard(b, dt);
     if (this.tag) this.tagCircle(b, this.tag);
+    if (this.leap) this.passing(b, this.leap, dt);
     this.herd(dt, figures);
     this.crowd(dt, figures);
     this.camps(b, dt);
@@ -458,6 +517,8 @@ export class WorldView {
     this.dust(b, dt);
     this.camera(dt, figures[slot]!, calm);
     if (this.take) this.film(this.take, calm ? 0 : dt);
+    this.sky.position.copy(this.cam.position); // (it is always about the eye: one frame behind, at speed, it would swim)
+    planet.from(this.cam);
     this.downpour.update(this.cam, this.realm.clock, this.me.weather, calm);
     const size = renderer.getSize(this.size),
       aspect = size.x / Math.max(1, size.y);
@@ -477,6 +538,7 @@ export class WorldView {
     this.post.warp = Math.max(this.post.warp, this.warp);
     this.punch = this.warp = 0;
     this.post.render(dt, calm);
+    planet.from(null);
   }
 
   /** The lamp of every wonder: a grey bud until someone climbs up to it, then a light seen from afar. */
@@ -520,15 +582,65 @@ export class WorldView {
   private tagCircle(b: Batch, g: NonNullable<WorldView['tag']>): void {
     const p = g.it;
     if (!p) return;
-    const c = g.ready ? 0xff5a3a : 0x9aa4b0,
-      low = Math.abs(ground(p.x, p.z) - p.y) < 1.2; // (else on a roof, or in mid-leap: level with the feet)
-    for (let i = 0; i < 40; i++) {
-      const a = i * 0.15708 + (this.calm ? 0 : this.t * 0.6),
-        x = p.x + Math.cos(a) * CIRCLE,
-        z = p.z + Math.sin(a) * CIRCLE;
-      b.add('dash', c, x, (low ? ground(x, z) : p.y) + 0.09, z, 0.09, 0.07, 0.4, -a);
+    const R = g.reach,
+      low = Math.abs(ground(p.x, p.z) - p.y) < 1.2, // (else on a roof, or in mid-leap: level with the feet)
+      turn = this.calm ? 0 : this.t * 0.6,
+      beat = this.calm || !g.ready ? 0 : Math.max(0, Math.sin(this.t * 5)) ** 6;
+    // the edge that catches: grey while they must stand, and lit step by step until it is whole
+    for (let i = 0; i < 48; i++) {
+      const lit = g.ready || i < g.charge * 48,
+        a = i * 0.1309 + (g.ready ? turn : 0),
+        x = p.x + Math.cos(a) * R,
+        z = p.z + Math.sin(a) * R;
+      b.add('dash', lit ? HOT : 0x9aa4b0, x, (low ? ground(x, z) : p.y) + 0.09, z, lit ? 0.16 + 0.1 * beat : 0.08, 0.07, (g.ready ? 0.137 : 0.087) * R, -a);
     }
-    b.add('ember', c, p.x, p.y + 2.9 + 0.1 * Math.sin(this.t * 4), p.z, 0.2, 0.34, 0.2, this.t * 2);
+    if (g.ready) for (let i = 0; i < 14; i++) {
+      // a second, broken ring within, and sparks that rise from the edge
+      const a = i * 0.4488 - turn * 1.7,
+        x = p.x + Math.cos(a) * R * 0.8,
+        z = p.z + Math.sin(a) * R * 0.8;
+      b.add('dash', 0xffb08a, x, (low ? ground(x, z) : p.y) + 0.08, z, 0.05, 0.05, 0.5, -a);
+      if (this.calm) continue;
+      const up = (this.t * 0.8 + i * 0.618) % 1,
+        e = i * 2.4;
+      b.add('ember', HOT, p.x + Math.cos(e) * R, p.y + 0.1 + up * 1.7, p.z + Math.sin(e) * R, 0.05 * (1 - up), 0.13 * (1 - up), 0.05 * (1 - up), this.t);
+    }
+    if (g.mine) return;
+    b.star(g.ready ? HOT : 0x9aa4b0, p.x, p.y + 3.1 + (this.calm ? 0 : 0.1 * Math.sin(this.t * 4)), p.z, 0.55);
+    // from far off, a pillar says where not to go
+    const far = Math.hypot(p.x - this.cam.position.x, p.z - this.cam.position.z),
+      k = Math.min(1, Math.max(0, (far - 25) / 40));
+    // (and the further, the taller: its foot is over the edge of the world)
+    const tall = 60 * k + Math.max(0, far - 120) ** 2 / (2 * CURVE);
+    if (k) b.add('dash', HOT, p.x, p.y + 4 + tall / 2, p.z, 0.12 + far * 0.0016, tall, 0.12 + far * 0.0016, this.t);
+  }
+  private passing(b: Batch, l: NonNullable<WorldView['leap']>, dt: number): void {
+    l.t += dt;
+    const { to } = l,
+      k = l.t / 0.32;
+    if (!this.calm && k < 1.5) for (let i = 0; i < 16; i++) {
+      const u = k - i * 0.03;
+      if (u < 0 || u > 1) continue;
+      const s = 0.13 * (1 - i / 17),
+        x = l.x + (to.x - l.x) * u,
+        y = l.y + 1.2 + (to.y - l.y) * u + Math.sin(u * Math.PI) * 1.1,
+        z = l.z + (to.z - l.z) * u;
+      // (right before the lens it would fill the picture)
+      if (this.cam.position.distanceToSquared(this.tip.set(x, y, z)) > 9) b.add('ember', i ? HOT : 0xfff0e0, x, y, z, s, s * 1.5, s, this.t * 5 + i);
+    }
+    const w = (l.t - 0.3) / 0.8;
+    if (w >= 1) return void (this.leap = null);
+    if (w <= 0) return;
+    // the ring runs out over the ground, to where the new circle will stand and past it
+    const r = this.calm ? CIRCLE : 0.6 + 8.4 * (1 - (1 - w) ** 3),
+      thin = (1 - w) ** 1.5;
+    for (let i = 0; i < 64; i++) {
+      const a = i * 0.09817,
+        x = to.x + Math.cos(a) * r,
+        z = to.z + Math.sin(a) * r,
+        g = ground(x, z);
+      b.add('dash', i % 4 ? HOT : 0xffd9b8, x, (Math.abs(g - to.y) < 2.5 ? g : to.y) + 0.12, z, 0.36 * thin, 0.1, r * 0.1, -a);
+    }
   }
   /** What was planted in the past, as tall as this time makes it: it shoots up, or draws in, as you ride from one to another. */
   private orchard(b: Batch, dt: number): void {
@@ -594,8 +706,16 @@ export class WorldView {
     horizon.lerp(this.ca.setHex(0xa0b3bc).lerp(this.cb.setHex(0x344461), night), cloud);
     horizon.lerp(this.ca.setHex(0xd19a62), weather.dust * .86).lerp(this.ca.setHex(0xd2e2ec), weather.snow * .6);
     if (!this.take) {
-      this.fog.near = 76 - cloud * 59;
-      this.fog.far = 620 - cloud * 424 - 65 * weather.dust;
+      // (from high up one sees further round the globe, and the haze stands back to where the land goes under)
+      const high = Math.min(3.4, Math.max(1, (1.6 * horizonAt(this.cam.position.y - SEA)) / 620));
+      this.fog.near = (76 - cloud * 59) * high;
+      this.fog.far = (620 - cloud * 424 - 65 * weather.dust) * high;
+    }
+    this.dip.value = dipAt(this.cam.position.y - SEA);
+    const far = Math.max(1500, this.fog.far * 1.1);
+    if (Math.abs(far - this.cam.far) > 20) {
+      this.cam.far = far;
+      this.cam.updateProjectionMatrix();
     }
     // Another time has its own air: the past is amber, the future green and violet, with stars by day.
     const { past, future } = this.then;
@@ -938,11 +1058,13 @@ export class WorldView {
       const f = figures.find((q) => q && q.steed === i),
         s = f ?? this.me.steeds[i],
         speed = f?.speed ?? 0,
-        y = f ? f.y : ground(s.x, s.z);
-      g.position.set(s.x, y + Math.abs(Math.sin(this.t * speed * 0.75)) * Math.min(0.28, speed * 0.03), s.z);
+        y = f ? f.y : ground(s.x, s.z),
+        x = beside(s.x, this.me.x), // (left near the seam, it is still close by from the other side)
+        z = beside(s.z, this.me.z);
+      g.position.set(x, y + Math.abs(Math.sin(this.t * speed * 0.75)) * Math.min(0.28, speed * 0.03), z);
       g.rotation.y = s.face - Math.PI / 2;
       g.rotation.z = speed > 1 ? 0.07 * Math.sin(this.t * speed * 1.5) : 0;
-      g.visible = Math.hypot(s.x - this.me.x, s.z - this.me.z) < 220;
+      g.visible = Math.hypot(x - this.me.x, z - this.me.z) < 220;
     });
     const home = FOLK[QUESTS[1].who];
     this.goats.forEach((q, i) => {
@@ -1309,9 +1431,9 @@ export class WorldView {
     if (!to || this.sighting || this.take || MODES[f.mode] === 'flat') return;
     // (somebody to talk to has a star, or the words over their head: one sign is enough)
     if (Math.hypot(to.x - f.x, to.z - f.z) < 9 && FOLK.some((o) => Math.hypot(o.x - to.x, o.z - to.z) < 1)) return;
-    const dx = to.x - f.x,
+    const dx = gap(f.x, to.x),
       dy = to.y - f.y,
-      dz = to.z - f.z,
+      dz = gap(f.z, to.z),
       far = Math.hypot(dx, dz) || 1,
       here = far < 4 && Math.abs(dy) < 3,
       over = f.y + (f.flip ? 0.5 : f.small ? 1 : f.aura & AURA.great ? 3.4 : MODES[f.mode] === 'ride' ? 2.35 : 2) + 0.25 + (here ? 0.14 * Math.abs(Math.sin(this.t * 5)) : 0.03 * Math.sin(this.t * 3.4)),
@@ -1424,9 +1546,11 @@ export class WorldView {
         k = this.bikes[i] = new Motorbike(PLAYER_COLORS[i]);
         this.scene.add(k.group);
       }
-      k.group.position.set(s.x, f ? f.y + (f === figures[this.slot] ? this.me.hang : 0) : Math.max(-1.2, ground(s.x, s.z)), s.z);
+      const x = beside(s.x, this.me.x),
+        z = beside(s.z, this.me.z);
+      k.group.position.set(x, f ? f.y + (f === figures[this.slot] ? this.me.hang : 0) : Math.max(-1.2, ground(s.x, s.z)), z);
       k.group.rotation.y = s.face;
-      k.group.visible = Math.hypot(s.x - this.me.x, s.z - this.me.z) < 260;
+      k.group.visible = Math.hypot(x - this.me.x, z - this.me.z) < 260;
       const a = f?.aura ?? 0,
         rush = !!(a & AURA.rush),
         skid = !!(a & AURA.skid),
@@ -1910,8 +2034,13 @@ export class WorldView {
       b.add('dash', c, d.x, y + 9, d.z, 0.035, 12, 0.035);
     });
     for (const p of this.beacons) {
-      b.add('dash', p.hue, p.x, ground(p.x, p.z) + 30, p.z, 0.35, 60, 0.35);
-      b.add('ring', p.hue, p.x, ground(p.x, p.z) + 0.12, p.z, 1 + ((t * 1.2) % 1) * 2.4);
+      // (tall enough to stand up over the edge of the world, however far round it is)
+      const x = beside(p.x, me.x),
+        z = beside(p.z, me.z),
+        y = ground(p.x, p.z),
+        tall = 60 + Math.max(0, Math.hypot(x - me.x, z - me.z) - 120) ** 2 / (2 * planet.R);
+      b.add('dash', p.hue, x, y + tall / 2, z, 0.35, tall, 0.35);
+      b.add('ring', p.hue, x, y + 0.12, z, 1 + ((t * 1.2) % 1) * 2.4);
     }
     if (this.spot) for (let i = 0; i < 2; i++) b.add('ring', 0x5ad0ff, this.spot.x, this.spot.y + 0.08, this.spot.z, 0.6 + 0.5 * ((t * 1.2 + i / 2) % 1));
     const echo = r.camps.echo;
@@ -2218,21 +2347,33 @@ export class WorldView {
   private film(s: Take, dt: number): void {
     const k = Math.min(s.most, (this.rolling += dt) * s.push);
     this.cam.position.set(s.from.x + (s.to.x - s.from.x) * k, s.from.y + (s.to.y - s.from.y) * k, s.from.z + (s.to.z - s.from.z) * k);
-    this.cam.lookAt(s.to.x, s.to.y, s.to.z);
+    this.cam.lookAt(bend(this.tip.set(s.to.x, s.to.y, s.to.z), this.cam));
     this.cam.fov = s.fov;
     this.cam.updateProjectionMatrix();
   }
 
+  /** Puts `tip` where this point of the world is drawn. What has gone under the horizon is shown on it. True if it is behind the eye. */
+  private drawnAt(x: number, y: number, z: number): boolean {
+    const eye = this.cam.position,
+      p = bend(this.tip.set(x, y, z), this.cam),
+      far = Math.hypot(x - eye.x, z - eye.z),
+      high = eye.y - SEA;
+    if (far > horizonAt(high)) p.y = Math.max(p.y, eye.y - dipAt(high) * far);
+    const e = this.cam.matrixWorldInverse.elements;
+    return e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14] > -this.cam.near;
+  }
+
   /** Where a point of the world is on the glass, in CSS pixels, or null when it is behind or off it. */
   onGlass(x: number, y: number, z: number): { x: number; y: number } | null {
-    const p = this.tip.set(x, y, z).project(this.cam);
-    return p.z > 1 || Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95 ? null : { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+    const behind = this.drawnAt(x, y, z),
+      p = this.tip.project(this.cam);
+    return behind || Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95 ? null : { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
   }
 
   /** Where to look for this: its place on the glass, or on an oval inside the edge, and which way it lies from there. */
   toward(x: number, y: number, z: number): { x: number; y: number; off: boolean; turn: number } {
-    const p = this.tip.set(x, y, z).project(this.cam),
-      back = p.z > 1 ? -1 : 1,
+    const back = this.drawnAt(x, y, z) ? -1 : 1,
+      p = this.tip.project(this.cam),
       at = this.lead;
     let px = p.x * back,
       py = p.y * back;
@@ -2264,8 +2405,10 @@ export class WorldView {
     this.eased += (me.y - this.eased) * (1 - Math.exp(-(me.grounded ? 9 : 14) * dt));
     if (onFoot) this.eased = Math.min(this.eased, me.y + 0.28);
     const up = me.flip ? -1.3 : me.small ? 0.7 : me.great ? 2.6 : ride ? (giant ? giant.seat + 1 : me.wyrm ? 3.1 : inCar ? 1.31 : me.steed >= BIKE || me.pillion ? 1.7 : 2.4) : 1.55 - 0.8 * (1 - this.follow) * (1 - this.shoulder);
+    // Very fast, the eye goes up and back a little, to see further over the round of the world.
+    this.rush = THREE.MathUtils.damp(this.rush, ride && !out ? THREE.MathUtils.smoothstep(me.speed, 40, 190) : 0, 1.6, dt);
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
-    else this.want.set(me.x, this.eased + up, me.z);
+    else this.want.set(me.x, this.eased + up + this.rush * 0.7, me.z);
     // In a fight the picture leans to hold you both, and stands back a little.
     const foe = out || inCar || this.sighting ? null : (this.locked ?? this.rival());
     this.shoulder = THREE.MathUtils.damp(this.shoulder, +this.sighting, 12, dt);
@@ -2294,7 +2437,7 @@ export class WorldView {
     const bike = ride && (me.steed >= BIKE || !!me.pillion);
     if (inCar && this.idleLook > .56 && me.speed > 1.2) {
       this.yaw += behind * (1 - Math.exp(-(calm ? 4.2 : 6) * dt));
-      this.pitch = THREE.MathUtils.damp(this.pitch, .19 - (calm ? 0 : .35 * me.pitch), 3, dt);
+      this.pitch = THREE.MathUtils.damp(this.pitch, .19 + .07 * this.rush - (calm ? 0 : .35 * me.pitch), 3, dt);
     } else if (this.course?.next && !foe && !this.sighting) {
       // Lead a bend while running forward. Looking around or steering
       // sideways gives control straight back, as does missing the ring.
@@ -2306,14 +2449,22 @@ export class WorldView {
     } else if (!foe && !flat && this.idleLook > (bike ? 0.6 : 1.4) && me.speed > 8.5 && Math.abs(behind) < 2.2) this.yaw += behind * (1 - Math.exp(-(bike ? 2 : 1.1) * dt));
     if (this.aim.distanceTo(this.want) > 12 + (ride ? me.speed * dt : 0)) this.aim.copy(this.want);
     else {
-      this.aim.lerp(this.want, inCar ? 1 - Math.exp(-27 * dt) : k);
+      if (ride && dt > 0) {
+        // Follow where it has been all through the frame, not only where it ends: else, at two hundred metres a second, a
+        // frame that comes a little early or late is seen as a jolt.
+        const rate = inCar ? 27 : 11,
+          left = Math.exp(-rate * dt),
+          back = (1 - left) / (rate * dt);
+        this.aim.sub(this.wanted).multiplyScalar(left).addScaledVector(this.wanted, back).addScaledVector(this.want, 1 - back);
+      } else this.aim.lerp(this.want, k);
       // (the motorbike goes very fast: on a short leash the eye never falls so far behind that it has to jump)
       const lag = ride ? this.aim.distanceTo(this.want) : 0;
       if (lag > 4) this.aim.lerp(this.want, 1 - 4 / lag);
     }
+    this.wanted.copy(this.want);
     // …but never so softly that a long fall, up or down, takes you out of the picture
     const slack = me.flip ? 0.5 : 1.6;
-    if (!out) this.aim.y = THREE.MathUtils.clamp(this.aim.y, me.y + up - slack, me.y + up + (onFoot ? 0.4 : slack));
+    if (!out) this.aim.y = THREE.MathUtils.clamp(this.aim.y, me.y + up - slack, me.y + up + (onFoot ? 0.4 : slack + this.rush * 0.7));
     if (flat && !me.hold) {
       // Square on to the picture.
       this.yaw += Math.atan2(Math.sin(-this.yaw), Math.cos(-this.yaw)) * (1 - Math.exp(-4 * dt));
@@ -2330,7 +2481,7 @@ export class WorldView {
     this.follow = THREE.MathUtils.damp(this.follow, trail, trail > this.follow ? 5 : 2.6, dt);
     const near = this.dist < 6.4 ? (this.dist - 3.4) / 3 : 1 - THREE.MathUtils.smoothstep(this.dist, 6.4, 9);
     const distance = this.dist - (1 - this.follow) * 6.4 * near;
-    const back = THREE.MathUtils.lerp(Math.max(3.4, distance), 2.7, this.shoulder) * this.fight * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : giant ? 2.7 : me.wyrm ? 2.1 : inCar ? 1.19 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
+    const back = THREE.MathUtils.lerp(Math.max(3.4, distance), 2.7, this.shoulder) * this.fight * (1 + 0.35 * this.rush) * (me.small ? 0.55 : me.great ? 1.5 : flat && !me.hold ? 1.7 : giant ? 2.7 : me.wyrm ? 2.1 : inCar ? 1.19 : ride ? 1.35 : me.mode === 'glide' || me.mode === 'carpet' ? 1.35 : 1),
       solids = this.close;
     solids.length = 0;
     if (!out) for (const s of this.realm.near(me.x, me.z, back + 1)) if (!CLOTH.has(s)) solids.push(s); // (tents dissolve instead of pushing the eye in)
@@ -2367,7 +2518,7 @@ export class WorldView {
     this.tipped = THREE.MathUtils.damp(this.tipped, bike && !calm ? me.lean * 0.13 : 0, 6, dt);
     if (Math.abs(this.tipped) > 0.001) this.cam.rotateZ(this.tipped);
     this.cam.getWorldDirection(this.look);
-    const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 && !calm ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) : 0);
+    const fov = 56 - 14 * this.shoulder + (me.speed > 8.5 && !calm ? Math.min(bike ? 20 : 9, (me.speed - 8.5) * (bike ? 0.75 : 2)) + 6 * this.rush : 0);
     if (Math.abs(fov - this.cam.fov) > 0.05) {
       this.cam.fov += (fov - this.cam.fov) * (1 - Math.exp(-4 * dt));
       this.cam.updateProjectionMatrix();

@@ -1,4 +1,7 @@
 import { LINE } from './Circuit';
+import { wrap } from './Globe';
+import { WORLD_R } from './Land';
+import { HIGHWAY_HALF, LANDING, highwayNear } from './Outland';
 
 /** The roads between places, drawn on the ground. */
 const ROADS: [number, number, number, number][] = [
@@ -27,8 +30,18 @@ for (let i = 1; i < LINE.length; i++) {
     SEGMENTS.get(key)!.push(i);
   }
 }
+/** Metres to the middle of the nearest road, in the measure of a homeland road, 2.8 m to each side: a highway is wider, so its metres count for less. */
 export function roadNear(x: number, z: number): number {
+  x = wrap(x);
+  z = wrap(z);
+  const r2 = x * x + z * z;
+  if (r2 > WORLD_R * WORLD_R) return highwayNear(x, z) * (2.8 / HIGHWAY_HALF);
   let best = 1e9;
+  if (r2 >= LANDING * LANDING) {
+    // the causeways come up the beach a little way
+    const link = highwayNear(x, z) * (2.8 / HIGHWAY_HALF);
+    if (link < 10) best = link;
+  }
   for (let i = 0; i < LOST; i++) {
     const [x0, z0, x1, z1] = ROADS[i],
       dx = x1 - x0,

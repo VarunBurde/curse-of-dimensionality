@@ -1,4 +1,6 @@
-import { SEA, coast, ground, within, type Site } from './Land';
+import { SEA, WORLD_R, coast, ground, within, type Site } from './Land';
+import { wrap } from './Globe';
+import { outAt } from './Outland';
 import { box, drum, type Solid } from './Solid';
 
 /** The open land between the places, in parts that do not look alike. Only looks: the ground itself is the same for all. */
@@ -30,6 +32,9 @@ export const HOME = { grass: [0x6b7f45, 0x9a9a58], tall: 1, bloom: 0.1, petals: 
 /** Which country this is, and how much so (0–1). The answer is reused: read it, do not keep it. */
 const here: { land: Country | null; much: number } = { land: null, much: 0 };
 export function countryAt(x: number, z: number): typeof here {
+  x = wrap(x);
+  z = wrap(z);
+  if (x * x + z * z > WORLD_R * WORLD_R) return outAt(x, z);
   here.land = null;
   here.much = 0;
   for (const c of COUNTRIES) {

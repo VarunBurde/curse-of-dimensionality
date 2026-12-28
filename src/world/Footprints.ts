@@ -125,6 +125,12 @@ export class Footprints {
     this.add(this.dummy.matrix, -.77 / (1 + gap * 2.3));
   }
 
+  /** Everything laid down goes along when the numbers of the place jump (see Globe). */
+  shift(dx: number, dz: number): void {
+    for (const m of this.prints) (m.matrix.elements[12] += dx), (m.matrix.elements[14] += dz);
+    for (const v of this.rubber) (v.x += dx), (v.z += dz);
+  }
+
   commit(): void {
     this.strength.needsUpdate = this.mesh.instanceMatrix.needsUpdate = true;
   }

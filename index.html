@@ -364,7 +364,9 @@
         <div id="world-place" role="status"></div>
         <div id="world-cross" class="hidden" aria-hidden="true"></div>
         <div id="world-timing" class="hidden" aria-hidden="true"><span id="world-move"></span><i></i></div>
+        <div id="tag-heat" aria-hidden="true"></div>
         <div class="world-alerts">
+          <div id="tag-board" class="hidden" role="group" aria-label="Game of tag"><b id="tag-clock"></b></div>
           <div id="world-lap" class="hidden">
             <strong id="world-lap-title"></strong><b id="world-lap-time"></b>
             <span id="world-lap-step"></span><span id="world-lap-split"></span>
@@ -373,6 +375,21 @@
           <div id="world-message"></div>
         </div>
         <div id="world-news" class="sr-only" role="status"></div>
+        <div id="tag-stamp" role="status"><strong id="tag-stamp-word"></strong><span id="tag-stamp-under"></span></div>
+        <div id="tag-count" aria-hidden="true"></div>
+        <div id="tag-ask" class="hidden" role="group" aria-labelledby="tag-ask-title">
+          <strong id="tag-ask-title"></strong>
+          <p>Whoever is it after five minutes loses.</p>
+          <div class="tag-choice"><button id="tag-yes"><kbd>1</kbd> Play</button><button id="tag-no"><kbd>2</kbd> Not now</button></div>
+          <div class="tag-drain"><i></i></div>
+        </div>
+        <div id="tag-over" class="hidden" role="group" aria-labelledby="tag-over-title">
+          <h2 id="tag-over-title"></h2>
+          <p id="tag-over-under"></p>
+          <table><thead><tr><th scope="col">Player</th><th scope="col">Time as it</th><th scope="col">Catches</th></tr></thead><tbody id="tag-over-rows"></tbody></table>
+          <button id="tag-again"><kbd>1</kbd> Play again</button>
+          <p id="tag-far">Stand within 30 m of a friend to play again.</p>
+        </div>
         <div id="world-calls" class="hidden" role="group" aria-label="Quick messages"></div>
         <div id="world-dial"><span id="world-chain"></span><span id="world-dial-word"></span><span class="dial-speed"><span id="world-gear"></span><b id="world-speed">0</b> km/h</span><div class="dial-bar"><i id="world-rush"></i></div></div>
         <div id="world-paper" role="img"></div>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { placeLabels, towards } from '../src/core/world/Chart';
+import { lens, placeLabels, rim, towards, turns, wayside } from '../src/core/world/Chart';
+import { HALF, SPAN, gap } from '../src/core/world/Globe';
 
 describe('the map', () => {
   it('never prints one name over another, and always prints the one asked for', () => {
@@ -15,5 +16,56 @@ describe('the map', () => {
     expect(towards(places, { x: 0, z: 0 }, 1, 0)).toBe(0);
     expect(towards(places, { x: 0, z: 0 }, 0, -1)).toBe(1);
     expect(towards(places, { x: 0, z: 0 }, 0, 1)).toBe(-1);
+  });
+});
+
+describe('the map of a world that goes all the way round', () => {
+  it('steps over the seam to what is just beyond it', () => {
+    const places = [{ x: -HALF + 60, z: 0 }, { x: 0, z: 0 }];
+    expect(towards(places, { x: HALF - 60, z: 0 }, 1, 0)).toBe(0);
+    expect(towards(places, { x: HALF - 60, z: 0 }, -1, 0)).toBe(1);
+  });
+  it('lays just so many worlds side by side as the window shows', () => {
+    expect(turns(0, 100)).toEqual([0, 0]);
+    expect(turns(HALF - 50, 100)).toEqual([0, 1]);
+    expect(turns(-HALF, 100)).toEqual([-1, 0]);
+    expect(turns(0, HALF)).toEqual([0, 0]);
+    expect(turns(0, SPAN)).toEqual([-1, 1]);
+    for (let mid = -HALF; mid < HALF; mid += 37) for (const half of [80, 600, 3100]) {
+      const [a, b] = turns(mid, half);
+      expect(a * SPAN - HALF).toBeLessThanOrEqual(mid - half);
+      expect(b * SPAN + HALF).toBeGreaterThanOrEqual(mid + half);
+      expect(b - a).toBeLessThanOrEqual(Math.ceil((2 * half) / SPAN));
+    }
+  });
+  it('keeps a friend past the edge on the rim, in the direction of the short way', () => {
+    const me = HALF - 20, friend = -HALF + 480,
+      to = rim(gap(me, friend), 0, 85);
+    expect(to).toMatchObject({ y: 0, out: true });
+    expect(to.x).toBeCloseTo(85);
+    expect(to.turn).toBeCloseTo(Math.PI / 2);
+    expect(rim(0, -300, 85)).toMatchObject({ x: 0, turn: 0, out: true });
+    expect(rim(30, 40, 85)).toMatchObject({ x: 30, y: 40, out: false });
+    const corner = rim(400, 300, 100, 60);
+    expect(corner.x).toBeCloseTo(80);
+    expect(corner.y).toBeCloseTo(60);
+  });
+  it('shows further ahead the faster you go, and never less than before', () => {
+    expect(lens(0)).toBe(170);
+    expect(lens(14)).toBe(170);
+    for (let v = 0; v < 220; v += 5) expect(lens(v + 5)).toBeGreaterThanOrEqual(lens(v));
+    // at 650 km/h a friend 450 m off is on it
+    expect(lens(650 / 3.6) / 2).toBeGreaterThan(450);
+  });
+  it('sets you down beside the road on level, dry, open ground, over the seam if that is nearest', () => {
+    // a road along the seam; the sea to one side of it
+    const road = (x: number) => Math.abs(gap(HALF, x)),
+      land = { road, high: (x: number) => (gap(HALF, x) > 0 ? 3 : -5), clear: (_x: number, z: number) => Math.abs(z) > 10, sea: -1.2, lane: 9 },
+      at = wayside({ x: HALF - 30, z: 0 }, land);
+    expect(at.x).toBeLessThan(-HALF + 25);
+    expect(road(at.x)).toBeGreaterThan(9);
+    expect(Math.abs(at.z)).toBeGreaterThan(10);
+    // nowhere at all: the place itself
+    expect(wayside({ x: 5, z: 6 }, { ...land, high: () => -9 })).toEqual({ x: 5, z: 6 });
   });
 });

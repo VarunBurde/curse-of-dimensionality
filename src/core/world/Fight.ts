@@ -1,3 +1,4 @@
+import { sunk } from './Globe';
 import { BEATS, CHAPTERS } from './Journey';
 import type { Explorer } from './Explorer';
 import type { Realm } from './Realm';
@@ -117,6 +118,12 @@ export class Fight {
   get able(): boolean {
     const m = this.me;
     return !this.down && !m.small && !m.flip && (m.mode === 'walk' || m.mode === 'air' || (!!m.pillion && !m.pillion.car));
+  }
+  /** I went over the world's seam: what I threw and shot goes along. */
+  shift(dx: number, dz: number): void {
+    for (const s of this.shots) (s.x += dx), (s.z += dz);
+    if (this.thrown) (this.thrown.x += dx), (this.thrown.z += dz);
+    (this.going.x += dx), (this.going.z += dz);
   }
   /** Whether anyone is after you. */
   get hunted(): boolean {
@@ -525,7 +532,7 @@ export class Fight {
     let t = Math.max(0, (m.x - e.x) * dx + (m.z - e.z) * dz) + 0.8;
     for (; t < 45; t += 0.3) {
       const x = e.x + dx * t,
-        y = e.y + dy * t,
+        y = e.y + dy * t + sunk(t * Math.hypot(dx, dz)),
         z = e.z + dz * t;
       if (y < this.realm.floor(x, z) + 0.1 || this.blocked(x, y, z)) break;
     }
@@ -579,7 +586,7 @@ export class Fight {
       if (e && a) {
         const l = Math.hypot(a.x, a.y ?? 0, a.z) || 1,
           dx = b.x - e.x,
-          dy = this.realm.floor(b.x, b.z) + SORTS[b.sort].tall * 0.6 - e.y,
+          dy = this.realm.floor(b.x, b.z) + SORTS[b.sort].tall * 0.6 - e.y - sunk(Math.hypot(dx, b.z - e.z)),
           dz = b.z - e.z,
           on = (dx * a.x + dy * (a.y ?? 0) + dz * a.z) / l;
         off = on > 0 ? Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - on * on)) : 99;
@@ -599,7 +606,7 @@ export class Fight {
     for (const f of this.realm.camps.foes) {
       if (f.down || Math.hypot(f.x - this.me.x, f.z - this.me.z) > this.span) continue;
       const dx = f.x - e.x,
-        dy = this.realm.floor(f.x, f.z) + (f.kind === 8 ? 2.4 : 1.2) - e.y,
+        dy = this.realm.floor(f.x, f.z) + (f.kind === 8 ? 2.4 : 1.2) - e.y - sunk(Math.hypot(dx, f.z - e.z)),
         dz = f.z - e.z,
         on = (dx * a.x + dy * (a.y ?? 0) + dz * a.z) / l,
         d = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - on * on)) - girthOf(f);
@@ -756,7 +763,7 @@ export class Fight {
           ay = (a.y ?? 0) / l,
           az = a.z / l,
           far = this.sight(e, ax, ay, az),
-          to = [e.x + ax * far - x, e.y + ay * far - y, e.z + az * far - z],
+          to = [e.x + ax * far - x, e.y + ay * far + sunk(far * Math.hypot(ax, az)) - y, e.z + az * far - z],
           d = Math.hypot(...to) || 1;
         [dx, dy, dz] = [to[0] / d, (to[1] + (this.toss >= 0 && far < 45 ? falls(d) : 0)) / d, to[2] / d];
       }

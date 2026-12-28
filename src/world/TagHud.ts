@@ -1,0 +1,159 @@
+import './tag.css';
+import type { Tag } from '../core/world/Tag';
+import { ANSWER, PLAY } from '../core/world/Tag';
+
+const el = (id: string): HTMLElement => document.getElementById(id)!;
+const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const make = (tag: string, into: HTMLElement): HTMLElement => into.appendChild(document.createElement(tag));
+const put = (e: HTMLElement, v: string): void => {
+  if (e.textContent !== v) e.textContent = v;
+};
+
+/** What the run tells the glass each frame. */
+export interface TagScene {
+  tag: Tag;
+  slot: number;
+  now: number;
+  name: (slot: number) => string;
+  colours: readonly string[];
+  /** Seconds this frame took. */
+  dt: number;
+  /** 0 far away or not hunted, 1 within reach of whoever is it; and which side they are on, in % of the glass. */
+  heat: number;
+  side: readonly [number, number];
+  /** Something else has the player's answer: the quick messages, or the choice of a time. */
+  busy: boolean;
+  /** Whether a friend is near enough for another game. */
+  near: boolean;
+}
+
+/** A game of tag on the glass: the score, a friend's challenge, the great moments, and how it ended. */
+export class TagHud {
+  private chips: { box: HTMLElement; name: HTMLElement; held: HTMLElement }[] = [];
+  private stampT = 0;
+  private count = 0;
+  private ended = -1;
+
+  constructor(answer: (yes: boolean) => void, again: () => void) {
+    const click = (id: string, act: () => void) => {
+      el(id).onclick = () => (el(id).blur(), act()); // (Space is for jumping, not for pressing it again)
+    };
+    click('tag-yes', () => answer(true));
+    click('tag-no', () => answer(false));
+    click('tag-again', again);
+    for (let i = 0; i < 3; i++) {
+      const box = make('div', el('tag-board'));
+      box.className = 'tag-chip';
+      this.chips.push({ box, name: make('b', box), held: make('span', box) });
+    }
+  }
+
+  /** Whether a challenge, or the chance of another game, waits for 1 or 2. */
+  get asking(): boolean {
+    return !el('tag-ask').classList.contains('hidden');
+  }
+  get offering(): boolean {
+    return !el('tag-over').classList.contains('hidden') && !el('tag-again').hidden;
+  }
+
+  /** A great moment, in the middle of the view. */
+  stamp(word: string, under: string, hot: boolean): void {
+    put(el('tag-stamp-word'), word);
+    put(el('tag-stamp-under'), under);
+    const s = el('tag-stamp');
+    s.classList.toggle('hot', hot);
+    this.replay(s);
+    this.stampT = 2.2;
+  }
+  private replay(e: HTMLElement): void {
+    e.classList.remove('on');
+    void e.offsetWidth;
+    e.classList.add('on');
+  }
+  reset(): void {
+    this.stampT = this.count = 0;
+    this.ended = -1;
+    for (const id of ['tag-stamp', 'tag-count']) el(id).classList.remove('on');
+    for (const id of ['tag-board', 'tag-ask', 'tag-over']) el(id).classList.add('hidden');
+    el('tag-heat').style.opacity = '0';
+    el('world').classList.remove('tagging');
+  }
+
+  draw(s: TagScene): void {
+    const { tag: t, slot, now } = s,
+      plays = t.plays(slot),
+      asks = t.asks(slot) && !s.busy,
+      over = t.phase === 3 && t.has(slot);
+    if (this.stampT > 0 && (this.stampT -= s.dt) <= 0) el('tag-stamp').classList.remove('on');
+    el('world').classList.toggle('tagging', plays);
+    el('tag-board').classList.toggle('hidden', !plays);
+    if (plays) this.board(s);
+    this.tick(plays ? s : null);
+    el('tag-heat').style.opacity = (plays ? s.heat * 0.8 : 0).toFixed(2);
+    if (s.heat > 0) {
+      el('tag-heat').style.setProperty('--hx', `${s.side[0].toFixed(0)}%`);
+      el('tag-heat').style.setProperty('--hy', `${s.side[1].toFixed(0)}%`);
+    }
+    el('tag-ask').classList.toggle('hidden', !asks);
+    if (asks) {
+      put(el('tag-ask-title'), `${s.name(t.asker)} wants to play tag`);
+      el('tag-ask').style.setProperty('--left', (t.left(now) / ANSWER).toFixed(3));
+    }
+    el('tag-over').classList.toggle('hidden', !over);
+    if (over) {
+      if (this.ended !== t.state[0]) this.result(s);
+      el('tag-again').hidden = !s.near;
+      el('tag-far').hidden = s.near;
+    }
+  }
+
+  /** You on the left of the clock, your friends on its right. */
+  private board({ tag: t, slot, now, name, colours }: TagScene): void {
+    const left = Math.min(PLAY, Math.ceil(t.left(now)));
+    put(el('tag-clock'), clock(left));
+    el('tag-board').classList.toggle('late', left <= 30);
+    el('tag-board').classList.toggle('last', left <= 10);
+    this.chips.forEach((c, i) => {
+      const on = t.plays(i),
+        it = on && t.it === i;
+      c.box.hidden = !on;
+      if (!on) return;
+      c.box.classList.toggle('mine', i === slot);
+      c.box.classList.toggle('it', it);
+      c.box.style.setProperty('--hue', colours[i]);
+      put(c.name, i === slot ? 'You' : name(i));
+      put(c.held, it ? `It for ${clock(t.heldFor(i, now))}` : `${clock(t.heldFor(i, now))} as it`);
+    });
+  }
+  /** The count before the chase: all of it for whoever is it, the last three for those who run. */
+  private tick(s: TagScene | null): void {
+    // (after a catch the wait is short, and the circle on the ground shows it)
+    const wait = s && s.now < s.tag.state[5] - PLAY ? Math.ceil(s.tag.waits(s.now)) : 0,
+      n = wait && this.stampT <= 0 && (s!.tag.it === s!.slot || wait <= 3) ? wait : 0;
+    if (n === this.count) return;
+    this.count = n;
+    if (n) put(el('tag-count'), String(n)), this.replay(el('tag-count'));
+    else el('tag-count').classList.remove('on');
+  }
+  private result({ tag: t, slot, now, name, colours }: TagScene): void {
+    this.ended = t.state[0];
+    const lost = t.it === slot,
+      who = [0, 1, 2].filter((i) => t.has(i)).sort((a, b) => +(a === t.it) - +(b === t.it) || t.heldFor(a, now) - t.heldFor(b, now));
+    el('tag-over').classList.toggle('lost', lost);
+    put(el('tag-over-title'), lost ? 'You lose' : 'You win');
+    put(el('tag-over-under'), `${lost ? 'You were' : `${name(t.it)} was`} it when the time ran out.`);
+    el('tag-over-rows').replaceChildren(
+      ...who.map((i) => {
+        const row = document.createElement('tr'),
+          head = make('th', row);
+        head.setAttribute('scope', 'row');
+        head.textContent = i === slot ? 'You' : name(i);
+        row.style.setProperty('--hue', colours[i]);
+        row.classList.toggle('it', i === t.it);
+        make('td', row).textContent = clock(t.heldFor(i, now));
+        make('td', row).textContent = String(t.catches[i]);
+        return row;
+      })
+    );
+  }
+}

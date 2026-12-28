@@ -1,5 +1,5 @@
 import { ISLET } from './Islet';
-import { SEA, WORLD_R, ground, steep } from './Land';
+import { SEA, ground, steep } from './Land';
 import { MIST } from './Journey';
 import { outside } from './Solid';
 import { BOW, loose } from './Arms';
@@ -74,6 +74,11 @@ export class Gifts {
   private trail: { x: number; y: number; z: number; hp: number }[] = [];
   private trailT = 0;
   private n = { nx: 0, nz: 0 };
+
+  /** The body went over the world's seam: all that is remembered about it by its place goes along. */
+  shift(dx: number, dz: number): void {
+    for (const p of [this.spirit, this.seat, this.coat, this.star, ...this.trail, ...this.groves]) if (p) (p.x += dx), (p.z += dz);
+  }
 
   /** Pick the next power held, or the one before. */
   turn(step: 1 | -1): void {
@@ -434,7 +439,7 @@ export class Gifts {
         z = m.z + (aim.z / l) * d,
         g = ground(x, z),
         sight = m.y + 1.7 + (aim.y / l) * d;
-      if (Math.hypot(x, z) > WORLD_R || this.realm.ascentAt(x, z) || (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r) || this.realm.hidden(x, z)) break;
+      if (this.realm.ascentAt(x, z) || (this.realm.veiled && Math.hypot(x - MIST.x, z - MIST.z) < MIST.r) || this.realm.hidden(x, z)) break;
       let y = g;
       for (const s of m.y > ISLET.y - 2 ? this.realm.near(x, z) : this.realm.built(x, z)) if (outside(s, x, z, this.n) < 0.4) y = Math.max(y, s.y1);
       if (y > g + 0.1 ? sight > y - 3 : g > SEA && steep(x, z).ny > 0.72) good = { x, y, z };

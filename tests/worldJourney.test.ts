@@ -5,6 +5,7 @@ import { Explorer, still, type Friend, type Wish } from '../src/core/world/Explo
 import { converse, denies } from '../src/core/world/Film';
 import { Fight } from '../src/core/world/Fight';
 import { BANDS, BEATS, CHAPTERS, JourneyRun, MISSIONS, MIST, REVEAL, RINGS, WOKEN, arrival, driftAt, quarryAt } from '../src/core/world/Journey';
+import { CAUSEWAYS } from '../src/core/world/Outland';
 import { ASCENT_SITES, SEA, TOWNS, WORLD_R, coast, ground, steep } from '../src/core/world/Land';
 import { Realm, folkNear } from '../src/core/world/Realm';
 import { FOLK, SEEDS, STEEDS } from '../src/core/world/Towns';
@@ -63,7 +64,10 @@ describe('the wider land', () => {
     for (const h of HOUSES) for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) expect(ground(h.x + sx * h.hx, h.z + sz * h.hz), `${h.kind} ${h.x},${h.z}`).toBeGreaterThan(0);
     // no two buildings share a wall
     HOUSES.forEach((a, i) => HOUSES.forEach((b, k) => k > i && expect(Math.abs(a.x - b.x) > a.hx + b.hx || Math.abs(a.z - b.z) > a.hz + b.hz, `${a.kind} ${b.kind} ${a.x},${a.z} ${b.x},${b.z}`).toBe(true)));
-    for (let a = 0; a < 6.28; a += 0.1) expect(ground(Math.cos(a) * WORLD_R, Math.sin(a) * WORLD_R)).toBeLessThan(-2);
+    // (deep sea all the way round, but for the causeways, which are dry)
+    const off = (a: number, c: number) => Math.abs(Math.atan2(Math.sin(a - c), Math.cos(a - c))) * WORLD_R;
+    for (let a = 0; a < 6.28; a += 0.1) if (CAUSEWAYS.every((c) => off(a, c) > 36)) expect(ground(Math.cos(a) * WORLD_R, Math.sin(a) * WORLD_R)).toBeLessThan(-2);
+    for (const c of CAUSEWAYS) expect(ground(Math.cos(c) * WORLD_R, Math.sin(c) * WORLD_R)).toBeGreaterThan(SEA);
   });
   it('has streets between its houses: no step of the way in is a cliff', () => {
     for (const t of TOWNS.slice(3)) {
