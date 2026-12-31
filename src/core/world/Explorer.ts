@@ -94,7 +94,14 @@ export interface Friend {
   blaze?: boolean;
   /** What they are playing, or −1. */
   tune?: number;
+  /** Standing where they are, on their own feet: whoever climbs just below can take their hand. */
+  still?: boolean;
 }
+/** How far below, and to the side of, whoever stands still a hand can be taken. */
+export const HAND = { down: 4, side: 2.4 };
+/** Whether `up`, who stands, can reach `low`, who climbs. */
+export const reaches = (up: { x: number; y: number; z: number }, low: { x: number; y: number; z: number }): boolean =>
+  up.y - low.y > 0.4 && up.y - low.y < HAND.down && Math.hypot(up.x - low.x, up.z - low.z) < HAND.side;
 
 /** One traveller's body in the open world. */
 export class Explorer {
@@ -406,6 +413,13 @@ export class Explorer {
   get rope(): Friend | undefined {
     return this.mode === 'climb' && !this.hold ? this.mates.find((f) => f.mode === 'walk' && f.y > this.y + 1 && Math.hypot(f.x - this.x, f.y - this.y, f.z - this.z) < 22) : undefined;
   }
+  /** Anywhere: the friend who stands still just above and can take your hand. (One who has waited long is still there.) */
+  get helper(): Friend | undefined {
+    if (this.small || this.flip) return undefined;
+    return this.friends.find((f) => f.still && !f.down && !f.small && !f.flip && f.layer === this.layer && reaches(f, this));
+  }
+  /** Whose hand has you now. */
+  hand: Friend | null = null;
   /** 10D: whether this breath is rising for you. */
   carried(u: { x: number; z: number; small?: boolean }): boolean {
     return !u.small || !this.mates.length || this.mates.some((f) => !f.small && Math.hypot(f.x - u.x, f.z - u.z) < 7);
@@ -418,6 +432,7 @@ export class Explorer {
   private step(dt: number, w: Wish, jump: boolean): void {
     if (this.mode === 'flat') return this.hold ? this.wallStep(dt, w) : this.flatStep(dt, w, jump);
     if (this.mode === 'climb') return this.climbStep(dt, w, jump);
+    this.hand = null;
     const near = this.realm.near(this.x, this.z),
       dir = this.flip ? -1 : 1,
       wish = Math.hypot(w.x, w.z),
@@ -666,7 +681,7 @@ export class Explorer {
     }
     this.press = s && wish > 0.1 && -(w.x * nx + w.z * nz) > 0.5 * wish ? this.press + dt : 0;
     const vault = this.grounded && sprint && this.wall.into > 5 && s && s.y1 - this.y <= 1.32;
-    if (s && !s.slick && !this.tired && !this.small && !this.flip && !riding && this.dash.t <= 0 && this.pace >= 3 && this.press > (this.grounded && !vault ? 0.16 : 0) && s.y1 > this.y + STEP) {
+    if (s && !s.slick && (!this.tired || this.helper) && !this.small && !this.flip && !riding && this.dash.t <= 0 && this.pace >= 3 && this.press > (this.grounded && !vault ? 0.16 : 0) && s.y1 > this.y + STEP) {
       this.mode = 'climb';
       this.hold = s;
       this.grounded = false;
@@ -1351,7 +1366,7 @@ export class Explorer {
 
   private pullUp(dt: number, w: Wish, jump: boolean, p: NonNullable<Explorer['mantling']>): void {
     const { wall: s, nx, nz, run } = p, x = s.x + p.x, z = s.z + p.z;
-    if (!this.solid(s) || this.tired || w.letGo || !this.roomOnTop(s, x, z, nx, nz)) {
+    if (!this.solid(s) || (this.tired && !this.hand) || w.letGo || !this.roomOnTop(s, x, z, nx, nz)) {
       // Release from the outside, even if the platform disappeared mid-pull.
       this.x = x;
       this.z = z;
@@ -1394,7 +1409,9 @@ export class Explorer {
       up = -(w.x * nx + w.z * nz),
       side = w.x * -nz + w.z * nx;
     this.turn(Math.atan2(-nx, -nz), dt, 14);
-    if (this.tired || w.letGo || (s && (s.slick || !this.solid(s) || !this.realm.near(this.x, this.z).includes(s)))) return this.fallOff(nx, nz, 2.2);
+    // A friend's hand pulls you up by itself, out of breath or not; climb down, or let go, and it lets you.
+    this.hand = (up > -0.3 && !w.letGo && this.helper) || null;
+    if ((this.tired && !this.hand) || w.letGo || (s && (s.slick || !this.solid(s) || !this.realm.near(this.x, this.z).includes(s)))) return this.fallOff(nx, nz, 2.2);
     if (jump && up < -0.3) {
       this.fallOff(nx, nz, 6.5);
       this.vy = 6.5;
@@ -1408,9 +1425,9 @@ export class Explorer {
     }
     this.leapT -= dt;
     const fast = this.leapT > 0 ? 2.6 : 1,
-      climb = (this.leapT > 0 ? Math.max(up, 0.6) : up) * 2.9 * fast;
+      climb = this.hand ? 5.2 : (this.leapT > 0 ? Math.max(up, 0.6) : up) * 2.9 * fast;
     const load = s || !this.mates.length ? 1 : this.rope ? 0 : 1.4;
-    this.spend(dt * load * (Math.hypot(up, side) > 0.1 ? 1 : 0.22));
+    if (!this.hand) this.spend(dt * load * (Math.hypot(up, side) > 0.1 ? 1 : 0.22));
     this.vx = this.vz = 0;
     this.vy = climb;
     if (!s) {

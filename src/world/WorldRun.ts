@@ -6,7 +6,7 @@ import type { InputManager } from '../core/InputManager';
 import { scapeAt, type Scape } from '../core/world/Soundscape';
 import { rumble } from '../core/PadInput';
 import { getBrowserStorage } from '../core/ProgressStore';
-import { Explorer, MODES, borne, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
+import { Explorer, MODES, borne, reaches, still, type Did, type Friend, type Wish } from '../core/world/Explorer';
 import { MARKS, Realm, folkNear, type Told } from '../core/world/Realm';
 import { BEAMS } from '../core/world/Cities';
 import { BANYAN, BanyanRun, BanyanTimes } from '../core/world/BanyanRun';
@@ -44,7 +44,7 @@ import { el } from '../roads/RoadHUD';
 import type { Voices } from '../audio/Voices';
 import { readingTime, spoken } from '../ui/Cutscene';
 import { clickOnly, joystick } from '../ui/TouchControls';
-import { AURA, DAY, WorldView, type Figure } from './WorldView';
+import { AURA, DAY, STILL as STILL_AT, WorldView, type Figure } from './WorldView';
 import { AFTER, ERAS, Eras, LIGHT, STAY, type Era } from '../core/world/Eras';
 import { CIRCLE, FLEET, GRACE, KEPT, NEAR as ASKED_WITHIN, PLAY, ROLLS, SECOND_WIND, Tag, ZEAL, reach, together, type Runner } from '../core/world/Tag';
 import { LEAD, standAt } from '../core/world/StartLine';
@@ -57,6 +57,8 @@ import './places.css';
 import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
+import { Lens } from './Lens';
+import { SAYS, SAYS_FOR } from '../entities/Gestures';
 import { FAST, Reckon, isGoing, type Going } from '../net/Reckon';
 import { holding, lens, placeLabels, rim, towards, trace, turns, wayside, type Label, type Mark } from '../core/world/Chart';
 import { COIN, FIST, POWER, TUNE, armIcon, PAW } from '../ui/ArmIcons';
@@ -278,6 +280,7 @@ export class WorldRun {
     this.canvas = canvas;
     this.pantry = this.kitchens();
     el('world-menu').onclick = hooks.onMenu;
+    this.lens = new Lens(() => this.audio.playPulse(1400, 0.04, 'square'));
     el('world-invite').onclick = () => el('btn-invite').click();
     el('world-carry').onclick = () => this.hooks.onChain();
     this.handleMap(el('world-chart'));
@@ -774,6 +777,7 @@ export class WorldRun {
     this.clearDialogue();
     this.save();
     this.view.dispose();
+    this.lens.close();
     this.view = undefined;
     this.realm = null;
     if (!this.slot) this.id = 0;
@@ -825,8 +829,9 @@ export class WorldRun {
   }
   private bulletin = 0;
   /** A quick message from a friend. */
-  hear(slot: number, text: string): void {
+  hear(slot: number, text: string, word?: number): void {
     this.words[slot] = { text, t: 5 };
+    if (word !== undefined) this.view?.sign(slot, SAYS[word], SAYS_FOR);
     el('world-said').textContent = `${this.hooks.name(slot)}: ${text}`;
   }
   private words: ({ text: string; t: number } | undefined)[] = [];
@@ -905,6 +910,60 @@ export class WorldRun {
     }
     return p;
   }
+  // ── a hand up ──────────────────────────────────────────────────────────
+  private heldBy = -1;
+  private holds = -1;
+  /** Who has whom by the hand: told to both, and whoever holds turns to the one below. */
+  private hands(): void {
+    const me = this.me!,
+      up = me.hand?.slot ?? -1;
+    if (up >= 0 && up !== this.heldBy) {
+      this.tell(`${this.hooks.name(up)} has your hand.`, 2.5);
+      this.audio.playTwoTones(440, 660, 0.25, 0.1);
+      rumble(0.35, 120);
+    }
+    this.heldBy = up;
+    let low = -1;
+    if (me.mode === 'walk' && !me.small && !me.flip && !this.fight!.down) for (const f of me.friends) {
+      if (f.mode !== 'climb' || f.small || f.flip || f.layer !== me.layer || f.slot === undefined) continue;
+      if (me.speed < STILL_AT && reaches(me, f)) {
+        low = f.slot;
+        me.face = Math.atan2(f.x - me.x, f.z - me.z);
+      } else if (!this.seen.has('hand') && me.y - f.y > 1 && me.y - f.y < 12 && Math.hypot(f.x - me.x, f.z - me.z) < 9) {
+        this.seen.add('hand');
+        this.soon(`Stand still at the edge above ${this.hooks.name(f.slot)}, and you pull them up.`, 5);
+      }
+    }
+    if (low >= 0 && low !== this.holds) {
+      this.seen.add('hand');
+      this.tell(`You have ${this.hooks.name(low)} by the hand.`, 2.5);
+      rumble(0.35, 120);
+    }
+    this.holds = low;
+  }
+  // ── a picture ──────────────────────────────────────────────────────────
+  private lens: Lens;
+  private photograph(): void {
+    const me = this.me!,
+      v = this.view!;
+    if (this.fight!.hunted || this.fight!.down) return this.tell('Not in the middle of a fight.', 2.5);
+    if (!me.grounded && !borne(me.mode)) return this.tell('Stand somewhere first.', 2.5);
+    this.lens.open();
+    v.yaw = me.face; // (from the front)
+    v.pitch = 0.08;
+    if (me.friends.some((f) => !f.away && Math.hypot(f.x - me.x, f.z - me.z) < 60)) this.hooks.call(8);
+  }
+  /** Everyone who is close enough belongs in it. */
+  private compose(): void {
+    const me = this.me!;
+    if (this.lens.on && (this.fight!.hunted || this.fight!.down)) this.lens.close();
+    if (!this.lens.on) return void (this.view!.posing = null);
+    let [x, z, n] = [me.x, me.z, 1];
+    const with_ = me.friends.filter((f) => !f.away && Math.hypot(f.x - me.x, f.z - me.z) < 9 && Math.abs(f.y - me.y) < 4);
+    for (const f of with_) (x += f.x), (z += f.z), n++;
+    (x /= n), (z /= n);
+    this.view!.posing = { x, y: me.y, z, wide: with_.reduce((w, f) => Math.max(w, Math.hypot(f.x - x, f.z - z)), 0) };
+  }
   /** Seconds the quick messages stay open. */
   private calling = 0;
   private calls(jp: Set<string>, dt: number): void {
@@ -954,7 +1013,11 @@ export class WorldRun {
       this.pointed = this.aimed();
       this.pings++;
       this.ping(this.slot);
+      // (the arm goes out ahead: turn to what is meant)
+      const me = this.me!;
+      if (me.mode === 'walk' && me.speed < STILL_AT) me.face = Math.atan2(gap(me.x, this.pointed.x), gap(me.z, this.pointed.z));
     }
+    this.view!.sign(this.slot, SAYS[word], SAYS_FOR);
     this.hooks.call(word);
     this.calling = 0;
   }
@@ -1292,7 +1355,7 @@ export class WorldRun {
   private aura(): number {
     const m = this.me!;
     return (this.eras!.era < 0 ? AURA.past : this.eras!.era ? AURA.future : 0) | (m.driving || m.pillion?.car ? AURA.car : 0) | (m.driving && m.rally.brake ? AURA.brake : 0) |
-      (m.driving && m.rally.reverse ? AURA.reverse : 0) | (this.fight!.guard ? AURA.guard : 0) | (m.acting > 0 ? (m.act + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT || this.fight!.beam >= RINGS_AT || (this.fight!.flare > 0 && this.beamed) ? AURA.rings : 0) | (this.fight!.charge > 0.12 || this.fight!.beam > 0.12 ? AURA.winds : 0) | (this.surya!.on ? AURA.radiant : 0);
+      (m.driving && m.rally.reverse ? AURA.reverse : 0) | (this.fight!.guard ? AURA.guard : 0) | (m.acting > 0 ? (m.act + 1) * AURA.deed : (this.lens?.gesture ?? -1) >= 0 ? (this.lens!.gesture + 1) * AURA.deed : 0) | (m.ghost > 0 ? AURA.ghost : 0) | (m.great > 0 ? AURA.great : 0) | (m.veil > 0 ? AURA.veil : 0) | (this.fight!.shield > 0 ? AURA.shield : 0) | (this.raised > 0 ? AURA.raised : 0) | (m.feather > 0 ? AURA.feather : 0) | (this.gifts!.spirit ? AURA.astral : 0) | (this.fight!.aiming ? AURA.aim : 0) | (m.pillion ? AURA.pillion : 0) | (m.rush > 0 ? AURA.rush : 0) | (m.skid > 0 ? AURA.skid : 0) | (this.fight!.whirl > 0 ? AURA.whirl : 0) | (this.horn > 0 ? AURA.horn : 0) | (this.fight!.bare ? AURA.bare : 0) | (this.fight!.charge >= RINGS_AT || this.fight!.beam >= RINGS_AT || (this.fight!.flare > 0 && this.beamed) ? AURA.rings : 0) | (this.fight!.charge > 0.12 || this.fight!.beam > 0.12 ? AURA.winds : 0) | (this.surya!.on ? AURA.radiant : 0);
   }
   private horn = 0;
   /** Past, present and future, by motorbike; and whether the question of which is on the glass. */
@@ -1487,6 +1550,7 @@ export class WorldRun {
       o.slot = i;
       o.seat = f.steed === -1 && (f.aura & AURA.pillion) && Number.isInteger(f.pitch) && f.pitch >= 0 && f.pitch < RIDES.length - BIKE ? BIKE + f.pitch : undefined;
       o.tune = f.tune;
+      o.still = o.mode === 'walk' && m[6] < STILL_AT;
       o.blaze = !!(f.aura & AURA.radiant);
       me.friends.push(o);
       if (!old && !this.seen.has('tag')) {
@@ -1720,13 +1784,17 @@ export class WorldRun {
   update(dt: number, input: InputState | null, renderer: WebGLRenderer, calm: boolean): void {
     if (!this.realm || !this.view || !this.me) return;
     const filmed = !!this.film, // (the press that ends it must not also jump)
-      jp = filmed || this.answers ? empty : (input?.justPressed ?? empty),
+      posing = this.lens.on,
+      jp = filmed || posing || this.answers ? empty : (input?.justPressed ?? empty),
       me = this.me,
       r = this.realm,
       fight = this.fight!;
     me.takeSlot(this.slot);
     if (this.answers) this.reply(input?.justPressed ?? empty, dt);
     else if (filmed) this.watch(input?.justPressed ?? empty);
+    else if (posing) this.lens.keys(input?.justPressed ?? empty);
+    else if (jp.has('KeyU') && !!input && !this.big && !this.bag && !this.pantry.shown && this.offer < 0) this.photograph();
+    this.compose();
     if (this.vista) {
       this.shoot(-1, this.vista);
       if (this.film || (!this.subs.length && this.subT <= 0)) this.vista = null;
@@ -1769,8 +1837,9 @@ export class WorldRun {
     if (input && this.novice) this.turnedBy += Math.abs(input.mouseDelta.x) + Math.abs(lookX);
     if (input && !filmed && !this.bag && !this.pantry.shown && this.offer < 0) this.view.turn(input.mouseDelta.x + (mapping || this.big ? 0 : lookX), input.mouseDelta.y + (mapping || this.big ? 0 : lookY), +jp.has('Minus') - +jp.has('Equal'));
     this.meet(dt);
+    this.hands();
     r.update(dt);
-    const able = !!input && !filmed && !this.answers && !mapping && !this.big && !bagged && !this.bag && !this.pantry.shown && this.offer < 0,
+    const able = !!input && !filmed && !posing && !this.lens.on && !this.answers && !mapping && !this.big && !bagged && !this.bag && !this.pantry.shown && this.offer < 0,
       w = able ? this.wish(input!.keys, jp) : still(),
       gifts = this.gifts!,
       out = !!gifts.spirit,
@@ -1956,6 +2025,7 @@ export class WorldRun {
     this.view.spot = borne(me.mode) ? null : this.gifts!.ready === 7 && !this.gifts!.rest[7] ? this.gifts!.foldSpot(this.view.look) : this.gifts!.ready === 13 && !this.gifts!.rest[13] ? this.gifts!.foldSpot(this.view.look, REACHES[13]) : null;
     this.view.behind = able && this.looksBack && (input!.keys.has('MouseRight') || input!.keys.has('KeyP'));
     this.view.draw(renderer, dt, this.slot, this.figures, calm);
+    this.lens.drawn(renderer.domElement);
     this.steps(dt, Math.hypot(w.x, w.z));
   }
 

@@ -98,7 +98,7 @@ const SKY_STATUES: (({ id: StatueId } & StatueOptions) | null)[] = [
 ];
 
 /** Co-op quick messages (keys 1–4, or the buttons by the co-op bar). */
-const EMOTES = ['👋 Hi!', '👉 Over here!', '🆘 Help!', '🎉 Yay!', '✋ Wait', '👍 Yes', '👎 No', '👀 Look there'];
+const EMOTES = ['👋 Hi!', '👉 Over here!', '🆘 Help!', '🎉 Yay!', '✋ Wait', '👍 Yes', '👎 No', '👀 Look there', '📷 Photo! Stand with me'];
 
 /** After this long on one puzzle, Nārada offers to help you past it (G). */
 const HELP_PAST_AFTER_SECONDS = 300;
@@ -871,7 +871,7 @@ class CurseOfDimensionalityApp {
       const shown = this.companions.showEmote(peerId, text, friend?.color ?? '#ffffff');
       // Off in another world (or not drawn yet): say it on the banner instead
       if (this.world.active || !shown || friend?.stage !== this.director.getCurrentStageIndex()) {
-        if (this.world.active) this.world.hear(PLAYER_COLORS.indexOf(friend?.color ?? ''), text.replace(/^\S+ /, ''));
+        if (this.world.active) this.world.hear(PLAYER_COLORS.indexOf(friend?.color ?? ''), text.replace(/^\S+ /, ''), e);
         else this.hud.showHintBanner(`${friend?.name ?? 'A friend'}: ${text}`, 3);
       }
       this.audio.playPulse(990, 0.08, 'sine');

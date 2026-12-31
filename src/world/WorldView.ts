@@ -30,7 +30,8 @@ import { RAMP } from '../core/world/Ramps';
 import { TagArt, type TagGame } from './TagArt';
 import { Slipstream } from './Slipstream';
 import { OutlandLife } from './OutlandLife';
-import { MODES, borne, type Explorer } from '../core/world/Explorer';
+import { MODES, borne, type Explorer, reaches } from '../core/world/Explorer';
+import { REACH as REACH_DOWN, WAVE } from '../entities/Gestures';
 import type { Solid } from '../core/world/Solid';
 import type { Realm } from '../core/world/Realm';
 import { ArenaPost } from '../render/ArenaPost';
@@ -97,6 +98,8 @@ export interface Figure {
   /** The astral body, while it is out of the other. */
   spirit?: { x: number; y: number; z: number; face: number } | null;
 }
+/** Slower than this, someone stands where they are. */
+export const STILL = 0.4;
 const RIDING = MODES.indexOf('ride'),
   DUST: Record<string, number> = { snow: 0xffffff, desert: 0xe2c48a };
 export const AURA = { ghost: 1, great: 2, veil: 4, shield: 8, raised: 16, feather: 32, astral: 64, aim: 128, pillion: 256, rush: 512, skid: 1024, whirl: 2048, horn: 4096, /** (the power in use plus one, in the four bits from here up) */ deed: 8192, bare: 131072, rings: 262144, winds: 524288, guard: 1048576, car: 2097152, brake: 4194304, reverse: 8388608, radiant: 16777216, past: 33554432, future: 67108864 };
@@ -210,6 +213,22 @@ export class WorldView {
   private sides: number[] = [];
   private sprung: number[] = [];
   /** The power each player is using, and for how long. */
+  /** What each says with their body, and for how much longer. */
+  private signed = [0, 1, 2].map(() => ({ kind: -1, left: 0 }));
+  sign(slot: number, kind: number, secs: number): void {
+    if (this.signed[slot]) Object.assign(this.signed[slot], { kind, left: secs });
+  }
+  /** Photo mode: the middle of who is in the picture, and how far they are spread. */
+  posing: { x: number; y: number; z: number; wide: number } | null = null;
+  /** What the body says when no power is in use, or −1. */
+  private bodily(i: number, f: Figure, dt: number): number {
+    const s = this.signed[i];
+    s.left -= dt;
+    if (MODES[f.mode] !== 'walk' || f.down || f.roll || f.swing) return -1;
+    if (f.speed < STILL && !f.small && !f.flip && this.climbers.some((g) => g !== f && g.layer === f.layer && !g.small && !g.flip && reaches(f, g))) return REACH_DOWN;
+    return s.left > 0 ? s.kind : -1;
+  }
+  private climbers: Figure[] = [];
   private acts = [0, 1, 2].map(() => ({ deed: -1, since: 0, left: 0 }));
   private puffs: { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; c: number; k: number }[] = [];
   private alive = true;
@@ -509,6 +528,8 @@ export class WorldView {
     this.mine = figures[slot]!;
     this.slot = slot;
     this.stepped = false;
+    this.climbers.length = 0;
+    for (const f of figures) if (f && MODES[f.mode] === 'climb') this.climbers.push(f);
     figures.forEach((f, i) => f && this.figure(i, f, dt));
     this.tracks.commit();
     this.spirits.forEach((h) => h && (h.group.visible = false));
@@ -1222,13 +1243,14 @@ export class WorldView {
       }
     }
     const act = this.acts[i],
-      deed = (Math.floor(f.aura / AURA.deed) & 15) - 1,
+      used = (Math.floor(f.aura / AURA.deed) & 15) - 1,
+      deed = used < 0 ? this.bodily(i, f, dt) : used,
       again = f === this.mine && this.me.acting > act.left;
     if (deed !== act.deed || again) (act.deed = deed), (act.since = 0);
     else act.since += dt;
     act.left = this.me.acting;
     hero.gesture(deed, act.since);
-    if (deed >= 0) this.shown(f, deed, act.since);
+    if (deed >= 0 && deed < WAVE) this.shown(f, deed, act.since);
     // A threat or an attack draws the weapon. Keep it out between blows.
     this.out[i] = hero.parrying || hero.plunge !== null || f.swing || f.winds || this.hails(i, f) || f.aura & AURA.aim ? 4 : this.out[i] - dt;
     const left = f.swing % 10,
@@ -1393,7 +1415,7 @@ export class WorldView {
   private pointer(b: Batch, body: Figure): void {
     const to = this.bound,
       f = body.spirit ? { ...body, ...body.spirit } : body;
-    if (!to || this.sighting || this.take || MODES[f.mode] === 'flat') return;
+    if (!to || this.sighting || this.take || this.posing || MODES[f.mode] === 'flat') return;
     // (somebody to talk to has a star, or the words over their head: one sign is enough)
     if (Math.hypot(to.x - f.x, to.z - f.z) < 9 && FOLK.some((o) => Math.hypot(o.x - to.x, o.z - to.z) < 1)) return;
     const dx = gap(f.x, to.x),
@@ -2391,6 +2413,7 @@ export class WorldView {
     this.rush = THREE.MathUtils.damp(this.rush, ride && !out ? THREE.MathUtils.smoothstep(me.speed, 40, 190) : 0, 1.6, dt);
     if (out) this.want.set(out.x, out.y + 1.2, out.z);
     else this.want.set(me.x, this.eased + up + this.rush * 0.7, me.z);
+    if (this.posing) this.want.set(this.posing.x, this.eased + up - 0.35, this.posing.z);
     // In a fight the picture leans to hold you both, and stands back a little.
     const foe = out || inCar || this.sighting ? null : (this.locked ?? this.rival());
     this.shoulder = THREE.MathUtils.damp(this.shoulder, +this.sighting, 12, dt);
@@ -2464,7 +2487,7 @@ export class WorldView {
     const trail = close ? 0.73 + (calm ? 0.1 : 0.14 * THREE.MathUtils.smoothstep(me.speed, 2, 10)) : 1;
     this.follow = THREE.MathUtils.damp(this.follow, trail, trail > this.follow ? 5 : 2.6, dt);
     const near = this.dist < 6.4 ? (this.dist - 3.4) / 3 : 1 - THREE.MathUtils.smoothstep(this.dist, 6.4, 9);
-    const distance = this.dist - (1 - this.follow) * 6.4 * near;
+    const distance = (this.dist - (1 - this.follow) * 6.4 * near) * (this.posing ? 0.72 : 1) + (this.posing ? this.posing.wide * 1.3 : 0);
     // Weight: pulling away, it leaves the eye behind a little; braking, it comes back to it.
     this.heave = THREE.MathUtils.damp(this.heave, bike && !calm ? THREE.MathUtils.clamp(me.pull / 34, -1, 1) : 0, 3.2, dt);
     // The eye looks into the bend, and leans with it.
