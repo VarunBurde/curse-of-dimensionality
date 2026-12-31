@@ -325,7 +325,7 @@ body:has(#hud[data-stage="0"][data-form=being]) .touch-buttons { direction: ltr;
   .front-nav { margin-top: 4.5vh; }
   .front-nav { --row: max(30px,9.8vh); }
   .front-nav button { min-height: var(--row); font-size: clamp(14px,4vh,20px); }
-  .front-nav:has(#btn-continue:not(.hidden),#btn-earth:not(.hidden)) button { min-height: max(28px,8.4vh); }
+  .front-nav:has(#btn-dare:not(.hidden),#btn-continue:not(.hidden),#btn-earth:not(.hidden)) button { min-height: max(28px,8.4vh); }
   .wordmark span { font-size: min(1.45vw,3.1vh); }
   .front-foot { justify-content: flex-end; bottom: 2vh; font-size: 10px; gap: 22px; left: auto; }
   .key-guide, body.touch #hud .keycap { display: none; }

@@ -58,6 +58,7 @@ import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
+import { ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
 import { SAYS, SAYS_FOR } from '../entities/Gestures';
 import { FAST, Reckon, isGoing, type Going } from '../net/Reckon';
@@ -77,6 +78,8 @@ interface Hooks {
   slot: () => number;
   here: (slot: number) => boolean;
   name: (slot: number) => string;
+  /** The name I play under, or nothing if I never gave one. */
+  me: () => string;
   /** Seconds since anything was heard from them. */
   quiet: (slot: number) => number;
   /** Seconds a word takes from them to here. */
@@ -282,6 +285,7 @@ export class WorldRun {
     this.pantry = this.kitchens();
     el('world-menu').onclick = hooks.onMenu;
     this.lens = new Lens(() => this.audio.playPulse(1400, 0.04, 'square'));
+    el('world-dare').onclick = () => void this.sendTime();
     el('world-invite').onclick = () => el('btn-invite').click();
     el('world-carry').onclick = () => this.hooks.onChain();
     this.handleMap(el('world-chart'));
@@ -518,7 +522,7 @@ export class WorldRun {
       this.say(`Press J, anywhere, to call ${w.short}. ${w.wing ? 'In the air, Space again and it flies.' : 'It goes over water as if it were road.'} Strike, and it strikes.`, 9);
     }
     const n = this.wyrm(DREAD);
-    if (n < 0 || this.seen.has('wyrm' + n) || this.fight!.down) return;
+    if (n < 0 || this.seen.has('wyrm' + n) || this.fight!.down || this.circuit.active) return;
     this.seen.add('wyrm' + n);
     this.speak(`${FOLK[WYRMS[n].who].name.split(',')[0]}: ${WYRMS[n].plea}`);
     this.title(`It troubles ${TOWNS[WYRMS[n].town].name.split(',')[0]}`, WYRMS[n].name);
@@ -645,6 +649,8 @@ export class WorldRun {
     if (this.slot) this.islet = new Islet(); // (theirs is on its way)
     this.eras = new Eras(r);
     this.eras.load(this.store);
+    this.rival = null;
+    this.unsaid.length = 0;
     this.rumour = -1;
     this.hinted = 0;
     this.gossips.clear();
@@ -1872,6 +1878,7 @@ export class WorldRun {
         this.audio.playPulse(this.circuit.active ? 550 : 260, .1, 'sine');
       } else this.rideThere();
     }
+    if (free && jp.has('KeyN') && this.boasts) void this.sendTime();
     if (free && jp.has('KeyH') && me.mode !== 'ride' && !fight.down) this.eat(true);
     this.horn -= dt;
     this.sound();
@@ -1987,7 +1994,7 @@ export class WorldRun {
     this.report();
     this.subtitles(dt);
     if (!me.pillion?.car && this.reading.startsWith('Riding shotgun.')) this.note = 0;
-    if ((!me.driving || fight.hunted || this.circuit.active) && this.reading.startsWith('Kite ·')) this.note = 0;
+    if ((!me.driving || fight.hunted || this.circuit.next > 0) && this.reading.startsWith('Kite ·')) this.note = 0;
     if ((this.note -= dt) <= 0 && this.reading) (this.reading = this.aloud = ''), this.put(el('world-message'), '');
     if (this.titleT > 0 && (this.titleT -= dt) <= 0) el('world-place').classList.remove('on');
     // (news, and how a hill works, wait until a game of tag is over)
@@ -4334,6 +4341,8 @@ export class WorldRun {
     this.text('world-horn-word', own ? 'Horn' : 'Food');
     el('world-auto').classList.toggle('hidden', !own || !!beast || (!me.driving && !to && !me.auto));
     this.text('world-auto-word', me.driving ? (this.circuit.active ? 'Cancel rally' : 'Start rally') : me.auto ? 'Take over' : 'Ride there');
+    el('world-dare').classList.toggle('hidden', !this.boasts);
+    el('world-invite').classList.toggle('hidden', this.boasts);
     this.dial(own && !beast);
     this.text('world-ride', me.driving || me.pillion?.car ? 'Exit car' : borne(me.mode) ? 'Get down' : lift ? (this.figures[this.lift()]?.car ? 'Ride along' : 'Ride behind your friend') : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
     el('world-ride').parentElement!.classList.toggle('hidden', !borne(me.mode) && steed < 0 && !lift);
@@ -4511,6 +4520,52 @@ export class WorldRun {
     el('world-lap').style.setProperty('--lap', String(run.next ? (run.next - 1) / n : run.result ? 1 : 0));
     if (passed >= 0) el('world-news').textContent = `${title}. ${this.worded(hint)}`;
   }
+  /** A friend's time to beat, from the link they sent. */
+  private rival: Dare | null = null;
+  /** What was being said when the race began: it is said after it. */
+  private unsaid: string[] = [];
+  /** To the start of the Kite Rally, in the car, against this time. */
+  race(d: Dare): void {
+    const me = this.me!,
+      p = COURSE[0];
+    this.rival = d;
+    this.unsaid = this.subs.splice(0);
+    this.clearDialogue();
+    this.news.length = 0; // (how to drive is what matters now)
+    // (straight behind the line stands the banyan, and it would hide everything: from beside it, the arch is in plain view)
+    const x = p.x + 8,
+      z = p.z + 7;
+    me.put(x, ground(x, z), z);
+    me.face = Math.atan2(p.x - x, p.z - z);
+    me.callCar();
+    if (me.driving && !this.circuit.active) this.circuit.toggle();
+  }
+  /** At the wheel between races, with a time to show for it. */
+  private get boasts(): boolean {
+    return !!this.me?.driving && !this.circuit.active && this.circuit.best > 0;
+  }
+  private async sendTime(): Promise<void> {
+    const t = this.circuit.best,
+      url = dareLink(window.location.href, t, this.hooks.me()),
+      text = `I drove the Kite Rally in ${t.toFixed(2)} s. Beat me:`;
+    try {
+      if (this.touching && 'share' in navigator) return await navigator.share({ text, url });
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      this.tell(`Link copied, with your best time: ${t.toFixed(2)} s. Send it to a friend.`, 5);
+    } catch (e) {
+      // (closing the share sheet is no failure)
+      if ((e as Error).name !== 'AbortError') this.tell('The link could not be copied. Click the page once, and try again.', 5);
+    }
+  }
+  /** Over the line: how it went against the friend who sent their time, and that yours can be sent too. */
+  private raced(seconds: number): void {
+    const d = this.rival,
+      send = this.touching ? 'Open More to send your best time to a friend' : `${this.hooks.key('KeyN')} sends your best time to a friend`;
+    if (!d) return this.tell(`${send}.`, 6);
+    const by = ahead(d, seconds),
+      who = d.by || 'Your friend';
+    this.tell(by > 0 ? `You beat ${d.by || 'your friend'} by ${by.toFixed(2)} s! ${send}.` : by ? `${who} is still ${(-by).toFixed(2)} s ahead. Start the rally to try again.` : `Level with ${d.by || 'your friend'}, to the hundredth! Start the rally to settle it.`, 8);
+  }
   private runCircuit(dt: number): void {
     const m = this.me!, v = this.view!;
     const n = this.circuit.update(dt, m);
@@ -4519,6 +4574,7 @@ export class WorldRun {
     const run = riding || this.circuit;
     v.circuit = run.active ? run : null;
     if (!run.active && !run.result) {
+      for (const line of this.unsaid.splice(0)) this.speak(line);
       if (m.pillion?.car) {
         el('world-lap').classList.add('hidden');
         el('world').classList.remove('racing');
@@ -4532,8 +4588,12 @@ export class WorldRun {
       v.burst(gate.x, gate.y + 1.6, gate.z, 0xffc557, run.active ? 12 : 56, run.active ? 3 : 7);
       rumble(run.active ? .11 : .48, run.active ? 55 : 200);
       if (run.active) this.audio.playPulse(392 * 2 ** ((n % 8) / 12), .115, 'triangle');
-      else this.audio.playLockChime(3);
+      else {
+        this.audio.playLockChime(3);
+        if (!riding) this.raced(run.elapsed);
+      }
     }
+    const rival = riding ? null : this.rival;
     this.bound = run.active ? run.target : null;
     const title = run.result || (run.next ? `Kite Rally · ${run.next - 1}/${FINISH}` : 'Kite Rally');
     const target = run.active ? run.target : COURSE[0];
@@ -4545,7 +4605,7 @@ export class WorldRun {
       run.next === 0 ? 'Cross north to start' : run.next === FINISH ? 'Finish' : 'Follow the gold';
     const delta = run.delta;
     this.text('world-lap-title', title);
-    this.text('world-lap-time', run.next ? `${run.elapsed.toFixed(2)} s` : run.best ? `Best ${run.best.toFixed(2)} s` : 'Gold 21 s');
+    this.text('world-lap-time', run.next ? `${run.elapsed.toFixed(2)}${rival && run.active ? ' / ' + rival.seconds.toFixed(2) : ''} s` : rival ? `${rival.by || 'To beat'} ${rival.seconds.toFixed(2)} s` : run.best ? `Best ${run.best.toFixed(2)} s` : 'Gold 21 s');
     this.text('world-lap-step', hint);
     this.text('world-lap-split', delta !== null ? `${delta > 0 ? '+' : ''}${delta.toFixed(2)} s` : run.active ? `${distance} m` : '');
     el('world-lap-split').classList.toggle('behind', delta !== null && delta > 0);

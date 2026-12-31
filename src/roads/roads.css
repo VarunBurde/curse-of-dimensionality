@@ -125,7 +125,7 @@ body.touch #roads #road-message:not(:empty) { top:2.5vh; bottom:auto; max-width:
   body.touch #roads #road-message:not(:empty) { top:auto; bottom:26vh; max-width:86vw; }
 }
 @media (max-height:485px) {
-  #title-screen .front-nav:has(#btn-continue:not(.hidden),#btn-earth:not(.hidden)) button { min-height:7.5vh; }
+  #title-screen .front-nav:has(#btn-dare:not(.hidden),#btn-continue:not(.hidden),#btn-earth:not(.hidden)) button { min-height:7.5vh; }
   #title-screen .front-nav:has(#btn-continue:not(.hidden)):has(#btn-earth:not(.hidden)) button { min-height:6.8vh; }
 }
 #duel { position:fixed; inset:0; z-index:12; color:var(--ivory); font-family:var(--ui); pointer-events:none; user-select:none;

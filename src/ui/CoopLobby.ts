@@ -217,6 +217,12 @@ export class CoopLobby {
     return n;
   }
 
+  /** The name you play under, or nothing if you never gave one. */
+  knownAs(): string {
+    const n = this.loadName();
+    return n === 'Player' ? '' : n;
+  }
+
   private loadName(): string {
     try {
       return localStorage.getItem('curse-of-dimensionality.name') ?? '';

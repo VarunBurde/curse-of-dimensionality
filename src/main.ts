@@ -1,6 +1,7 @@
 import './style.css';
 import './ascent.css';
 import * as THREE from 'three';
+import { readDare } from './core/world/Dare';
 import { asDialog } from './ui/Dialog';
 import './render/HeightFog';
 import { ChamberContext, ChamberController, InputState, SenseView, STAGE_CATALOG, StereoView } from './core/types';
@@ -557,6 +558,7 @@ class CurseOfDimensionalityApp {
       here: (i) => this.coop?.friends.some(p => p.color === PLAYER_COLORS[i] && p.running &&
         p.stage === this.director.getCurrentStageIndex()) ?? false,
       name: (i) => this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.name ?? 'Your friend',
+      me: () => this.lobby.knownAs(),
       quiet: (i) => (performance.now() - (this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.lastSeen ?? 0)) / 1000,
       // (another guest's word comes by way of the host: there, and on)
       lag: (i) => (this.coop?.friends.find((p) => p.color === PLAYER_COLORS[i])?.rtt || (this.coop?.host?.rtt ?? 0) * 2) / 2000,
@@ -641,6 +643,17 @@ class CurseOfDimensionalityApp {
     });
     const invited = new URLSearchParams(window.location.search).get('room');
     const hosted = takeHostedRoom();
+    const dare = readDare(window.location.search);
+    if (dare && !invited) {
+      const b = document.getElementById('btn-dare')!;
+      document.getElementById('dare-word')!.textContent = `Beat ${dare.by || 'your friend'}: ${dare.seconds.toFixed(2)} s`;
+      b.classList.remove('hidden');
+      b.dispatchEvent(new Event('pointerenter')); // (the choice the menu opens on)
+      b.onclick = () => {
+        this.playWorld();
+        this.world.race(dare);
+      };
+    }
     if (invited) this.lobby.openInvite(normaliseRoomCode(invited));
     else if (hosted) {
       this.lobby.open();
