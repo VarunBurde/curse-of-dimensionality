@@ -1,5 +1,5 @@
 import { Circuit, COURSE, FINISH, LINE, RallyBoard, SPLINES, gateDirection } from '../core/world/Circuit';
-import { rallyGear } from '../core/world/Rally';
+import { CHAIN, rallyGear } from '../core/world/Rally';
 import type { WebGLRenderer } from 'three';
 import type { AudioHooks, Footing, InputState, SharedField } from '../core/types';
 import type { InputManager } from '../core/InputManager';
@@ -58,7 +58,7 @@ import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
-import { ahead, dareLink, type Dare } from '../core/world/Dare';
+import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
 import { SAYS, SAYS_FOR } from '../entities/Gestures';
 import { FAST, Reckon, isGoing, type Going } from '../net/Reckon';
@@ -136,7 +136,7 @@ const MEET: Partial<Record<Rank, string>> = {
 /** The whole land from the south, with every light burning. */
 const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }];
 
-const RALLY_BEST = 'ajita.rally.best.v1';
+const RALLY_BEST = 'ajita.rally.best.v2';
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
 const RISE: [string, boolean][] = [['[data-press="Space"]', false], ['#world-drop', false], ['#world-auto', false]];
@@ -522,7 +522,7 @@ export class WorldRun {
       this.say(`Press J, anywhere, to call ${w.short}. ${w.wing ? 'In the air, Space again and it flies.' : 'It goes over water as if it were road.'} Strike, and it strikes.`, 9);
     }
     const n = this.wyrm(DREAD);
-    if (n < 0 || this.seen.has('wyrm' + n) || this.fight!.down || this.circuit.active) return;
+    if (n < 0 || this.seen.has('wyrm' + n) || this.fight!.down || this.circuit.active || this.trying) return;
     this.seen.add('wyrm' + n);
     this.speak(`${FOLK[WYRMS[n].who].name.split(',')[0]}: ${WYRMS[n].plea}`);
     this.title(`It troubles ${TOWNS[WYRMS[n].town].name.split(',')[0]}`, WYRMS[n].name);
@@ -650,6 +650,7 @@ export class WorldRun {
     this.eras = new Eras(r);
     this.eras.load(this.store);
     this.rival = null;
+    this.trying = this.proud = false;
     this.unsaid.length = 0;
     this.rumour = -1;
     this.hinted = 0;
@@ -1931,13 +1932,14 @@ export class WorldRun {
     const stands = this.counting && this.frozen;
     if (fight.down || stands) Object.assign(w, still());
     if (stands) (me.auto = null), (me.vx = me.vz = 0);
-    const best = me.rally.best;
+    const { best, chain } = me.rally;
     me.update(this.crossing && me.friends.length ? dt * 0.03 : dt, w); // (with friends, their time runs on and only mine stands)
     if (me.shifted.x || me.shifted.z) this.overSeam(me.shifted.x, me.shifted.z);
     if (me.rally.best > best) {
       try { this.store?.setItem(RALLY_BEST, String(me.rally.best)); } catch { /* Keep the in-memory record. */ }
       this.audio.playLockChime(2);
     }
+    if (chain && !me.rally.chain && me.rally.banked && me.rally.message !== 'Wipeout') this.chained(me.rally.banked, me.rally.best > best);
     fight.afterMove();
     if (!this.realm) return;
     this.gifts!.update(dt);
@@ -4342,6 +4344,7 @@ export class WorldRun {
     el('world-auto').classList.toggle('hidden', !own || !!beast || (!me.driving && !to && !me.auto));
     this.text('world-auto-word', me.driving ? (this.circuit.active ? 'Cancel rally' : 'Start rally') : me.auto ? 'Take over' : 'Ride there');
     el('world-dare').classList.toggle('hidden', !this.boasts);
+    this.text('world-dare-word', this.showsScore ? 'Send your score' : 'Send your time');
     el('world-invite').classList.toggle('hidden', this.boasts);
     this.dial(own && !beast);
     this.text('world-ride', me.driving || me.pillion?.car ? 'Exit car' : borne(me.mode) ? 'Get down' : lift ? (this.figures[this.lift()]?.car ? 'Ride along' : 'Ride behind your friend') : steed >= 0 ? `Ride ${RIDES[steed].name}` : '');
@@ -4432,8 +4435,8 @@ export class WorldRun {
     if (!own) return;
     this.text('world-speed', String(Math.round((this.crossing ? THROW : Math.hypot(me.speed, me.fly || me.hold ? me.vy : 0)) * 3.6)));
     if (me.driving) {
-      const r = me.rally, skill = r.chain ? `${r.message}  ×${r.multiplier}  ·  ${Math.round(r.chain)}` :
-        r.display ? r.message + (r.message === 'Wipeout' ? '' : '  ·  ' + r.banked) : r.best ? 'Best  ·  ' + r.best : 'Link drifts, speed & jumps';
+      const r = me.rally, d = this.rival?.score ? this.rival : null, skill = r.chain ? `${r.message}  ×${r.multiplier}  ·  ${Math.round(r.chain)}${d ? ' / ' + d.score : ''}  ·  ${Math.ceil(r.left)} s` :
+        r.display ? r.message + (r.message === 'Wipeout' ? '' : '  ·  ' + r.banked) : d ? `${d.by || 'To beat'}  ·  ${d.score}` : r.best ? 'Best  ·  ' + r.best : 'Link drifts, speed & jumps';
       this.text('world-chain', skill);
       const gear = rallyGear(me.speed, r.reverse);
       this.text('world-gear', gear < 0 ? 'R' : gear ? 'D' + gear : 'N');
@@ -4524,7 +4527,11 @@ export class WorldRun {
   private rival: Dare | null = null;
   /** What was being said when the race began: it is said after it. */
   private unsaid: string[] = [];
-  /** To the start of the Kite Rally, in the car, against this time. */
+  /** A friend's score is to be beaten, and no chain has been finished yet. */
+  private trying = false;
+  /** The newest thing to show a friend is a score, not a lap. */
+  private proud = false;
+  /** Into the car, against this time (at the start of the Kite Rally) or this score (where there is room to slide). */
   race(d: Dare): void {
     const me = this.me!,
       p = COURSE[0];
@@ -4533,25 +4540,33 @@ export class WorldRun {
     this.clearDialogue();
     this.news.length = 0; // (how to drive is what matters now)
     // (straight behind the line stands the banyan, and it would hide everything: from beside it, the arch is in plain view)
-    const x = p.x + 8,
-      z = p.z + 7;
+    const x = d.score ? OPEN.x : p.x + 8,
+      z = d.score ? OPEN.z : p.z + 7;
     me.put(x, ground(x, z), z);
-    me.face = Math.atan2(p.x - x, p.z - z);
+    me.face = d.score ? Math.PI : Math.atan2(p.x - x, p.z - z);
     me.callCar();
-    if (me.driving && !this.circuit.active) this.circuit.toggle();
+    if (d.score) {
+      this.trying = me.driving;
+      this.soon(`Score more than ${d.by || 'your friend'}: ${d.score}. Link drifts, speed and jumps for up to ${CHAIN} seconds, and do not crash.`, 8);
+    } else if (me.driving && !this.circuit.active) this.circuit.toggle();
   }
-  /** At the wheel between races, with a time to show for it. */
+  /** At the wheel between races, with a time or a score to show for it. */
   private get boasts(): boolean {
-    return !!this.me?.driving && !this.circuit.active && this.circuit.best > 0;
+    return !!this.me?.driving && !this.circuit.active && (this.circuit.best > 0 || this.me!.rally.best > 0);
+  }
+  private get showsScore(): boolean {
+    return this.proud || !this.circuit.best;
   }
   private async sendTime(): Promise<void> {
-    const t = this.circuit.best,
-      url = dareLink(window.location.href, t, this.hooks.me()),
-      text = `I drove the Kite Rally in ${t.toFixed(2)} s. Beat me:`;
+    const score = this.showsScore ? this.me!.rally.best : 0,
+      seconds = score ? 0 : this.circuit.best,
+      mark = score ? `score: ${score}` : `time: ${seconds.toFixed(2)} s`,
+      url = dareLink(window.location.href, { seconds, score, by: this.hooks.me() }),
+      text = score ? `I scored ${score} with drifts and jumps in one go. Beat me:` : `I drove the Kite Rally in ${seconds.toFixed(2)} s. Beat me:`;
     try {
       if (this.touching && 'share' in navigator) return await navigator.share({ text, url });
       await navigator.clipboard.writeText(`${text} ${url}`);
-      this.tell(`Link copied, with your best time: ${t.toFixed(2)} s. Send it to a friend.`, 5);
+      this.tell(`Link copied, with your best ${mark}. Send it to a friend.`, 5);
     } catch (e) {
       // (closing the share sheet is no failure)
       if ((e as Error).name !== 'AbortError') this.tell('The link could not be copied. Click the page once, and try again.', 5);
@@ -4559,12 +4574,27 @@ export class WorldRun {
   }
   /** Over the line: how it went against the friend who sent their time, and that yours can be sent too. */
   private raced(seconds: number): void {
-    const d = this.rival,
-      send = this.touching ? 'Open More to send your best time to a friend' : `${this.hooks.key('KeyN')} sends your best time to a friend`;
+    this.proud = false;
+    const d = this.rival?.seconds ? this.rival : null,
+      send = this.sends('time');
     if (!d) return this.tell(`${send}.`, 6);
     const by = ahead(d, seconds),
       who = d.by || 'Your friend';
     this.tell(by > 0 ? `You beat ${d.by || 'your friend'} by ${by.toFixed(2)} s! ${send}.` : by ? `${who} is still ${(-by).toFixed(2)} s ahead. Start the rally to try again.` : `Level with ${d.by || 'your friend'}, to the hundredth! Start the rally to settle it.`, 8);
+  }
+  private sends(what: string): string {
+    return this.touching ? `Open More to send your best ${what} to a friend` : `${this.hooks.key('KeyN')} sends your best ${what} to a friend`;
+  }
+  /** A chain of drifts, speed and jumps is counted. */
+  private chained(score: number, best: boolean): void {
+    const d = this.rival?.score ? this.rival : null,
+      first = this.trying;
+    this.trying = false;
+    if (best) this.proud = true;
+    if (this.circuit.active) return;
+    if (d && score > d.score) this.tell(`You beat ${d.by || 'your friend'} by ${score - d.score}! ${this.sends('score')}.`, 8);
+    else if (d && (first || score > d.score / 2)) this.tell(score === d.score ? `Level with ${d.by || 'your friend'}!` : `${d.by || 'Your friend'} is still ${d.score - score} ahead. Mix drifts, speed and jumps: each change is worth more.`, 7);
+    else if (!d && best && score >= 1000) this.tell(`New best: ${score}. ${this.sends('score')}.`, 6);
   }
   private runCircuit(dt: number): void {
     const m = this.me!, v = this.view!;
@@ -4574,7 +4604,8 @@ export class WorldRun {
     const run = riding || this.circuit;
     v.circuit = run.active ? run : null;
     if (!run.active && !run.result) {
-      for (const line of this.unsaid.splice(0)) this.speak(line);
+      if (!m.driving) this.trying = false;
+      if (!this.trying) for (const line of this.unsaid.splice(0)) this.speak(line);
       if (m.pillion?.car) {
         el('world-lap').classList.add('hidden');
         el('world').classList.remove('racing');
@@ -4593,7 +4624,7 @@ export class WorldRun {
         if (!riding) this.raced(run.elapsed);
       }
     }
-    const rival = riding ? null : this.rival;
+    const rival = riding || !this.rival?.seconds ? null : this.rival;
     this.bound = run.active ? run.target : null;
     const title = run.result || (run.next ? `Kite Rally · ${run.next - 1}/${FINISH}` : 'Kite Rally');
     const target = run.active ? run.target : COURSE[0];

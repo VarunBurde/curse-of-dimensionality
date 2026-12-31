@@ -646,7 +646,8 @@ class CurseOfDimensionalityApp {
     const dare = readDare(window.location.search);
     if (dare && !invited) {
       const b = document.getElementById('btn-dare')!;
-      document.getElementById('dare-word')!.textContent = `Beat ${dare.by || 'your friend'}: ${dare.seconds.toFixed(2)} s`;
+      document.getElementById('dare-word')!.textContent = `Beat ${dare.by || 'your friend'}: ${dare.score ? dare.score + ' points' : dare.seconds.toFixed(2) + ' s'}`;
+      document.getElementById('dare-what')!.textContent = dare.score ? 'Kite · drifts & jumps' : 'Kite Rally · one lap';
       b.classList.remove('hidden');
       b.dispatchEvent(new Event('pointerenter')); // (the choice the menu opens on)
       b.onclick = () => {

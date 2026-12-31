@@ -7,7 +7,7 @@ import { BIKE, FOLK } from '../src/core/world/Towns';
 import { padGlyph } from '../src/core/PadInput';
 import { roadNear } from '../src/core/world/Roads';
 import { Sidestep } from '../src/core/world/Street';
-import { rallyGear } from '../src/core/world/Rally';
+import { CHAIN, rallyGear } from '../src/core/world/Rally';
 import { streaks } from '../src/world/Slipstream';
 
 function car() {
@@ -145,6 +145,26 @@ describe('Kite rally car', () => {
     m.callCar();
     expect(r.best).toBe(best);
     expect(r.multiplier).toBe(1);
+  });
+
+  it('counts a chain after its time, however long the speed is held, but never in mid-air', () => {
+    const m = car(), r = m.rally;
+    m.vz = -40;
+    const hold = (s: number) => { for (let t = 0; t < s; t += .1) r.score(.1, m); };
+    hold(CHAIN - 1);
+    expect(r.best).toBe(0);
+    m.grounded = false;
+    hold(3);
+    expect(r.best).toBe(0);
+    const before = r.chain;
+    m.grounded = true;
+    r.score(.1, m);
+    expect(r.best).toBeGreaterThan(before + 1000);
+    expect(r.chain).toBe(0);
+    hold(1);
+    expect([r.chain, r.message]).toEqual([0, 'New best']);
+    hold(3);
+    expect(r.chain).toBeGreaterThan(0);
   });
 
   it('cannot spawn inside a tree, fly, or leave a phantom bike behind', () => {

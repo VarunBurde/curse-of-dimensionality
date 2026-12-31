@@ -9,6 +9,9 @@ export function rallyGear(speed: number, reverse: boolean): number {
   return reverse ? -1 : speed < .4 ? 0 : 1 + Math.min(5, Math.floor(speed / 7));
 }
 
+/** Seconds a chain can last: held for ever, plain speed would beat any skill. (In the air it waits for the landing.) */
+export const CHAIN = 20;
+
 /** Kite, a short-wheelbase rally car. Velocities stay in world space when
  * the body rotates. A skid needs real lateral travel to earn anything. */
 export class Rally {
@@ -28,16 +31,23 @@ export class Rally {
   private last = '';
   private air = 0;
   private held = 0;
+  /** How long this chain has run, and the pause after one that ran its whole time. */
+  private since = 0;
+  private rest = 0;
+
+  get left(): number {
+    return Math.max(0, CHAIN - this.since);
+  }
 
   reset(): void {
-    this.steer = this.yaw = this.slip = this.air = this.held = this.display = this.banked = 0;
+    this.steer = this.yaw = this.slip = this.rest = this.air = this.held = this.display = this.banked = 0;
     this.message = '';
     this.reverse = this.brake = false;
     this.clear();
   }
 
   private clear(): void {
-    this.chain = this.time = 0;
+    this.chain = this.time = this.since = 0;
     this.multiplier = 1;
     this.last = '';
   }
@@ -62,15 +72,20 @@ export class Rally {
 
   score(dt: number, m: Explorer): void {
     this.display = Math.max(0, this.display - dt);
+    if ((this.rest -= dt) > 0) return;
+    if (this.chain) this.since += dt;
     if (!m.grounded) {
       this.air += dt;
       return;
     }
+    let over = this.since >= CHAIN;
     if (this.air > .36 && m.speed > 8) this.earn('Air', 200 * this.air);
     this.air = 0;
     if (m.skid > .14) this.earn('Drift', dt * (40 + this.slip * 16));
     else if (m.speed > 29 && !this.reverse) this.earn('Speed', dt * (m.speed - 24) * 6);
-    else if (this.chain && (this.time -= dt) <= 0) {
+    else if (this.chain && (this.time -= dt) <= 0) over = true;
+    if (over) {
+      if (this.since >= CHAIN) this.rest = 2.6; // (long enough to read it)
       this.banked = Math.round(this.chain);
       this.message = this.banked > this.best ? 'New best' : 'Banked';
       this.best = Math.max(this.banked, this.best);
