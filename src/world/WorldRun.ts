@@ -58,6 +58,7 @@ import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
+import { RUMOURS, rumourAt } from '../core/world/Rumours';
 import { SAYS, SAYS_FOR } from '../entities/Gestures';
 import { FAST, Reckon, isGoing, type Going } from '../net/Reckon';
 import { holding, lens, placeLabels, rim, towards, trace, turns, wayside, type Label, type Mark } from '../core/world/Chart';
@@ -644,6 +645,9 @@ export class WorldRun {
     if (this.slot) this.islet = new Islet(); // (theirs is on its way)
     this.eras = new Eras(r);
     this.eras.load(this.store);
+    this.rumour = -1;
+    this.hinted = 0;
+    this.gossips.clear();
     this.crossing = false;
     this.tag = new Tag();
     this.tagHud.reset();
@@ -3037,6 +3041,7 @@ export class WorldRun {
   private hushReplies(): void {
     this.next = null;
     this.crossing = false;
+    this.rumour = -1;
     if (!this.answers) return;
     this.answers = null;
     this.subT = 0;
@@ -3050,8 +3055,44 @@ export class WorldRun {
     this.voices.hush();
     this.audio.playPulse(i ? 494 : 587, 0.05, 'sine');
     if (this.crossing) return this.cross(i);
-    this.voiceTurn(this.talks.say(i));
+    if (this.rumour >= 0) return this.showTheWay(i);
+    const who = this.talks.with,
+      turn = this.talks.say(i);
+    this.voiceTurn(turn);
+    if (!turn.replies.length) this.gossip(who);
     this.save();
+  }
+  /** The place being told of, or −1; those told of already, and by whom. */
+  private rumour = -1;
+  private hinted = 0;
+  /** Its words, which nobody has recorded. */
+  private hearsay = '';
+  private gossips = new Set<number>();
+  /** On parting, once: something they have heard of that nobody here has found yet. (Not before the first light: there is enough to do.) */
+  private gossip(who: number): void {
+    const p = FOLK[who],
+      r = this.realm!;
+    if (!p || !r.lights || this.gossips.has(who)) return;
+    const n = rumourAt(p.x, p.z, r.places, this.hinted);
+    if (n < 0) return;
+    const w = WAYMARKS[n];
+    this.gossips.add(who);
+    this.hinted |= 1 << n;
+    this.rumour = n;
+    this.talks.with = who; // (still talking: walking off ends it)
+    this.hearsay = `${p.name.split(',')[0]}: ${RUMOURS[n].replace('{way}', this.compass(gap(p.x, w.x), gap(p.z, w.z)))}`;
+    this.speak(this.hearsay);
+    this.next = ['Show me the way.', 'Another day.'];
+  }
+  private showTheWay(i: number): void {
+    const n = this.rumour,
+      w = WAYMARKS[n];
+    this.rumour = -1;
+    this.talks.leave();
+    this.subT = 0;
+    if (i) return;
+    if (this.flag?.place !== n) this.leadTo(n);
+    this.tell(`The arrow leads to ${w.name.replace(/^The /, 'the ')}. Press V, and the motorbike takes you there.`, 6);
   }
   private reply(jp: Set<string>, dt: number): void {
     const me = this.me!,
@@ -3205,7 +3246,7 @@ export class WorldRun {
     this.said = FOLK.findIndex((f) => who && f.name.split(/[ ,]/)[0] === who.split(/[ ,]/)[0]);
     this.view!.denying = denies(words);
     this.film?.cut(this.said);
-    if (this.hooks.voice() && !this.crossing && !unvoiced(line)) void this.voices.say(who, words);
+    if (this.hooks.voice() && !this.crossing && line !== this.hearsay && !unvoiced(line)) void this.voices.say(who, words);
     if (this.next && !this.subs.length) this.showReplies(this.next);
     this.subT = this.subFor = readingTime(line);
   }
