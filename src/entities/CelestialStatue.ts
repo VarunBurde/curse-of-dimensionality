@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { whenSeen } from '../render/Unseen';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /**
@@ -15,6 +16,9 @@ const cache = new Map<StatueId, Promise<THREE.Object3D>>();
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 export function loadStatue(id: StatueId): Promise<THREE.Object3D> {
+  return new Promise((done) => whenSeen(() => done(fetchStatue(id))));
+}
+function fetchStatue(id: StatueId): Promise<THREE.Object3D> {
   if (!cache.has(id)) {
     cache.set(
       id,

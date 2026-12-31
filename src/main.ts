@@ -2,6 +2,7 @@ import './style.css';
 import './ascent.css';
 import * as THREE from 'three';
 import { readDare } from './core/world/Dare';
+import { buildUnseen, seen } from './render/Unseen';
 import { asDialog } from './ui/Dialog';
 import './render/HeightFog';
 import { ChamberContext, ChamberController, InputState, SenseView, STAGE_CATALOG, StereoView } from './core/types';
@@ -1177,7 +1178,7 @@ class CurseOfDimensionalityApp {
   private playWorld(which = 0): void {
     if (this.guestMustWait(false)) return;
     this.journeyMode = false;
-    this.jumpToStage(3);
+    buildUnseen(() => this.jumpToStage(3));
     this.world.open(-1, Date.now(), which);
     this.sendWorldChanges(performance.now());
   }
@@ -2634,6 +2635,7 @@ class CurseOfDimensionalityApp {
       this.input.endFrame();
       return;
     }
+    seen();
 
     let strain = 0.08;
     let warp = this.transitionWarp;

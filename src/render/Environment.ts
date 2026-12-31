@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { whenSeen } from './Unseen';
 
 /**
  * Realistic lighting & surfaces (all CC0 from Poly Haven; see public/assets/CREDITS.md):
@@ -10,6 +11,9 @@ let envPromise: Promise<THREE.Texture> | null = null;
 
 /** Prefiltered (PMREM) studio environment, loaded once per renderer. */
 export function loadStudioEnvironment(renderer: THREE.WebGLRenderer): Promise<THREE.Texture> {
+  return new Promise((done) => whenSeen(() => done(fetchStudio(renderer))));
+}
+function fetchStudio(renderer: THREE.WebGLRenderer): Promise<THREE.Texture> {
   if (!envPromise) {
     envPromise = new RGBELoader()
       .loadAsync(`${import.meta.env.BASE_URL}assets/env/studio_small_09_1k.hdr`)
@@ -30,13 +34,17 @@ export interface PBRSet {
   roughnessMap: THREE.Texture;
 }
 
-const textureLoader = new THREE.TextureLoader();
+const imageLoader = new THREE.ImageLoader();
 
 /** Loads `<name>_{diff,nor_gl,rough}_1k.jpg` from public/assets/textures/<name>/ as a tiling set. */
 export function loadPBRSet(name: string, repeatX: number, repeatY = repeatX): PBRSet {
   const base = `${import.meta.env.BASE_URL}assets/textures/${name}/${name}`;
   const load = (suffix: string, srgb: boolean) => {
-    const tex = textureLoader.load(`${base}_${suffix}_1k.jpg`);
+    const tex = new THREE.Texture();
+    whenSeen(() => imageLoader.load(`${base}_${suffix}_1k.jpg`, (image) => {
+      tex.image = image;
+      tex.needsUpdate = true;
+    }));
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
