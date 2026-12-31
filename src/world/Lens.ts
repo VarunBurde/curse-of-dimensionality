@@ -39,7 +39,7 @@ export class Lens {
     el('world-lens').classList.add('hidden');
   }
   keys(jp: Set<string>): void {
-    if (jp.has('KeyU') || jp.has('Backspace')) return this.close();
+    if (jp.has('KeyU') || jp.has('Backspace') || jp.has('KeyC')) return this.close();
     for (let i = 0; i < POSES.length; i++) if (jp.has('Digit' + (i + 1))) this.stand(i);
     if (jp.has('Space')) this.take();
     else if (jp.has('KeyE') && this.shot) this.save();

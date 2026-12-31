@@ -164,7 +164,10 @@ An attacker outside the view is marked by a red spearhead beside you, pointing a
 
 Any standard gamepad works in every mode, with rumble in combat. The left stick walks, the right
 stick turns the camera, **A** acts and **Start** opens the menu. In temple combat **RB** strikes,
-**LB** guards, **B** dodges, **RT** rises, **LT** reaches and pressing the left stick rewinds. The on-screen controls show the pad's buttons while you use it.
+**LB** guards, **B** dodges, **RT** rises, **LT** reaches and pressing the left stick rewinds. In the open world **LB** with the D-pad's **up** opens photo mode
+(the D-pad then picks the pose, **A** takes the picture, **X** saves it, **B** closes), and with **down**
+sends your best rally time or car score to a friend, while you sit in the car.
+The on-screen controls show the pad's buttons while you use it.
 
 ## Letters from home
 

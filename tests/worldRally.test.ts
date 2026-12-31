@@ -4,7 +4,6 @@ import { Realm } from '../src/core/world/Realm';
 import { Weather } from '../src/core/world/Weather';
 import { ground, TOWNS } from '../src/core/world/Land';
 import { BIKE, FOLK } from '../src/core/world/Towns';
-import { padGlyph } from '../src/core/PadInput';
 import { roadNear } from '../src/core/world/Roads';
 import { Sidestep } from '../src/core/world/Street';
 import { CHAIN, rallyGear } from '../src/core/world/Rally';
@@ -62,8 +61,7 @@ describe('monsoon front', () => {
 });
 
 describe('Kite rally car', () => {
-  it('cannot be called from the pad any more, and brakes through neutral before reversing', () => {
-    expect(padGlyph('KeyU', 'open')).toBe('');
+  it('brakes through neutral before reversing', () => {
     const m = car();
     step(m, .9, { throttle: 1 });
     expect(m.vz).toBeLessThan(-8);

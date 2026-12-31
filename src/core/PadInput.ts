@@ -20,7 +20,9 @@ const BUTTONS: Record<PadPlace, string[]> = {
 };
 /** Out in the open world LB alone calls the motorbike; held, it gives the other buttons a second meaning. */
 const LB = 4,
-  WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG', 'KeyJ', 'KeyH', 'KeyL', 'KeyO', 'Backspace', 'KeyK'];
+  WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG', 'KeyJ', 'KeyH', 'KeyL', 'KeyO', 'Backspace', 'KeyK'],
+  /** And the D-pad, up and down: a photo, and a time or score sent to a friend. (Left and right stay with the weapons.) */
+  LB_DPAD = ['KeyU', 'KeyN'];
 export const PAD_GLYPHS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3'];
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const WALK = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];
@@ -31,6 +33,7 @@ const DEADZONE = 0.35;
 export function padGlyph(code: string, place: PadPlace): string {
   if (place === 'open') {
     if (code === 'ShiftLeft') return 'Full stick';
+    if (LB_DPAD.includes(code)) return 'LB+D-pad ' + ['up', 'down'][LB_DPAD.indexOf(code)];
     if (WITH_LB.includes(code)) return 'LB+' + PAD_GLYPHS[WITH_LB.indexOf(code)];
   }
   return PAD_GLYPHS[BUTTONS[place].indexOf(code)] ?? '';
@@ -52,7 +55,7 @@ export function padControls(pad: PadState, place: PadPlace, asked = false): Map<
   });
   ARROWS.forEach((code, i) => {
     // out in the open world the D-pad draws the four weapons carried
-    if (pad.buttons[DPAD + i]?.pressed) held.set('d' + i, place === 'open' ? (asked ? ARROWS[i] : 'Digit' + (i + 1)) : code);
+    if (pad.buttons[DPAD + i]?.pressed) held.set('d' + i, place === 'open' ? (asked ? ARROWS[i] : (second && LB_DPAD[i]) || 'Digit' + (i + 1)) : code);
   });
   const [x = 0, y = 0] = pad.axes,
     size = Math.hypot(x, y);
@@ -136,7 +139,7 @@ export class PadInput {
       now = padControls(pad, place, place === 'open' && !!document.querySelector('#world.replying')),
       lb = place === 'open' && pad.buttons[LB].pressed;
     // LB on its own acts as it is let go, once it is plain that nothing else was meant
-    if (lb) this.alone = (this.alone || !this.lb) && !WITH_LB.some((code, i) => code && pad!.buttons[i].pressed);
+    if (lb) this.alone = (this.alone || !this.lb) && !WITH_LB.some((code, i) => code && pad!.buttons[i].pressed) && !LB_DPAD.some((_, i) => pad!.buttons[DPAD + i]?.pressed);
     else if (this.lb && this.alone && place === 'open') now.set('b' + LB, 'KeyB');
     this.lb = lb;
     const lx = pad.axes[2] ?? 0,
