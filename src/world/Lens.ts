@@ -1,4 +1,5 @@
 import { rumble } from '../core/PadInput';
+import { Camera } from './Reel';
 
 const el = (id: string) => document.getElementById(id)!;
 /** The poses, in the order of their keys, as gestures (see Gestures); −1 is to stand easy. */
@@ -14,7 +15,14 @@ export class Lens {
   private shot: Blob | null = null;
   private url = '';
 
-  constructor(private readonly click: () => void) {
+  /** The last seconds before the photo was asked for, on a computer. (A phone's battery is not spent on filming all the time.) */
+  private readonly camera: Camera;
+  private clip: Blob | null = null;
+  private filming = 0;
+
+  constructor(private readonly click: () => void, sound: () => MediaStream | null) {
+    this.camera = new Camera(sound);
+    el('lens-clip').onclick = () => this.keep();
     el('lens-take').onclick = () => this.take();
     el('lens-save').onclick = () => this.save();
     el('lens-share').onclick = () => void this.share();
@@ -31,17 +39,25 @@ export class Lens {
     this.stand(0);
     el('world').classList.add('posing');
     el('world-lens').classList.remove('hidden');
+    void this.develop();
   }
   close(): void {
     this.on = this.wanted = false;
+    this.forget();
     this.drop();
     el('world').classList.remove('posing');
     el('world-lens').classList.add('hidden');
+  }
+  /** The world closes: nothing is filmed any more. */
+  end(): void {
+    this.close();
+    this.camera.cut();
   }
   keys(jp: Set<string>): void {
     if (jp.has('KeyU') || jp.has('Backspace') || jp.has('KeyC')) return this.close();
     for (let i = 0; i < POSES.length; i++) if (jp.has('Digit' + (i + 1))) this.stand(i);
     if (jp.has('Space')) this.take();
+    else if (jp.has('KeyV')) this.keep();
     else if (jp.has('KeyE') && this.shot) this.save();
   }
   private stand(i: number): void {
@@ -58,7 +74,8 @@ export class Lens {
     el('lens-shot').classList.add('hidden');
   }
   /** Called when a frame has just been drawn: a WebGL canvas is empty again once the browser has shown it. */
-  drawn(canvas: HTMLCanvasElement): void {
+  drawn(canvas: HTMLCanvasElement, film = false): void {
+    if (film && !this.on) this.camera.drawn(canvas);
     if (!this.wanted) return;
     this.wanted = false;
     const out = document.createElement('canvas'),
@@ -87,6 +104,31 @@ export class Lens {
       // (a captured mouse could not reach the buttons)
       if (document.pointerLockElement) document.exitPointerLock();
     }, 'image/jpeg', 0.92);
+  }
+  /** The filming ends as photo mode opens, so what is kept is what was just played. */
+  private async develop(): Promise<void> {
+    this.forget();
+    const id = this.filming,
+      got = this.camera.cut();
+    if (!got || got.secs < 3) return;
+    const blob = await got.blob;
+    if (id !== this.filming || !blob.size) return;
+    this.clip = blob;
+    el('lens-clip-word').textContent = `Save the last ${Math.round(got.secs)} seconds`;
+    el('lens-clip').classList.remove('hidden');
+  }
+  private forget(): void {
+    this.filming++;
+    this.clip = null;
+    el('lens-clip').classList.add('hidden');
+  }
+  private keep(): void {
+    if (!this.clip) return;
+    const href = URL.createObjectURL(this.clip);
+    Object.assign(document.createElement('a'), { href, download: `curse-of-dimensionality.${this.clip.type === 'video/mp4' ? 'mp4' : 'webm'}` }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+    el('lens-clip-word').textContent = 'Clip saved';
+    this.say('Clip saved.');
   }
   private file(b: Blob): File {
     return new File([b], 'curse-of-dimensionality.jpg', { type: 'image/jpeg' });

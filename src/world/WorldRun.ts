@@ -284,7 +284,7 @@ export class WorldRun {
     this.canvas = canvas;
     this.pantry = this.kitchens();
     el('world-menu').onclick = hooks.onMenu;
-    this.lens = new Lens(() => this.audio.playPulse(1400, 0.04, 'square'));
+    this.lens = new Lens(() => this.audio.playPulse(1400, 0.04, 'square'), () => this.audio.recording());
     el('world-dare').onclick = () => void this.sendTime();
     el('world-invite').onclick = () => el('btn-invite').click();
     el('world-carry').onclick = () => this.hooks.onChain();
@@ -459,7 +459,8 @@ export class WorldRun {
       }
     }
     q.fell.length = 0;
-    if (!this.seen.has('stalk') && me.mode === 'walk' && !this.fight!.hunted && this.note <= 0 && !this.subs.length && this.subT <= 0 && q.beasts.some((b) => b.mood === 'graze' && Math.hypot(b.x - me.x, b.z - me.z) < 28)) {
+    // (not in a story's first minutes: the hunt can wait for the first light)
+    if (!this.seen.has('stalk') && this.realm!.lights && me.mode === 'walk' && !this.fight!.hunted && this.note <= 0 && !this.subs.length && this.subT <= 0 && q.beasts.some((b) => b.mood === 'graze' && Math.hypot(b.x - me.x, b.z - me.z) < 28)) {
       this.seen.add('stalk');
       this.say('Game. They hear someone running from far off. Hold aim to go softly, and stand still when a head comes up.', 7);
     }
@@ -788,7 +789,7 @@ export class WorldRun {
     this.clearDialogue();
     this.save();
     this.view.dispose();
-    this.lens.close();
+    this.lens.end();
     this.view = undefined;
     this.realm = null;
     if (!this.slot) this.id = 0;
@@ -2038,7 +2039,7 @@ export class WorldRun {
     this.view.spot = borne(me.mode) ? null : this.gifts!.ready === 7 && !this.gifts!.rest[7] ? this.gifts!.foldSpot(this.view.look) : this.gifts!.ready === 13 && !this.gifts!.rest[13] ? this.gifts!.foldSpot(this.view.look, REACHES[13]) : null;
     this.view.behind = able && this.looksBack && (input!.keys.has('MouseRight') || input!.keys.has('KeyP'));
     this.view.draw(renderer, dt, this.slot, this.figures, calm);
-    this.lens.drawn(renderer.domElement);
+    this.lens.drawn(renderer.domElement, !this.touching);
     this.steps(dt, Math.hypot(w.x, w.z));
   }
 
@@ -2364,10 +2365,10 @@ export class WorldRun {
     if (this.waged) this.soon(`Mission done. ${townName(done.town)} gives you ${WAGE} coins.`, 5);
     this.waged = false;
     if (!b) this.title('The map has no more holes, but one', 'To be continued');
-    else if (b.chapter !== done.town) this.title('The mist has gone from here', townName(b.chapter));
+    else if (b.chapter !== done.town) this.title(`Chapter ${b.chapter} of ${CHAPTERS.length} done. The mist has gone from here`, townName(b.chapter));
     else this.title(this.mission(b.mission), MISSIONS[b.mission].name);
     if (!done.side && done.nth === 3) this.say(`${townName(done.town)} gives you a power for good: ${GIFTS[g].name}.`, 7);
-    else if (done.side) this.say(`${done.nth === 3 ? `${GIFTS[g].name.split(',')[0]} is as strong as it can be. ${STRONGER[done.town]} You carry one more heart.` : `${townName(done.town)}’s power will be the stronger for that.`}`, 7);
+    else if (done.side) this.say(`${done.nth === 3 ? `${GIFTS[g].name.split(',')[0]} is as strong as it can be. ${STRONGER[done.town]} You carry one more heart.` : `The power ${townName(done.town)} gives you will be the stronger for that.`}`, 7);
   }
   /** …and more shortly, for the line that is always there. */
   private six(i: number): string {
@@ -3224,6 +3225,7 @@ export class WorldRun {
     const box = el('world-paper');
     box.classList.toggle('on', !!what);
     if (!what) return;
+    box.dataset.what = what;
     box.setAttribute('aria-label', PAPERS[what]);
     box.replaceChildren(drawPaper(what));
   }

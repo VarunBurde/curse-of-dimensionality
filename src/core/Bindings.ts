@@ -26,7 +26,7 @@ export const REBINDABLE: { code: string; label: string; world: string }[] = [
   { code: 'KeyJ', label: 'Not used in chapters', world: 'Ride a giant or a wyrm that is your friend, or swap to the next' },
   { code: 'KeyK', label: 'Not used in chapters', world: 'Scarf becomes a flying carpet' },
   { code: 'KeyO', label: 'Not used in chapters', world: 'Sūrya form' },
-  { code: 'KeyU', label: 'Not used in chapters', world: 'Take a photo' },
+  { code: 'KeyU', label: 'Not used in chapters', world: 'Take a photo · save a clip' },
   { code: 'KeyN', label: 'Sound on · off', world: 'Send your rally time or score to a friend' },
   { code: 'KeyL', label: 'Letters', world: 'Call a creature that is your friend' },
 ];

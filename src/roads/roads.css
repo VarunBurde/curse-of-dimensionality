@@ -493,6 +493,8 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world-paper { position:absolute; left:50%; top:43%; width:min(46vw,64vh,560px); transform:translate(-50%,-42%) rotate(-4deg); opacity:0; visibility:hidden; transition:opacity .4s, transform .5s cubic-bezier(.2,.8,.2,1), visibility 0s .5s; pointer-events:none; }
 #world-paper.on { opacity:1; visibility:visible; transform:translate(-50%,-50%) rotate(-2deg); transition-delay:0s; }
 #world-paper canvas { display:block; width:100%; border-radius:2px; box-shadow:0 18px 50px #0009; }
+/* filmed, it hangs between the two who talk; the found drawing hangs beside the one face in its shot */
+@media (min-width:641px) { #world.filming #world-paper { width:min(24vw,46vh); top:36%; } #world.filming #world-paper[data-what=drawing] { left:80%; width:min(30vw,58vh); top:43%; } }
 #world:is(.mapping,.busy) #world-paper { visibility:hidden; }
 @media (prefers-reduced-motion:reduce) { #world-paper { transition:none; transform:translate(-50%,-50%) rotate(-2deg); } }
 #world-sub { position:absolute; left:50%; bottom:15vh; transform:translateX(-50%); width:max-content; max-width:min(62vw,760px); text-align:center; font:400 clamp(15px,1.9vh,20px)/1.45 var(--ui); padding:8px 18px; border-radius:6px; background:#02060dcc; opacity:0; transition:opacity .35s; }
@@ -757,7 +759,7 @@ body.pad #world kbd[data-pad] { font-size:0; }
 }
 /* Photo mode: only the picture, and what takes it */
 #world.posing > :not(#world-lens) { visibility:hidden !important; }
-#world-lens { position:absolute; inset:0; padding-bottom:3vh; z-index:4; display:grid; align-content:end; justify-items:center; gap:8px; pointer-events:none; } #world-lens > div { pointer-events:auto; } body.touch:not(.pad) #world-lens kbd { display:none; } #world-lens.hidden, #lens-shot.hidden { display:none; }
+#world-lens { position:absolute; inset:0; padding-bottom:3vh; z-index:4; display:grid; align-content:end; justify-items:center; gap:8px; pointer-events:none; } #world-lens > div { pointer-events:auto; } body.touch:not(.pad) #world-lens kbd { display:none; } #world-lens.hidden, #lens-shot.hidden, #lens-clip.hidden { display:none; }
 #lens-poses, .lens-row, #lens-shot > div { display:flex; gap:8px; }
 #world #world-lens button { min-height:44px; padding:6px 14px; border:1px solid #ffffff2e; border-radius:8px; background:#04101ce0; color:#fff6df; font-size:15px; white-space:nowrap; } #world-lens kbd { margin-right:6px; }
 #world #world-lens :is(button[aria-pressed=true],#lens-take) { border-color:var(--gold); }

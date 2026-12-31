@@ -98,6 +98,8 @@ export type PowerId = 'hop' | 'size' | 'blink' | 'time' | 'echo' | 'branch' | 'f
 export type Footing = 'stone' | 'grass' | 'snow' | 'wood' | 'sand';
 
 export interface AudioHooks {
+  /** What is heard now, for a clip of the game. */
+  recording(): MediaStream | null;
   playPulse: (freq?: number, gain?: number, type?: OscillatorType) => void;
   /** Two exact notes together (for hearing "beats" when they are nearly the same). */
   playTwoTones: (f1: number, f2: number, seconds?: number, gain?: number) => void;

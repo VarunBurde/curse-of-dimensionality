@@ -72,6 +72,8 @@ export class AudioEngine implements AudioHooks {
   /** Tests: shift "now" to place sounds on an offline timeline. */
   private offset = 0;
   private masterGain: GainNode | null = null;
+  private limiter: AudioNode | null = null;
+  private tap: MediaStreamAudioDestinationNode | null = null;
   private droneFilter: BiquadFilterNode | null = null;
   private droneOscs: OscillatorNode[] = [];
   private droneGains: GainNode[] = [];
@@ -109,6 +111,12 @@ export class AudioEngine implements AudioHooks {
     this.attach(new AudioCtx());
   }
 
+  /** What is heard now, for a clip of the game (silent while the sound is off). */
+  recording(): MediaStream | null {
+    if (!this.tap && this.limiter && this.ctx && 'createMediaStreamDestination' in this.ctx) this.limiter.connect((this.tap = (this.ctx as AudioContext).createMediaStreamDestination()));
+    return this.tap?.stream ?? null;
+  }
+
   /** Build the sound on a context (the live one, or an OfflineAudioContext in tests). */
   attach(ctx: BaseAudioContext): void {
     this.ctx = ctx;
@@ -123,6 +131,8 @@ export class AudioEngine implements AudioHooks {
     limiter.release.value = 0.1;
     this.masterGain.connect(limiter);
     limiter.connect(this.ctx.destination);
+    this.limiter = limiter;
+    this.tap = null;
 
     this.musicGain = this.ctx.createGain();
     this.musicGain.gain.value = this.musicOn ? this.musicLevel : 0;
