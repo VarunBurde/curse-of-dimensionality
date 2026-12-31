@@ -20,7 +20,7 @@ const BUTTONS: Record<PadPlace, string[]> = {
 };
 /** Out in the open world LB alone calls the motorbike; held, it gives the other buttons a second meaning. */
 const LB = 4,
-  WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG', 'KeyJ', 'KeyH', 'KeyL', 'KeyO', '', 'KeyK'];
+  WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG', 'KeyJ', 'KeyH', 'KeyL', 'KeyO', 'Backspace', 'KeyK'];
 export const PAD_GLYPHS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3'];
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const WALK = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];
@@ -78,9 +78,17 @@ const OWN_ARROWS = '#title-screen, #pause-menu, #chapter-modal, dialog';
 
 let active: Gamepad | null = null;
 
+let shaking = 0;
+let shakenTill = 0;
+
 /** Shake the pad in the player's hands (0–1). Does nothing while they play on the keyboard. */
 export function rumble(strength: number, ms = 120): void {
   if (!active || document.body.classList.contains('calm')) return;
+  // (a pad plays one at a time: a tremor must not cut a crash short)
+  const now = performance.now();
+  if (now < shakenTill && strength < shaking) return;
+  shaking = strength;
+  shakenTill = now + ms;
   void active.vibrationActuator
     ?.playEffect('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength), weakMagnitude: Math.min(1, strength * 0.6) })
     .catch(() => {});

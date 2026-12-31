@@ -8,6 +8,7 @@ import { padGlyph } from '../src/core/PadInput';
 import { roadNear } from '../src/core/world/Roads';
 import { Sidestep } from '../src/core/world/Street';
 import { rallyGear } from '../src/core/world/Rally';
+import { streaks } from '../src/world/Slipstream';
 
 function car() {
   const m = new Explorer(new Realm());
@@ -184,5 +185,26 @@ describe('Kite rally car', () => {
     s.update(2.5);
     expect(s.x).toBeCloseTo(0);
     expect(s.z).toBeCloseTo(0);
+  });
+});
+
+describe('the motorbike, felt', () => {
+  it('comes down from a flight with the speed it had then, not that of an older fall', () => {
+    const m = new Explorer(new Realm());
+    m.callBike();
+    m.y += 6;
+    m.grounded = false;
+    m.fly = true;
+    m.landingSpeed = 0;
+    for (let n = 0; n < 240 && !m.grounded; n++) m.update(1 / 60, { ...still(), sink: true });
+    expect(m.grounded).toBe(true);
+    expect(m.did).toContain('land');
+    expect(m.landingSpeed).toBeGreaterThan(5);
+  });
+  it('sees the air faintly from an ordinary fast ride, never at a walk or a sprint', () => {
+    expect([streaks(9.6, 0), streaks(21, 0)]).toEqual([0, 0]);
+    expect(streaks(30, 0)).toBeGreaterThan(0.01);
+    expect(streaks(90, 0)).toBeCloseTo(0.08);
+    expect(streaks(222, 0)).toBeCloseTo(0.6);
   });
 });

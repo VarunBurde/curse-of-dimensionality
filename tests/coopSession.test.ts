@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CoopSession, normaliseRoomCode, PLAYER_COLORS, QUIET_MS } from '../src/net/CoopSession';
+import { CoopSession, keepHostedRoom, normaliseRoomCode, PLAYER_COLORS, QUIET_MS, REJOIN_MS, REJOIN_TRIES, Rejoin, takeHostedRoom } from '../src/net/CoopSession';
 
 // A deliberately incomplete network. The two guests can both reach the
 // host, but no action should require them to reach each other directly.
@@ -73,6 +73,63 @@ describe('room codes', () => {
     'rejects incomplete input %s',
     (raw) => expect(normaliseRoomCode(raw)).toBe('')
   );
+});
+
+describe('the room a tab was hosting', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is given back once after a refresh, so a duplicated tab finds nothing to host', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => kept.set(k, v),
+      removeItem: (k: string) => kept.delete(k),
+    });
+    expect(takeHostedRoom()).toBe('');
+    keepHostedRoom('LOTUS-4821');
+    expect(takeHostedRoom()).toBe('LOTUS-4821');
+    expect(takeHostedRoom()).toBe('');
+    keepHostedRoom('nonsense');
+    expect(takeHostedRoom()).toBe('');
+  });
+
+  it('is simply forgotten where storage is blocked', () => {
+    const blocked = () => {
+      throw new Error('blocked');
+    };
+    vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
+    expect(() => keepHostedRoom('LOTUS-4821')).not.toThrow();
+    expect(takeHostedRoom()).toBe('');
+  });
+});
+
+describe('getting back into a lost room', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('tries a few times, then gives up once and leaves no timer behind', () => {
+    const rejoin = new Rejoin(), giveUp = vi.fn();
+    // (each try leaves the old room first, which stops the timer, as in the game)
+    const attempt = vi.fn(() => rejoin.stop());
+    rejoin.start(attempt, giveUp);
+    expect(attempt).toHaveBeenCalledOnce();
+    expect(rejoin.trying).toBe(true);
+    vi.advanceTimersByTime(REJOIN_MS * REJOIN_TRIES);
+    expect(attempt).toHaveBeenCalledTimes(REJOIN_TRIES);
+    expect(giveUp).toHaveBeenCalledOnce();
+    expect(rejoin.trying).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops for good once connected, refused or left', () => {
+    const rejoin = new Rejoin(), attempt = vi.fn(), giveUp = vi.fn();
+    rejoin.start(attempt, giveUp);
+    rejoin.stop();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(REJOIN_MS * 10);
+    expect(attempt).toHaveBeenCalledOnce();
+    expect(giveUp).not.toHaveBeenCalled();
+  });
 });
 
 describe('online room', () => {
@@ -182,5 +239,31 @@ describe('online room', () => {
     network.deliver();
     network.clients.get('1')!.left({ peerId: '0' });
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('tells a lost connection from a room the host closed', () => {
+    guest.onHostLeft = vi.fn();
+    other.onHostLeft = vi.fn();
+    network.clients.get('1')!.left({ peerId: '0' });
+    expect(guest.onHostLeft).toHaveBeenCalledExactlyOnceWith(false);
+    host.leave();
+    network.deliver();
+    network.clients.get('2')!.left({ peerId: '0' });
+    expect(other.onHostLeft).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('lets a guest back in when the host opens the same room again', () => {
+    const code = host.roomCode;
+    host.leave();
+    guest.leave();
+    other.leave();
+    network.clients.clear();
+    network.queue.length = 0;
+    host = CoopSession.host('Host', code);
+    guest = CoopSession.join(code, 'One');
+    sessions = [host, guest];
+    network.connect('1');
+    expect(host.roomCode).toBe(code);
+    expect(guest.host?.name).toBe('Host');
   });
 });

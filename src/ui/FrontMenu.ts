@@ -43,11 +43,13 @@ export class FrontMenu {
     const title = document.getElementById('title-screen')!,
       curtain = document.body.appendChild(document.createElement('div'));
     curtain.id = 'curtain';
+    curtain.setAttribute('role', 'status');
     let hidden = title.classList.contains('hidden');
     new MutationObserver(() => {
       const now = title.classList.contains('hidden');
       if (now && !hidden) {
         const reveal = () => {
+          curtain.textContent = '';
           curtain.classList.remove('on', 'cover');
           void curtain.offsetWidth;
           curtain.classList.add('on');
@@ -68,14 +70,25 @@ export class FrontMenu {
       this.onSound?.(true);
       curtain.classList.remove('on');
       curtain.classList.add('cover');
+      // The open world takes the longest: say so on the button, then on the black.
+      const word = b.id === 'btn-world' ? b.querySelector('small') : null,
+        was = word?.textContent ?? '';
+      if (word) word.textContent = curtain.textContent = 'Opening…';
+      b.disabled = true;
       const go = () => {
         // One more frame so the black is on screen before the build blocks the page.
         requestAnimationFrame(() => requestAnimationFrame(() => {
+          b.disabled = false; // (a disabled button takes no click)
           this.passing = true;
           b.click();
           this.passing = false;
+          if (word) word.textContent = was;
           // If nothing took the title away (a refusal, an error), lift the black again.
-          setTimeout(() => !title.classList.contains('hidden') && curtain.classList.remove('cover'), 1500);
+          setTimeout(() => {
+            if (title.classList.contains('hidden')) return;
+            curtain.textContent = '';
+            curtain.classList.remove('cover');
+          }, 1500);
         }));
       };
       if (getComputedStyle(curtain).animationName === 'none') go();

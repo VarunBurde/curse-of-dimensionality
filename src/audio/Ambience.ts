@@ -43,6 +43,7 @@ export class Ambience {
   private rumbling = false;
   private recordedThunder = false;
   private boosting = false;
+  private sliding = false;
   private bus: GainNode;
   /** The speed the ear has grown used to. */
   private used = 0;
@@ -121,7 +122,12 @@ export class Ambience {
       if (boost && !this.boosting) this.samples.hit('boost', t, .71);
       this.boosting = boost;
     }
-    if (s && t < this.due) return;
+    // (the car sounds its own tyres, from the same clip)
+    const slide = s?.car ? 0 : s?.slide ?? 0;
+    // (a slide is heard, and is over, at once)
+    if (s && t < this.due && !!slide === this.sliding) return;
+    this.sliding = !!slide;
+    if (!s?.car) this.samples.loop('skid', t, 0.3 * slide, 0.85 + 0.25 * slide);
     this.due = t + 0.1;
     const to = (v: Voice, level: number, ease: number) => this.gains[v].gain.setTargetAtTime(s ? level : 0, t, s ? ease : 0.15);
     const weather = s?.weather,

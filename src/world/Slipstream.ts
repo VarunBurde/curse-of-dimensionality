@@ -3,9 +3,12 @@ import { randomStream } from '../core/roads/Crossing';
 
 /** The air stands in a box this wide round the eye (it divides the way round the world, so the seam does not show). */
 const BOX = 40;
+/** How plainly the air is seen at `v` metres a second. */
+export const streaks = (v: number, lift: number): number =>
+  0.08 * THREE.MathUtils.smoothstep(v, 24, 45) + 0.52 * THREE.MathUtils.smoothstep(v, 95, 215) + 0.35 * lift;
 /**
  * Very fast, the air itself is seen: a few pale streaks that stand still in the world while the eye goes through them. They
- * keep to the edges of the picture, and there are none below about 350 km/h. One draw.
+ * keep to the edges of the picture: barely there from about 100 km/h, and plain only above 350. One draw.
  */
 export class Slipstream {
   private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
@@ -61,7 +64,7 @@ export class Slipstream {
   /** `lift`: 0 to 1, a second wind. `light`: how bright the air is. */
   update(vx: number, vy: number, vz: number, lift: number, light: number, calm: boolean): void {
     const v = Math.hypot(vx, vy, vz),
-      show = calm ? 0 : 0.6 * THREE.MathUtils.smoothstep(v, 95, 215) + 0.35 * lift;
+      show = calm ? 0 : streaks(v, lift);
     this.mesh.visible = show > 0.01 && v > 20;
     if (!this.mesh.visible) return;
     const u = this.mesh.material.uniforms;

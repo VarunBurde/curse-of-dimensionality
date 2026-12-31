@@ -18,6 +18,7 @@ export class Footprints {
   private readonly prints = Array.from({ length: TRACKS }, () => ({ matrix: new THREE.Matrix4(), life: 0, tyre: false }));
   private readonly dummy = new THREE.Object3D();
   private readonly normal = new THREE.Vector3();
+  private readonly slope = { nx: 0, ny: 1, nz: 0 };
   private next = 0;
   private rubber = Array.from({ length: 6 }, () => new THREE.Vector3(NaN, 0, 0));
 
@@ -102,7 +103,7 @@ export class Footprints {
       const y = ground(u, v);
       if (len <= 3.5 && Math.abs(y - prev.y) < 1.2) {
         const mx = (u + prev.x) * .5, mz = (v + prev.z) * .5;
-        this.orient(steep(mx, mz), Math.atan2(u - prev.x, v - prev.z));
+        this.orient(steep(mx, mz, this.slope), Math.atan2(u - prev.x, v - prev.z));
         this.dummy.position.set(mx, ground(mx, mz) + .035, mz);
         this.dummy.scale.set(.31, Math.hypot(len, y - prev.y) + .023, 1);
         this.dummy.updateMatrix();
@@ -118,7 +119,7 @@ export class Footprints {
 
   chassis(x: number, y: number, z: number, yaw: number, gap: number): void {
     if (gap > 1.5) return;
-    this.orient(steep(x, z), yaw);
+    this.orient(steep(x, z, this.slope), yaw);
     this.dummy.position.set(x, y - gap + .04, z);
     this.dummy.scale.set(3.2, 5.75, 1);
     this.dummy.updateMatrix();

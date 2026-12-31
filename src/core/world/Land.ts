@@ -149,13 +149,16 @@ function homeland(x: number, z: number): number {
   return y + mountain(x, z);
 }
 
-/** Upward part of the ground's normal: 1 flat, 0 sheer. */
-export function steep(x: number, z: number): { nx: number; ny: number; nz: number } {
+/** Upward part of the ground's normal: 1 flat, 0 sheer. Written into `out`, which is given back. */
+export function steep(x: number, z: number, out = { nx: 0, ny: 1, nz: 0 }): { nx: number; ny: number; nz: number } {
   const e = 0.35,
     dx = (ground(x + e, z) - ground(x - e, z)) / (2 * e),
     dz = (ground(x, z + e) - ground(x, z - e)) / (2 * e),
     l = Math.hypot(dx, 1, dz);
-  return { nx: -dx / l, ny: 1 / l, nz: -dz / l };
+  out.nx = -dx / l;
+  out.ny = 1 / l;
+  out.nz = -dz / l;
+  return out;
 }
 
 export function terrainAt(x: number, z: number): Town['terrain'] {

@@ -28,6 +28,8 @@ export interface Scape {
   night: number;
   weather?: Readonly<Weather>;
   car?: CarSound;
+  /** The motorbike's back wheel sliding, 0–1 (a car's tyres are in `car`). */
+  slide?: number;
   /** A game of tag, 0–1: nothing or 0 is no game, about 0.35 one that is on, 1 about to be caught or the last seconds. */
   chase?: number;
   /** How fast, once the wind alone has said all it can: 0 at 34 m/s, 1 flat out. */

@@ -226,6 +226,8 @@ export class Explorer {
   }
   private wall = { s: null as Solid | null, nx: 0, nz: 0, into: 0 };
   private n = { nx: 0, nz: 0 };
+  /** The slope underfoot, as last asked for. */
+  private slope = { nx: 0, ny: 1, nz: 0 };
   /** Height of the surface last stood on, for how far one can fall upward. */
   private from = 0;
   private throwT = 0;
@@ -535,7 +537,7 @@ export class Explorer {
       }
     }
     // Up a slope with the feet: how sheer is it, and which way does it face?
-    const s0 = this.flip ? null : steep(this.x, this.z),
+    const s0 = this.flip ? null : steep(this.x, this.z, this.slope),
       onEarth = this.grounded && !this.on;
     if (s0 && onEarth && s0.ny < SHEER && !swimming && !(bike && !this.driving && !this.barred())) {
       if (!riding && !this.tired && !this.small) {
@@ -1140,6 +1142,7 @@ export class Explorer {
     this.aloft = 0;
     if (this.y > floor) return;
     this.y = floor;
+    this.landingSpeed = Math.abs(this.vy);
     this.vy = Math.max(0, this.vy);
     if (w.lift) return;
     this.fly = this.sky = false;
@@ -1380,7 +1383,7 @@ export class Explorer {
   private climbStep(dt: number, w: Wish, jump: boolean): void {
     if (this.mantling) return this.pullUp(dt, w, jump, this.mantling);
     const s = this.hold,
-      slope = s ? null : steep(this.x, this.z);
+      slope = s ? null : steep(this.x, this.z, this.slope);
     if (s) outside(s, this.x, this.z, this.n);
     else {
       const l = Math.hypot(slope!.nx, slope!.nz) || 1;
@@ -1417,7 +1420,7 @@ export class Explorer {
       this.x += (-nx * flat + -nz * across) * dt;
       this.z += (-nz * flat + nx * across) * dt;
       this.y = ground(this.x, this.z);
-      if (steep(this.x, this.z).ny > SHEER + 0.06) {
+      if (steep(this.x, this.z, this.slope).ny > SHEER + 0.06) {
         this.mode = 'walk';
         this.grounded = true;
         this.from = this.y;
@@ -1625,7 +1628,7 @@ export class Explorer {
     }
     const landed = this.y <= floor && this.vy <= 0;
     if (landed) {
-      if (!this.grounded) this.did.push('land');
+      if (!this.grounded) (this.landingSpeed = Math.abs(this.vy)), this.did.push('land');
       this.y = floor;
       this.vy = 0;
     } else this.on = null;

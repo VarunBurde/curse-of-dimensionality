@@ -23,6 +23,7 @@ import { ShadowTrials } from './ui/trials/ShadowTrials';
 import { Letters } from './ui/Letters';
 import { Incarnations } from './ui/Incarnations';
 import { FrontMenu } from './ui/FrontMenu';
+import { preloadHumanAssets } from './entities/HumanCharacter';
 import { LearnedHints } from './ui/LearnedHints';
 import { CHAPTERS } from './core/Chapters';
 import { GameHUD } from './ui/GameHUD';
@@ -33,7 +34,7 @@ import { getStageStory } from './core/characters';
 import { dimensionInfo } from './core/DimensionGuide';
 import { CelestialWatcher, WatcherVariant } from './entities/CelestialWatcher';
 import { CelestialStatue, StatueId, StatueOptions } from './entities/CelestialStatue';
-import { CoopSession, PLAYER_COLORS, StageCommand, normaliseRoomCode } from './net/CoopSession';
+import { CoopSession, PLAYER_COLORS, Rejoin, StageCommand, keepHostedRoom, normaliseRoomCode, takeHostedRoom } from './net/CoopSession';
 import { blockedKeys, jobInfo, jobsFor } from './core/Roles';
 import { POWERS, PowerSet } from './core/Powers';
 import { SOLO } from './core/TeamParts';
@@ -122,6 +123,7 @@ const COLOSSAL_BEING_PLACEMENT: [number, number, number, number] = [0.6, 0.42, 1
 /** From 4D up the sky also shows Earth (home): smaller and faster each stage. */
 /** Set across the reload that follows a change of save slot. */
 const AUTOPLAY = 'ajita.autoplay';
+const REJOINING = 'Connection to the host lost. Trying to get back in…';
 const FIRST_EARTH_STAGE = 4;
 /** Human-form worlds dark enough to see Earth in (the others are daylight on Earth itself). */
 const EARTH_IN_HUMAN_WORLDS = new Set([8, 10, 11]);
@@ -285,6 +287,7 @@ class CurseOfDimensionalityApp {
   /** Do not share a guest's previous solo game with a room they just joined. */
   private awaitingHost = false;
   private joinTimer: number | undefined;
+  private rejoin = new Rejoin();
   private cartesianBtnEl: HTMLElement | null;
   private povBtnEl: HTMLElement | null;
   private lastPovLabel = '';
@@ -637,7 +640,16 @@ class CurseOfDimensionalityApp {
       },
     });
     const invited = new URLSearchParams(window.location.search).get('room');
+    const hosted = takeHostedRoom();
     if (invited) this.lobby.openInvite(normaliseRoomCode(invited));
+    else if (hosted) {
+      this.lobby.open();
+      this.hostRoom(this.lobby.name(), hosted);
+      this.lobby.setStatus('Your room is open again. Friends who were here are coming back.');
+    }
+    window.addEventListener('pagehide', () => {
+      if (this.coop?.isHost) keepHostedRoom(this.coop.roomCode);
+    });
 
     window.addEventListener('resize', this.onResize);
     this.exposeDebugAPI();
@@ -737,9 +749,10 @@ class CurseOfDimensionalityApp {
   }
 
   // ───────────── Co-op ─────────────
-  private hostRoom(name: string): void {
+  private hostRoom(name: string, code?: string): void {
     this.leaveRoom();
-    this.coop = CoopSession.host(name);
+    this.coop = CoopSession.host(name, code);
+    this.setRoomInUrl(); // (a friend's invite would win over this room after a refresh)
     this.wireCoop(this.coop);
     this.refreshEarthButtons();
     this.lobby.showRoom(this.coop.roomCode, true);
@@ -754,9 +767,7 @@ class CurseOfDimensionalityApp {
     this.refreshEarthButtons();
     this.lobby.showRoom(this.coop.roomCode, false);
     // Refreshing a guest tab should rejoin even when they typed the code.
-    const url = new URL(window.location.href);
-    url.searchParams.set('room', this.coop.roomCode);
-    history.replaceState(history.state, '', url);
+    this.setRoomInUrl(this.coop.roomCode);
     this.renderRoster();
     const session = this.coop;
     this.joinTimer = window.setTimeout(() => {
@@ -773,14 +784,21 @@ class CurseOfDimensionalityApp {
   private upright = window.matchMedia('(orientation: portrait) and (max-width: 600px)');
   /** The host has been asked once whether to close the room. */
   private leaving = false;
-  private leaveRoom(message = ''): void {
+  private setRoomInUrl(code = ''): void {
+    const url = new URL(window.location.href);
+    if (code) url.searchParams.set('room', code);
+    else url.searchParams.delete('room');
+    history.replaceState(history.state, '', url);
+  }
+
+  private leaveRoom(message = '', lost = ''): void {
     window.clearTimeout(this.joinTimer);
+    this.rejoin.stop();
+    takeHostedRoom(); // (still kept if the browser brought this page back from its cache)
     if (!this.coop) return;
     this.coop.leave();
     this.coop = null;
-    const url = new URL(window.location.href);
-    url.searchParams.delete('room');
-    history.replaceState(history.state, '', url);
+    this.setRoomInUrl();
     this.awaitingHost = false;
     this.remotePatches = [];
     this.outOfSyncSince = 0;
@@ -804,7 +822,7 @@ class CurseOfDimensionalityApp {
     document.getElementById('emote-bar')?.classList.add('hidden');
     this.companions.clear();
     this.refreshEarthButtons();
-    this.lobby.showStart(message);
+    this.lobby.showStart(message, lost);
     this.renderRoster();
   }
 
@@ -815,11 +833,12 @@ class CurseOfDimensionalityApp {
       this.lobby.setStatus(`${size} / 3 players here. ${size === 3 ? 'The room is full.' : 'Share the link to invite friends.'}`);
     } else if (session.host) {
       window.clearTimeout(this.joinTimer);
+      this.rejoin.stop();
       this.lobby.setStatus(session.host.running
         ? `Playing with ${session.host.name} in ${this.world.active ? 'the open world' : session.host.stage + 'D'}.`
         : `Connected to ${session.host.name}’s room. Waiting for them to start…`);
     } else {
-      this.lobby.setStatus('Connecting to the host…');
+      this.lobby.setStatus(this.rejoin.trying ? REJOINING : 'Connecting to the host…', this.rejoin.trying);
     }
   }
 
@@ -866,11 +885,24 @@ class CurseOfDimensionalityApp {
       this.lobby.setStatus(message, true);
       if (this.director.isRunActive()) this.announce(message, 8);
     };
-    session.onHostLeft = () => {
-      this.leaveRoom('The host disconnected. You can join another room or keep playing solo.');
-      if (this.director.isRunActive()) this.announce(`The host has left. You can keep playing here alone.${this.world.active ? ' This world is kept here: to go on with others, create a room.' : ''}`, 8);
+    session.onHostLeft = (closed) => {
+      if (closed) return this.hostGone();
+      const { roomCode, myName } = session;
+      this.rejoin.start(() => {
+        this.joinRoom(roomCode, myName);
+        this.lobby.setStatus(REJOINING, true);
+      }, () => this.hostGone(roomCode));
+      if (this.director.isRunActive()) this.announce(REJOINING, 8);
       else this.lobby.open();
     };
+  }
+
+  /** The room is over for this guest. `lost`: its code, if it may still be there to rejoin. */
+  private hostGone(lost = ''): void {
+    const why = lost ? 'The connection to the host was lost.' : 'The host closed the room.';
+    this.leaveRoom(`${why} You can ${lost ? 'rejoin, ' : ''}join another room or keep playing solo.`, lost);
+    if (this.director.isRunActive()) this.announce(`${why} You can keep playing here alone${lost ? ', or press + FRIENDS to rejoin' : ''}.${this.world.active ? ' This world is kept here: to go on with others, create a room.' : ''}`, 8);
+    else this.lobby.open();
   }
 
   private lastEmoteAt = 0;
@@ -1234,9 +1266,25 @@ class CurseOfDimensionalityApp {
     button('btn-duel').onclick = () => this.playDuel();
     button('btn-story').onclick = () => this.playStory();
     button('btn-world').onclick = () => this.playWorld();
+    for (const e of ['pointerenter', 'focus']) button('btn-world').addEventListener(e, preloadHumanAssets);
+    // (Safari has no idle callback)
+    window.addEventListener('load', () => ('requestIdleCallback' in window ? requestIdleCallback(preloadHumanAssets) : setTimeout(preloadHumanAssets, 1500)));
     button('btn-coop-world').onclick = () => {
-      this.lobby.close();
-      if (!this.world.active) this.playWorld(this.lobby.world); // (else friends come to you: nothing starts again)
+      if (this.world.active) return this.lobby.close(); // (friends come to you: nothing starts again)
+      const b = button('btn-coop-world') as HTMLButtonElement,
+        word = b.textContent;
+      b.textContent = 'Opening…';
+      b.disabled = true;
+      // One more frame so the word is on screen before the build blocks the page.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        try {
+          this.lobby.close();
+          this.playWorld(this.lobby.world);
+        } finally {
+          b.textContent = word;
+          b.disabled = false;
+        }
+      }));
     };
     button('btn-sadhana').onclick = () => this.sadhanaPanel.open();
     button('btn-expedition').onclick = () => this.playExpedition();

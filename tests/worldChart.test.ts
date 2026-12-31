@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lens, placeLabels, rim, towards, turns, wayside } from '../src/core/world/Chart';
+import { holding, lens, placeLabels, rim, towards, turns, wayside } from '../src/core/world/Chart';
 import { HALF, SPAN, gap } from '../src/core/world/Globe';
 
 describe('the map', () => {
@@ -10,6 +10,23 @@ describe('the map', () => {
     expect(out[0].text).toBe('asked');
     for (const p of out) for (const q of out) if (p !== q) expect(Math.abs(p.x - q.x) >= 120 || Math.abs(p.y - q.y) >= 16).toBe(true);
     expect(placeLabels([at('a', 100, 0), at('b', 100, 0), at('c', 100, 0), at('d', 100, 0), at('e', 100, 0)], 16, 900)).toHaveLength(5);
+  });
+  it('keeps names off the marks, and always off whoever holds the map', () => {
+    const at = (rank: number) => [{ text: 'a', x: 200, y: 100, gap: 10, wide: 60, rank }],
+      above = { x: 200, y: 82, r: 6 },
+      round = [above, { x: 200, y: 118, r: 6 }, { x: 240, y: 100, r: 6 }, { x: 160, y: 100, r: 6 }];
+    expect(placeLabels(at(7), 16, 900)[0].y).toBe(82);
+    expect(placeLabels(at(7), 16, 900, [above])[0].y).toBe(118);
+    // no room at all: a lesser name goes, a town's is printed over a mark
+    expect(placeLabels(at(7), 16, 900, round)).toEqual([]);
+    expect(placeLabels(at(3), 16, 900, round)[0].y).toBe(82);
+    for (const rank of [0, 3, 7]) expect(placeLabels(at(rank), 16, 900, [], above)[0].y).toBe(118);
+    expect(placeLabels(at(0), 16, 900, round, above)[0].y).toBe(118);
+  });
+  it('opens on just what is to be seen', () => {
+    const see = holding([{ x: -100, z: 0 }, { x: 300, z: 50 }, { x: 0, z: -50 }], 800, 300);
+    expect(see).toEqual({ x: 100, z: 0, k: 2 });
+    expect(holding([{ x: 5, z: 6 }], 800, 300)).toEqual({ x: 5, z: 6, k: Infinity });
   });
   it('steps to the place that lies that way', () => {
     const places = [{ x: 50, z: 0 }, { x: 0, z: -40 }, { x: -30, z: 5 }];

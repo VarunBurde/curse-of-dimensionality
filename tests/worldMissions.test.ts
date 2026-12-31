@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Explorer, still, type Friend, type Wish } from '../src/core/world/Explorer';
 import { Fight } from '../src/core/world/Fight';
 import { GIFTS, GROVE, Gifts, REACHES, STRONGER, TOWN_GIFT } from '../src/core/world/Gifts';
-import { BEATS, COUNTRY_OF_CLIMB, JourneyRun, MISSIONS, PER_TOWN, REVEAL, arrival, countryOf, fromOld, ofBlood } from '../src/core/world/Journey';
+import { BEATS, COUNTRY_OF_CLIMB, JourneyRun, MISSIONS, PER_TOWN, REVEAL, arrival, countryOf, fromOld, ofBlood, wageOf } from '../src/core/world/Journey';
 import { ASCENT_SITES, SEA, TOWNS, ground } from '../src/core/world/Land';
 import { MARKS, POWERS, Realm } from '../src/core/world/Realm';
 import { outside } from '../src/core/world/Solid';
@@ -418,5 +418,14 @@ describe('the towns’ powers', () => {
     for (const o of [p, q]) (o.gifts.rest[0] = 8), o.go(2);
     expect([p.gifts.kin, q.gifts.kin]).toEqual([false, true]);
     expect(p.gifts.rest[0] - q.gifts.rest[0]).toBeCloseTo(0.5, 1);
+  });
+});
+
+describe('coins for the first two missions', () => {
+  it('come once each, when the last part is over', () => {
+    const bits = BEATS.map((_, i) => wageOf(i + 1));
+    expect(bits.filter(Boolean)).toEqual([1, 2]);
+    expect([bits[MISSIONS[0].to - 1], bits[MISSIONS[1].to - 1]]).toEqual([1, 2]);
+    expect([wageOf(0), wageOf(BEATS.length + 1)]).toEqual([0, 0]);
   });
 });

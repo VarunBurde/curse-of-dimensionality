@@ -560,6 +560,13 @@ export const MISSIONS: Mission[] = TALE.flatMap((told, town) =>
     return { town, side: i % 2 === 1, nth: (i >> 1) + 1, name: m.name, from, to: BEATS.length };
   })
 );
+/** Coins for each of the first two missions, which give nothing else yet. */
+export const WAGE = 20;
+/** The bit of the mission that ends with part `n` of the story, if it is one that pays, else 0. */
+export function wageOf(n: number): number {
+  const m = BEATS[n - 1]?.mission ?? 2;
+  return m < 2 && BEATS[n]?.mission !== m ? 1 << m : 0;
+}
 /** Where a save from before the missions goes on. Nothing done is asked for again, except that whoever had not begun in Setupura
  * plays the two towns that were not in the story yet. */
 export function fromOld(beat: number): number {

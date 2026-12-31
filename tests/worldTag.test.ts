@@ -14,17 +14,25 @@ import type { SharedField } from '../src/core/types';
 function room(n = 2) {
   const at: (Runner | null)[] = [0, 1, 2].map((i) => (i < n ? { x: i * 10, y: 0, z: 0, era: 0 } : null)),
     tags = Array.from({ length: n }, () => new Tag()),
-    nets = tags.map((t, me) => {
+    join = (t: Tag, me: number) => {
       const w = new SharedWorld(),
         fields: SharedField[] = [
           { key: 's', kind: 'host', get: () => t.state, set: (v) => t.hear(v) },
-          ...[0, 1, 2].map((i): SharedField => ({ key: 'r' + i, kind: 'any', get: () => t.rows[i], set: (v) => i !== me && t.hearRow(i, v) })),
+          ...[0, 1, 2].map((i): SharedField => ({ key: 'r' + i, kind: 'any', get: () => t.rows[i], set: (v) => t.hearRow(i, v, i === me) })),
           { key: 'e', kind: 'host', get: () => t.tally, set: (v) => t.hearTally(v) },
+          { key: 'l', kind: 'host', get: () => t.losses, set: (v) => t.hearLosses(v) },
         ];
       w.bind(1, fields);
       return w;
-    });
+    },
+    nets = tags.map(join);
   let now = 1;
+  /** Slot i is somebody's fresh page: all they know is what the host sends. */
+  const rejoin = (i: number) => {
+    nets[i] = join((tags[i] = new Tag()), i);
+    const all = nets[0].snapshot();
+    nets[i].applyRemote(JSON.parse(JSON.stringify(all)), true, false, now * 1000, nets[0].versionsOf(all));
+  };
   const run = (secs: number) => {
     for (let k = 0; k < secs * 10; k++) {
       now += 0.1;
@@ -41,7 +49,7 @@ function room(n = 2) {
     tags.forEach((t, i) => t.asks(i) && t.answer(i, true));
     run(0.5);
   };
-  return { at, tags, run, start, kinds: (i: number) => tags[i].told.map((t) => t.kind) };
+  return { at, tags, run, start, rejoin, kinds: (i: number) => tags[i].told.map((t) => t.kind) };
 }
 
 describe('tag', () => {
@@ -140,18 +148,67 @@ describe('tag', () => {
     start();
     expect([tags[1].phase, tags[1].it]).toEqual([2, 1]);
   });
-  it('is called off when one of two leaves, and goes on when one of three does', () => {
+  it('is called off when one of two leaves before the go, and goes on when one of three does', () => {
     const a = room();
     a.start();
     a.tags[1].quit(1);
     a.run(0.5);
-    expect([a.tags[0].phase, a.kinds(0).at(-1)]).toEqual([0, 'off']);
+    for (const t of a.tags) expect([t.phase, t.told.at(-1), t.losses]).toEqual([0, { kind: 'off' }, [0, 0, 0]]);
     const b = room(3);
     b.start();
     expect([0, 1, 2].map((i) => b.tags[2].plays(i))).toEqual([true, true, true]);
     b.at[0] = null; // (it is gone)
     b.run(0.5);
     expect([b.tags[2].phase, b.tags[2].it, b.tags[2].plays(0)]).toEqual([2, 1, false]);
+  });
+  it('ends with a result when one of two leaves after the go: it loses by leaving, and nobody does when a runner leaves', () => {
+    for (const [leaver, loser, losses] of [[0, 0, [1, 0, 0]], [1, -1, [0, 0, 0]]] as const)
+      for (const how of ['quits', 'is gone']) {
+        const { at, tags, run, start } = room();
+        start();
+        run(START + 19.5);
+        if (how === 'quits') tags[leaver].quit(leaver);
+        else at[leaver] = null;
+        run(0.5);
+        for (const t of tags) {
+          expect([t.phase, t.settled, t.it, t.leavers, t.loser, t.losses, t.told.at(-1)]).toEqual([3, true, 0, 1 << leaver, loser, losses, { kind: 'over', it: 0 }]);
+          expect([t.has(0), t.has(1)]).toEqual([true, true]);
+          expect(t.heldFor(0, 0)).toBeCloseTo(20, 0);
+        }
+        run(SHOWN + 1);
+        for (const t of tags) expect([t.phase, t.leavers, t.losses]).toEqual([0, 0, losses]);
+      }
+  });
+  it('hears the first challenge of whoever comes back, or of a new friend in their place', () => {
+    const { tags, run, start, rejoin } = room();
+    for (let k = 0; k < 3; k++) {
+      tags[1].challenge(1);
+      run(0.5);
+      tags[0].answer(0, false);
+      run(0.5);
+    }
+    rejoin(1);
+    run(1);
+    expect(tags[0].phase).toBe(0); // (coming back is no challenge)
+    start(1);
+    expect(tags.map((t) => t.phase)).toEqual([2, 2]);
+  });
+  it('counts who has lost over the rounds, the same for whoever comes later, and from nothing for a new friend', () => {
+    const { tags, run, start, rejoin } = room();
+    for (let k = 0; k < 3; k++) {
+      start();
+      run(START + PLAY + SHOWN + 1);
+    }
+    expect(tags.map((t) => t.losses)).toEqual([[2, 1, 0], [2, 1, 0]]);
+    tags[0].meet(1, 'Ann');
+    rejoin(1);
+    tags[0].meet(1, 'Ann');
+    expect(tags[1].losses).toEqual([2, 1, 0]);
+    tags[0].meet(1, 'Ben');
+    run(0.5);
+    expect(tags.map((t) => t.losses)).toEqual([[2, 0, 0], [2, 0, 0]]);
+    tags[1].hearLosses([1, -1, 0]);
+    expect(tags[1].losses).toEqual([2, 0, 0]);
   });
   it('keeps the same score on every screen: how long each was it, and whom they caught', () => {
     const { at, tags, run, start } = room();
@@ -197,7 +254,7 @@ describe('tag', () => {
   it('believes nothing that makes no sense', () => {
     const t = new Tag(),
       was = t.state;
-    for (const bad of [null, [], Array(7).fill(NaN), [1, 7, 0, 0, 3, 0, 0], [1, 2, 5, 0, 3, 0, 0], [1, 2, -1, 0, 3, 0, 0]]) t.hear(bad);
+    for (const bad of [null, [], Array(7).fill(NaN), [1, 7, 0, 0, 3, 0, 0], [1, 2, 5, 0, 3, 0, 0], [1, 2, -1, 0, 3, 0, 0], [1, 3, 0, 0, 3, 0, -8], [1, 3, 0, 0, 3, 0, -0.5]]) t.hear(bad);
     expect(t.state).toBe(was);
     t.hearRow(1, [1, -2, 0, 0]);
     expect(t.rows[1]).toEqual([0, 0, 0, 0]);

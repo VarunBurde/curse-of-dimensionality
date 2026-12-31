@@ -391,18 +391,18 @@ export class AudioEngine implements AudioHooks {
     src.stop(now + seconds);
   }
 
-  playImpact(weight = 0.4): void {
+  playImpact(weight = 0.4, pitch = 1): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const now = this.now();
     if (now - this.lastImpact < 0.03) return; // one sweep through a crowd is one sound
     this.lastImpact = now;
     const length = 0.12 + 0.2 * weight;
-    this.playNoise('lowpass', 2600, 240, 0.35 + 0.35 * weight, length);
+    this.playNoise('lowpass', 2600 * pitch, 240 * pitch, 0.35 + 0.35 * weight, length);
     // The body of the blow: a low root note that drops an octave.
     const osc = this.ctx.createOscillator();
     const env = this.ctx.createGain();
-    osc.frequency.setValueAtTime(ROOT_HZ / 4, now);
-    osc.frequency.exponentialRampToValueAtTime(ROOT_HZ / 8, now + length);
+    osc.frequency.setValueAtTime((ROOT_HZ / 4) * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime((ROOT_HZ / 8) * pitch, now + length);
     env.gain.setValueAtTime(0.0001, now);
     env.gain.linearRampToValueAtTime(0.3 + 0.4 * weight, now + 0.006);
     env.gain.exponentialRampToValueAtTime(0.0001, now + length + 0.05);

@@ -446,7 +446,7 @@ function player(slot: number, x: number, z: number) {
     realm: r, me, fight, gifts: new Gifts(r, me, fight), serial: 7, hooks: { slot: () => slot, here: () => true, name: () => 'A', quiet: () => 0 },
     figures: [null, null, null], others: [null, null, null], stood: [null, null, null], messages: [[], [], []], heard: [[], [], []], lying: [0, 0, 0], absent: [0, 0, 0],
     known: new Set(), company: [], signs: [[], [], []], pinged: [0, 0, 0], beams: [], pointed: { x, z }, pings: 0, aside: 0, fire: null, playing: false, eras: { era: 0 }, surya: { on: false }, raised: 0, horn: 0,
-    view: { wilds: { fires: [] }, wave() {}, shift() {} }, tell() {}, ping(i: number) { run.pinged[i] = 12; },
+    view: { wilds: { fires: [] }, wave() {}, shift() {} }, seen: new Set(), tell() {}, soon() {}, ping(i: number) { run.pinged[i] = 12; },
   });
   const mine = (key: string, list: string): SharedField[] => [0, 1, 2].map((i): SharedField => ({ key: key + i, kind: 'any', get: () => run[list][i], set: (v) => { if (i !== slot) run[list][i] = v; } }));
   net.bind(1, [...mine('world', 'messages'), ...mine('sign', 'signs')]);

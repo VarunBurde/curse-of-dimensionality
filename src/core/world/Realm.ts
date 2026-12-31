@@ -219,6 +219,10 @@ export class Realm {
     for (let i = 0; i < WONDERS.length; i++) n += +this.shines(i);
     return n;
   }
+  /** What one player has done to it. */
+  dealt(foe: number, by: number): number {
+    return this.marks[FOE + foe * PER_FOE + by];
+  }
   harm(foe: number): number {
     const i = FOE + foe * PER_FOE,
       m = this.marks,
@@ -286,6 +290,7 @@ export class Realm {
     const f = this.camps.foes[foe],
       left = this.camps.hp(f);
     this.marks[FOE + foe * PER_FOE + by] += f.kind === 8 && left ? much : Math.min(much, left);
+    if (left) f.mine = !this.camps.hp(f);
   }
   /** Left open for a moment, or for some seconds more. */
   unguard(foe: number, more = 0): void {

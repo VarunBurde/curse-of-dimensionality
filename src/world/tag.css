@@ -91,7 +91,7 @@
 /* How it ended */
 #tag-over {
   position:absolute; left:50%; top:20vh; transform:translateX(-50%); z-index:2; box-sizing:border-box; width:min(540px,92vw);
-  padding:24px 28px 26px; border-radius:10px; background:#050f1cf2; box-shadow:0 0 0 1px #f6bc5766,0 24px 80px #000c;
+  padding:24px 28px 26px; border-radius:10px; overflow:hidden; background:#050f1cf2; box-shadow:0 0 0 1px #f6bc5766,0 24px 80px #000c;
   text-align:center; animation:tag-over .6s cubic-bezier(.16,1,.3,1);
 }
 @keyframes tag-over { from { opacity:0; transform:translateX(-50%) scale(1.08); filter:blur(8px); } }
@@ -108,6 +108,7 @@
 #tag-over #tag-over-best { margin:-2px 0 16px; color:var(--gold); font-weight:500; text-wrap:balance; } #tag-over :is(#tag-over-best,#tag-far):empty { display:none; }
 #tag-over .tag-choice { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:1fr; } #tag-over .tag-choice [hidden] { display:none; }
 #tag-over #tag-far { margin-top:12px; font-size:14px; color:#c6d0da; }
+#world #tag-over #tag-close { position:absolute; top:8px; right:8px; padding:8px 10px; border-color:transparent; font-size:14px; } body.touch #tag-close kbd { display:none; }
 
 /* Among the quick messages the two kinds of game have a row of their own */
 #world #world-calls { grid-template-columns:repeat(6,auto); } #world #world-calls.hidden { display:none; } #world #world-calls button { grid-column:span 2; } #world #world-calls :is(#world-tag,#world-tag-road) { grid-column:span 3; }
@@ -117,6 +118,8 @@
 /* On a pad the D-pad answers */
 body.pad :is(#tag-ask,#tag-over) kbd, body.pad :is(#world-tag,#world-tag-road) kbd { font-size:0; }
 body.pad :is(#tag-yes,#tag-again) kbd::after { content:'D-pad up'; font-size:12px; } body.pad :is(#tag-no,#tag-other) kbd::after { content:'D-pad down'; font-size:12px; }
+/* (in a fight the D-pad draws weapons: the way through the quick messages is written out) */
+body.pad #world .fighting :is(#tag-yes,#tag-no,#tag-again,#tag-other) kbd { font-size:12px; } body.pad #world .fighting :is(#tag-yes,#tag-no,#tag-again,#tag-other) kbd::after { content:none; }
 body.pad #world-tag kbd::after { content:'X'; font-size:13px; } body.pad #world-tag-road kbd::after { content:'Y'; font-size:13px; }
 
 body.large-text .tag-chip b { font-size:18px; } body.large-text .tag-chip span { font-size:15px; } body.large-text :is(#tag-ask p,#tag-over p) { font-size:17px; }

@@ -386,10 +386,13 @@
         <div id="tag-over" class="hidden" role="group" aria-labelledby="tag-over-title">
           <h2 id="tag-over-title"></h2>
           <p id="tag-over-under"></p>
+          <p id="tag-over-score"></p>
           <table><thead><tr><th scope="col">Player</th><th scope="col">Time as it</th><th scope="col">Catches</th><th scope="col">Close calls</th><th scope="col">Top km/h</th></tr></thead><tbody id="tag-over-rows"></tbody></table>
           <p id="tag-over-best"></p>
-          <div class="tag-choice"><button id="tag-again"><kbd>1</kbd> Play again</button><button id="tag-other"><kbd>2</kbd> <span id="tag-other-word"></span></button></div>
+          <div class="tag-choice"><button id="tag-again"><kbd>1</kbd> <span id="tag-again-word">Play again</span></button><button id="tag-other"><kbd>2</kbd> <span id="tag-other-word"></span></button></div>
           <p id="tag-far"></p>
+          <button id="tag-close"><kbd data-key="Backspace">⌫</kbd> Close</button>
+          <div class="tag-drain"><i></i></div>
         </div>
         <div id="world-calls" class="hidden" role="group" aria-label="Quick messages"></div>
         <div id="world-dial"><span id="world-chain"></span><span id="world-dial-word"></span><span class="dial-speed"><span id="world-gear"></span><b id="world-speed">0</b> km/h</span><div class="dial-bar"><i id="world-rush"></i></div></div>
@@ -465,7 +468,7 @@
           <button data-press="MouseRight" id="world-aim"><kbd>Right click / P</kbd> <span id="world-aim-word">Aim</span></button>
           <span id="world-wheel"><kbd>Wheel</kbd> Weapon</span>
           <button data-press="KeyC" id="world-drop"><kbd>C</kbd> <span id="world-drop-word">Let go</span></button>
-          <button data-press="ShiftLeft"><kbd>Shift</kbd> Sprint</button>
+          <button data-press="ShiftLeft"><kbd>Shift</kbd> <span id="world-sprint">Sprint</span></button>
           <button data-press="KeyB"><kbd>B</kbd> <span id="world-bike">Motorbike</span></button>
           <button data-press="KeyK" id="world-carpet"><kbd>K</kbd> <span id="world-carpet-word">Scarf carpet</span></button>
           <button data-press="KeyO" id="world-sun" class="hidden"><kbd>O</kbd> <span id="world-sun-word">Sūrya form</span></button>
@@ -476,9 +479,10 @@
           <button data-press="KeyG"><kbd>G</kbd> <span id="world-tune">Play</span></button>
           <button data-press="KeyQ" id="world-back"><kbd>Q</kbd> <span id="world-back-word">Last resting place</span></button>
           <span class="world-keep">
-            <button data-press="KeyY" id="world-call" class="hidden"><kbd>Y</kbd> Call</button>
+            <button data-press="KeyY" id="world-call" class="hidden"><kbd>Y</kbd> Call · Tag</button>
             <button data-press="KeyT"><kbd>T</kbd> Satchel</button>
             <button data-press="Tab"><kbd>Tab</kbd> Map</button>
+            <button id="world-invite">Invite friends</button>
             <button id="world-menu"><kbd>Esc</kbd> Menu</button>
           </span>
           <button id="world-more" aria-expanded="false">More</button>
@@ -619,6 +623,7 @@
             <div class="coop-row">
               <input id="coop-link" aria-label="Invite link" readonly />
               <button id="btn-coop-copy" class="btn-ghost">Copy invite link</button>
+              <button id="btn-coop-share" class="btn-ghost hidden">Share</button>
             </div>
             <a id="coop-whatsapp" class="coop-share" target="_blank" rel="noopener noreferrer">Share the invite on WhatsApp</a>
             <ul id="coop-players" class="coop-players"></ul>
@@ -797,7 +802,7 @@
             <button id="pause-letter"></button>
             <button id="pause-trials">Shadow trials</button>
             <button data-target="btn-book">Story book <kbd>B</kbd></button>
-            <button data-target="btn-invite" id="pause-friends">Online co-op</button>
+            <button data-target="btn-invite" id="pause-friends">Invite friends</button>
             <button data-target="btn-settings">Settings</button>
             <button data-target="btn-reset-lock">Retry puzzle</button>
             <button id="pause-home">Main menu</button>

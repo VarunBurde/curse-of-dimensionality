@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { crankHz } from '../src/audio/RallyAudio';
+import { Ambience } from '../src/audio/Ambience';
 import { WorldSamples } from '../src/audio/WorldSamples';
 import { rallyGear } from '../src/core/world/Rally';
+import { scapeAt } from '../src/core/world/Soundscape';
 
 describe('Kite drivetrain sound', () => {
   const revs = (speed: number, reverse = false) => crankHz(speed, rallyGear(speed, reverse), 1);
@@ -46,5 +48,48 @@ describe('Open-world sample bank', () => {
     expect(start).toHaveBeenCalledTimes(2);
     expect(bank.loop('rain', .9, 1)).toBe(false);
     expect(fetchClip.mock.calls.filter(([url]) => url.endsWith('/rev.mp3'))).toHaveLength(1);
+  });
+});
+
+describe('The motorbike sliding', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('is heard at once, leaves the tyres to a car, ends on release, and fades by itself if nobody calls', () => {
+    vi.stubGlobal('fetch', async () => ({ ok: false }));
+    const param = () => ({ value: 0, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() }),
+      gains: { gain: ReturnType<typeof param> }[] = [],
+      node = () => ({ gain: param(), frequency: param(), Q: param(), pan: param(), connect: (to: unknown) => to, start: vi.fn(), setPeriodicWave: vi.fn() }),
+      ctx = {
+        sampleRate: 100,
+        createBuffer: (_: number, n: number) => ({ getChannelData: () => new Float32Array(n) }),
+        createGain: () => (gains.push(node()), gains[gains.length - 1]),
+        createBufferSource: node, createBiquadFilter: node, createOscillator: node, createStereoPanner: node, createPeriodicWave: vi.fn(),
+      } as unknown as BaseAudioContext,
+      loop = vi.spyOn(WorldSamples.prototype, 'loop').mockReturnValue(true),
+      skids = () => loop.mock.calls.filter(([name]) => name === 'skid'),
+      sound = new Ambience(ctx, {} as AudioNode),
+      s = scapeAt(0, 0, 0, 0.2, 0, false);
+    sound.set(s, 1);
+    expect(skids().pop()?.[2]).toBe(0);
+    s.slide = 1;
+    sound.set(s, 1.01); // (inside the tenth of a second in which nothing else moves)
+    expect(skids().pop()?.[2]).toBeCloseTo(0.3);
+    // the bus is always on its way to nothing, from 0.4 s after the last call
+    expect(gains[0].gain.setTargetAtTime.mock.calls.pop()).toEqual([0, expect.closeTo(1.41), 0.12]);
+    s.slide = 0;
+    sound.set(s, 1.02);
+    expect(skids().pop()?.[2]).toBe(0);
+    s.slide = 1;
+    sound.set(s, 1.03);
+    sound.set(null, 1.04);
+    expect(skids().pop()?.[2]).toBe(0);
+    // in a car, only the car's own tyres speak
+    s.car = { speed: 0, grounded: true, pull: 0, rush: 0, rally: { steer: 0, reverse: false, brake: false, slip: 0, grip: 1 } };
+    const before = skids().length;
+    sound.set(s, 1.2);
+    expect(skids().slice(before).map((c) => c[2])).toEqual([0]);
   });
 });

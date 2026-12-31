@@ -34,6 +34,9 @@ export const OPEN_FOR = 2.4;
 export const PER_FOE = 4;
 const ASLEEP = 1e6;
 const REEL = 0.45;
+/** How fast a blow sends back whoever it staggers (about half a metre in all), and from how near it must come. */
+const KICK = 5.5;
+const KICK_FROM = 5.5;
 
 export const STATES = ['camp', 'chase', 'wind', 'strike', 'after', 'reel', 'home', 'held', 'calm', 'lifted'] as const;
 export type State = (typeof STATES)[number];
@@ -68,6 +71,8 @@ export interface Foe {
   /** A wyrm: past half its strength, and how many hoods stood when last counted. */
   roused: boolean;
   hoods: number;
+  /** Felled by a blow of my own, not a friend's. */
+  mine: boolean;
 }
 export interface Target {
   slot: number;
@@ -104,6 +109,8 @@ export const heightOf = (f: { kind: Rank }): number => (f.kind === 8 ? 5.5 : 2.6
 const strength = (f: { camp: number; kind: Rank }): number => (f.kind === 8 ? WYRMS[f.camp - LAIR].hp : STAMINA_OF[f.kind]);
 /** Too great to be thrown about. */
 const great = (f: { kind: Rank }): boolean => f.kind === 4 || f.kind === 8;
+/** Light enough for a plain blow to push. */
+const light = (f: { kind: Rank }): boolean => f.kind !== 2 && f.kind !== 5 && !great(f);
 const roam = (f: { kind: Rank }): number => (f.kind === 8 ? LAIR_R : CAMP_R);
 const home = (camp: number): { x: number; z: number } => CAMPS[camp] ?? CHAMPIONS[camp - CAMPS.length] ?? BANDS[camp - BAND] ?? WYRMS[camp - LAIR];
 /** How far from its fire a doubt goes after an archer. */
@@ -118,7 +125,7 @@ const GREAT: Shape[] = ['slam', 'leap', 'wave'];
  * striking together always count. Where they walk is decided by one player, the host, and told to the rest.
  */
 export class Camps {
-  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0, fury: 0, most: strength(f), daze: REEL, roused: false, hoods: 7 }));
+  readonly foes: Foe[] = FOES.map((f, id) => ({ id, camp: f.camp, kind: f.kind, hx: f.x, hz: f.z, x: f.x, z: f.z, face: id, state: 'camp', t: 0, blow: 0, at: -1, down: 0, hurt: 0, steady: 0, seen: 0, fury: 0, most: strength(f), daze: REEL, roused: false, hoods: 7, mine: false }));
   told: { kind: 'felled' | 'camp' | 'roused' | 'hood'; id: number }[] = [];
 
   /** A sound left behind, which they take for you. */
@@ -127,6 +134,8 @@ export class Camps {
   /** Those a doubt could go for just now. */
   private ring: Target[] = [];
   private readonly kicks = new Map<Foe, { dx: number; dz: number; speed: number }>();
+  /** What each player had done to each of them when last looked at: whose has grown has just struck. */
+  private readonly dealt = new Float64Array(FOES.length * PER_FOE);
 
   constructor(private realm: Realm) {}
 
@@ -161,6 +170,7 @@ export class Camps {
     this.kicks.clear();
     for (const f of this.foes) {
       f.seen = this.realm.harm(f.id);
+      this.striker(f, []);
       f.down = this.hp(f) <= 0 ? 99 : 0;
       f.hoods = this.hoods(f);
       f.roused = this.angry(f);
@@ -206,6 +216,9 @@ export class Camps {
           this.go(f, 'reel');
           f.steady = 1.6;
         }
+        const by = this.striker(f, who);
+        // (the great and the heavy stand; a shockwave has already thrown it farther)
+        if (host && by && f.state === 'reel' && this.hp(f) > 0 && light(f) && !this.kicks.has(f)) this.kicks.set(f, { dx: f.x - by.x, dz: f.z - by.z, speed: KICK });
         if (f.state === 'camp') this.go(f, 'chase');
         if (f.kind === 8 && this.hp(f) > 0) this.humbled(f, host);
         // shot from where none of them would look: they all come
@@ -239,6 +252,14 @@ export class Camps {
     }
   }
 
+  /** Whoever's blow this foe has felt since last time, if they stand near enough to have pushed it. */
+  private striker(f: Foe, who: Target[]): Target | null {
+    const i = f.id * PER_FOE;
+    let by: Target | null = null;
+    for (const p of who) if (p.slot >= 0 && this.realm.dealt(f.id, p.slot) > this.dealt[i + p.slot] && Math.hypot(p.x - f.x, p.z - f.z) < KICK_FROM) by = p;
+    for (let s = 0; s < 3; s++) this.dealt[i + s] = this.realm.dealt(f.id, s);
+    return by;
+  }
   /** How many of its seven heads still stand up. */
   hoods(f: Foe): number {
     return Math.ceil((7 * this.hp(f)) / f.most);

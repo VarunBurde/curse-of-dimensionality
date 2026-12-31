@@ -106,7 +106,7 @@ export interface AudioHooks {
   playErrorThud: () => void;
   /** A blow landing: 0 a light tap, 1 the heaviest finisher. */
   playFoley?: (name: 'parry' | 'blade' | 'land' | 'druk' | 'crash' | 'ignition', loud?: number) => boolean;
-  playImpact: (weight?: number) => void;
+  playImpact: (weight?: number, pitch?: number) => void;
   /** Steel on steel: a clean deflect rings, a block only clacks. */
   playClang: (clean?: boolean) => void;
   /** A blade or a body cutting the air. */

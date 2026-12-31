@@ -21,9 +21,9 @@ export class LearnedHints {
     }
     this.learned = new Set(Array.isArray(saved) ? saved.filter((k) => typeof k === 'string') : []);
     for (const code of this.learned) this.mark(code);
-    // Keys pressed on a menu or story card are not play (Space there is not yet a leap).
+    // Keys pressed on a menu or story card, or to hurry a conversation on, are not play (Space there is not yet a leap).
     const playing = (e: KeyboardEvent) =>
-      !e.repeat && !(e.target instanceof HTMLInputElement) && !document.querySelector('.overlay:not(.hidden),dialog[open]');
+      !e.repeat && !(e.target instanceof HTMLInputElement) && !document.querySelector('.overlay:not(.hidden),dialog[open],#world:is(.filming,.replying)');
     window.addEventListener('keydown', (e) => playing(e) && this.press(e.code), true);
     window.addEventListener('pointerdown', (e) => {
       const code = (e.target as Element | null)?.closest?.<HTMLElement>('[data-press]')?.dataset.press;

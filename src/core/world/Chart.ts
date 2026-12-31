@@ -27,19 +27,35 @@ export function trace(g: CanvasRenderingContext2D, mark: Mark, x: number, y: num
 }
 
 export interface Label { text: string; x: number; y: number; gap: number; wide: number; rank: number }
-/** Names that fit without touching each other, the most wanted (lowest rank) first; rank 0 is always given a place. */
-export function placeLabels(labels: Label[], tall: number, size: number): { text: string; x: number; y: number }[] {
-  const boxes: [number, number, number, number][] = [],
+interface Spot { x: number; y: number; r: number }
+/**
+ * Names that fit without touching each other, the most wanted (lowest rank) first; rank 0 is always given a place.
+ * They keep off the `marks` too (from rank 4 on a name that cannot is left out), and all of them off `you`.
+ */
+export function placeLabels(labels: Label[], tall: number, size: number, marks: Spot[] = [], you?: Spot): { text: string; x: number; y: number }[] {
+  const square = ({ x, y, r }: Spot): [number, number, number, number] => [x - r, y - r, x + r, y + r],
+    icons = marks.map(square),
+    mine = you ? [square(you)] : [],
+    boxes = [...mine],
     out: { text: string; x: number; y: number }[] = [];
   for (const l of [...labels].sort((a, b) => a.rank - b.rank)) {
     const h = l.wide / 2 + 5,
       spots = [[l.x, l.y - l.gap - tall / 2], [l.x, l.y + l.gap + tall / 2], [l.x + l.gap + h, l.y], [l.x - l.gap - h, l.y]].map(([x, y]) => [Math.min(size - h, Math.max(h, x)), y]),
-      free = spots.find(([x, y]) => boxes.every((b) => x + h < b[0] || x - h > b[2] || y + tall / 2 < b[1] || y - tall / 2 > b[3])) ?? (l.rank ? null : spots[0]);
+      off = (from: typeof boxes) => ([x, y]: number[]) => from.every((b) => x + h < b[0] || x - h > b[2] || y + tall / 2 < b[1] || y - tall / 2 > b[3]),
+      clear = spots.filter(off(boxes)),
+      free = clear.find(off(icons)) ?? (l.rank < 4 ? clear[0] : null) ?? (l.rank ? null : spots.find(off(mine)) ?? spots[0]);
     if (!free) continue;
     boxes.push([free[0] - h, free[1] - tall / 2, free[0] + h, free[1] + tall / 2]);
     out.push({ text: l.text, x: free[0], y: free[1] });
   }
   return out;
+}
+
+/** The closest look that has all these places in a window this large: its middle, and pixels to a metre. */
+export function holding(places: { x: number; z: number }[], wide: number, high: number): { x: number; z: number; k: number } {
+  let [west, north, east, south] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { x, z } of places) (west = Math.min(west, x)), (east = Math.max(east, x)), (north = Math.min(north, z)), (south = Math.max(south, z));
+  return { x: (west + east) / 2, z: (north + south) / 2, k: Math.min(wide / (east - west), high / (south - north)) };
 }
 
 /** The next place that way, the short way round the world: near counts, and so does being straight ahead. −1 when there is none. */

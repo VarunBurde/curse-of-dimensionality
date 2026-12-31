@@ -15,7 +15,7 @@ export const ANSWER = 20,
   PLAY = 300,
   START = 10,
   GRACE = 2.5,
-  SHOWN = 10;
+  SHOWN = 25;
 /** On the open road everybody waits for the start, whoever is it as well: seconds. */
 export const READY = 6;
 /** Out of the circle by no more than this, and then clear of it again: a close call. It earns this many seconds of second wind,
@@ -78,11 +78,12 @@ const count = (mask: number): number => (mask & 1) + ((mask >> 1) & 1) + ((mask 
 /**
  * Tag, for two or three. One is "it", with a small circle round them: whoever it reaches is caught, and is it from then on.
  * It is played over the whole world, with everything anyone has: wheels, wings, powers, the map, other times.
- * Whoever is it when the time is up has lost. The host judges, so that every screen agrees; everyone else only says what they
- * want, in a row of their own: how often they have challenged, the round they answered, yes or no, and the round they left.
+ * Whoever is it when the time is up has lost, and so has whoever is it and leaves the other alone after the go.
+ * The host judges, so that every screen agrees; everyone else only says what they want, in a row of their own: how often they have challenged, the round they answered, yes or no, and the round they left.
  */
 export class Tag {
-  /** round, phase (0 nothing, 1 asked, 2 playing, 3 over), it, asker, who plays, until, it stands still until, where on the open
+  /** round, phase (0 nothing, 1 asked, 2 playing, 3 over), it, asker, who plays, until, it stands still until (once it is over: less
+   * than 0 if somebody left, and minus that who did, as a mask; an older game takes it for a time long past), where on the open
    * road it starts (0: right here), and by slot how many close calls, and until when each has their second wind. */
   state = [0, 0, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   /** By slot: how many challenges, the round answered, yes or no, the round left, and 1 if the last challenge was for the open road. */
@@ -90,6 +91,10 @@ export class Tag {
   /** The host's own count when a game is over, so that no screen can show another: round, then by slot catches, seconds as it,
    * km/h, and the longest escape in seconds. */
   tally: number[] = [];
+  /** By slot: how many games each has lost since this world was opened. The host counts. */
+  losses = [0, 0, 0];
+  /** What each friend was last called: whoever has left is still named in the result. */
+  names = ['', '', ''];
   told: TagTold[] = [];
   /** For the score, by slot: how many each has caught in this game (or the last one). */
   catches = [0, 0, 0];
@@ -121,6 +126,14 @@ export class Tag {
   }
   get asker(): number {
     return this.state[ASKER];
+  }
+  /** Who ended the game that is over by leaving it, as a mask; 0 if the time ran out. */
+  get leavers(): number {
+    return this.phase === 3 ? Math.max(0, -this.state[HELD]) : 0;
+  }
+  /** Who has lost the game that is over: whoever is it, but −1 if a runner left them with nobody to catch. */
+  get loser(): number {
+    return !this.leavers || this.leavers & (1 << this.it) ? this.it : -1;
   }
   /** Asked for, or played, on the open road. */
   get road(): boolean {
@@ -179,6 +192,12 @@ export class Tag {
     return this.phase === 2 ? Math.max(0, this.state[HELD] - now) : 0;
   }
 
+  /** This friend is here, by this name: a new one in the place of another has lost nothing yet. */
+  meet(slot: number, name: string): void {
+    if (this.names[slot] && this.names[slot] !== name) this.losses[slot] = 0;
+    this.names[slot] = name;
+  }
+
   // ── what I want ────────────────────────────────────────────────────────
   challenge(slot: number, road = false): void {
     const [n, ...rest] = this.rows[slot];
@@ -211,6 +230,7 @@ export class Tag {
     this.tell();
     if (this.phase !== 3 || this.counted === this.state[0]) return;
     if (host) {
+      if (this.loser >= 0) this.losses[this.loser]++;
       this.tops = this.fast.map(Math.round);
       this.tally = [this.state[0], ...this.catches, ...this.spent, ...this.tops, ...this.runs].map((n) => Math.round(n * 10) / 10);
     } else if (this.tally[0] !== this.state[0]) return;
@@ -260,18 +280,14 @@ export class Tag {
     } else if (this.phase === 2) {
       let mask = 0;
       for (let i = 0; i < 3; i++) if (this.has(i) && who[i] && this.rows[i][3] !== s[0]) mask |= 1 << i;
-      if (count(mask) < 2) return this.set(0);
+      if (count(mask) < 2) return this.opening(now) ? this.set(0) : this.end(now, s[MASK] & ~mask);
       if (mask !== s[MASK]) {
         this.state = [...s];
         this.state[MASK] = mask;
         // (it went home: the next of them is it)
         if (!(mask & (1 << this.it))) (this.state[IT] = [0, 1, 2].find((i) => mask & (1 << i))!), (this.state[HELD] = Math.max(s[HELD], now + GRACE)), (this.beside = [0, 0, 0]);
       }
-      if (now >= this.state[UNTIL]) {
-        this.set(3);
-        this.state[UNTIL] = now + SHOWN;
-        return;
-      }
+      if (now >= this.state[UNTIL]) return this.end(now, 0);
       // (once one of them is down, the other has as long to get away as after a catch)
       for (let i = 0; i < 3; i++) if (i !== this.it && together(who[i], who[this.it])) (this.shared[i] = now), (this.beside[i] = 0);
       if (now < this.state[HELD]) return;
@@ -333,6 +349,11 @@ export class Tag {
     }
     return Math.abs(y + dy * k) > REACH ? Infinity : Math.hypot(x + dx * k, z + dz * k);
   }
+  private end(now: number, left: number): void {
+    this.set(3);
+    this.state[UNTIL] = now + SHOWN;
+    this.state[HELD] = left ? -left : 0;
+  }
   private set(phase: Phase): void {
     this.state = [...this.state];
     this.state[PHASE] = phase;
@@ -389,6 +410,7 @@ export class Tag {
     const s = v as number[],
       slot = (n: number) => [-1, 0, 1, 2].includes(n);
     if (![0, 1, 2, 3].includes(s[PHASE]) || !slot(s[IT]) || !slot(s[ASKER]) || !Number.isInteger(s[MASK]) || s[MASK] < 0 || s[MASK] > 7 || (s[PHASE] > 1 && s[IT] < 0)) return;
+    if (s[HELD] < 0 && (!Number.isInteger(s[HELD]) || s[HELD] < -7)) return;
     if (s.slice(PLACE, WIND).some((n) => !Number.isInteger(n) || n < 0) || (s[PLACE] ?? 0) > STARTS.length) return;
     // (a friend with an older game says only the first seven)
     this.state = [...s, 0, 0, 0, 0, 0, 0, 0].slice(0, LONG);
@@ -396,7 +418,12 @@ export class Tag {
   hearTally(v: unknown): void {
     if (Array.isArray(v) && v.length === 13 && v.every((n) => Number.isFinite(n) && n >= 0)) this.tally = v as number[];
   }
-  hearRow(i: number, v: unknown): void {
-    if (Array.isArray(v) && (v.length === 4 || v.length === 5) && v.every((n) => Number.isInteger(n) && n >= 0)) this.rows[i] = v as number[];
+  hearLosses(v: unknown): void {
+    if (Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0)) this.losses = v as number[];
+  }
+  /** `mine`: my own row, as the others still know it from before I left (or from whoever had my place). I count on from there,
+   * or they would take my next challenge for an old one. */
+  hearRow(i: number, v: unknown, mine = false): void {
+    if (Array.isArray(v) && (v.length === 4 || v.length === 5) && v.every((n) => Number.isInteger(n) && n >= 0)) this.rows[i] = mine ? [Math.max(this.rows[i][0], v[0]), ...this.rows[i].slice(1)] : (v as number[]);
   }
 }

@@ -458,6 +458,8 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 #world #world-stops button { display:grid; grid-template-columns:24px minmax(0,1fr) auto; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 8px; border:1px solid transparent; border-radius:6px; background:none; font-size:15px; text-align:left; text-shadow:none; touch-action:pan-y; }
 #world #world-stops button:is(:hover,:focus-visible,.at) { background:#12263a; border-color:#f4ce8a66; color:var(--ivory); } #world #world-stops button:active { background:#3a2c10; }
 #world-atlas canvas { width:22px; height:22px; } #world-stops small { font-size:13px; color:#b9c4d0; font-variant-numeric:tabular-nums; }
+#world-stops summary { min-height:40px; padding:9px 8px; box-sizing:border-box; border:1px solid transparent; border-radius:6px; font-size:14px; line-height:1.5; color:#d3dae2; cursor:pointer; } #world-stops summary:is(:hover,:focus-visible) { background:#12263a; border-color:#f4ce8a66; color:var(--ivory); } #world-stops summary kbd { float:right; }
+@media (pointer:coarse) { #world-stops summary { min-height:44px; } } body.large-text #world-stops summary { font-size:16px; }
 /* The story, town by town: diamonds are main missions, dots the side ones */
 #world-stops .tale { list-style:none; margin:0; padding:0; } #world-stops .tale > li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 12px; padding:9px 8px; } #world-stops .tale > li + li { border-top:1px solid #ffffff1c; }
 #world-stops .tale strong { font-weight:600; font-size:15px; } #world-stops .tale p, #world-stops .tale ul { grid-column:1 / -1; margin:0; font-size:14px; line-height:1.45; color:#b9c4d0; }
@@ -569,9 +571,9 @@ body.pad #world-reply button kbd { display:none; }
   #world.racing:not(.driving) .world-info { visibility:hidden; }
   #world-lap { left:3vw; transform:none; }
 }
-#world .exp-keys button span { font-size:inherit; } #world .learned { opacity:1; } #world .exp-keys .spare { display:none; }
+#world .exp-keys button span { font-size:inherit; } #world .learned { opacity:1; } #world .exp-keys .spare { display:none; } #world .exp-keys .first { order:-1; }
 #world .exp-keys > span { font-size:13px; text-shadow:0 1px 4px #000,0 0 2px #000; } #world-walk kbd { margin-right:3px; } #world-walk i { display:inline-block; width:14px; }
-.world-keep { display:flex; gap:14px; padding-left:16px; border-left:1px solid #ffffff40; } #world .world-keep button { color:#e4dccb; } #world-more { display:none; }
+.world-keep { display:flex; gap:14px; margin-left:16px; } #world .world-keep button { color:#e4dccb; } #world-more { display:none; }
 #world #world-ask { position:absolute; left:0; top:0; padding:7px 13px; border-radius:6px; background:#04101cd9; border-color:#f6bc5766; font-size:14px; white-space:nowrap; text-shadow:none; } #world #world-ask.hidden { display:none; }
 @media (pointer:coarse) {
   #world #world-stick { display:block; left:3vw; bottom:5vh; width:124px; height:124px; background:#05101e80; }
@@ -585,6 +587,8 @@ body.pad #world-reply button kbd { display:none; }
   #world .exp-keys #world-aim.parry:not(.hidden) { display:block; position:absolute; width:86px; height:48px; right:94px; bottom:56px; color:#b8f4ff; border-color:#9be8ff9e; }
   /* riding in a game of tag: hold to look behind, where the power is otherwise */
   #world .exp-keys #world-aim.rear:not(.hidden) { display:block; position:absolute; width:86px; height:48px; padding:2px 6px; right:188px; bottom:56px; line-height:1.15; }
+  /* the motorbike, until it is known: where Ride is otherwise */
+  #world:not(.more) .exp-keys [data-press="KeyB"]:not(.spare) { position:absolute; width:86px; height:48px; padding:2px 6px; right:94px; bottom:56px; line-height:1.15; }
   #world:not(.driving,.more) .exp-keys #world-auto:not(.hidden) { display:block; position:absolute; right:0; bottom:112px; width:86px; height:48px; padding:2px 6px; line-height:1.15; }
   #world.tagging:not(.driving,.more) .exp-keys #world-auto:not(.hidden) { display:none; }
   #world-timing { top:61%; font-size:13px; }

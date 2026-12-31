@@ -7,6 +7,7 @@ import { DOUBT } from '../entities/DoubtArmour';
 import type { FoeRig } from '../entities/FoeModels';
 import { REACH, CAMPS, LASTS, RUNS, TENTS, slamOf, wyrmOf, type Foe, type Rank } from '../core/world/Camps';
 import { PLUNGE, ROLL } from '../core/world/Fight';
+import { sway } from '../core/world/Feel';
 import * as THREE from 'three';
 import { SEA, ground, steep, terrainAt } from '../core/world/Land';
 import { beside, gap } from '../core/world/Globe';
@@ -534,7 +535,7 @@ export class WorldView {
       const ride = o!.steed < BIKE ? undefined : o!.car ? this.cars[o!.steed - BIKE]?.group : this.bikes[o!.steed - BIKE]?.group;
       if (ride) ride.visible = false;
     }
-    this.tagArt.draw(b, dt, this.t, this.tag, figures, slot, this.cam, renderer.domElement.clientHeight, this.fog.far, calm);
+    this.tagArt.draw(b, dt, this.t, this.tag, figures, slot, this.cam, renderer.getSize(this.size).y, this.fog.far, calm);
     if (this.tagArt.felt) this.felt = this.tagArt.felt, this.feltFor = 0;
     this.slip.update(this.me.vx, this.me.vy, this.me.vz, borne(this.me.mode) && !this.take ? this.lifted : 0, 1 - 0.7 * (this.sky.material.uniforms.uStars.value as number), calm || !borne(this.me.mode) || !!this.take);
     this.sky.position.copy(this.cam.position); // (it is always about the eye: one frame behind, at speed, it would swim)
@@ -1184,7 +1185,7 @@ export class WorldView {
     g.rotation.order = 'YXZ';
     const turn = Math.atan2(Math.sin(f.face - g.rotation.y), Math.cos(f.face - g.rotation.y));
     g.rotation.y += turn * Math.min(1, dt * 16);
-    g.rotation.z += ((f.flip ? Math.PI : carpet || soars ? THREE.MathUtils.clamp(-turn * 1.6, -0.4, 0.4) : 0) - g.rotation.z) * Math.min(1, dt * 9);
+    g.rotation.z += ((f.flip ? Math.PI : carpet || soars ? THREE.MathUtils.clamp(-turn * 1.6, -0.4, 0.4) : mode === 'glide' ? THREE.MathUtils.clamp(-turn * 3, -0.45, 0.45) : 0) - g.rotation.z) * Math.min(1, dt * (mode === 'glide' ? 4 : 9));
     const tilt = mode === 'glide' ? 0.75 : mode === 'swim' ? 1.25 : mode === 'climb' ? -0.035 : carpet ? -f.pitch * 0.6 : soars ? 0.12 + 1.05 * Math.min(1, f.speed / 26) : 0;
     g.rotation.x += Math.atan2(Math.sin(tilt - g.rotation.x), Math.cos(tilt - g.rotation.x)) * ease;
     const k = f.small ? 0.42 : f.aura & AURA.great ? 1.75 : 1;
@@ -1286,7 +1287,7 @@ export class WorldView {
     if (grounded || (i === this.slot && mode === 'air' && !f.flip)) {
       const support = i === this.slot ? this.me.on : null;
       const gap = i === this.slot ? this.me.clearance : 0;
-      if (!support && Math.abs(ground(f.x, f.z) - f.y + gap) < 0.12) Object.assign(floor, steep(f.x, f.z));
+      if (!support && Math.abs(ground(f.x, f.z) - f.y + gap) < 0.12) steep(f.x, f.z, floor);
       else (floor.nx = floor.nz = 0), (floor.ny = 1);
       floor.dx = support?.dx ?? 0;
       floor.dz = support?.dz ?? 0;
@@ -1306,8 +1307,10 @@ export class WorldView {
     const wing = this.wings[i];
     wing.visible = hanging;
     if (hanging) {
-      wing.position.set(f.x, f.y + 2.15, f.z);
-      wing.rotation.set(0.12, g.rotation.y, 0.06 * Math.sin(this.t * 2.2), 'YXZ');
+      // (it leans with the body, and stays over the hands)
+      const over = 2 * Math.sin(g.rotation.z);
+      wing.position.set(f.x - Math.cos(g.rotation.y) * over, f.y + 2.15, f.z + Math.sin(g.rotation.y) * over);
+      wing.rotation.set(0.12, g.rotation.y, g.rotation.z + 0.06 * Math.sin(this.t * 2.2), 'YXZ');
     }
     this.aura(f);
     if (mode === 'swim') {
@@ -2359,6 +2362,9 @@ export class WorldView {
   private ahead = 0;
   /** How hard it pulls or brakes, as the eye feels it; the width of the view; and the road under the wheels. */
   private heave = 0;
+  private nod = 0;
+  /** How much the pace of my own feet widens the view: slow to come and go. */
+  private brisk = 0;
   private wide = 56;
   private road = 0;
   /** A second wind, 1 as it comes and then going; and the last catch I was in: 1 caught, −1 caught them. */
@@ -2499,11 +2505,6 @@ export class WorldView {
       this.look.y -= spring * 1.44;
     }
     if (calm) this.shake = 0;
-    if (this.shake > 0.01) {
-      this.cam.position.x += (Math.random() - 0.5) * this.shake * 0.25;
-      this.cam.position.y += (Math.random() - 0.5) * this.shake * 0.25;
-      this.shake *= Math.exp(-7 * dt);
-    }
     // The road, felt through the wheels: the eye moves by a finger's width and the horizon stays where it is.
     const rough = bike && !calm && me.grounded && !me.wyrm && !giant ? THREE.MathUtils.smoothstep(me.speed, 25, 200) * (pavedAt(me.x, me.z) ? 0.6 : 1) : 0;
     if (rough > 0.01) {
@@ -2519,17 +2520,32 @@ export class WorldView {
     const own = this.heroes[this.slot];
     if (own && !out && d < 1.15) own.group.visible = false;
     this.cam.lookAt(this.look);
-    // on the motorbike the horizon goes over a little with you
-    this.tipped = THREE.MathUtils.damp(this.tipped, bike && !calm ? me.lean * (0.115 + 0.02 * this.rush) : 0, 5, dt);
+    // on the motorbike, and under the glider, the horizon goes over a little with you
+    this.tipped = THREE.MathUtils.damp(this.tipped, calm ? 0 : bike ? me.lean * (0.115 + 0.02 * this.rush) : me.mode === 'glide' && own ? own.group.rotation.z * 0.13 : 0, 5, dt);
     const roll = (astern ? -1 : 1) * this.tipped + (this.felt > 0 ? 0.05 : -0.02) * jolt;
     if (Math.abs(roll) > 0.001) this.cam.rotateZ(roll);
     this.cam.getWorldDirection(this.sees);
     this.look.copy(this.sees);
     if (astern) (this.look.x *= -1), (this.look.z *= -1);
+    // the motorbike's nose dips as it brakes and lifts as it pulls, by a degree at most (after `look`: it never steers or aims)
+    this.nod = THREE.MathUtils.damp(this.nod, bike && !calm && !this.sighting && me.grounded && !inCar && !me.beast ? THREE.MathUtils.clamp(me.pull / 34, -1, 1) * 0.017 : 0, 4, dt);
+    if (Math.abs(this.nod) > 0.0002) {
+      this.cam.rotateX(astern ? -this.nod : this.nod);
+      this.cam.updateMatrixWorld();
+    }
+    // Shaken last of all, so that what is aimed at stays where it was; the next picture looks straight again by itself.
+    if (this.shake > 0.01) {
+      const t = performance.now() / 1000; // (a blow that stops time still shakes)
+      this.cam.rotateX(sway(this.shake, t, 0));
+      this.cam.rotateY(sway(this.shake, t, 1));
+      this.cam.rotateZ(sway(this.shake, t, 2));
+      this.shake *= Math.exp(-3.5 * dt); // (squared in sway: gone as fast as exp(-7t))
+    }
     // (on wheels it goes on opening all the way to 799 km/h, so that 700 still feels faster than 400)
     const { smoothstep } = THREE.MathUtils,
-      fast = calm || me.speed < 8.5 ? 0 : bike ? 13 * smoothstep(me.speed, 8.5, 50) + 13 * smoothstep(me.speed, 40, 215) : Math.min(9, (me.speed - 8.5) * 2);
-    this.wide += (56 - 14 * this.shoulder + fast - this.wide) * (1 - Math.exp(-4 * dt));
+      fast = calm || me.speed < 7.5 ? 0 : bike ? 13 * smoothstep(me.speed, 8.5, 50) + 13 * smoothstep(me.speed, 40, 215) : Math.min(9, (me.speed - 7.5) * 4);
+    this.brisk = bike ? fast : THREE.MathUtils.damp(this.brisk, fast, 2, dt);
+    this.wide += (56 - 14 * this.shoulder + this.brisk - this.wide) * (1 - Math.exp(-4 * dt));
     const fov = this.wide + 6 * this.lifted + (this.felt > 0 ? 8 : -7) * jolt;
     if (Math.abs(fov - this.cam.fov) > 0.02) {
       this.cam.fov = fov;

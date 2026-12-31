@@ -2,11 +2,14 @@ import { CoopPlayer, inviteLink, normaliseRoomCode } from '../net/CoopSession';
 import { getBrowserStorage } from '../core/ProgressStore';
 import { choices } from '../core/world/Kept';
 
+const INVITE = 'Come play Ajita with me! We can explore the open world or climb the dimensions together.';
+
 /** The co-op lobby: pick a name, create or join a room, invite friends, start together. */
 export class CoopLobby {
   private root = document.getElementById('coop-modal')!;
   private nameInput = document.getElementById('coop-name') as HTMLInputElement;
   private codeInput = document.getElementById('coop-code') as HTMLInputElement;
+  private joinBtn = document.getElementById('btn-coop-join')!;
   private startSection = document.getElementById('coop-start')!;
   private inviteSection = document.getElementById('coop-invite')!;
   private inviteCodeEl = document.getElementById('coop-invite-code')!;
@@ -31,7 +34,8 @@ export class CoopLobby {
     document.getElementById('btn-coop')?.addEventListener('click', () => this.open());
     document.getElementById('btn-coop-close')?.addEventListener('click', () => this.close());
     document.getElementById('btn-coop-host')?.addEventListener('click', () => handlers.onHost(this.name()));
-    document.getElementById('btn-coop-join')?.addEventListener('click', () => this.join());
+    this.joinBtn.addEventListener('click', () => this.join());
+    this.codeInput.addEventListener('input', () => (this.joinBtn.textContent = 'Join'));
     document.getElementById('btn-coop-join-invite')?.addEventListener('click', () => this.join());
     document.getElementById('btn-coop-own-room')?.addEventListener('click', () => this.showStart());
     // ENTER joins (the room code box, or your name when you came from an invite)
@@ -43,15 +47,27 @@ export class CoopLobby {
     });
     this.beginBtn.addEventListener('click', () => handlers.onBegin());
     document.getElementById('btn-coop-leave')?.addEventListener('click', () => handlers.onLeave());
-    document.getElementById('btn-coop-copy')?.addEventListener('click', async () => {
+    document.getElementById('btn-coop-copy')?.addEventListener('click', () => this.copyLink());
+    const share = document.getElementById('btn-coop-share');
+    share?.classList.toggle('hidden', !('share' in navigator));
+    share?.addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText(this.linkInput.value);
-        this.setStatus('Invite link copied. Send it to up to two friends.');
-      } catch {
-        this.linkInput.select();
-        this.setStatus('Copy the selected link to invite your friends.');
+        await navigator.share({ text: INVITE, url: this.linkInput.value });
+      } catch (err) {
+        // (closing the share sheet is no error)
+        if ((err as Error).name !== 'AbortError') await this.copyLink();
       }
     });
+  }
+
+  private async copyLink(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.linkInput.value);
+      this.setStatus('Invite link copied. Send it to up to two friends.');
+    } catch {
+      this.linkInput.select();
+      this.setStatus('Copy the selected link to invite your friends.');
+    }
   }
 
   open(prefillCode?: string): void {
@@ -134,7 +150,7 @@ export class CoopLobby {
     this.roomCodeEl.textContent = code;
     const link = inviteLink(code);
     this.linkInput.value = link;
-    this.whatsapp.href = `https://wa.me/?text=${encodeURIComponent(`Come climb the dimensions with me! ${link}`)}`;
+    this.whatsapp.href = `https://wa.me/?text=${encodeURIComponent(`${INVITE} ${link}`)}`;
     this.beginBtn.classList.toggle('hidden', !isHost);
     document.getElementById('btn-coop-world')?.classList.toggle('hidden', !isHost);
     this.worldPick.parentElement!.classList.toggle('hidden', !isHost);
@@ -143,7 +159,10 @@ export class CoopLobby {
     this.setStatus(isHost ? 'Waiting for friends… you can also start now and they can join any time.' : 'Connecting to the room…');
   }
 
-  showStart(message = ''): void {
+  /** `lost`: the code of a room to offer again. */
+  showStart(message = '', lost = ''): void {
+    if (lost) this.codeInput.value = lost;
+    this.joinBtn.textContent = lost ? 'Rejoin' : 'Join';
     this.nameInput.readOnly = false;
     this.roomButton.textContent = '+ FRIENDS';
     this.roomButton.title = 'Invite up to two friends';
@@ -188,7 +207,7 @@ export class CoopLobby {
     this.chip.innerHTML = parts.join(' ');
   }
 
-  private name(): string {
+  name(): string {
     const n = this.nameInput.value.trim().slice(0, 16) || 'Player';
     try {
       localStorage.setItem('curse-of-dimensionality.name', n);

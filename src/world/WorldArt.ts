@@ -120,7 +120,8 @@ function* weave(x0: number, z0: number, size: number, cells: number, drop: (x: n
     col = new Float32Array(p.count * 3),
     way = new Float32Array(p.count * 3),
     c = new THREE.Color(),
-    nor = g.attributes.normal as THREE.BufferAttribute;
+    nor = g.attributes.normal as THREE.BufferAttribute,
+    n = { nx: 0, ny: 1, nz: 0 };
   for (let i = 0; i < p.count; i++) {
     if (i % 32 === 31) yield;
     let x = p.getX(i),
@@ -131,8 +132,8 @@ function* weave(x0: number, z0: number, size: number, cells: number, drop: (x: n
       z = z0 + Math.max(-edge, Math.min(edge, z - z0));
       low = 5;
     }
-    const y = ground(x, z),
-      n = steep(x, z);
+    const y = ground(x, z);
+    steep(x, z, n);
     p.setXYZ(i, x, y - drop(x, z) - low, z);
     nor.setXYZ(i, n.nx, n.ny, n.nz);
     tint(x, z, y, n.ny, c, false);
@@ -358,6 +359,8 @@ export class WorldArt {
   /** How far the grass is up: none is sown by whoever goes too fast to see it. */
   private grown = { value: 1 };
   private unsown = false;
+  /** Fine ground was being laid in the last frame drawn. */
+  laying = false;
   private at = new THREE.Vector2(1e9, 0);
   private then = 0;
   private wall = cityWall();
@@ -381,7 +384,8 @@ export class WorldArt {
           z = (k + 0.5 - TILES / 2) * TILE;
         this.tiles.push({ x, z, far: this.land(sheet(x, z, TILE, 13, dip, true)) });
       }
-    while (this.refine(at.x, at.z, Infinity));
+    // (the squares further off have their coarse sheets, and get the fine ones over the first frames, in `update`)
+    while (this.refine(at.x, at.z, Infinity, 60));
     this.owned.push(this.surface, earth, this.wall, this.glow, this.ash, this.moss, this.hearth, this.snow);
     this.sea();
     this.towns();
@@ -403,9 +407,8 @@ export class WorldArt {
     return m;
   }
   /** Draws the nearest square that still lacks its fine sheet, for as long as there is time. False once all those near have one. */
-  private refine(x: number, z: number, till: number): boolean {
-    let best: (typeof this.tiles)[number] | undefined,
-      least = 170;
+  private refine(x: number, z: number, till: number, least = 170): boolean {
+    let best: (typeof this.tiles)[number] | undefined;
     for (const t of this.tiles) {
       const d = Math.max(Math.abs(t.x - x), Math.abs(t.z - z)) - TILE / 2;
       if (t.near) t.near.visible = !(t.far.visible = d > 230);
@@ -805,7 +808,7 @@ export class WorldArt {
     this.surface.update(t, x, z);
     this.water.position.set(x, SEA, z);
     this.marks.update(x, z, t);
-    this.refine(x, z, performance.now() + (wild ? 1.5 : 3));
+    this.laying = this.refine(x, z, performance.now() + (wild ? 1.5 : 3));
     this.out.update(x, z, dt, fog instanceof THREE.Fog ? fog.far : 950);
     this.grown.value = Math.max(0, Math.min(1, this.grown.value + (fast ? -3 : 2) * dt));
     // Over the seam the lawn stays as it was sown, and is only drawn a world's width to the side.

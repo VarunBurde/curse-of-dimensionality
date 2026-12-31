@@ -1,6 +1,6 @@
 import './tag.css';
 import type { Tag } from '../core/world/Tag';
-import { ANSWER, PLAY, SECOND_WIND } from '../core/world/Tag';
+import { ANSWER, PLAY, SECOND_WIND, SHOWN } from '../core/world/Tag';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -29,6 +29,8 @@ export interface TagScene {
   /** Why a yes is not possible just now, or nothing; and how to travel home. */
   kept: string;
   home: string;
+  /** In a fight 1 and 2 draw weapons: what to press for yes, no, a game here and one on the open road; else nothing. */
+  fight: readonly [string, string, string, string] | null;
 }
 
 /** A game of tag on the glass: the score, a friend's challenge, the great moments, and how it ended. */
@@ -39,6 +41,8 @@ export class TagHud {
   private ended = '';
   /** What each button for another game stands for: on the open road, or right here. */
   private kinds = [false, true];
+  /** The game whose result I have closed. */
+  closed = 0;
 
   constructor(answer: (yes: boolean) => void, private again: (road: boolean) => void) {
     const click = (id: string, act: () => void) => {
@@ -48,6 +52,7 @@ export class TagHud {
     click('tag-no', () => answer(false));
     click('tag-again', () => this.rematch(false));
     click('tag-other', () => this.rematch(true));
+    click('tag-close', () => this.close());
     for (let i = 0; i < 3; i++) {
       const box = make('div', el('tag-board'));
       box.className = 'tag-chip';
@@ -62,6 +67,16 @@ export class TagHud {
   get offering(): boolean {
     return !el('tag-over').classList.contains('hidden') && !(el('tag-again').hidden && el('tag-other').hidden);
   }
+  /** Whether I still read how it ended. */
+  get reading(): boolean {
+    return !el('tag-over').classList.contains('hidden');
+  }
+  /** Enough read. Another game can still be asked for from the quick messages. */
+  close(): void {
+    this.closed = this.round;
+    el('tag-over').classList.add('hidden');
+  }
+  private round = 0;
   /** Another game: the same again, or the other kind. */
   rematch(other: boolean): void {
     if (!el(other ? 'tag-other' : 'tag-again').hidden) this.again(this.kinds[+other]);
@@ -83,7 +98,7 @@ export class TagHud {
     e.classList.add('on');
   }
   reset(): void {
-    this.stampT = this.count = 0;
+    this.stampT = this.count = this.closed = this.round = 0;
     this.ended = '';
     for (const id of ['tag-stamp', 'tag-count']) el(id).classList.remove('on');
     for (const id of ['tag-board', 'tag-ask', 'tag-over']) el(id).classList.add('hidden');
@@ -95,7 +110,8 @@ export class TagHud {
     const { tag: t, slot, now } = s,
       plays = t.plays(slot),
       asks = t.asks(slot) && !s.busy,
-      over = t.phase === 3 && t.has(slot);
+      over = t.phase === 3 && t.has(slot) && this.closed !== t.state[0];
+    this.round = t.state[0];
     if (this.stampT > 0 && (this.stampT -= s.dt) <= 0) el('tag-stamp').classList.remove('on');
     el('world').classList.toggle('tagging', plays);
     el('tag-board').classList.toggle('hidden', !plays);
@@ -112,6 +128,7 @@ export class TagHud {
       put(el('tag-ask-how'), s.kept || `${t.road ? 'It takes all of you to a highway, on your motorbikes.' : 'Right here, with everything you have.'} Whoever is it after five minutes loses.`);
       (el('tag-yes') as HTMLButtonElement).disabled = !!s.kept;
       el('tag-ask').style.setProperty('--left', (t.left(now) / ANSWER).toFixed(3));
+      this.keys('tag-ask', s.fight, ['tag-yes', 'tag-no'], [0, 1]);
     }
     el('tag-over').classList.toggle('hidden', !over);
     if (over) {
@@ -119,10 +136,17 @@ export class TagHud {
       if (this.ended !== key) (this.ended = key), this.result(s);
       el('tag-again').hidden = !(this.kinds[0] ? s.there : s.near);
       el('tag-other').hidden = !(this.kinds[1] ? s.there : s.near);
-      put(el('tag-far'), this.kinds[0] ? s.home : s.near ? '' : 'To play here again, stand within 30 m of a friend.');
+      el('tag-over').style.setProperty('--left', Math.min(1, t.left(now) / SHOWN).toFixed(3));
+      this.keys('tag-over', s.fight, ['tag-again', 'tag-other'], this.kinds[0] ? [3, 2] : [2, 3]);
+      put(el('tag-far'), t.road ? s.home : s.near || !s.there ? '' : 'To play here again, stand within 30 m of a friend.');
     }
   }
 
+  /** On each button, the key that presses it just now. */
+  private keys(panel: string, fight: TagScene['fight'], buttons: string[], which: number[]): void {
+    el(panel).classList.toggle('fighting', !!fight);
+    buttons.forEach((b, i) => put(el(b).querySelector('kbd')!, fight ? fight[which[i]] : String(i + 1)));
+  }
   /** You on the left of the clock, your friends on its right. */
   private board({ tag: t, slot, now, name, colours }: TagScene): void {
     const left = Math.min(PLAY, Math.ceil(t.left(now)));
@@ -141,7 +165,7 @@ export class TagHud {
       if (wind) c.box.style.setProperty('--wind', wind.toFixed(2));
       c.box.style.setProperty('--hue', colours[i]);
       put(c.name, i === slot ? 'You' : name(i));
-      put(c.held, it ? `It for ${clock(t.heldFor(i, now))}` : `${clock(t.heldFor(i, now))} as it`);
+      put(c.held, `${clock(t.heldFor(i, now))} as it`);
     });
   }
   /** The count before the chase: all of it for whoever is it, the last three for those who run. */
@@ -154,14 +178,20 @@ export class TagHud {
     if (n) put(el('tag-count'), String(n)), this.replay(el('tag-count'));
     else el('tag-count').classList.remove('on');
   }
-  private result({ tag: t, slot, now, name, colours }: TagScene): void {
-    const lost = t.it === slot,
-      who = [0, 1, 2].filter((i) => t.has(i)).sort((a, b) => +(a === t.it) - +(b === t.it) || t.heldFor(a, now) - t.heldFor(b, now));
-    this.kinds = [t.road, !t.road];
-    put(el('tag-other-word'), t.road ? 'Right here' : 'On the open road');
+  private result({ tag: t, slot, now, name, colours, near }: TagScene): void {
+    const lost = t.loser === slot,
+      left = [0, 1, 2].filter((i) => t.leavers & (1 << i)),
+      who = [0, 1, 2].filter((i) => t.has(i)).sort((a, b) => +(a === t.loser) - +(b === t.loser) || t.heldFor(a, now) - t.heldFor(b, now));
+    // (the open road takes everybody: it comes first when nobody is near enough to play here)
+    const road = t.road || !near;
+    this.kinds = [road, !road];
+    put(el('tag-again-word'), road === t.road ? 'Play again' : 'On the open road');
+    put(el('tag-other-word'), road ? 'Right here' : 'On the open road');
     el('tag-over').classList.toggle('lost', lost);
-    put(el('tag-over-title'), lost ? 'You lose' : 'You win');
-    put(el('tag-over-under'), `${lost ? 'You were' : `${name(t.it)} was`} it when the time ran out.`);
+    put(el('tag-over-title'), lost ? 'You lose' : t.loser < 0 ? 'Game over' : 'You win');
+    const gone = left.map((i) => (i === slot ? 'You' : name(i))).join(' and ');
+    put(el('tag-over-under'), !gone ? `${lost ? 'You were' : `${name(t.it)} was`} it when the time ran out.` : t.loser < 0 ? `${gone} left, so nobody loses.` : `${lost ? 'You were' : `${name(t.it)} was`} it, and left.`);
+    put(el('tag-over-score'), `Games lost so far: ${[0, 1, 2].filter((i) => t.has(i)).map((i) => `${i === slot ? 'you' : name(i)} ${t.losses[i]}`).join(', ')}.`);
     const h = t.highlight,
       whose = h && (h.who === slot ? 'You' : name(h.who));
     put(
@@ -175,7 +205,7 @@ export class TagHud {
         head.setAttribute('scope', 'row');
         head.textContent = i === slot ? 'You' : name(i);
         row.style.setProperty('--hue', colours[i]);
-        row.classList.toggle('it', i === t.it);
+        row.classList.toggle('it', i === t.loser);
         make('td', row).textContent = clock(t.heldFor(i, now));
         for (const n of [t.catches[i], t.closes(i), t.tops[i]]) make('td', row).textContent = String(n);
         return row;

@@ -171,13 +171,65 @@ export function inviteLink(code: string): string {
   return url.toString();
 }
 
+const HOSTED_KEY = 'curse-of-dimensionality.hosted-room';
+
+/** Called as the page goes away, so that a refresh opens the same room again. */
+export function keepHostedRoom(code: string): void {
+  try {
+    sessionStorage.setItem(HOSTED_KEY, code);
+  } catch {
+    // storage unavailable: the next room gets a new code
+  }
+}
+
+/** The room this tab hosted before a refresh, or ''. Taken out, not only read: a duplicated tab
+ * copies the storage, and two hosts must not open one room. */
+export function takeHostedRoom(): string {
+  try {
+    const code = normaliseRoomCode(sessionStorage.getItem(HOSTED_KEY) ?? '');
+    sessionStorage.removeItem(HOSTED_KEY);
+    return code;
+  } catch {
+    return '';
+  }
+}
+
+export const REJOIN_TRIES = 3;
+/** Time for one try: enough for the relays to introduce the browsers again. */
+export const REJOIN_MS = 15000;
+
+/** A guest's few tries to get back into a room it lost. */
+export class Rejoin {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  get trying(): boolean {
+    return this.timer !== undefined;
+  }
+
+  start(attempt: () => void, giveUp: () => void, tries = REJOIN_TRIES): void {
+    this.stop();
+    attempt();
+    this.timer = setTimeout(() => {
+      this.stop();
+      if (tries > 1) this.start(attempt, giveUp, tries - 1);
+      else giveUp();
+    }, REJOIN_MS);
+  }
+
+  stop(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+}
+
 export class CoopSession {
   readonly players = new Map<string, CoopPlayer>();
   selfId = '';
   onPlayersChanged: () => void = () => {};
   onStageCommand: (cmd: StageCommand) => void = () => {};
   onRoomFull: () => void = () => {};
-  onHostLeft: () => void = () => {};
+  /** `closed`: the host said so; otherwise the connection was lost (or the host refreshed). */
+  onHostLeft: (closed: boolean) => void = () => {};
   /** A friend was found but a direct connection to them could not be opened. */
   onConnectFailed: (message: string) => void = () => {};
   /** A change to the shared world (or a full snapshot) from another player. */
@@ -194,6 +246,7 @@ export class CoopSession {
   private sendRequest: (stage: number, host: string) => void;
   private sendWorld: (data: WorldMsg, target?: string) => void;
   private sendEmote: (data: { e: number }) => void;
+  private sendBye: () => void;
   /** A friend sent a quick emote (1 hi · 2 over here · 3 help · 4 yay). */
   onEmote: (peerId: string, emote: number) => void = () => {};
   private pingTimer: ReturnType<typeof setInterval>;
@@ -237,6 +290,7 @@ export class CoopSession {
     const full = this.room.makeAction<Full>('full');
     const world = this.room.makeAction<WorldMsg>('world');
     const emote = this.room.makeAction<{ e: number; via?: string }>('emote');
+    const bye = this.room.makeAction<boolean>('bye');
 
     // Every guest needs just one working link, to the host. Never broadcast
     // game data to unconfirmed connections or to a rejected fourth browser.
@@ -249,6 +303,9 @@ export class CoopSession {
     };
     this.sendEmote = (data) => {
       for (const target of this.targets()) void emote.send(data, { target }).catch(() => {});
+    };
+    this.sendBye = () => {
+      for (const target of this.targets()) void bye.send(true, { target }).catch(() => {});
     };
     this.sendPresence = (data) => {
       if (!isHost) {
@@ -355,6 +412,10 @@ export class CoopSession {
       if (!this.closed && !isHost && !this.hostId) this.onRoomFull();
     });
 
+    bye.onMessage((_, { peerId }) => {
+      if (!this.closed && peerId === this.hostId) this.dropPeer(peerId, true);
+    });
+
     this.pingTimer = setInterval(() => {
       for (const id of this.targets()) {
         const p = this.players.get(id)!;
@@ -395,13 +456,13 @@ export class CoopSession {
     return !this.closed && id !== 'self' && this.players.has(id) && (this.isHost || id === this.hostId);
   }
 
-  private dropPeer(id: string): void {
+  private dropPeer(id: string, closed = false): void {
     this.pending.delete(id);
     this.assignedSlot.delete(id);
     if (!this.players.delete(id)) return;
     if (id === this.hostId) {
       this.hostId = null;
-      this.onHostLeft();
+      this.onHostLeft(closed);
     }
     if (!this.closed) this.onPlayersChanged();
   }
@@ -478,8 +539,8 @@ export class CoopSession {
     return MAX_PLAYERS - 1;
   }
 
-  static host(name: string): CoopSession {
-    return new CoopSession(makeRoomCode(), true, name);
+  static host(name: string, code = makeRoomCode()): CoopSession {
+    return new CoopSession(code, true, name);
   }
 
   static join(code: string, name: string): CoopSession {
@@ -569,6 +630,7 @@ export class CoopSession {
   leave(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.isHost) this.sendBye(); // (before leaving: the channel keeps the order)
     clearInterval(this.pingTimer);
     clearInterval(this.heartbeat);
     void this.room.leave().catch(() => {});

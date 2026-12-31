@@ -188,6 +188,11 @@ export function loadHumanAssets(): Promise<HumanAssets> {
   return assetsPromise;
 }
 
+/** Fetches them ahead of time, from the title; not over a connection that is to be spared. */
+export function preloadHumanAssets(): void {
+  if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) void loadHumanAssets();
+}
+
 const ALONG = new THREE.Vector3(0, 0, 1);
 
 export class HumanCharacter {
