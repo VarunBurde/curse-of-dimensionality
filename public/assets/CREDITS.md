@@ -4,8 +4,8 @@
 |---|---|---|
 | `audio/dialogue/*.mp3` | Original Ajita dialogue and narration generated with the ElevenLabs v4 Turbo stock voices, mixed for Web Audio | [ElevenLabs terms](https://elevenlabs.io/terms-of-use) |
 | `audio/kite/*.mp3` | Original effects generated for Ajita with ElevenLabs Sound Effects v3, mixed for Web Audio | [ElevenLabs terms](https://elevenlabs.io/terms-of-use) |
-| `characters/michelle.glb` (Mixamo "Ch03") | three.js examples (`examples/models/gltf/Michelle.glb`), originally Adobe Mixamo | Mixamo terms: royalty-free use in projects; not for redistribution as a standalone asset |
-| `characters/xbot.glb` (animations: idle, walk, run…) | three.js examples (`examples/models/gltf/Xbot.glb`), originally Adobe Mixamo | Mixamo terms, as above |
+| `characters/michelle.glb` (Mixamo "Ch03") | three.js examples (`examples/models/gltf/Michelle.glb`), originally Adobe Mixamo | Mixamo terms: royalty-free use in projects; not for redistribution as a standalone asset — changes: compressed (meshopt, WebP) in its own units, gloss map left out |
+| `characters/xbot.glb` (animations: idle, walk, run…) | three.js examples (`examples/models/gltf/Xbot.glb`), originally Adobe Mixamo | Mixamo terms, as above — changes: compressed (meshopt) in its own units |
 | `env/studio_small_09_1k.hdr` | Poly Haven, by Sergej Majboroda | CC0 |
 | `textures/marble_01/*` | Poly Haven | CC0 |
 | `textures/concrete_wall_008/*` | Poly Haven | CC0 |

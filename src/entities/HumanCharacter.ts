@@ -11,6 +11,7 @@ import { ARMS, AXE, FAMILIES, FISTS } from '../core/world/Arms';
 import { SunForm } from './SunForm';
 import { BladeTrail, CHOP, CHOP_FEET, CUTS, disposeMeshes, forgeSword, GUARD, REST, SlashArc, SwordBody } from './Swordplay';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /**
@@ -122,7 +123,7 @@ export function loadHumanAssets(): Promise<HumanAssets> {
   if (!assetsPromise) {
     assetsPromise = (async () => {
       const base = import.meta.env.BASE_URL;
-      const loader = new GLTFLoader();
+      const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
       const [body, motion] = await Promise.all([
         loader.loadAsync(`${base}assets/characters/michelle.glb`),
         loader.loadAsync(`${base}assets/characters/xbot.glb`),
