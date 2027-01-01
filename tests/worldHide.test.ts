@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DECOYS, GUISES, HIDING, Hide, SEEK, SHOWN, decoys } from '../src/core/world/Hide';
+import { AGAIN, DECOYS, GUISES, HIDING, Hide, SEEK, SHOWN, decoys } from '../src/core/world/Hide';
 
 const at = (x: number, z = 0, era = 0) => ({ x, y: 0, z, era });
 type Who = (ReturnType<typeof at> | null)[];
@@ -78,6 +78,38 @@ describe('hide and seek', () => {
     no.guest.answer(1, false);
     no.tick(0.3);
     expect(no.host.phase).toBe(0);
+  });
+  it('goes on when the seeker of three leaves: a hider counts, and looks for the other', () => {
+    const who: Who = [at(0), at(20), at(30)],
+      g = begun(who);
+    g.tick(HIDING + 1);
+    g.host.quit(0);
+    g.tick(0.3);
+    expect([g.guest.phase, g.guest.seeker, g.guest.has(0), g.guest.hides(2)]).toEqual([2, 1, false, true]);
+    expect(g.guest.waits(g.now())).toBeGreaterThan(AGAIN - 1);
+    expect(g.guest.left(g.now())).toBeGreaterThan(SEEK);
+    expect(g.guest.told.at(-1)).toEqual({ kind: 'takes', who: 1 });
+    who[1] = at(30, 1);
+    g.tick(1);
+    expect(g.host.found(2)).toBe(false); // (not during the count)
+    g.tick(AGAIN);
+    expect(g.guest.told.slice(-2)).toEqual([{ kind: 'found', who: 2 }, { kind: 'over', left: false }]);
+  });
+  it('says that somebody left only when that ended it', () => {
+    const who: Who = [at(0), at(1), at(25)],
+      g = begun(who);
+    g.tick(HIDING + 0.5);
+    g.host.quit(0); // (the friend who was found looks on alone)
+    g.tick(0.3);
+    expect(g.guest.phase).toBe(2);
+    who[1] = at(25, 1);
+    g.tick(0.3);
+    expect(g.guest.told.at(-1)).toEqual({ kind: 'over', left: false });
+    const h = begun([at(0), at(1), at(25)]);
+    h.tick(HIDING + 0.5);
+    h.host.quit(2); // (the last who hid)
+    h.tick(0.3);
+    expect(h.guest.told.at(-1)).toEqual({ kind: 'over', left: true });
   });
   it('lets a hider become something else, on every screen', () => {
     const g = begun([at(0), at(20), null]),

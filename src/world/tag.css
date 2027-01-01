@@ -133,7 +133,7 @@ body.large-text .tag-chip b { font-size:18px; } body.large-text .tag-chip span {
   #tag-clock { min-width:78px; padding:4px 8px; font-size:22px; } .tag-chip { min-width:78px; padding:5px 10px; } .tag-chip b { max-width:92px; font-size:14px; }
 }
 /* the goal on the left, and the map or the weapons on the right */
-@media (max-width:900px) { #world.tagging:not(.driving,.passenger) .world-info { max-width:26vw; } #world.tagging .world-info > * { max-width:100%; } }
+@media (max-width:900px) { #world.tagging:not(.driving,.passenger) .world-info { max-width:23.5vw; } #world.tagging .world-info > * { max-width:100%; } }
 @media (max-width:640px) {
   #world.tagging:not(.driving,.passenger) .world-info { max-width:58vw; }
   #world:not(.driving,.passenger) #tag-board { top:24vh; } #world.tagging:not(.driving,.passenger) #world-message { top:calc(24vh + 60px); }
@@ -161,3 +161,6 @@ body.calm :is(#tag-stamp,#tag-count).on { animation:none; opacity:1; } body.calm
 #hunt-dialog form > div { display:flex; flex-wrap:wrap; gap:8px; } #hunt-dialog button { min-height:44px; padding:8px 14px; border:1px solid #ffffff38; border-radius:6px; background:none; color:inherit; font:inherit; font-weight:600; cursor:pointer; } #hunt-dialog button[hidden] { display:none; } #hunt-dialog #hunt-hide, #hunt-dialog #hunt-hide[hidden] + button { border-color:var(--gold); background:#f6bc5724; }
 #hunt-dialog #hunt-undo { margin-top:14px; padding-top:14px; border-top:1px solid #ffffff24; } #hunt-dialog #hunt-undo[hidden] { display:none; }
 #hunt-dialog :is(input,button):focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+/* (the goal ends before the score board begins) */
+@media (min-width:901px) { #world.tagging:not(.driving,.passenger) .world-info { max-width:calc(47vw - 200px); } #world.tagging:not(.driving,.passenger) .world-info > * { max-width:100%; } }
+@media (min-width:1081px) { #world.tagging:not(.driving,.passenger) .world-info { max-width:calc(47vw - 275px); } }

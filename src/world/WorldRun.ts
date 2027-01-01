@@ -1364,17 +1364,21 @@ export class WorldRun {
         this.audio.playTag?.('start');
         rumble(0.4, 220);
       } else if (n.kind === 'found') {
-        const p = this.runners[n.who];
+        const p = this.runners[n.who],
+          secs = Math.max(1, Math.round(SEEK - this.sought));
         if (p) v.burst(p.x, p.y + 1, p.z, 0xffd98a, 40, 4);
-        this.tagHud.stamp(n.who === this.slot ? 'Found!' : `Found ${who(n.who)}!`, h.phase === 2 ? (n.who === this.slot ? 'Now help to look for the other one.' : 'One more to find.') : `Hidden for ${Math.max(1, Math.round(SEEK - this.sought))} seconds.`, n.who === this.slot);
+        this.tagHud.stamp(n.who === this.slot ? 'Found!' : `Found ${who(n.who)}!`, h.phase === 2 ? (n.who === this.slot ? 'Now help to look for the other one.' : h.hides(this.slot) ? 'Only you are left.' : 'One more to find.') : `Hidden for ${secs} second${secs > 1 ? 's' : ''}.`, n.who === this.slot);
         this.audio.playTag?.(n.who === this.slot ? 'caught' : 'got');
         rumble(0.6, 260);
+      } else if (n.kind === 'takes') {
+        this.tagHud.stamp(n.who === this.slot ? 'You look now!' : `${who(n.who)} looks now`, n.who === this.slot ? 'The seeker has left. Count, then look.' : 'The seeker has left. Stay hidden.', false);
+        this.audio.playTag?.('start');
       } else {
         const free = [0, 1, 2].filter((i) => h.has(i) && i !== h.seeker && !h.found(i));
         if (free.length && this.sought <= 0.5) {
           this.tagHud.stamp(free.includes(this.slot) ? 'Never found!' : 'Time is up', free.includes(this.slot) ? 'You win.' : `${free.map((i) => `${who(i)} was ${GUISES[(h.rows[i][4] + h.round + i * 2) % GUISES.length]}`).join(', ')}.`, false);
           this.audio.playTag?.(free.includes(this.slot) ? 'win' : 'lose');
-        } else if (!h.has(h.seeker) || ![0, 1, 2].some((i) => h.found(i))) this.tell('Hide and seek is over: somebody left.', 4);
+        } else if (n.left) this.tell('Hide and seek is over: somebody left.', 4);
         this.soon(`Another round? ${this.touching ? 'Tap “Call · Games”, then Hide and seek' : 'Press Y, then 9'}. The next one looks.`, 5);
       }
     }

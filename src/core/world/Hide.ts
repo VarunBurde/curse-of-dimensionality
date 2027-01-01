@@ -10,13 +10,15 @@ export const NEAR = 30,
 /** Further from where it began than this, and a hider can be seen by name; so near must a seeker come to find one. */
 export const WITHIN = 45,
   TOUCH = 1.7;
+/** The seeker has gone: whoever looks instead counts this long. */
+export const AGAIN = 10;
 /** In the last minute whoever still hides rattles, so often. */
 export const RATTLE = 12;
 /** What there is to be: a jar, a basket, a flower pot, crates, a lamp. */
 export const GUISES = ['a clay jar', 'a basket of fruit', 'a flower pot', 'a stack of crates', 'a street lamp'];
 export const DECOYS = 18;
 
-export type HideTold = { kind: 'asked' } | { kind: 'nobody' } | { kind: 'begun' } | { kind: 'found'; who: number } | { kind: 'over' };
+export type HideTold = { kind: 'asked' } | { kind: 'nobody' } | { kind: 'begun' } | { kind: 'found'; who: number } | { kind: 'takes'; who: number } | { kind: 'over'; left: boolean };
 
 const PHASE = 1,
   SEEKER = 2,
@@ -159,6 +161,14 @@ export class Hide {
         found = s[FOUND];
       for (let i = 0; i < 3; i++) if (here(i)) mask |= 1 << i;
       if (mask !== s[MASK]) this.set(MASK, mask);
+      // (whoever looked has gone, and two still hide: the one who has looked less often takes over)
+      const left = [0, 1, 2].filter((i) => this.hides(i));
+      if (left.length > 1 && ![0, 1, 2].some((i) => this.seeks(i))) {
+        const seeker = left.reduce((a, b) => (this.began[b] < this.began[a] ? b : a)),
+          go = Math.max(s[GO], now + AGAIN);
+        this.began[seeker]++;
+        return void (this.state = this.state.map((n, i) => (i === SEEKER ? seeker : i === GO ? go : i === UNTIL ? go + SEEK : n)));
+      }
       if (now >= s[GO]) for (let i = 0; i < 3; i++) {
         if (!this.hides(i)) continue;
         const p = who[i]!;
@@ -191,7 +201,8 @@ export class Hide {
     if (q === 1 && p !== 1) this.told.push({ kind: 'asked' });
     if (q === 2 && p !== 2) this.told.push({ kind: 'begun' });
     if (q > 1) for (let i = 0; i < 3; i++) if (b[FOUND] & ~(a[0] === b[0] ? a[FOUND] : 0) & (1 << i)) this.told.push({ kind: 'found', who: i });
-    if (q === 3 && p !== 3) this.told.push({ kind: 'over' });
+    if (q === 2 && p === 2 && a[SEEKER] !== b[SEEKER]) this.told.push({ kind: 'takes', who: b[SEEKER] });
+    if (q === 3 && p !== 3) this.told.push({ kind: 'over', left: p === 2 && a[MASK] !== b[MASK] });
     if (!q && p === 1) this.told.push({ kind: 'nobody' });
   }
 
