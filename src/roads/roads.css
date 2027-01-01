@@ -770,3 +770,6 @@ body.pad #world kbd[data-pad] { font-size:0; }
 #world #world-lens :is(button[aria-pressed=true],#lens-take) { border-color:var(--gold); }
 #lens-shot { position:absolute; right:3vw; top:4vh; display:grid; justify-items:center; gap:8px; } #lens-picture { width:min(260px,26vw); border:4px solid #fff6df; border-radius:4px; }
 @media (max-height:480px) { #lens-picture { width:150px; } }
+
+/* A phone is filming because it was asked to: how long, and the way to end it */
+#world #world-film { position:absolute; left:3vw; top:42vh; z-index:3; display:flex; align-items:center; gap:8px; min-height:44px; padding:6px 14px; border:1px solid #ffffff38; border-radius:8px; background:#04101ce0; color:#fff6df; font-size:15px; font-variant-numeric:tabular-nums; } #world #world-film.hidden { display:none; } #world-film i { width:10px; height:10px; border-radius:50%; background:#ff4d4d; }

@@ -22,3 +22,14 @@ it('always has the last seconds, never more than twice as many, and two recordin
   reel.roll(101); // (it films on afterwards)
   expect(reel.cut(103)!.secs).toBe(2);
 });
+
+it('films one clip from when it was asked to', () => {
+  let made = 0;
+  const reel = new Reel(() => (made++, { stop: async () => new Blob(), drop: () => {} }));
+  expect(reel.held(5)).toBe(-1);
+  for (let t = 5; t <= 40; t++) reel.roll(t, true);
+  expect(made).toBe(1);
+  expect(reel.held(40)).toBe(35);
+  expect(reel.cut(40)!.secs).toBe(35);
+  expect(reel.held(41)).toBe(-1);
+});

@@ -13,9 +13,14 @@ export const KEEP = 15;
 export class Reel {
   private takes: { from: number; take: Take }[] = [];
   constructor(private readonly begin: () => Take | null) {}
-  roll(now: number): void {
+  /** Seconds the longest one holds so far; −1 while nothing is filmed. */
+  held(now: number): number {
+    return this.takes.length ? now - this.takes[0].from : -1;
+  }
+  /** `once`: a single recording from here on, for as long as it is wanted. */
+  roll(now: number, once = false): void {
     const last = this.takes[this.takes.length - 1];
-    if (last && now - last.from < KEEP) return;
+    if (last && (once || now - last.from < KEEP)) return;
     if (this.takes.length > 1) this.takes.shift()!.take.drop();
     const take = this.begin();
     if (take) this.takes.push({ from: now, take });
@@ -29,7 +34,7 @@ export class Reel {
 }
 
 /** What friends' phones and the video apps open comes first. */
-const TYPES = ['video/mp4;codecs=avc1.4d401f,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'];
+const TYPES = ['video/mp4;codecs=avc1.4d401f,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
 const W = 1280,
   H = 720,
   FRAME = 1 / 30;
@@ -45,13 +50,20 @@ export class Camera {
   constructor(private readonly sound: () => MediaStream | null) {}
 
   /** Just after a frame is drawn: a WebGL canvas is empty again once the browser has shown it. */
-  drawn(from: HTMLCanvasElement): void {
+  drawn(from: HTMLCanvasElement, once = false): void {
     const now = performance.now() / 1000;
     if (!this.type || !this.pen || now - this.last < FRAME * 0.9) return;
     this.last = now;
     const k = Math.min(from.width / W, from.height / H);
     this.pen.drawImage(from, (from.width - W * k) / 2, (from.height - H * k) / 2, W * k, H * k, 0, 0, W, H);
-    this.reel.roll(now);
+    this.reel.roll(now, once);
+  }
+  /** Whether this browser can film at all. */
+  get able(): boolean {
+    return !!this.type && !!this.pen;
+  }
+  get held(): number {
+    return this.reel.held(performance.now() / 1000);
   }
   cut(): { secs: number; blob: Promise<Blob> } | null {
     const got = this.reel.cut(performance.now() / 1000);

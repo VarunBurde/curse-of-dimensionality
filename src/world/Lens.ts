@@ -4,6 +4,8 @@ import { Camera } from './Reel';
 const el = (id: string) => document.getElementById(id)!;
 /** The poses, in the order of their keys, as gestures (see Gestures); −1 is to stand easy. */
 export const POSES = [-1, 12, 13, 14];
+/** Seconds after which filming that was asked for ends by itself. */
+const LONGEST = 30;
 const TITLE = 'Ajita · Curse of Dimensionality';
 
 /** Photo mode: the picture without the game's signs on it, how you stand in it, and the picture once taken. */
@@ -15,10 +17,14 @@ export class Lens {
   private shot: Blob | null = null;
   private url = '';
 
-  /** The last seconds before the photo was asked for, on a computer. (A phone's battery is not spent on filming all the time.) */
+  /** The last seconds before the photo was asked for, on a computer. A phone films only when asked, to spare its battery. */
   private readonly camera: Camera;
   private clip: Blob | null = null;
   private filming = 0;
+  /** A phone was asked to film, and what it filmed once that has ended by itself. */
+  private asked = false;
+  private ended: ReturnType<Camera['cut']> = null;
+  private always = true;
 
   constructor(private readonly click: () => void, sound: () => MediaStream | null) {
     this.camera = new Camera(sound);
@@ -51,7 +57,8 @@ export class Lens {
   /** The world closes: nothing is filmed any more. */
   end(): void {
     this.close();
-    this.camera.cut();
+    this.stop();
+    this.ended = null;
   }
   keys(jp: Set<string>): void {
     if (jp.has('KeyU') || jp.has('Backspace') || jp.has('KeyC')) return this.close();
@@ -74,8 +81,10 @@ export class Lens {
     el('lens-shot').classList.add('hidden');
   }
   /** Called when a frame has just been drawn: a WebGL canvas is empty again once the browser has shown it. */
-  drawn(canvas: HTMLCanvasElement, film = false): void {
-    if (film && !this.on) this.camera.drawn(canvas);
+  drawn(canvas: HTMLCanvasElement, always: boolean): void {
+    this.always = always;
+    if (always && !this.on) this.camera.drawn(canvas);
+    else if (this.asked && !this.on) this.film(canvas);
     if (!this.wanted) return;
     this.wanted = false;
     const out = document.createElement('canvas'),
@@ -105,17 +114,44 @@ export class Lens {
       if (document.pointerLockElement) document.exitPointerLock();
     }, 'image/jpeg', 0.92);
   }
+  private film(canvas: HTMLCanvasElement): void {
+    this.camera.drawn(canvas, true);
+    const held = this.camera.held;
+    if (held < 0) return void this.stop(); // (the browser said it could film, and could not)
+    if (held >= LONGEST) this.ended = this.stop();
+    const word = this.ended ? 'Your clip is ready' : `Filming ${Math.floor(held)} s · Stop`;
+    if (el('world-film-word').textContent !== word) el('world-film-word').textContent = word;
+    el('world-film').classList.remove('hidden');
+  }
+  private stop(): ReturnType<Camera['cut']> {
+    this.asked = false;
+    el('world-film').classList.add('hidden');
+    return this.camera.cut();
+  }
   /** The filming ends as photo mode opens, so what is kept is what was just played. */
   private async develop(): Promise<void> {
     this.forget();
     const id = this.filming,
-      got = this.camera.cut();
+      got = this.ended ?? this.stop();
+    this.ended = null;
+    el('world-film').classList.add('hidden');
+    if (!this.always && this.camera.able) this.offer('Film what I do next');
     if (!got || got.secs < 3) return;
     const blob = await got.blob;
     if (id !== this.filming || !blob.size) return;
     this.clip = blob;
-    el('lens-clip-word').textContent = `Save the last ${Math.round(got.secs)} seconds`;
+    this.offer(this.always ? `Save the last ${Math.round(got.secs)} seconds` : this.sends ? `Share the clip, ${Math.round(got.secs)} s` : `Save the clip, ${Math.round(got.secs)} s`);
+  }
+  private offer(word: string): void {
+    el('lens-clip-word').textContent = word;
     el('lens-clip').classList.remove('hidden');
+  }
+  /** On a phone a clip goes straight to the share sheet, which can save it too. */
+  private get sends(): boolean {
+    return !this.always && !!this.clip && !!navigator.canShare?.({ files: [this.movie(this.clip)] });
+  }
+  private movie(b: Blob): File {
+    return new File([b], `curse-of-dimensionality.${b.type === 'video/mp4' ? 'mp4' : 'webm'}`, { type: b.type });
   }
   private forget(): void {
     this.filming++;
@@ -123,9 +159,18 @@ export class Lens {
     el('lens-clip').classList.add('hidden');
   }
   private keep(): void {
-    if (!this.clip) return;
-    const href = URL.createObjectURL(this.clip);
-    Object.assign(document.createElement('a'), { href, download: `curse-of-dimensionality.${this.clip.type === 'video/mp4' ? 'mp4' : 'webm'}` }).click();
+    if (!this.clip) {
+      if (this.always || !this.camera.able) return;
+      this.asked = true;
+      return this.close();
+    }
+    const movie = this.movie(this.clip);
+    if (this.sends) return void this.send(movie, () => this.offer('Share again'), () => this.download(movie));
+    this.download(movie);
+  }
+  private download(movie: File): void {
+    const href = URL.createObjectURL(movie);
+    Object.assign(document.createElement('a'), { href, download: movie.name }).click();
     setTimeout(() => URL.revokeObjectURL(href), 60000);
     el('lens-clip-word').textContent = 'Clip saved';
     this.say('Clip saved.');
@@ -139,12 +184,15 @@ export class Lens {
     this.say('Picture saved.');
   }
   private async share(): Promise<void> {
-    if (!this.shot) return;
+    if (this.shot) await this.send(this.file(this.shot));
+  }
+  private async send(file: File, sent?: () => void, failed = () => this.say('Could not share it. Save it instead.')): Promise<void> {
     try {
-      await navigator.share({ files: [this.file(this.shot)], title: TITLE });
+      await navigator.share({ files: [file], title: TITLE });
+      sent?.();
     } catch (e) {
       // (closing the share sheet is no failure)
-      if ((e as Error).name !== 'AbortError') this.say('Could not share it. Save it instead.');
+      if ((e as Error).name !== 'AbortError') failed();
     }
   }
   private say(text: string): void {
