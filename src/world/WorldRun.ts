@@ -4982,7 +4982,8 @@ export class WorldRun {
   lookFor(h: Hunt): void {
     this.hiding = null;
     this.seeking = new Seeking(h);
-    this.soon(`${h.by || 'Your friend'} has hidden ${h.list.length > 1 ? `${h.list.length} treasures` : 'a treasure'} for you. Follow the clue at the top left.`, 7);
+    this.unsay();
+    this.soon((this.herald = `${h.by || 'Your friend'} has hidden ${h.list.length > 1 ? `${h.list.length} treasures` : 'a treasure'} for you. Follow the clue at the top left.`), 7);
   }
   private playHunt(dt: number): void {
     const s = this.seeking,
@@ -4993,7 +4994,14 @@ export class WorldRun {
     if (!s || this.gaming || this.arrival.on) return;
     if (s.update(dt, me.x, me.y, me.z)) this.unearthed(s, 'You');
   }
+  /** That a hunt has come, if it still waits to be said: no news any more once something is found. */
+  private herald = '';
+  private unsay(): void {
+    const i = this.news.findIndex(([text]) => text === this.herald);
+    if (i >= 0) this.news.splice(i, 1);
+  }
   private unearthed(s: Seeking, who: string): void {
+    this.unsay();
     const t = s.hunt.list[s.found - 1],
       all = s.hunt.list.length;
     this.view!.burst(beside(t.x, this.me!.x), ground(t.x, t.z) + 0.8, beside(t.z, this.me!.z), 0xffd97a, 50, 5);
@@ -5036,13 +5044,15 @@ export class WorldRun {
       list = listOf(row),
       same = (a: readonly number[]) => a.length === row.length && a.every((n, k) => n === row[k]),
       name = this.hooks.name(i),
-      s = this.seeking;
+      s = this.seeking,
+      // (friends who look together all tell of the same find: the first to say so found it)
+      told = Math.max(0, ...this.hunts.filter((h) => same(h.slice(3))).map((h) => h[2]));
     if (!list || looks < 0 || looks > 1 || found < 0 || found > list.length) return;
     this.hunts[i] = v as number[];
     if (s && same(rowOf(s.hunt.list))) {
       if (s.reach(found)) this.unearthed(s, name);
     } else if (this.buried && same(rowOf(this.buried))) {
-      if (found > (was[2] ?? 0)) this.soon(`${name} found ${found === list.length ? 'your last treasure!' : `treasure ${found} of ${list.length}.`}`, 5);
+      if (found > told) this.soon(`${name} found ${found === list.length ? 'your last treasure!' : `treasure ${found} of ${list.length}.`}`, 5);
     } else if (!s && !this.hiding && !same(was.slice(3)) && !same(this.foundAll.slice(3)) && found < list.length) {
       this.lookFor({ list, by: looks ? '' : name });
       this.seeking!.reach(found);
