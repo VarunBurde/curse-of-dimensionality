@@ -627,6 +627,8 @@ export class WorldRun {
   open(dim = -1, serial = Date.now(), which = 0): void {
     this.hooks.onEnter();
     this.view?.dispose();
+    // (the line broke, and I am back in the world I was in)
+    const back = serial === this.serial;
     this.dim = dim;
     this.serial = serial;
     this.times.reset(serial);
@@ -755,9 +757,11 @@ export class WorldRun {
     this.offered = false;
     this.freshTill = 0;
     this.theirs = [[], [], []];
-    this.hiding = this.seeking = this.buried = null;
-    this.hunts = [[], [], []];
-    this.foundAll = [];
+    if (!back) {
+      this.hiding = this.seeking = this.buried = null;
+      this.hunts = [[], [], []];
+      this.foundAll = [];
+    }
     this.view.towns.gifts = this.gifts;
     this.view.islet = this.islet;
     this.view.eras = this.eras;
