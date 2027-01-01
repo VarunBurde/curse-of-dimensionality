@@ -821,6 +821,7 @@
             <button id="pause-resume">Resume <kbd>Esc</kbd></button>
             <button id="pause-map" class="hidden">Map</button>
             <button id="pause-bag" class="hidden">Satchel</button>
+            <button id="pause-hunt" class="hidden"></button>
             <button data-target="btn-chapters">Chapter select <kbd>M</kbd></button>
             <button id="pause-letter"></button>
             <button id="pause-trials">Shadow trials</button>
@@ -845,6 +846,15 @@
           <div class="portrait-help">Drag to turn, press to animate <kbd>F</kbd></div>
         </section>
       </div>
+      <dialog id="hunt-dialog" aria-labelledby="hunt-title">
+        <form>
+          <h2 id="hunt-title"></h2>
+          <label for="hunt-clue" id="hunt-label"></label>
+          <input id="hunt-clue" autocomplete="off" />
+          <p id="hunt-note" role="status"></p>
+          <div><button id="hunt-hide">Hide it here</button><button type="button" id="hunt-send"></button><button type="button" id="hunt-close"></button></div>
+        </form>
+      </dialog>
       <button id="island-menu" class="hud-btn hidden">Menu <kbd>Esc</kbd></button>
 
       <!-- Completion Screen: the spark remembers -->

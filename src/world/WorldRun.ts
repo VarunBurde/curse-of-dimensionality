@@ -60,6 +60,7 @@ import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
 import { Arrival } from '../core/world/Arrival';
+import { HELP as LOST_FOR, type Hunt, LONG, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
 import { BACK, type Gate, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
 import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
@@ -292,6 +293,7 @@ export class WorldRun {
     el('world-menu').onclick = hooks.onMenu;
     this.lens = new Lens(() => this.audio.playPulse(1400, 0.04, 'square'), () => this.audio.recording());
     el('world-dare').onclick = () => void this.sendTime();
+    this.huntDialog();
     el('world-invite').onclick = () => el('btn-invite').click();
     el('world-carry').onclick = () => this.hooks.onChain();
     this.handleMap(el('world-chart'));
@@ -752,6 +754,9 @@ export class WorldRun {
     this.offered = false;
     this.freshTill = 0;
     this.theirs = [[], [], []];
+    this.hiding = this.seeking = this.buried = null;
+    this.hunts = [[], [], []];
+    this.foundAll = [];
     this.view.towns.gifts = this.gifts;
     this.view.islet = this.islet;
     this.view.eras = this.eras;
@@ -829,6 +834,7 @@ export class WorldRun {
   close(): void {
     if (!this.view) return;
     el('world-cross').classList.add('hidden');
+    (el('hunt-dialog') as HTMLDialogElement).close();
     this.clearDialogue();
     this.save();
     this.view.dispose();
@@ -1927,6 +1933,16 @@ export class WorldRun {
         },
       })
     );
+    const hunts = [0, 1, 2].map(
+      (i): SharedField => ({
+        key: 'worldTreasure' + i,
+        kind: 'any',
+        get: () => (this.realm ? this.huntRow(i) : []),
+        set: (v) => {
+          if (this.realm) this.hearHunt(i, v);
+        },
+      })
+    );
     const fabled: SharedField = {
       key: 'worldFabled',
       kind: 'max',
@@ -1963,7 +1979,7 @@ export class WorldRun {
         if (this.slot && this.realm) this.tag.hearLosses(v);
       },
     };
-    return [which, world, marks, islet, eras, tag, ...tags, hide, ...hides, ...races, tally, losses, fabled, ...pals, wheels, foes, deer, game, ...players, ...goings, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
+    return [which, world, marks, islet, eras, tag, ...tags, hide, ...hides, ...races, ...hunts, tally, losses, fabled, ...pals, wheels, foes, deer, game, ...players, ...goings, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -2063,7 +2079,7 @@ export class WorldRun {
     }
     // (on a controller a gate needs a button the thumb can reach at speed)
     if (this.maker.on && document.body.classList.contains('pad') && jp.has('KeyE')) (w.power = false), jp.add('KeyM');
-    if (free && jp.has('KeyM') && this.biking && !fight.down) this.dropGate();
+    if (free && jp.has('KeyM') && !fight.down) this.biking ? this.dropGate() : this.hiding && this.askClue();
     if (w.power) {
       const who = this.beside();
       if (who >= 0 && !fight.down) this.talk(who);
@@ -2178,6 +2194,7 @@ export class WorldRun {
     this.relativity();
     this.playTag(dt);
     this.playHide();
+    this.playHunt(dt);
     this.infer(dt, out);
     this.creature = me.mode === 'walk' && !out && !fight.down && !fight.hunted ? this.beasts.near(me.x, me.y, me.z, r.clock, (x, z) => r.hidden(x, z), (i) => this.palsOf.some((who) => who & (1 << i)) || this.figures.some((f) => f && MODES[f.mode] === 'ride' && giantRidden(f.steed) === i)) : -1;
     this.accompany(dt);
@@ -2798,6 +2815,8 @@ export class WorldRun {
   }
   /** Escape: put away the satchel or the map, if either is open. */
   dismiss(): boolean {
+    const d = el('hunt-dialog') as HTMLDialogElement;
+    if (d.open) return d.close(), true;
     const was = this.bag || this.big || this.offer >= 0 || this.pantry.shown || !!this.answers;
     this.hushReplies();
     if (this.pantry.shown) this.eat(false);
@@ -4437,6 +4456,7 @@ export class WorldRun {
       to = null;
     }
     if (this.eras!.era && hurry < 0 && !(deed && far < LET_GO) && !climbs && !this.aloft) ({ goal, beside, to } = this.errandOfTime(eye));
+    if (this.hiding || this.seeking) ({ goal, beside, to } = this.huntLine());
     if (this.tag.plays(this.slot)) ({ goal, beside, to } = this.tagLine());
     if (this.hide.plays(this.slot)) ({ goal, beside, to } = this.hideLine());
     // A marker set by hand takes the arrow. What there is to do, and its clock, stay on the line above.
@@ -4557,9 +4577,9 @@ export class WorldRun {
     const races = this.maker.on || !!this.lap?.active || this.atHand;
     el('world-auto').classList.toggle('hidden', !races && (!own || !!beast || (!me.driving && !to && !me.auto)));
     this.text('world-auto-word', me.driving ? (this.circuit.active ? 'Cancel rally' : 'Start rally') : this.maker.on ? 'Finish here' : this.lap?.active ? 'Cancel race' : races ? 'Race' : me.auto ? 'Take over' : 'Ride there');
-    el('world-make').classList.toggle('hidden', !this.biking || this.circuit.active || this.gaming);
-    this.text('world-make-word', this.maker.on ? 'Drop a gate' : 'Make a race');
-    el('world').classList.toggle('making', this.maker.on);
+    el('world-make').classList.toggle('hidden', !(this.biking || this.hiding) || this.circuit.active || this.gaming);
+    this.text('world-make-word', this.maker.on ? 'Drop a gate' : this.biking ? 'Make a race' : 'Hide one here');
+    el('world').classList.toggle('making', this.maker.on || (!!this.hiding && !this.biking));
     el('world-dare').classList.toggle('hidden', !this.boasts);
     this.text('world-dare-word', this.showsScore ? 'Send your score' : 'Send your time');
     el('world-invite').classList.toggle('hidden', this.boasts);
@@ -4815,6 +4835,167 @@ export class WorldRun {
   }
   private get again(): string {
     return this.touching ? `Tap ${this.circuit.made ? 'Race' : 'Start rally'}` : this.hooks.key('KeyV');
+  }
+  // ── treasure hunts that players make ───────────────────────────────────
+  /** What I am hiding now, what I am looking for now, and what I have hidden for the friends in this world. */
+  private hiding: Treasure[] | null = null;
+  private seeking: Seeking | null = null;
+  private buried: Treasure[] | null = null;
+  /** What each friend last told of theirs. */
+  private hunts: number[][] = [[], [], []];
+  private link = '';
+  /** What the pause menu offers, and doing it. */
+  get huntWord(): string {
+    return this.seeking ? 'Stop the treasure hunt' : !this.hiding ? 'Make a treasure hunt' : this.hiding.length ? 'Finish and send the treasure hunt' : 'Stop hiding treasure';
+  }
+  huntMenu(): void {
+    if (this.seeking) (this.seeking = null), this.tell('You have stopped looking.', 3);
+    else if (!this.hiding) (this.hiding = []), this.tell(`Go to a good place on foot, then ${this.touching ? 'tap Hide one here' : 'press ' + this.hooks.key('KeyM')}.`, 7);
+    else if (this.hiding.length) this.sendHunt();
+    else this.hiding = null;
+  }
+  private huntDialog(): void {
+    const d = el('hunt-dialog') as HTMLDialogElement,
+      clue = el('hunt-clue') as HTMLInputElement;
+    d.querySelector('form')!.onsubmit = (e) => {
+      e.preventDefault();
+      if (this.hiding) this.hideOne();
+    };
+    d.oncancel = (e) => e.preventDefault(); // (Esc comes round through the game, which would open its menu otherwise)
+    el('hunt-close').onclick = () => d.close();
+    el('hunt-send').onclick = () => {
+      if (!this.hiding) return void this.copyHunt();
+      if (this.hideOne() && this.hiding) this.sendHunt();
+    };
+    clue.onfocus = () => clue.readOnly && clue.select();
+  }
+  private showHunt(title: string, label: string, value: string, note: string, close: string): void {
+    const d = el('hunt-dialog') as HTMLDialogElement,
+      clue = el('hunt-clue') as HTMLInputElement,
+      ready = !this.hiding;
+    el('hunt-title').textContent = title;
+    el('hunt-label').textContent = label;
+    el('hunt-note').textContent = note;
+    el('hunt-close').textContent = close;
+    el('hunt-hide').hidden = ready;
+    el('hunt-send').textContent = ready ? (this.touching && 'share' in navigator ? 'Send the link' : 'Copy the link') : 'Hide it, and finish';
+    if (ready) clue.removeAttribute('maxlength');
+    else clue.maxLength = LONG;
+    clue.readOnly = ready;
+    clue.value = value;
+    this.free();
+    if (!d.open) d.showModal();
+    clue.focus();
+  }
+  private askClue(): void {
+    const me = this.me!,
+      n = this.hiding!.length,
+      no = this.eras!.era ? 'Treasure is hidden in your own time. Go back to it first.' : me.mode !== 'walk' || !me.grounded ? 'Stand on the ground to hide it.' : cannotHide(this.hiding!, me.x, me.y, me.z);
+    if (no || this.gaming) return this.tell(no || 'Finish the game first.', 4);
+    this.showHunt(`Hide treasure ${n + 1} of up to ${MOST_HIDDEN}`, 'A clue for your friends', '', n ? '' : 'They follow your clues one after the other, and hear how warm they are.', 'Not here');
+  }
+  private hideOne(): boolean {
+    const me = this.me,
+      clue = tidy((el('hunt-clue') as HTMLInputElement).value);
+    if (!me || !this.hiding) return false;
+    const no = cannotHide(this.hiding, me.x, me.y, me.z);
+    if (no || !clue) return (el('hunt-note').textContent = no || 'Write a clue first.'), false;
+    this.hiding.push({ x: me.x, z: me.z, clue });
+    (el('hunt-dialog') as HTMLDialogElement).close();
+    this.view!.burst(me.x, me.y + 0.8, me.z, 0xffd97a, 24, 3);
+    this.audio.playLockChime(1);
+    if (this.hiding.length >= MOST_HIDDEN) this.sendHunt();
+    return true;
+  }
+  private sendHunt(): void {
+    const list = listOf(rowOf(this.hiding!))!;
+    this.hiding = null;
+    this.buried = list;
+    this.foundAll = [];
+    this.link = huntLink(window.location.href, { list, by: this.hooks.me() });
+    this.audio.playLockChime(3);
+    this.showHunt('Your treasure hunt is ready', `${list.length} hidden. Send this link to your friends:`, this.link, this.me!.friends.length ? 'Your friends in this world can look for it already.' : '', 'Close');
+  }
+  private async copyHunt(): Promise<void> {
+    const text = 'I have hidden treasure for you. Find it:',
+      note = el('hunt-note');
+    try {
+      if (this.touching && 'share' in navigator) return await navigator.share({ text, url: this.link });
+      await navigator.clipboard.writeText(`${text} ${this.link}`);
+      note.textContent = 'Copied. Send it to a friend.';
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') note.textContent = 'It could not be copied. Select the link above and copy it yourself.';
+    }
+  }
+  /** Somebody's treasure is to be found, from a link or from a friend in this world. */
+  lookFor(h: Hunt): void {
+    this.hiding = null;
+    this.seeking = new Seeking(h);
+    this.soon(`${h.by || 'Your friend'} has hidden ${h.list.length > 1 ? `${h.list.length} treasures` : 'a treasure'} for you. Follow the clue at the top left.`, 7);
+  }
+  private playHunt(dt: number): void {
+    const s = this.seeking,
+      me = this.me!,
+      v = this.view!;
+    v.chests = this.hiding ?? (s ? s.hunt.list.slice(s.found, s.found + 1) : this.buried ?? []);
+    v.chestsFar = s && !this.hiding ? 14 : 90;
+    if (!s || this.gaming || this.arrival.on) return;
+    if (s.update(dt, me.x, me.y, me.z)) this.unearthed(s, 'You');
+  }
+  private unearthed(s: Seeking, who: string): void {
+    const t = s.hunt.list[s.found - 1],
+      all = s.hunt.list.length;
+    this.view!.burst(beside(t.x, this.me!.x), ground(t.x, t.z) + 0.8, beside(t.z, this.me!.z), 0xffd97a, 50, 5);
+    rumble(0.45, 200);
+    if (s.next) this.audio.playLockChime(1), this.tell(`${who} found treasure ${s.found} of ${all}! Here is the next clue.`, 5);
+    else {
+      this.foundAll = [this.serial, 1, s.found, ...rowOf(s.hunt.list)];
+      this.seeking = null;
+      this.audio.playLockChime(3);
+      this.tell(`${who} found the last one! ${all > 1 ? `All ${all}` : 'Found'} in ${clock(Math.ceil(s.elapsed))}. Hide some for a friend: see the menu (${this.touching ? 'More, then Menu' : 'Esc'}).`, 9);
+    }
+  }
+  private huntLine(): { goal: string; beside: string; to: null } {
+    const me = this.me!,
+      s = this.seeking;
+    if (this.hiding) {
+      const n = this.hiding.length;
+      return { goal: this.biking ? 'Get down where you want to hide a treasure.' : `Hide a treasure: ${this.touching ? 'tap Hide one here' : 'press ' + this.hooks.key('KeyM')} where you stand.`, beside: n ? `${n} of up to ${MOST_HIDDEN} hidden. Finish from the menu (${this.touching ? 'More, then Menu' : 'Esc'}).` : ' ', to: null };
+    }
+    const t = s!.next!,
+      far = apart(me.x, me.z, t.x, t.z);
+    return {
+      goal: `${t.clue ? `“${t.clue}”` : 'Find the treasure'} · ${warmth(far)}`,
+      beside: `Treasure ${s!.found + 1} of ${s!.hunt.list.length}${s!.hunt.by ? `, hidden by ${s!.hunt.by}` : ''}.${s!.since > LOST_FOR && far > 7 ? ` It is about ${Math.round(far / 10) * 10 || 10} m ${this.compass(gap(me.x, t.x), gap(me.z, t.z))}.` : ''}`,
+      to: null,
+    };
+  }
+  /** What friends hear: the world, whether I look (1) or have hidden (0), how many are found, and the treasures. */
+  private huntRow(i: number): number[] {
+    if (i !== this.slot) return this.hunts[i];
+    const s = this.seeking;
+    return s ? [this.serial, 1, s.found, ...rowOf(s.hunt.list)] : this.foundAll.length ? this.foundAll : this.buried ? [this.serial, 0, 0, ...rowOf(this.buried)] : [];
+  }
+  /** My last word on a hunt that is over: all found. (A friend may not have heard it yet.) */
+  private foundAll: number[] = [];
+  private hearHunt(i: number, v: unknown): void {
+    if (i === this.slot || !Array.isArray(v) || v.length < 7 || v[0] !== this.serial || !v.every(Number.isSafeInteger)) return;
+    const [, looks, found, ...row] = v as number[],
+      was = this.hunts[i],
+      list = listOf(row),
+      same = (a: readonly number[]) => a.length === row.length && a.every((n, k) => n === row[k]),
+      name = this.hooks.name(i),
+      s = this.seeking;
+    if (!list || looks < 0 || looks > 1 || found < 0 || found > list.length) return;
+    this.hunts[i] = v as number[];
+    if (s && same(rowOf(s.hunt.list))) {
+      if (s.reach(found)) this.unearthed(s, name);
+    } else if (this.buried && same(rowOf(this.buried))) {
+      if (found > (was[2] ?? 0)) this.soon(`${name} found ${found === list.length ? 'your last treasure!' : `treasure ${found} of ${list.length}.`}`, 5);
+    } else if (!s && !this.hiding && !same(was.slice(3)) && !same(this.foundAll.slice(3)) && found < list.length) {
+      this.lookFor({ list, by: looks ? '' : name });
+      this.seeking!.reach(found);
+    }
   }
   // ── races that players make ────────────────────────────────────────────
   private maker = new RaceMaker();

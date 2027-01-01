@@ -2,6 +2,7 @@ import './style.css';
 import './ascent.css';
 import * as THREE from 'three';
 import { readDare } from './core/world/Dare';
+import { readHunt } from './core/world/Hunt';
 import { buildUnseen, seen } from './render/Unseen';
 import { asDialog } from './ui/Dialog';
 import './render/HeightFog';
@@ -644,7 +645,19 @@ class CurseOfDimensionalityApp {
     });
     const invited = new URLSearchParams(window.location.search).get('room');
     const hosted = takeHostedRoom();
-    const dare = readDare(window.location.search);
+    const dare = readDare(window.location.search),
+      hunt = dare ? null : readHunt(window.location.search);
+    if (hunt && !invited) {
+      document.getElementById('dare-word')!.textContent = `Find ${hunt.by ? hunt.by + '’s' : 'your friend’s'} treasure`;
+      document.getElementById('dare-what')!.textContent = `${hunt.list.length} hidden · a clue for each`;
+      const b = document.getElementById('btn-dare')!;
+      b.classList.remove('hidden');
+      b.dispatchEvent(new Event('pointerenter'));
+      b.onclick = () => {
+        this.playWorld();
+        this.world.lookFor(hunt);
+      };
+    }
     if (dare && !invited) {
       const b = document.getElementById('btn-dare')!;
       document.getElementById('dare-word')!.textContent = `Beat ${dare.by || 'your friend'}: ${dare.score ? dare.score + ' points' : dare.seconds.toFixed(2) + ' s'}`;
@@ -1339,6 +1352,10 @@ class CurseOfDimensionalityApp {
       this.setMenu(false);
       this.world.show(what);
     };
+    button('pause-hunt').onclick = () => {
+      this.setMenu(false);
+      this.world.huntMenu();
+    };
     button('pause-home').onclick = () => this.goHome();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.savePlayTime();
@@ -1369,7 +1386,8 @@ class CurseOfDimensionalityApp {
       this.menu.querySelector(selector)!.classList.toggle('hidden', !!this.overworld);
     }
     // The open world has its own map and satchel; chapters, letters and puzzles belong to the Journey.
-    for (const id of ['#pause-map', '#pause-bag']) this.menu.querySelector(id)!.classList.toggle('hidden', !this.world.active);
+    this.menu.querySelector('#pause-hunt')!.textContent = this.world.active ? this.world.huntWord : '';
+    for (const id of ['#pause-map', '#pause-bag', '#pause-hunt']) this.menu.querySelector(id)!.classList.toggle('hidden', !this.world.active);
     this.menu.querySelector('[data-target="btn-chapters"]')!.classList.toggle('hidden', this.world.active);
     if (this.world.active) for (const s of ['#pause-letter', '#pause-trials', '[data-target="btn-book"]']) this.menu.querySelector(s)!.classList.add('hidden');
     if (this.roads.active) {

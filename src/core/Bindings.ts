@@ -28,7 +28,7 @@ export const REBINDABLE: { code: string; label: string; world: string }[] = [
   { code: 'KeyO', label: 'Not used in chapters', world: 'Sūrya form' },
   { code: 'KeyU', label: 'Not used in chapters', world: 'Take a photo · save a clip' },
   { code: 'KeyN', label: 'Sound on · off', world: 'Send your rally time or score to a friend' },
-  { code: 'KeyM', label: 'Chapters', world: 'On the motorbike: make a race, drop a gate' },
+  { code: 'KeyM', label: 'Chapters', world: 'On the motorbike: make a race, drop a gate. On foot: hide a treasure' },
   { code: 'KeyL', label: 'Letters', world: 'Call a creature that is your friend' },
 ];
 

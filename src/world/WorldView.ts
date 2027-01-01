@@ -60,7 +60,9 @@ import { AMBLE, type JourneyRun } from '../core/world/Journey';
 import type { Take } from '../core/world/Film';
 import type { BanyanRun } from '../core/world/BanyanRun';
 import type { Circuit } from '../core/world/Circuit';
+import type { Treasure } from '../core/world/Hunt';
 import type { Gate } from '../core/world/Race';
+import { drawChests } from './HuntArt';
 import { drawMade, drawRally } from './RallyCourse';
 import { drawBanyan } from './BanyanCourse';
 
@@ -295,6 +297,9 @@ export class WorldView {
   circuit: Circuit | null = null;
   /** The gates of a race I am making. */
   making: readonly Gate[] = [];
+  /** Treasures to draw, and from how far they are seen. */
+  chests: readonly Treasure[] = [];
+  chestsFar = 0;
   sighting = false;
   private shoulder = 0;
   private fight = 1;
@@ -502,6 +507,7 @@ export class WorldView {
     }
     b.begin();
     this.marks(b);
+    if (this.chests.length && !this.take) drawChests(b, this.chests, this.t, me.x, me.z, this.chestsFar);
     if (this.making.length) drawMade(b, this.making, me.x, me.z);
     else if (this.circuit && !this.take) drawRally(b, this.circuit, me.x, me.z);
     if (this.course && !this.take) drawBanyan(b, this.course, this.me, this.yaw, this.t, calm);
