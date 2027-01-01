@@ -759,6 +759,9 @@ body.pad #world kbd[data-pad] { font-size:0; }
 @media (pointer:coarse) and (max-height:375px) {
   #world #world-dial.kite { top:calc(3vh + 116px); transform:scale(.72); }
 }
+/* Falling into a new world: only the land, and how to open the scarf */
+#world.arriving :is(.world-info,#world-boss,#world-belt,#world-chart,#world-place,.exp-keys :not([data-press="Space"],[data-press="Space"] *)) { visibility:hidden; }
+#world.arriving #world-message { font-size:20px; }
 /* Photo mode: only the picture, and what takes it */
 #world.posing > :not(#world-lens) { visibility:hidden !important; }
 #world-lens { position:absolute; inset:0; padding-bottom:3vh; z-index:4; display:grid; align-content:end; justify-items:center; gap:8px; pointer-events:none; } #world-lens > div { pointer-events:auto; } body.touch:not(.pad) #world-lens kbd { display:none; } #world-lens.hidden, #lens-shot.hidden, #lens-clip.hidden { display:none; }

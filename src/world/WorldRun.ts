@@ -59,6 +59,7 @@ import { NOTES } from './StoryView';
 import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
+import { Arrival } from '../core/world/Arrival';
 import { BACK, type Gate, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
 import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
@@ -530,7 +531,7 @@ export class WorldRun {
       this.say(`Press J, anywhere, to call ${w.short}. ${w.wing ? 'In the air, Space again and it flies.' : 'It goes over water as if it were road.'} Strike, and it strikes.`, 9);
     }
     const n = this.wyrm(DREAD);
-    if (n < 0 || this.seen.has('wyrm' + n) || this.fight!.down || this.circuit.active || this.maker.on || this.trying) return;
+    if (n < 0 || this.arrival.on || this.seen.has('wyrm' + n) || this.fight!.down || this.circuit.active || this.maker.on || this.trying) return;
     this.seen.add('wyrm' + n);
     this.speak(`${FOLK[WYRMS[n].who].name.split(',')[0]}: ${WYRMS[n].plea}`);
     this.title(`It troubles ${TOWNS[WYRMS[n].town].name.split(',')[0]}`, WYRMS[n].name);
@@ -768,6 +769,8 @@ export class WorldRun {
     this.titleT = this.walked = this.turnedBy = 0;
     this.novice = !Array.isArray(kept.at);
     this.touching = matchMedia('(pointer:coarse)').matches;
+    this.arrival.on = false;
+    if (this.novice && dim < 0 && !r.beat) this.dropIn();
     el('world-place').classList.remove('on');
     el('world').classList.remove('more');
     el('world-more').setAttribute('aria-expanded', 'false');
@@ -785,12 +788,36 @@ export class WorldRun {
     } else if (dim >= 0) this.say(`${LORE[dim].name} stands before you.`, 5);
     else if (this.guest) this.say(`You are in ${this.hooks.name(0)}’s world. What you win here is added to your own, and this one is kept here too.`, 8);
     else if (r.beat && r.beat < BEATS.length) this.speak(`Nārada: ${CHAPTERS[BEATS[r.beat].chapter].before}`);
-    else if (!r.lit(0) && !r.beat) {
-      this.speak('Nārada: There is a whole land out here, little spark, and nobody remembers more of it than this one village. The rest is under the mist.');
-      this.speak('Nārada: The little one with the crayons, Tārā, wants a word. She has noticed. I shall be listening.');
-      // (not in his own words: those are recorded)
-      this.soon('Twelve lamps stand dark on the heights. Light them, and the land comes back from the mist.', 7);
-    }
+    else if (!r.lit(0) && !r.beat && !this.arrival.on) this.greet();
+  }
+  private arrival = new Arrival();
+  /** A new game begins in the air, with something to do; what there is to hear waits for the ground. */
+  private dropIn(): void {
+    const v = this.view!;
+    this.arrival.begin(this.me!, matchMedia('(prefers-reduced-motion:reduce)').matches);
+    v.snap(Math.PI);
+    v.pitch = 0.3;
+    this.hush = Infinity;
+  }
+  private fallIn(w: Wish): void {
+    const a = this.arrival,
+      me = this.me!,
+      was = a.on;
+    if (a.steer(me, w)) {
+      this.view!.burst(me.x, me.y, me.z, 0xffc65c, 40, 6);
+      this.view!.punch = 0.4;
+      rumble(0.4, 140);
+      this.tell('Your scarf carries you. Steer it down to the village.', 5);
+    } else if (a.on && !a.open && this.note <= 0) this.tell(this.touching ? 'Tap Glide to open your scarf!' : this.worded('Space opens your scarf!'), 3);
+    if (!was || a.on) return;
+    this.hush = 0;
+    if (!this.guest) this.greet();
+  }
+  private greet(): void {
+    this.speak('Nārada: There is a whole land out here, little spark, and nobody remembers more of it than this one village. The rest is under the mist.');
+    this.speak('Nārada: The little one with the crayons, Tārā, wants a word. She has noticed. I shall be listening.');
+    // (not in his own words: those are recorded)
+    this.soon('Twelve lamps stand dark on the heights. Light them, and the land comes back from the mist.', 7);
   }
   /** The journey's light burns: the host may carry on. */
   private finish(): void {
@@ -2111,6 +2138,8 @@ export class WorldRun {
     const stands = this.counting && this.frozen;
     if (fight.down || stands) Object.assign(w, still());
     if (stands) (me.auto = null), (me.vx = me.vz = 0);
+    if (this.arrival.on) this.fallIn(w);
+    el('world').classList.toggle('arriving', this.arrival.on);
     const { best, chain } = me.rally;
     me.update(this.crossing && me.friends.length ? dt * 0.03 : dt, w); // (with friends, their time runs on and only mine stands)
     if (me.shifted.x || me.shifted.z) this.overSeam(me.shifted.x, me.shifted.z);
@@ -4724,6 +4753,7 @@ export class WorldRun {
     const me = this.me!,
       p = COURSE[0];
     this.rival = d;
+    if (this.arrival.on) (this.arrival.on = false), (this.hush = 0), this.greet();
     this.unsaid = this.subs.splice(0);
     this.clearDialogue();
     this.news.length = 0; // (how to drive is what matters now)
