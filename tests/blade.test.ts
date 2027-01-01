@@ -190,7 +190,7 @@ describe('Controllers', () => {
     // held, LB gives the buttons a second meaning; all the way out, the stick runs
     expect([...padControls(pad([4, 0]), 'open').values()]).toEqual(['KeyV']);
     expect([...padControls(pad([4]), 'open').values()]).toEqual([]);
-    expect([12, 13, 14].map((d) => [...padControls(pad([4, d]), 'open').values()][0])).toEqual(['KeyU', 'KeyN', 'Digit3']);
+    expect([12, 13, 14].map((d) => [...padControls(pad([4, d]), 'open').values()][0])).toEqual(['KeyU', 'KeyN', 'KeyM']);
     expect([...padControls(pad([4, 13]), 'open', true).values()]).toEqual(['ArrowDown']);
     expect(padGlyph('KeyN', 'open')).toBe('LB+D-pad down');
     expect([...padControls(pad([], [0, -1]), 'open').values()]).toEqual(['KeyW', 'ShiftLeft']);

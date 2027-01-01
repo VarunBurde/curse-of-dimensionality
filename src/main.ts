@@ -648,7 +648,7 @@ class CurseOfDimensionalityApp {
     if (dare && !invited) {
       const b = document.getElementById('btn-dare')!;
       document.getElementById('dare-word')!.textContent = `Beat ${dare.by || 'your friend'}: ${dare.score ? dare.score + ' points' : dare.seconds.toFixed(2) + ' s'}`;
-      document.getElementById('dare-what')!.textContent = dare.score ? 'Kite · drifts & jumps' : 'Kite Rally · one lap';
+      document.getElementById('dare-what')!.textContent = dare.race ? `Motorbike race · ${dare.race.length / 3} gates` : dare.score ? 'Kite · drifts & jumps' : 'Kite Rally · one lap';
       b.classList.remove('hidden');
       b.dispatchEvent(new Event('pointerenter')); // (the choice the menu opens on)
       b.onclick = () => {
@@ -2570,7 +2570,7 @@ class CurseOfDimensionalityApp {
         this.input.endFrame();
         return;
       }
-      if (snapshot.justPressed.has('KeyM')) this.hud.toggleChapterModal();
+      if (snapshot.justPressed.has('KeyM') && !this.world.active) this.hud.toggleChapterModal(); // (out there it drops the gates of a race)
       if (snapshot.justPressed.has('Tab') && !this.onRoad && this.activeChamber) this.toggleTimes();
       if (snapshot.justPressed.has('KeyH') && !this.onRoad) {
         if (this.blockedKeys.has('KeyH')) this.noteSomeoneElsesJob('KeyH', now);
@@ -2599,7 +2599,7 @@ class CurseOfDimensionalityApp {
           this.hud.showToast('PRESS R AGAIN TO RESET THIS PUZZLE', 1.8);
         }
       }
-      if (snapshot.justPressed.has('KeyN')) {
+      if (snapshot.justPressed.has('KeyN') && !(this.world.active && this.world.boasts)) { // (then it sends a time)
         const muted = this.audio.toggleMute();
         this.hud.setAudioMuted(muted);
         if (muted) this.narration.stopSpeaking();

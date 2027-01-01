@@ -21,8 +21,8 @@ const BUTTONS: Record<PadPlace, string[]> = {
 /** Out in the open world LB alone calls the motorbike; held, it gives the other buttons a second meaning. */
 const LB = 4,
   WITH_LB = ['KeyV', 'KeyQ', 'KeyZ', 'KeyY', '', 'KeyG', 'KeyJ', 'KeyH', 'KeyL', 'KeyO', 'Backspace', 'KeyK'],
-  /** And the D-pad, up and down: a photo, and a time or score sent to a friend. (Left and right stay with the weapons.) */
-  LB_DPAD = ['KeyU', 'KeyN'];
+  /** And the D-pad, up and down: a photo, and a time or score sent to a friend; left: a race of your own. (Right stays with the weapons.) */
+  LB_DPAD = ['KeyU', 'KeyN', 'KeyM'];
 export const PAD_GLYPHS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3'];
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const WALK = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];
@@ -33,7 +33,7 @@ const DEADZONE = 0.35;
 export function padGlyph(code: string, place: PadPlace): string {
   if (place === 'open') {
     if (code === 'ShiftLeft') return 'Full stick';
-    if (LB_DPAD.includes(code)) return 'LB+D-pad ' + ['up', 'down'][LB_DPAD.indexOf(code)];
+    if (LB_DPAD.includes(code)) return 'LB+D-pad ' + ['up', 'down', 'left'][LB_DPAD.indexOf(code)];
     if (WITH_LB.includes(code)) return 'LB+' + PAD_GLYPHS[WITH_LB.indexOf(code)];
   }
   return PAD_GLYPHS[BUTTONS[place].indexOf(code)] ?? '';

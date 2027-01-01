@@ -750,6 +750,8 @@ body.pad #world kbd[data-pad] { font-size:0; }
 #world:is(.driving,.passenger) #world-friends b { flex:none; max-width:45%; }
 @media (pointer:coarse) {
   #world.driving .exp-keys #world-auto:not(.hidden) { display:block; position:absolute; bottom:56px; right:0; width:86px; padding:2px 6px; height:48px; line-height:1.15; }
+  #world.making .exp-keys #world-make { display:block; position:absolute; bottom:56px; right:0; width:86px; padding:2px 6px; height:48px; line-height:1.15; }
+  #world.making .exp-keys #world-strike { display:none; }
   #world.passenger .exp-keys :is([data-press="Space"],#world-drop) { display:none; }
   #world:is(.driving,.passenger) #world-message { padding:6px 10px; line-height:1.35; }
   body:not(.large-text) #world:is(.driving,.passenger) #world-message { font-size:14px; }

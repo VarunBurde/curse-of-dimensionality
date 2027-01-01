@@ -60,7 +60,8 @@ import { AMBLE, type JourneyRun } from '../core/world/Journey';
 import type { Take } from '../core/world/Film';
 import type { BanyanRun } from '../core/world/BanyanRun';
 import type { Circuit } from '../core/world/Circuit';
-import { drawRally } from './RallyCourse';
+import type { Gate } from '../core/world/Race';
+import { drawMade, drawRally } from './RallyCourse';
 import { drawBanyan } from './BanyanCourse';
 
 export interface Figure {
@@ -292,6 +293,8 @@ export class WorldView {
   locked: Foe | null = null;
   course: BanyanRun | null = null;
   circuit: Circuit | null = null;
+  /** The gates of a race I am making. */
+  making: readonly Gate[] = [];
   sighting = false;
   private shoulder = 0;
   private fight = 1;
@@ -499,7 +502,8 @@ export class WorldView {
     }
     b.begin();
     this.marks(b);
-    if (this.circuit && !this.take) drawRally(b, this.circuit, me.x, me.z);
+    if (this.making.length) drawMade(b, this.making, me.x, me.z);
+    else if (this.circuit && !this.take) drawRally(b, this.circuit, me.x, me.z);
     if (this.course && !this.take) drawBanyan(b, this.course, this.me, this.yaw, this.t, calm);
     this.wild.draw(b, dt, this.t, me, this.sky.material.uniforms.uStars.value as number);
     this.life.draw(b, dt, this.realm.clock, me, this.sky.material.uniforms.uStars.value as number, this.me.weather, figures, calm);
