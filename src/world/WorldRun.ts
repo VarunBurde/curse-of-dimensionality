@@ -758,6 +758,7 @@ export class WorldRun {
     this.freshTill = 0;
     this.theirs = [[], [], []];
     if (!back) {
+      this.cutShort ||= !!this.slot && !!this.seeking;
       this.hiding = this.seeking = this.buried = null;
       this.hunts = [[], [], []];
       this.foundAll = [];
@@ -4993,7 +4994,11 @@ export class WorldRun {
     this.unsay();
     this.soon((this.herald = `${h.by || 'Your friend'} has hidden ${h.list.length > 1 ? `${h.list.length} treasures` : 'a treasure'} for you. Follow the clue at the top left.`), 7);
   }
+  /** A friend's world has opened in the middle of a hunt, and ended it. */
+  private cutShort = false;
   private playHunt(dt: number): void {
+    if (this.cutShort && !this.seeking) this.soon('Your friend’s world opened afresh, so your treasure hunt is over.', 6);
+    this.cutShort = false;
     const s = this.seeking,
       me = this.me!,
       v = this.view!;
