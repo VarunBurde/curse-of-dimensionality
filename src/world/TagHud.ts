@@ -1,6 +1,7 @@
 import './tag.css';
 import type { Tag } from '../core/world/Tag';
 import { ANSWER, PLAY, SECOND_WIND, SHOWN } from '../core/world/Tag';
+import { ANSWER as HIDE_ANSWER, SEEK, type Hide } from '../core/world/Hide';
 
 const el = (id: string): HTMLElement => document.getElementById(id)!;
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -12,6 +13,7 @@ const put = (e: HTMLElement, v: string): void => {
 /** What the run tells the glass each frame. */
 export interface TagScene {
   tag: Tag;
+  hide: Hide;
   slot: number;
   now: number;
   name: (slot: number) => string;
@@ -107,22 +109,32 @@ export class TagHud {
   }
 
   draw(s: TagScene): void {
-    const { tag: t, slot, now } = s,
+    const { tag: t, hide: h, slot, now } = s,
       plays = t.plays(slot),
+      hides = h.plays(slot),
+      sought = h.asks(slot) && !s.busy,
       asks = t.asks(slot) && !s.busy,
       over = t.phase === 3 && t.has(slot) && this.closed !== t.state[0];
     this.round = t.state[0];
     if (this.stampT > 0 && (this.stampT -= s.dt) <= 0) el('tag-stamp').classList.remove('on');
-    el('world').classList.toggle('tagging', plays);
-    el('tag-board').classList.toggle('hidden', !plays);
+    el('world').classList.toggle('tagging', plays || hides);
+    el('tag-board').classList.toggle('hidden', !plays && !hides);
     if (plays) this.board(s);
+    else if (hides) this.hideBoard(s);
     this.tick(plays ? s : null);
     el('tag-heat').style.opacity = (plays ? s.heat * 0.8 : 0).toFixed(2);
     if (s.heat > 0) {
       el('tag-heat').style.setProperty('--hx', `${s.side[0].toFixed(0)}%`);
       el('tag-heat').style.setProperty('--hy', `${s.side[1].toFixed(0)}%`);
     }
-    el('tag-ask').classList.toggle('hidden', !asks);
+    el('tag-ask').classList.toggle('hidden', !asks && !sought);
+    if (sought && !asks) {
+      put(el('tag-ask-title'), `${s.name(h.asker)} wants to play hide and seek`);
+      put(el('tag-ask-how'), 'Right here. One of you counts, the others become a jar, a crate or a lamp. Stay hidden for two and a half minutes to win.');
+      (el('tag-yes') as HTMLButtonElement).disabled = false;
+      el('tag-ask').style.setProperty('--left', (h.left(now) / HIDE_ANSWER).toFixed(3));
+      this.keys('tag-ask', s.fight, ['tag-yes', 'tag-no'], [0, 1]);
+    }
     if (asks) {
       put(el('tag-ask-title'), `${s.name(t.asker)} wants to play tag${t.road ? ' on the open road' : ''}`);
       put(el('tag-ask-how'), s.kept || `${t.road ? 'It takes all of you to a highway, on your motorbikes.' : 'Right here, with everything you have.'} Whoever is it after five minutes loses.`);
@@ -166,6 +178,23 @@ export class TagHud {
       c.box.style.setProperty('--hue', colours[i]);
       put(c.name, i === slot ? 'You' : name(i));
       put(c.held, `${clock(t.heldFor(i, now))} as it`);
+    });
+  }
+  /** The same board for hide and seek: who looks, who hides, who has been found. */
+  private hideBoard({ hide: h, slot, now, name, colours }: TagScene): void {
+    const left = Math.min(SEEK, Math.ceil(h.left(now)));
+    put(el('tag-clock'), clock(left));
+    el('tag-board').classList.toggle('late', left <= 30);
+    el('tag-board').classList.toggle('last', left <= 10);
+    this.chips.forEach((c, i) => {
+      c.box.hidden = !h.plays(i);
+      if (c.box.hidden) return;
+      c.box.classList.toggle('mine', i === slot);
+      c.box.classList.toggle('it', h.seeker === i);
+      c.box.classList.remove('wind');
+      c.box.style.setProperty('--hue', colours[i]);
+      put(c.name, i === slot ? 'You' : name(i));
+      put(c.held, h.hides(i) ? 'Hidden' : h.seeker === i ? 'Looking' : 'Found, looking');
     });
   }
   /** The count before the chase: all of it for whoever is it, the last three for those who run. */

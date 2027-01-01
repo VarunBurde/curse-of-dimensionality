@@ -27,6 +27,7 @@ import { Motorbike } from '../render/Motorbike';
 import { SEAT } from '../entities/WindSash';
 import { PLANTED, type Eras } from '../core/world/Eras';
 import { RAMP } from '../core/world/Ramps';
+import { HideArt, type HideGame } from './HideArt';
 import { TagArt, type TagGame } from './TagArt';
 import { Slipstream } from './Slipstream';
 import { OutlandLife } from './OutlandLife';
@@ -259,6 +260,9 @@ export class WorldView {
   /** How it feels to be in it: how near whoever is it has come (0–1), the last half minute, and a second wind. */
   chase: { heat: number; late: boolean; wind: boolean } | null = null;
   private tagArt = new TagArt(this.scene);
+  private hideArt = new HideArt(this.scene);
+  /** A game of hide and seek under way, or nothing. */
+  hiding: HideGame | null = null;
   private slip = new Slipstream(this.scene);
   private life = new OutlandLife(this.scene);
   /** A catch: the fire leaps from one to the other, and breaks over whoever it reaches. */
@@ -530,7 +534,8 @@ export class WorldView {
     this.stepped = false;
     this.climbers.length = 0;
     for (const f of figures) if (f && MODES[f.mode] === 'climb') this.climbers.push(f);
-    figures.forEach((f, i) => f && this.figure(i, f, dt));
+    figures.forEach((f, i) => f && (this.hiding?.guises[i] ?? -1) < 0 && this.figure(i, f, dt));
+    this.hideArt.draw(this.t, this.hiding, figures, me, calm);
     this.tracks.commit();
     this.spirits.forEach((h) => h && (h.group.visible = false));
     figures.forEach((f, i) => f?.spirit && this.astral(b, i, f, f.spirit, dt));
@@ -2615,6 +2620,7 @@ export class WorldView {
     this.art.dispose();
     this.tracks.dispose();
     this.tagArt.dispose();
+    this.hideArt.dispose();
     this.slip.dispose();
     this.life.dispose();
     this.story.dispose();

@@ -110,17 +110,22 @@
 #tag-over #tag-far { margin-top:12px; font-size:14px; color:#c6d0da; }
 #world #tag-over #tag-close { position:absolute; top:8px; right:8px; padding:8px 10px; border-color:transparent; font-size:14px; } body.touch #tag-close kbd { display:none; }
 
-/* Among the quick messages the two kinds of game have a row of their own */
-#world #world-calls { grid-template-columns:repeat(6,auto); } #world #world-calls.hidden { display:none; } #world #world-calls button { grid-column:span 2; } #world #world-calls :is(#world-tag,#world-tag-road) { grid-column:span 3; }
-#world #world-calls #world-tag-road[hidden] { display:none; } #world #world-calls #world-tag:has(+ [hidden]) { grid-column:span 6; }
+/* Hide and seek: whoever counts sees nothing */
+#hide-blind { position:absolute; inset:0; z-index:2; display:none; place-content:center; justify-items:center; gap:10px; background:#050d17; color:var(--ivory); text-align:center; } #hide-blind.on { display:grid; }
+#hide-blind b { font:600 clamp(72px,14vh,140px)/1 var(--display); font-variant-numeric:lining-nums tabular-nums; } #hide-blind p { margin:0; font-size:18px; }
+#world:has(#hide-blind.on) :is(#world-names,#world-chart,#world-atlas) { visibility:hidden; }
+
+/* Among the quick messages the kinds of game have a row of their own */
+#world #world-calls { grid-template-columns:repeat(6,auto); } #world #world-calls.hidden { display:none; } #world #world-calls button { grid-column:span 2; } #world #world-calls :is(#world-tag,#world-tag-road,#world-hide) { grid-column:span 2; }
+#world #world-calls #world-tag-road[hidden] { display:none; } #world #world-calls:has(#world-tag-road[hidden]) :is(#world-tag,#world-hide) { grid-column:span 3; }
 @media (pointer:fine) { #world #world-calls { bottom:30vh; } }
 
 /* On a pad the D-pad answers */
-body.pad :is(#tag-ask,#tag-over) kbd, body.pad :is(#world-tag,#world-tag-road) kbd { font-size:0; }
+body.pad :is(#tag-ask,#tag-over) kbd, body.pad :is(#world-tag,#world-tag-road,#world-hide) kbd { font-size:0; }
 body.pad :is(#tag-yes,#tag-again) kbd::after { content:'D-pad up'; font-size:12px; } body.pad :is(#tag-no,#tag-other) kbd::after { content:'D-pad down'; font-size:12px; }
 /* (in a fight the D-pad draws weapons: the way through the quick messages is written out) */
 body.pad #world .fighting :is(#tag-yes,#tag-no,#tag-again,#tag-other) kbd { font-size:12px; } body.pad #world .fighting :is(#tag-yes,#tag-no,#tag-again,#tag-other) kbd::after { content:none; }
-body.pad #world-tag kbd::after { content:'X'; font-size:13px; } body.pad #world-tag-road kbd::after { content:'Y'; font-size:13px; }
+body.pad #world-tag kbd::after { content:'X'; font-size:13px; } body.pad #world-tag-road kbd::after { content:'Y'; font-size:13px; } body.pad #world-hide kbd::after { content:'RB'; font-size:13px; }
 
 body.large-text .tag-chip b { font-size:18px; } body.large-text .tag-chip span { font-size:15px; } body.large-text :is(#tag-ask p,#tag-over p) { font-size:17px; }
 

@@ -46,6 +46,7 @@ import { readingTime, spoken } from '../ui/Cutscene';
 import { clickOnly, joystick } from '../ui/TouchControls';
 import { AURA, DAY, STILL as STILL_AT, WorldView, type Figure } from './WorldView';
 import { AFTER, ERAS, Eras, LIGHT, STAY, type Era } from '../core/world/Eras';
+import { GUISES, Hide, NEAR as HIDE_NEAR, RATTLE, SEEK, TOUCH, WITHIN, decoys } from '../core/world/Hide';
 import { CIRCLE, FLEET, GRACE, KEPT, NEAR as ASKED_WITHIN, PLAY, ROLLS, SECOND_WIND, Tag, ZEAL, reach, together, type Runner } from '../core/world/Tag';
 import { LEAD, standAt } from '../core/world/StartLine';
 import { TagHud } from './TagHud';
@@ -300,8 +301,10 @@ export class WorldRun {
         return b;
       }),
       Object.assign(document.createElement('button'), { id: 'world-tag', onclick: () => this.tagged() }),
-      Object.assign(document.createElement('button'), { id: 'world-tag-road', onclick: () => this.tagged(true) })
+      Object.assign(document.createElement('button'), { id: 'world-tag-road', onclick: () => this.tagged(true) }),
+      Object.assign(document.createElement('button'), { id: 'world-hide', onclick: () => this.seekers() })
     );
+    el('world-hide').append(Object.assign(document.createElement('kbd'), { textContent: '9' }), Object.assign(document.createElement('span'), { id: 'world-hide-word', textContent: 'Hide and seek' }));
     el('world-tag-road').append(Object.assign(document.createElement('kbd'), { textContent: '8' }), 'Tag on the open road');
     el('world-tag').append(Object.assign(document.createElement('kbd'), { textContent: '7' }), Object.assign(document.createElement('span'), { id: 'world-tag-word', textContent: 'Play tag' }));
     for (const b of document.querySelectorAll<HTMLButtonElement>('#world-bag-tabs button')) b.onclick = () => this.shelve(+b.dataset.shelf!);
@@ -658,6 +661,10 @@ export class WorldRun {
     this.gossips.clear();
     this.crossing = false;
     this.tag = new Tag();
+    this.hide = new Hide();
+    this.things = [];
+    this.thingsOf = this.rattled = -1;
+    el('hide-blind').classList.remove('on');
     this.tagHud.reset();
     this.tagBeat = this.tension = 0;
     this.lining = this.lined = this.rolling = false;
@@ -864,7 +871,8 @@ export class WorldRun {
       r.row.hidden = !f;
       const over = f && !this.film && !this.big && !this.bag && !this.pantry.shown ? this.view!.toward(f.x, f.y + (f.small ? 0.5 : 2.15), f.z) : null,
         far = f ? Math.hypot(f.x - me.x, f.z - me.z) : 0;
-      r.tag.hidden = !over;
+      const secret = this.secret(i);
+      r.tag.hidden = !over || secret;
       if (!f) continue;
       const when: Era = f.aura & AURA.past ? -1 : f.aura & AURA.future ? 1 : 0,
         name = this.hooks.name(i) + (when === this.eras!.era ? '' : `, in ${ERAS[when].name.toLowerCase()}`) + (this.tag.plays(i) && this.tag.it === i ? ' · IT' : ''),
@@ -872,7 +880,7 @@ export class WorldRun {
         lap = f.car ? this.rallyBoard.status(i) : Math.hypot(f.x, f.z) < 29 && Math.hypot(me.x, me.z) < 29 ? this.times.status(i) : '',
         where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${this.compass(f.x - me.x, f.z - me.z)}`;
       this.put(r.name, name);
-      this.put(r.at, f.down ? `down, ${left} s left, ${where}` : this.words[i] ? `“${this.words[i]!.text}” ${where}` : this.gone(i) ? 'away' : lap || where);
+      this.put(r.at, f.down ? `down, ${left} s left, ${where}` : this.words[i] && !secret ? `“${this.words[i]!.text}” ${where}` : this.gone(i) ? 'away' : secret ? 'hidden somewhere' : lap || where);
       r.row.classList.toggle('fallen', f.down);
       if (over && !r.tag.hidden) {
         const off = far > 30 ? ` ${Math.round(far / 5) * 5} m` : '';
@@ -991,7 +999,8 @@ export class WorldRun {
       const pad = document.body.classList.contains('pad');
       if (jp.has('Digit7') || (pad && jp.has('KeyE'))) this.tagged();
       else if ((jp.has('Digit8') || (pad && jp.has('KeyF'))) && !el('world-tag-road').hidden) this.tagged(true);
-      for (const k of pad ? ['Digit7', 'Digit8', 'KeyE', 'KeyF'] : ['Digit7', 'Digit8']) jp.delete(k);
+      else if (jp.has('Digit9') || (pad && jp.has('KeyT'))) this.seekers();
+      for (const k of pad ? ['Digit7', 'Digit8', 'KeyE', 'KeyF', 'KeyT'] : ['Digit7', 'Digit8', 'Digit9']) jp.delete(k);
       // (the press was an answer, not a jump or a change of weapon)
       if (n >= 0) for (const k of ['Space', 'KeyC', ...CALLS.map((_, i) => 'Digit' + (i + 1))]) jp.delete(k);
     }
@@ -1020,7 +1029,7 @@ export class WorldRun {
   private shout(n: number): void {
     const [word] = CALLS[n];
     // (to a friend who asks for a game, yes and no are the answer)
-    if ((word === 5 || word === 6) && this.tag.asks(this.slot)) this.answerTag(word === 5);
+    if ((word === 5 || word === 6) && (this.tag.asks(this.slot) || this.hide.asks(this.slot))) this.answerTag(word === 5);
     if (word === LOOK_THERE) {
       this.pointed = this.aimed();
       this.pings++;
@@ -1039,6 +1048,7 @@ export class WorldRun {
     const t = this.tag,
       away = 'Your friends are away just now. Ask them again when they are back.';
     this.calling = 0;
+    if (this.hide.active) return this.tell('Finish hide and seek first.', 3);
     if (t.plays(this.slot) || (t.phase === 1 && t.asker === this.slot)) return t.quit(this.slot);
     if (t.asks(this.slot)) return this.answerTag(true);
     if (t.phase === 1 || t.phase === 2) return this.tell('Your friends are playing. Wait for the next game.', 3);
@@ -1051,6 +1061,7 @@ export class WorldRun {
     t.challenge(this.slot, road);
   }
   private answerTag(yes: boolean): void {
+    if (this.hide.asks(this.slot)) return this.hide.answer(this.slot, yes);
     if (!this.tag.asks(this.slot)) return;
     const no = yes && this.tag.road ? this.kept() : '';
     if (no) return this.tell(no, 4);
@@ -1072,7 +1083,7 @@ export class WorldRun {
   }
   /** Whether I play, or read how it ended: whatever else there is to say waits. */
   private get gaming(): boolean {
-    return this.tag.phase > 1 && this.tag.has(this.slot) && this.tagHud.closed !== this.tag.state[0];
+    return this.hide.plays(this.slot) || (this.tag.phase > 1 && this.tag.has(this.slot) && this.tagHud.closed !== this.tag.state[0]);
   }
   /** Off to the start: out of whatever I was at, on to the road, and on my motorbike. (Somebody who has just gone down gets up first;
    * and if a friend still sits on my motorbike, it comes as soon as they are off it.) */
@@ -1244,10 +1255,131 @@ export class WorldRun {
     v.chase = plays ? this.sensed : null;
     // (the circle lies under the feet we see, not where a friend's last word put them)
     v.tag = t.phase === 2 ? { it: t.it === this.slot ? this.runners[t.it] : this.runners[t.it] && this.figures[t.it], ready: !t.waits(now), charge: 1 - t.waits(now) / (opening ? t.opens : GRACE), mine: it, reach: reach(this.runners[t.it]?.pace), who: t.it, plays: t.state[4] } : null;
-    this.tagHud.draw({ tag: t, slot: this.slot, now, name: (i) => t.names[i] || this.hooks.name(i), colours: PLAYER_COLORS, dt, heat, side: this.tagSide, busy: this.calling > 0 || this.crossing, near: t.phase === 3 && this.playmate(), there: t.phase === 3 && this.awake, kept: t.phase === 1 && t.road ? this.kept() : '', home: this.home, fight: (t.phase === 1 || t.phase === 3) && this.fending ? this.fightKeys : null });
+    this.tagHud.draw({ tag: t, hide: this.hide, slot: this.slot, now, name: (i) => t.names[i] || this.hooks.name(i), colours: PLAYER_COLORS, dt, heat, side: this.tagSide, busy: this.calling > 0 || this.crossing, near: t.phase === 3 && this.playmate(), there: t.phase === 3 && this.awake, kept: t.phase === 1 && t.road ? this.kept() : '', home: this.home, fight: (t.phase === 1 || t.phase === 3) && this.fending ? this.fightKeys : null });
     const label = plays || (t.phase === 1 && t.asker === this.slot) ? 'Stop playing tag' : t.asks(this.slot) ? 'Play tag: yes' : 'Play tag';
     this.text('world-tag-word', label);
     el('world-tag-road').hidden = label !== 'Play tag';
+  }
+  // ── hide and seek ──────────────────────────────────────────────────────
+  private hide = new Hide();
+  /** The things that are only things in this round, and which of them have been looked at. */
+  private things: { x: number; z: number; look: number; face: number; gone: boolean }[] = [];
+  private thingsOf = -1;
+  private rattled = -1;
+  /** I count, with my eyes shut. */
+  private shuts = false;
+  /** Whether where this friend is must not be told. (Who strays too far from where it began can be seen by everybody.) */
+  private secret(i: number): boolean {
+    const f = this.figures[i];
+    return !!f && this.hide.hides(i) && apart(f.x, f.z, this.hide.x, this.hide.z) <= WITHIN;
+  }
+  /** From the quick messages: ask whoever is near, or leave the game under way. */
+  private seekers(): void {
+    const h = this.hide,
+      me = this.me!;
+    this.calling = 0;
+    if (h.plays(this.slot) || (h.phase === 1 && h.asker === this.slot)) return h.quit(this.slot);
+    if (h.asks(this.slot)) return h.answer(this.slot, true);
+    if (h.active || this.tag.phase === 1 || this.tag.phase === 2) return this.tell('A game is under way. Wait for it to end.', 3);
+    if (this.fight!.down) return;
+    if (!me.friends.some((f) => !f.away && apart(f.x, f.z, me.x, me.z) <= HIDE_NEAR)) return this.tell(`Nobody is near enough. Come within ${HIDE_NEAR} m of a friend to play.`, 4);
+    h.challenge(this.slot);
+  }
+  /** It is played on foot, with no powers: E is for becoming something else. */
+  private hideKeys(jp: Set<string>): void {
+    if (jp.has('KeyE') && this.hide.hides(this.slot) && this.calling <= 0) {
+      this.hide.change(this.slot);
+      this.audio.playPulse(520, 0.06, 'sine');
+    }
+    // (whoever still sits on something may get down)
+    for (const k of borne(this.me!.mode) ? ['KeyE', 'KeyU', 'KeyV', 'KeyO', 'KeyQ'] : ['KeyE', 'KeyU', 'KeyV', 'KeyO', 'KeyQ', 'KeyB', 'KeyF', 'KeyJ', 'KeyK', 'KeyL']) jp.delete(k);
+  }
+  private playHide(): void {
+    const h = this.hide,
+      me = this.me!,
+      v = this.view!,
+      now = this.realm!.clock,
+      who = (i: number) => (i === this.slot ? 'You' : this.hooks.name(i));
+    h.update(now, !this.slot, this.runners);
+    const plays = h.plays(this.slot),
+      wait = Math.ceil(h.waits(now)),
+      left = Math.ceil(h.left(now));
+    for (const n of h.told) {
+      if (!h.has(this.slot)) continue;
+      if (n.kind === 'asked') {
+        if (h.asker === this.slot) this.tell('You have asked for hide and seek. Waiting for an answer…', 5);
+        else this.audio.playTwoTones(440, 660, 0.9, 0.1), rumble(0.4, 200);
+      } else if (n.kind === 'nobody') this.tell('No hide and seek this time.', 3);
+      else if (n.kind === 'begun') {
+        if (this.reading.startsWith('You have asked')) this.note = 0;
+        this.dismiss();
+        if (this.film) this.wrap();
+        if (this.gifts!.spirit) this.gifts!.wake();
+        if (me.mode === 'ride') me.dismount();
+        if (h.seeker !== this.slot) this.tagHud.stamp('Hide!', `You are ${GUISES[h.guise(this.slot)]}. Stand still among the others.`, false);
+        this.audio.playTag?.('start');
+        rumble(0.4, 220);
+      } else if (n.kind === 'found') {
+        const p = this.runners[n.who];
+        if (p) v.burst(p.x, p.y + 1, p.z, 0xffd98a, 40, 4);
+        this.tagHud.stamp(n.who === this.slot ? 'Found!' : `Found ${who(n.who)}!`, h.phase === 2 ? (n.who === this.slot ? 'Now help to look for the other one.' : 'One more to find.') : `Hidden for ${Math.max(1, Math.round(SEEK - this.sought))} seconds.`, n.who === this.slot);
+        this.audio.playTag?.(n.who === this.slot ? 'caught' : 'got');
+        rumble(0.6, 260);
+      } else {
+        const free = [0, 1, 2].filter((i) => h.has(i) && i !== h.seeker && !h.found(i));
+        if (free.length && this.sought <= 0.5) {
+          this.tagHud.stamp(free.includes(this.slot) ? 'Never found!' : 'Time is up', free.includes(this.slot) ? 'You win.' : `${free.map((i) => `${who(i)} was ${GUISES[(h.rows[i][4] + h.round + i * 2) % GUISES.length]}`).join(', ')}.`, false);
+          this.audio.playTag?.(free.includes(this.slot) ? 'win' : 'lose');
+        } else if (!h.has(h.seeker) || ![0, 1, 2].some((i) => h.found(i))) this.tell('Hide and seek is over: somebody left.', 4);
+        this.soon(`Another round? ${this.touching ? 'Tap “Call · Games”, then Hide and seek' : 'Press Y, then 9'}. The next one looks.`, 5);
+      }
+    }
+    h.told.length = 0;
+    if (h.phase === 2) this.sought = h.left(now);
+    this.shuts = plays && h.seeker === this.slot && wait > 0;
+    if (this.shuts) this.frozen = true;
+    el('hide-blind').classList.toggle('on', this.shuts);
+    if (this.shuts) this.text('hide-count', String(wait));
+    // the things stand there from the first moment, and vanish when somebody who looks has come right up to them
+    if (h.phase === 2 && this.thingsOf !== h.round) {
+      const r = this.realm!;
+      this.thingsOf = h.round;
+      this.things = decoys(h.round, h.x, h.z, (x, z) => ground(x, z) > 0.2 && !r.hidden(x, z) && r.built(x, z).every((s) => outside(s, x, z, { nx: 0, nz: 0 }) > 1)).map((d) => ({ ...d, gone: false }));
+    }
+    if (h.phase !== 2) this.rattled = -1;
+    else if (!wait) for (const d of this.things) if (!d.gone) for (let i = 0; i < 3; i++) {
+      const p = h.seeks(i) ? this.runners[i] : null;
+      if (!p || apart(p.x, p.z, d.x, d.z) > TOUCH) continue;
+      d.gone = true;
+      v.burst(d.x, ground(d.x, d.z) + 0.6, d.z, 0xcbb9a0, 18, 2.4);
+      this.audio.playImpact(0.3);
+      break;
+    }
+    // in the last minute whoever still hides gives themselves away a little
+    const beat = h.phase === 2 && !wait && left <= 60 ? Math.floor(left / RATTLE) : -1;
+    if (beat >= 0 && beat !== this.rattled && plays) for (let i = 0; i < 3; i++) {
+      const p = h.hides(i) ? this.runners[i] : null;
+      if (!p) continue;
+      v.burst(p.x, p.y + 1, p.z, 0xffd98a, 14, 2);
+      this.audio.playTwoTones(880, 1174, 0.35, 0.1 / (1 + apart(p.x, p.z, me.x, me.z) / 18));
+    }
+    this.rattled = beat;
+    if (h.phase === 2) for (let i = 0; i < 3; i++) this.guises[i] = h.guise(i);
+    v.hiding = h.phase === 2 ? { round: h.round, guises: this.guises, things: this.things } : null;
+    this.text('world-hide-word', plays || (h.phase === 1 && h.asker === this.slot) ? 'Stop hide and seek' : h.asks(this.slot) ? 'Hide and seek: yes' : 'Hide and seek');
+  }
+  private sought = 0;
+  private guises = [-1, -1, -1];
+  private hideLine(): { goal: string; beside: string; to: { x: number; z: number } | null } {
+    const h = this.hide,
+      me = this.me!,
+      wait = Math.ceil(h.waits(this.realm!.clock)),
+      out = apart(me.x, me.z, h.x, h.z) > WITHIN,
+      more = [0, 1, 2].filter((i) => h.hides(i)).length;
+    if (h.hides(this.slot)) return out
+      ? { goal: 'Too far away: everybody can see your name. Go back.', beside: ' ', to: { x: h.x, z: h.z } }
+      : { goal: wait ? `Hide! They look in ${wait} seconds.` : 'Keep still. They must not come right up to you.', beside: `You are ${GUISES[h.guise(this.slot)]}. ${this.touching ? 'Tap Change' : this.worded('Press E')} to be something else.`, to: null };
+    return { goal: wait ? 'Count. The others are hiding.' : `Walk right up to anything that might be ${more > 1 ? 'one of them' : 'somebody'}.`, beside: `They are within ${WITHIN} m of where you began.`, to: out ? { x: h.x, z: h.z } : null };
   }
   private get home(): string {
     return this.touching ? 'The map takes you home.' : this.worded('The map (Tab) takes you home.');
@@ -1259,6 +1391,7 @@ export class WorldRun {
   }
   /** Whether I am it, and must still stand and count; on the open road everybody waits for the start. */
   private get counting(): boolean {
+    if (this.shuts) return true;
     if (this.tag.road && this.tag.plays(this.slot) && this.tag.opening(this.realm!.clock)) return true;
     return this.tag.it === this.slot && this.tag.plays(this.slot) && this.tag.waits(this.realm!.clock) > 0;
   }
@@ -1567,7 +1700,7 @@ export class WorldRun {
       me.friends.push(o);
       if (!old && !this.seen.has('tag')) {
         this.seen.add('tag');
-        this.soon(`${this.touching ? 'Tap “Call · Tag”' : 'Press Y'} to call to your friends, or to play tag.`, 5);
+        this.soon(`${this.touching ? 'Tap “Call · Games”' : 'Press Y'} to call to your friends, or to play tag.`, 5);
       }
       const mine = r.stones[i],
         want = [0, 1, 2].filter((s) => m[12 + s * 3] > -900);
@@ -1729,6 +1862,24 @@ export class WorldRun {
         },
       })
     );
+    const hide: SharedField = {
+      key: 'worldHide',
+      kind: 'host',
+      get: () => (this.realm ? this.hide.state : []),
+      set: (v) => {
+        if (this.slot && this.realm) this.hide.hear(v);
+      },
+    };
+    const hides = [0, 1, 2].map(
+      (i): SharedField => ({
+        key: 'worldHide' + i,
+        kind: 'any',
+        get: () => (this.realm ? this.hide.rows[i] : []),
+        set: (v) => {
+          if (this.realm) this.hide.hearRow(i, v, i === this.slot);
+        },
+      })
+    );
     const fabled: SharedField = {
       key: 'worldFabled',
       kind: 'max',
@@ -1765,7 +1916,7 @@ export class WorldRun {
         if (this.slot && this.realm) this.tag.hearLosses(v);
       },
     };
-    return [which, world, marks, islet, eras, tag, ...tags, tally, losses, fabled, ...pals, wheels, foes, deer, game, ...players, ...goings, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
+    return [which, world, marks, islet, eras, tag, ...tags, hide, ...hides, tally, losses, fabled, ...pals, wheels, foes, deer, game, ...players, ...goings, ...signs, ...blows, ...this.times.fields(() => this.slot), ...this.rallyBoard.fields(() => this.slot)];
   }
 
   // ── play ───────────────────────────────────────────────────────────────
@@ -1813,7 +1964,7 @@ export class WorldRun {
     }
     // half a minute without a key or a look round is as good as gone: nobody's puzzle waits for them
     const { yaw, pitch } = this.view!;
-    this.idle = jp.size || input?.keys.size || yaw !== this.faced[0] || pitch !== this.faced[1] || !me.friends.length ? 0 : this.idle + dt;
+    this.idle = jp.size || input?.keys.size || yaw !== this.faced[0] || pitch !== this.faced[1] || !me.friends.length || this.hide.plays(this.slot) ? 0 : this.idle + dt; // (who hides keeps still)
     this.faced[0] = yaw;
     this.faced[1] = pitch;
     // (but whoever keeps still in a game of tag may be hiding: only a menu takes them out of it)
@@ -1830,6 +1981,7 @@ export class WorldRun {
     if (this.counting && this.tag.road) jp.delete('KeyB');
     for (const k of jp) if (!MOVES.includes(k)) this.pressedAt = r.clock;
     if (!filmed) this.tagKeys(jp);
+    if (this.hide.plays(this.slot)) this.hideKeys(jp);
     const mapping = this.big; // (the press that picks a light must not also jump there)
     const bagged = this.bag || this.offer >= 0 || this.pantry.shown;
     if (this.pantry.shown && (fight.down || filmed || this.pantry.browse(jp, real))) this.eat(false);
@@ -1970,14 +2122,15 @@ export class WorldRun {
     if (!this.eras!.era) this.journey!.update(); // (the story is of your own time, and waits there)
     this.relativity();
     this.playTag(dt);
+    this.playHide();
     this.infer(dt, out);
     this.creature = me.mode === 'walk' && !out && !fight.down && !fight.hunted ? this.beasts.near(me.x, me.y, me.z, r.clock, (x, z) => r.hidden(x, z), (i) => this.palsOf.some((who) => who & (1 << i)) || this.figures.some((f) => f && MODES[f.mode] === 'ride' && giantRidden(f.steed) === i)) : -1;
     this.accompany(dt);
     this.hark(dt);
     this.raised = Math.max(0, this.raised - dt);
     this.targets.length = 0;
-    this.targets.push({ slot: this.slot, x: me.x, y: me.y, z: me.z, down: fight.down > 0, hidden: this.tag.plays(this.slot) || me.mode === 'flat' || me.veil > 0 || this.awayFor > SAFE_AWAY || this.aloft, small: me.small }); // (nobody below reaches the island in the sky)
-    this.figures.forEach((f, i) => f && i !== this.slot && this.targets.push({ slot: i, x: wrap(f.x), y: f.y, z: wrap(f.z), down: f.down, hidden: this.tag.plays(i) || MODES[f.mode] === 'flat' || !!(f.aura & AURA.veil) || this.absent[i] > SAFE_AWAY || onIslet(f.x, f.y, f.z), small: f.small }));
+    this.targets.push({ slot: this.slot, x: me.x, y: me.y, z: me.z, down: fight.down > 0, hidden: this.tag.plays(this.slot) || this.hide.plays(this.slot) || me.mode === 'flat' || me.veil > 0 || this.awayFor > SAFE_AWAY || this.aloft, small: me.small }); // (nobody below reaches the island in the sky)
+    this.figures.forEach((f, i) => f && i !== this.slot && this.targets.push({ slot: i, x: wrap(f.x), y: f.y, z: wrap(f.z), down: f.down, hidden: this.tag.plays(i) || this.hide.plays(i) || MODES[f.mode] === 'flat' || !!(f.aura & AURA.veil) || this.absent[i] > SAFE_AWAY || onIslet(f.x, f.y, f.z), small: f.small }));
     // (while the host is out of reach, somebody must still move them)
     r.camps.update(dt, this.targets, !this.slot || !this.hooks.here(0));
     this.hunt(dt);
@@ -2205,7 +2358,8 @@ export class WorldRun {
       }
       all.apart();
     }
-    this.view!.pals = this.company.map((c) => c.pals);
+    // (a jar that a white elephant walks beside is no jar)
+    this.view!.pals = this.company.map((c, i) => (this.hide.hides(i) ? [] : c.pals));
   }
 
   // ── the island that guesses ────────────────────────────────────────────
@@ -4229,6 +4383,7 @@ export class WorldRun {
     }
     if (this.eras!.era && hurry < 0 && !(deed && far < LET_GO) && !climbs && !this.aloft) ({ goal, beside, to } = this.errandOfTime(eye));
     if (this.tag.plays(this.slot)) ({ goal, beside, to } = this.tagLine());
+    if (this.hide.plays(this.slot)) ({ goal, beside, to } = this.hideLine());
     // A marker set by hand takes the arrow. What there is to do, and its clock, stay on the line above.
     const chosen = WAYMARKS[this.flag?.place ?? -1];
     if (this.flag && (apart(this.flag.x, this.flag.z, eye.x, eye.z) < 12 || (chosen && apart(chosen.x, chosen.z, eye.x, eye.z) < chosen.r + 12))) {
@@ -4309,9 +4464,10 @@ export class WorldRun {
       this.text('world-ask-word', `Talk to ${p.name.split(',')[0]}`);
       ask.style.transform = `translate(-50%,-100%) translate(${over.x.toFixed(1)}px,${over.y.toFixed(1)}px)`;
     }
-    this.text('world-power', who >= 0 ? `Talk to ${p.name}` : power);
+    const poses = this.hide.hides(this.slot);
+    this.text('world-power', poses ? 'Change' : who >= 0 ? `Talk to ${p.name}` : power);
     el('world').classList.toggle('replying', !!this.answers);
-    el('world-power').parentElement!.classList.toggle('hidden', !!over || (who < 0 && !power));
+    el('world-power').parentElement!.classList.toggle('hidden', !poses && (!!over || (who < 0 && !power)));
     el('world-next').classList.toggle('hidden', ready < 0 || !!out || GIFTS.filter((_, i) => this.gifts!.has(i)).length < 2);
     const beast = me.beast,
       next = this.nextAlly();
@@ -5200,7 +5356,7 @@ export class WorldRun {
     this.signs.forEach((s, i) => i !== this.slot && this.figures[i] && s[0] && dot(s[1], s[2], PLAYER_COLORS[i], this.big ? 9 : 6, `${this.hooks.name(i)}’s marker`, true, 'flag', 1));
     // friends last, over everything, and at the edge when they are past it
     this.figures.forEach((f, i) => {
-      if (!f || i === this.slot) return;
+      if (!f || i === this.slot || this.secret(i)) return;
       const name = this.hooks.name(i),
         it = this.tag.plays(i) && this.tag.it === i,
         rad = (this.big ? 11 : 8) * u,
@@ -5410,6 +5566,7 @@ export class WorldRun {
     if (this.tag.road && this.tag.plays(this.slot)) return this.text('world-tip', 'No travelling in a game on the open road. Stop playing first, from the quick messages (Y).');
     if (this.counting) return this.text('world-tip', 'You are it: count first.');
     // (else one press on the map would be the whole chase)
+    if (this.hide.plays(this.slot)) return this.text('world-tip', 'No travelling while you play hide and seek. Stop playing first, from the quick messages (Y).');
     if (d >= PLACES && this.tag.plays(this.slot) && this.tag.plays(d - PLACES)) return this.text('world-tip', 'Not straight to a friend while you play tag. Travel to a place near them.');
     const hurry = this.hurry();
     if (!beside && hurry >= 0) return this.text('world-tip', `“${QUESTS[hurry].name}” is a race: go there yourself. The motorbike is quick.`);
