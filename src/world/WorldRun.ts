@@ -4885,6 +4885,16 @@ export class WorldRun {
       if (!this.hiding) return void this.copyHunt();
       if (this.hideOne() && this.hiding) this.sendHunt();
     };
+    el('hunt-back').onclick = () => this.takeBack();
+    el('hunt-bin').onclick = (e) => {
+      const b = e.currentTarget as HTMLElement;
+      // (asked once more: the clues cannot be had again)
+      if (!b.dataset.sure) return (b.dataset.sure = '1'), void (b.textContent = 'Really throw it away?');
+      this.hiding = this.buried = null;
+      this.keepHunt(null);
+      d.close();
+      this.tell('Your treasure hunt is thrown away.', 4);
+    };
     clue.onfocus = () => clue.readOnly && clue.select();
     clue.oncopy = () => clue.readOnly && this.keepHunt(null); // (copied by hand)
   }
@@ -4897,6 +4907,9 @@ export class WorldRun {
     el('hunt-note').textContent = note;
     el('hunt-close').textContent = close;
     el('hunt-hide').hidden = ready;
+    el('hunt-undo').hidden = !(this.hiding ?? this.buried)?.length;
+    el('hunt-bin').textContent = 'Throw this hunt away';
+    delete el('hunt-bin').dataset.sure;
     el('hunt-send').textContent = ready ? (this.touching && 'share' in navigator ? 'Send the link' : 'Copy the link') : 'Hide it, and finish';
     if (ready) clue.removeAttribute('maxlength');
     else clue.maxLength = LONG;
@@ -4906,18 +4919,36 @@ export class WorldRun {
     if (!d.open) d.showModal();
     clue.focus();
   }
+  /** Why nothing can be hidden where I am, or ''. */
+  private noHiding(): string {
+    const me = this.me!;
+    return this.eras!.era ? 'Treasure is hidden in your own time. Go back to it first.' : me.mode !== 'walk' || !me.grounded ? 'Stand on the ground to hide it.' : cannotHide(this.hiding!, me.x, me.y, me.z);
+  }
   private askClue(): void {
-    const me = this.me!,
-      n = this.hiding!.length,
-      no = this.eras!.era ? 'Treasure is hidden in your own time. Go back to it first.' : me.mode !== 'walk' || !me.grounded ? 'Stand on the ground to hide it.' : cannotHide(this.hiding!, me.x, me.y, me.z);
-    if (no || this.gaming) return this.tell(no || 'Finish the game first.', 4);
-    this.showHunt(`Hide treasure ${n + 1} of up to ${MOST_HIDDEN}`, 'A clue for your friends', '', n ? '' : 'They follow your clues one after the other, and hear how warm they are.', 'Not here');
+    const n = this.hiding!.length,
+      no = this.noHiding();
+    // (with some hidden it opens anywhere, to take one back)
+    if (this.gaming || (no && !n)) return this.tell(this.gaming ? 'Finish the game first.' : no, 4);
+    this.writeClue('', no || (n ? '' : 'They follow your clues one after the other, and hear how warm they are.'));
+  }
+  private writeClue(clue: string, note: string): void {
+    this.showHunt(`Hide treasure ${this.hiding!.length + 1} of up to ${MOST_HIDDEN}`, 'A clue for your friends', clue, note, 'Not here');
+  }
+  /** The last one is in my hand again, its clue ready to be put right. */
+  private takeBack(): void {
+    const list = [...(this.hiding ?? this.buried ?? [])],
+      last = list.pop();
+    if (!last) return;
+    this.hiding = list;
+    this.buried = null;
+    this.keepHunt(list.length ? list : null);
+    this.writeClue(last.clue, this.noHiding() || 'Taken back. Hide it here, or close this and find a better place.');
   }
   private hideOne(): boolean {
     const me = this.me,
       clue = tidy((el('hunt-clue') as HTMLInputElement).value);
     if (!me || !this.hiding) return false;
-    const no = cannotHide(this.hiding, me.x, me.y, me.z);
+    const no = this.noHiding();
     if (no || !clue) return (el('hunt-note').textContent = no || 'Write a clue first.'), false;
     this.hiding.push({ x: me.x, z: me.z, clue });
     this.keepHunt(this.hiding);
