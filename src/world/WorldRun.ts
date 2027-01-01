@@ -60,7 +60,7 @@ import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
 import { Arrival } from '../core/world/Arrival';
-import { HELP as LOST_FOR, type Hunt, LONG, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
+import { HELP as LOST_FOR, type Hunt, LONG, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, readHunt, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
 import { BACK, type Gate, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
 import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
@@ -142,7 +142,8 @@ const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }
 
 const RALLY_BEST = 'ajita.rally.best.v2';
 /** The last race made here: its code, and its maker's best time. */
-const OWN_RACE = 'ajita.race.v1';
+const OWN_RACE = 'ajita.race.v1',
+  OWN_HUNT = 'ajita.hunt.v1';
 const NONE: readonly Gate[] = [];
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
@@ -4844,14 +4845,31 @@ export class WorldRun {
   /** What each friend last told of theirs. */
   private hunts: number[][] = [[], [], []];
   private link = '';
+  /** What I have hidden and not sent yet outlasts the game: kept as its own link. */
+  private get draft(): Treasure[] | null {
+    try {
+      return readHunt(this.store?.getItem(OWN_HUNT) ?? '')?.list ?? null;
+    } catch {
+      return null;
+    }
+  }
+  private keepHunt(list: Treasure[] | null): void {
+    try {
+      if (list) this.store?.setItem(OWN_HUNT, new URL(huntLink(window.location.href, { list, by: '' })).search);
+      else this.store?.removeItem(OWN_HUNT);
+    } catch { /* (it is still hidden today) */ }
+  }
   /** What the pause menu offers, and doing it. */
   get huntWord(): string {
-    return this.seeking ? 'Stop the treasure hunt' : !this.hiding ? 'Make a treasure hunt' : this.hiding.length ? 'Finish and send the treasure hunt' : 'Stop hiding treasure';
+    return this.seeking ? 'Stop the treasure hunt' : !this.hiding ? (this.draft ? 'Carry on your treasure hunt' : 'Make a treasure hunt') : this.hiding.length ? 'Finish and send the treasure hunt' : 'Stop hiding treasure';
   }
   huntMenu(): void {
     if (this.seeking) (this.seeking = null), this.tell('You have stopped looking.', 3);
-    else if (!this.hiding) (this.hiding = []), this.tell(`Go to a good place on foot, then ${this.touching ? 'tap Hide one here' : 'press ' + this.hooks.key('KeyM')}.`, 7);
-    else if (this.hiding.length) this.sendHunt();
+    else if (!this.hiding) {
+      this.hiding = this.draft ?? [];
+      if (this.hiding.length >= MOST_HIDDEN) return this.sendHunt();
+      this.tell(`${this.hiding.length ? `You have hidden ${this.hiding.length} so far. ` : ''}Go to a good place on foot, then ${this.touching ? 'tap Hide one here' : 'press ' + this.hooks.key('KeyM')}.`, 7);
+    } else if (this.hiding.length) this.sendHunt();
     else this.hiding = null;
   }
   private huntDialog(): void {
@@ -4868,6 +4886,7 @@ export class WorldRun {
       if (this.hideOne() && this.hiding) this.sendHunt();
     };
     clue.onfocus = () => clue.readOnly && clue.select();
+    clue.oncopy = () => clue.readOnly && this.keepHunt(null); // (copied by hand)
   }
   private showHunt(title: string, label: string, value: string, note: string, close: string): void {
     const d = el('hunt-dialog') as HTMLDialogElement,
@@ -4901,6 +4920,7 @@ export class WorldRun {
     const no = cannotHide(this.hiding, me.x, me.y, me.z);
     if (no || !clue) return (el('hunt-note').textContent = no || 'Write a clue first.'), false;
     this.hiding.push({ x: me.x, z: me.z, clue });
+    this.keepHunt(this.hiding);
     (el('hunt-dialog') as HTMLDialogElement).close();
     this.view!.burst(me.x, me.y + 0.8, me.z, 0xffd97a, 24, 3);
     this.audio.playLockChime(1);
@@ -4920,9 +4940,9 @@ export class WorldRun {
     const text = 'I have hidden treasure for you. Find it:',
       note = el('hunt-note');
     try {
-      if (this.touching && 'share' in navigator) return await navigator.share({ text, url: this.link });
-      await navigator.clipboard.writeText(`${text} ${this.link}`);
-      note.textContent = 'Copied. Send it to a friend.';
+      if (this.touching && 'share' in navigator) await navigator.share({ text, url: this.link });
+      else await navigator.clipboard.writeText(`${text} ${this.link}`), (note.textContent = 'Copied. Send it to a friend.');
+      this.keepHunt(null);
     } catch (e) {
       if ((e as Error).name !== 'AbortError') note.textContent = 'It could not be copied. Select the link above and copy it yourself.';
     }
