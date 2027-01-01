@@ -1,8 +1,9 @@
 import source from '../src/world/WorldRun.ts?raw';
 import { describe, expect, it } from 'vitest';
-import { LONG, MOST, NEAR, Seeking, huntLink, listOf, not, readHunt, rowOf, tidy } from '../src/core/world/Hunt';
+import { LONG, MEERA, MEERAS, MOST, NEAR, Seeking, huntLink, listOf, not, readHunt, rowOf, tidy } from '../src/core/world/Hunt';
 import { apart } from '../src/core/world/Globe';
-import { ground } from '../src/core/world/Land';
+import { ASCENT_SITES, ground } from '../src/core/world/Land';
+import { FOLK } from '../src/core/world/Towns';
 
 const list = [{ x: -190, z: 60, clue: 'Where the grass is “widest” & it’s windy?' }, { x: -190, z: 100, clue: 'नदी के पास 🪷' }, { x: 3, z: 20, clue: '' }];
 const hunt = { list, by: 'Ann' };
@@ -46,5 +47,14 @@ describe('a treasure hunt', () => {
     const keys = [...source.matchAll(/^\s+key: ('\w+'(?: \+ \w+)?),/gm)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(10);
     expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+  });
+  it('of Meera’s is one that anybody could have hidden, and may be found from the start', () => {
+    expect(FOLK[MEERA].name).toBe('Meera');
+    expect(listOf(rowOf(MEERAS.list))).toEqual(MEERAS.list);
+    for (const t of MEERAS.list) {
+      expect(FOLK.some((p) => apart(p.x, p.z, t.x, t.z) < 10)).toBe(true);
+      // (a climb has words of its own, which would hide the clue)
+      expect(ASCENT_SITES.every((s) => apart(s.x, s.z, t.x, t.z) > s.r + 14)).toBe(true);
+    }
   });
 });

@@ -60,7 +60,7 @@ import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
 import { Arrival } from '../core/world/Arrival';
-import { HELP as LOST_FOR, type Hunt, LONG, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, readHunt, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
+import { HELP as LOST_FOR, type Hunt, LONG, MEERA, MEERAS, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, readHunt, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
 import { BACK, type Gate, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
 import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
@@ -143,7 +143,8 @@ const ALL_LIT: [Spot, Spot] = [{ x: 0, y: 130, z: 410 }, { x: 0, y: 30, z: -60 }
 const RALLY_BEST = 'ajita.rally.best.v2';
 /** The last race made here: its code, and its maker's best time. */
 const OWN_RACE = 'ajita.race.v1',
-  OWN_HUNT = 'ajita.hunt.v1';
+  OWN_HUNT = 'ajita.hunt.v1',
+  MEERA_DONE = 'ajita.meera.v1';
 const NONE: readonly Gate[] = [];
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
@@ -3290,6 +3291,7 @@ export class WorldRun {
     this.next = null;
     this.crossing = false;
     this.rumour = -1;
+    this.riddling = false;
     if (!this.answers) return;
     this.answers = null;
     this.subT = 0;
@@ -3304,6 +3306,7 @@ export class WorldRun {
     this.audio.playPulse(i ? 494 : 587, 0.05, 'sine');
     if (this.crossing) return this.cross(i);
     if (this.rumour >= 0) return this.showTheWay(i);
+    if (this.riddling) return this.riddled(i);
     const who = this.talks.with,
       turn = this.talks.say(i);
     this.voiceTurn(turn);
@@ -3341,6 +3344,40 @@ export class WorldRun {
     if (i) return;
     if (this.flag?.place !== n) this.leadTo(n);
     this.tell(`The arrow leads to ${w.name.replace(/^The /, 'the ')}. Press V, and the motorbike takes you there.`, 6);
+  }
+  /** Meera has hidden something; and once it is found, asks me to hide something for a friend. Each is offered once in a visit,
+   * and not before the first light: there is enough to do. */
+  private riddling = false;
+  private riddles = new Set<boolean>();
+  private get solved(): boolean {
+    try {
+      return !!this.store?.getItem(MEERA_DONE);
+    } catch {
+      return false;
+    }
+  }
+  private get offersHunt(): boolean {
+    return !!this.realm!.lights && !this.seeking && !this.hiding && !this.eras!.era && !this.gaming && !this.riddles.has(this.solved);
+  }
+  private riddle(): boolean {
+    if (!this.offersHunt) return false;
+    const done = this.solved;
+    this.riddles.add(done);
+    this.riddling = true;
+    this.talks.with = MEERA; // (still talking: walking off ends it)
+    this.hearsay = done ? 'Meera: You found all three! Now you. Hide something, write a clue for each, and send it to a friend.' : 'Meera: I have hidden three things near people you know. I give you a clue, you follow your nose. Shall we?';
+    this.speak(this.hearsay);
+    this.next = [done ? 'Yes. I know a good place.' : 'Yes. What is the first clue?', 'Another day.'];
+    return true;
+  }
+  private riddled(i: number): void {
+    const done = this.solved;
+    this.riddling = false;
+    this.talks.leave();
+    this.subT = 0;
+    if (i) return;
+    if (!done) this.lookFor(MEERAS);
+    else if (!this.hiding && !this.seeking) this.huntMenu();
   }
   private reply(jp: Set<string>, dt: number): void {
     const me = this.me!,
@@ -3551,6 +3588,7 @@ export class WorldRun {
       this.speak(WYRMS[calm].thanks);
       return this.shoot(i);
     }
+    if (i === MEERA && this.riddle()) return this.shoot(i);
     this.chat(i, stage === 1 ? 'Not yet? No hurry. Some hurry.' : '');
     this.shoot(i);
   }
@@ -5001,7 +5039,12 @@ export class WorldRun {
     this.cutShort = false;
     const s = this.seeking,
       me = this.me!,
-      v = this.view!;
+      v = this.view!,
+      her = FOLK[MEERA];
+    if (!this.seen.has('meera') && this.note <= 0 && !this.fight!.hunted && this.offersHunt && apart(me.x, me.z, her.x, her.z) < 16) {
+      this.seen.add('meera');
+      this.say('Meera waves: “Do you like looking for things? Come here!”', 5);
+    }
     v.chests = this.hiding ?? (s ? s.hunt.list.slice(s.found, s.found + 1) : this.buried ?? []);
     v.chestsFar = s && !this.hiding ? 14 : 90;
     if (!s || this.gaming || this.arrival.on) return;
@@ -5021,11 +5064,16 @@ export class WorldRun {
     rumble(0.45, 200);
     if (s.next) this.audio.playLockChime(1), this.tell(`${who} found treasure ${s.found} of ${all}! Here is the next clue.`, 5);
     else {
+      const hers = this.isMeeras(rowOf(s.hunt.list));
+      if (hers) try { this.store?.setItem(MEERA_DONE, '1'); } catch { /* (she asks again another day) */ }
       this.foundAll = [this.serial, 1, s.found, ...rowOf(s.hunt.list)];
       this.seeking = null;
       this.audio.playLockChime(3);
-      this.tell(`${who} found the last one! ${all > 1 ? `All ${all}` : 'Found'} in ${clock(Math.ceil(s.elapsed))}. Hide some for a friend: see the menu (${this.touching ? 'More, then Menu' : 'Esc'}).`, 9);
+      this.tell(`${who} found the last one! ${all > 1 ? `All ${all}` : 'Found'} in ${clock(Math.ceil(s.elapsed))}. ${hers ? 'Go and tell Meera.' : `Hide some for a friend: see the menu (${this.touching ? 'More, then Menu' : 'Esc'}).`}`, 9);
     }
+  }
+  private isMeeras(row: readonly number[]): boolean {
+    return rowOf(MEERAS.list).join() === row.join();
   }
   private huntLine(): { goal: string; beside: string; to: null } {
     const me = this.me!,
@@ -5067,7 +5115,7 @@ export class WorldRun {
     } else if (this.buried && same(rowOf(this.buried))) {
       if (found > told) this.soon(`${name} found ${found === list.length ? 'your last treasure!' : `treasure ${found} of ${list.length}.`}`, 5);
     } else if (!s && !this.hiding && !same(was.slice(3)) && !same(this.foundAll.slice(3)) && found < list.length) {
-      this.lookFor({ list, by: looks ? '' : name });
+      this.lookFor(this.isMeeras(row) ? MEERAS : { list, by: looks ? '' : name });
       this.seeking!.reach(found);
     }
   }

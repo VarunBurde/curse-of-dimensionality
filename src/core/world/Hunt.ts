@@ -67,6 +67,17 @@ export function readHunt(search: string): Hunt | null {
   return list && { list, by: name(q.get('by') ?? '') };
 }
 
+/** Meera's own, near people of the village one has met: to show what a hunt is. */
+export const MEERA = 6;
+export const MEERAS: Hunt = {
+  list: [
+    { x: -26, z: -4, clue: 'Near one who watches goats. The goats know. Ask them.' },
+    { x: 25, z: 3, clue: 'Close to pots that are drying. Do not lean on anything.' },
+    { x: 10, z: 12, clue: 'Near someone small, who means to ride the stag one day.' },
+  ],
+  by: 'Meera',
+};
+
 export const warmth = (d: number): string => (d < 7 ? 'Burning hot!' : d < 18 ? 'Hot' : d < 45 ? 'Warm' : d < 110 ? 'Cool' : 'Cold');
 
 /** Looking for them, one clue at a time. */
