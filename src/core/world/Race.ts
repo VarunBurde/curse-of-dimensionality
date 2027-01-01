@@ -35,6 +35,16 @@ export function gatesOf(marks: readonly number[]): Gate[] | null {
   return gates;
 }
 
+/** Mohan's own, once round the first village and back to his goats: to show what a race is. */
+export const MOHAN = 1, GOAT = 18;
+const ROUND_THE_VILLAGE = [[-42, 4], [-41, -10], [-30, -30], [-12, -46], [12, -48], [34, -36], [47, -14], [46, 8], [41, 24], [20, 23], [-2, 20], [-20, 21], [-37, 21]];
+export const MOHANS: readonly number[] = marksOf(
+  ROUND_THE_VILLAGE.map(([x, z], i, all) => {
+    const [a, b] = all[Math.max(0, i - 1)], [c, d] = all[Math.min(all.length - 1, i + 1)];
+    return { x, z, y: ground(x, z), face: Math.atan2(c - a, d - b) };
+  })
+);
+
 export const raceCode = (marks: readonly number[]): string => marks.map((n, i) => n.toString(36).padStart(i % 3 < 2 ? 3 : 2, '0')).join('');
 export function readRace(code: string): number[] | null {
   if (!/^([0-9a-z]{8})+$/.test(code) || code.length > MOST * 8) return null;

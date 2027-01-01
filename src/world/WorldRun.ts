@@ -61,7 +61,7 @@ import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
 import { Arrival } from '../core/world/Arrival';
 import { HELP as LOST_FOR, type Hunt, LONG, MEERA, MEERAS, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, readHunt, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
-import { BACK, type Gate, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
+import { BACK, type Gate, GOAT, MOHAN, MOHANS, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
 import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
 import { SAYS, SAYS_FOR } from '../entities/Gestures';
@@ -144,7 +144,8 @@ const RALLY_BEST = 'ajita.rally.best.v2';
 /** The last race made here: its code, and its maker's best time. */
 const OWN_RACE = 'ajita.race.v1',
   OWN_HUNT = 'ajita.hunt.v1',
-  MEERA_DONE = 'ajita.meera.v1';
+  MEERA_DONE = 'ajita.meera.v1',
+  MOHAN_DONE = 'ajita.mohan.v1';
 const NONE: readonly Gate[] = [];
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
@@ -3291,7 +3292,7 @@ export class WorldRun {
     this.next = null;
     this.crossing = false;
     this.rumour = -1;
-    this.riddling = false;
+    this.riddling = -1;
     if (!this.answers) return;
     this.answers = null;
     this.subT = 0;
@@ -3306,7 +3307,7 @@ export class WorldRun {
     this.audio.playPulse(i ? 494 : 587, 0.05, 'sine');
     if (this.crossing) return this.cross(i);
     if (this.rumour >= 0) return this.showTheWay(i);
-    if (this.riddling) return this.riddled(i);
+    if (this.riddling >= 0) return this.riddled(i);
     const who = this.talks.with,
       turn = this.talks.say(i);
     this.voiceTurn(turn);
@@ -3345,39 +3346,66 @@ export class WorldRun {
     if (this.flag?.place !== n) this.leadTo(n);
     this.tell(`The arrow leads to ${w.name.replace(/^The /, 'the ')}. Press V, and the motorbike takes you there.`, 6);
   }
-  /** Meera has hidden something; and once it is found, asks me to hide something for a friend. Each is offered once in a visit,
-   * and not before the first light: there is enough to do. */
-  private riddling = false;
-  private riddles = new Set<boolean>();
-  private get solved(): boolean {
+  /** Meera has hidden something, and Mohan has a race; and once that is done, each asks me to make one for a friend. Each is offered
+   * once in a visit, and not before the first light: there is enough to do. */
+  private riddling = -1;
+  private riddles = new Set<string>();
+  private solved(who: number): boolean {
     try {
-      return !!this.store?.getItem(MEERA_DONE);
+      return !!this.store?.getItem(who === MEERA ? MEERA_DONE : MOHAN_DONE);
     } catch {
       return false;
     }
   }
-  private get offersHunt(): boolean {
-    return !!this.realm!.lights && !this.seeking && !this.hiding && !this.eras!.era && !this.gaming && !this.riddles.has(this.solved);
+  private solve(who: number): void {
+    try { this.store?.setItem(who === MEERA ? MEERA_DONE : MOHAN_DONE, '1'); } catch { /* (they ask again another day) */ }
   }
-  private riddle(): boolean {
-    if (!this.offersHunt) return false;
-    const done = this.solved;
-    this.riddles.add(done);
-    this.riddling = true;
-    this.talks.with = MEERA; // (still talking: walking off ends it)
-    this.hearsay = done ? 'Meera: You found all three! Now you. Hide something, write a clue for each, and send it to a friend.' : 'Meera: I have hidden three things near people you know. I give you a clue, you follow your nose. Shall we?';
+  private offers(who: number): boolean {
+    if (!this.realm!.lights || this.seeking || this.hiding || this.maker.on || this.circuit.active || this.eras!.era || this.gaming) return false;
+    // (whoever has a race of their own, or a friend's, knows what one is, and keeps it)
+    if (who === MOHAN && this.made && !this.isMohans(this.made.marks)) return false;
+    return !this.riddles.has(who + (this.solved(who) ? 'b' : 'a'));
+  }
+  private riddle(who: number): boolean {
+    if (!this.offers(who)) return false;
+    const done = this.solved(who),
+      [line, yes] =
+        who === MEERA
+          ? done
+            ? ['You found all three! Now you. Hide something, write a clue for each, and send it to a friend.', 'Yes. I know a good place.']
+            : ['I have hidden three things near people you know. I give you a clue, you follow your nose. Shall we?', 'Yes. What is the first clue?']
+          : done
+            ? ['My goat wants a new road. Make one, and send it to a friend. She will watch.', 'Yes. How do I make one?']
+            : [`Once round the village, and back to my goats. My fastest goat needs ${GOAT} seconds. You have a motorbike. Shall we?`, 'Yes. Where is the start?'];
+    this.riddles.add(who + (done ? 'b' : 'a'));
+    this.riddling = who;
+    this.talks.with = who; // (still talking: walking off ends it)
+    this.hearsay = `${FOLK[who].name.split(',')[0]}: ${line}`;
     this.speak(this.hearsay);
-    this.next = [done ? 'Yes. I know a good place.' : 'Yes. What is the first clue?', 'Another day.'];
+    this.next = [yes, 'Another day.'];
     return true;
   }
   private riddled(i: number): void {
-    const done = this.solved;
-    this.riddling = false;
+    const who = this.riddling,
+      done = this.solved(who);
+    this.riddling = -1;
     this.talks.leave();
     this.subT = 0;
     if (i) return;
+    if (who === MOHAN) {
+      if (done) return this.tell(`Ride your motorbike to where the race should start. ${this.touching ? 'Tap Make a race' : `Press ${this.hooks.key(document.body.classList.contains('pad') ? 'KeyE' : 'KeyM')}`}, and drop gates as you go.`, 9);
+      if (!this.made) this.take({ marks: [...MOHANS], seconds: 0 });
+      if (!this.rival?.race) this.rival = this.goat;
+      return this.raceIt();
+    }
     if (!done) this.lookFor(MEERAS);
     else if (!this.hiding && !this.seeking) this.huntMenu();
+  }
+  private isMohans(marks: readonly number[]): boolean {
+    return marks.join() === MOHANS.join();
+  }
+  private get goat(): Dare {
+    return { seconds: GOAT, score: 0, by: 'Mohan’s goat', race: [...MOHANS] };
   }
   private reply(jp: Set<string>, dt: number): void {
     const me = this.me!,
@@ -3588,7 +3616,7 @@ export class WorldRun {
       this.speak(WYRMS[calm].thanks);
       return this.shoot(i);
     }
-    if (i === MEERA && this.riddle()) return this.shoot(i);
+    if ((i === MEERA || i === MOHAN) && this.riddle(i)) return this.shoot(i);
     this.chat(i, stage === 1 ? 'Not yet? No hurry. Some hurry.' : '');
     this.shoot(i);
   }
@@ -4870,7 +4898,9 @@ export class WorldRun {
   private raced(seconds: number): void {
     if (!this.circuit.made) this.proud = false;
     const d = this.toBeat,
-      send = this.sends('time');
+      his = this.circuit === this.lap && this.isMohans(this.made!.marks);
+    if (his) this.solve(MOHAN);
+    const send = his && !this.riddles.has(MOHAN + 'b') ? 'Go and tell Mohan' : this.sends('time');
     if (this.circuit === this.lap) this.keepRace(), (this.freshTill = this.realm!.clock + 60);
     if (!d) return this.tell(`${send}.`, 6);
     const by = ahead(d, seconds),
@@ -5039,16 +5069,24 @@ export class WorldRun {
     this.cutShort = false;
     const s = this.seeking,
       me = this.me!,
-      v = this.view!,
-      her = FOLK[MEERA];
-    if (!this.seen.has('meera') && this.note <= 0 && !this.fight!.hunted && this.offersHunt && apart(me.x, me.z, her.x, her.z) < 16) {
-      this.seen.add('meera');
-      this.say('Meera waves: “Do you like looking for things? Come here!”', 5);
-    }
+      v = this.view!;
+    this.waves(MEERA, 'Meera waves: “Do you like looking for things? Come here!”');
+    // (once the motorbike's own first lesson has been read)
+    if (this.biking && this.seen.has('bike')) this.waves(MOHAN, 'Mohan calls: “Is that thing faster than a goat? Stop here!”');
     v.chests = this.hiding ?? (s ? s.hunt.list.slice(s.found, s.found + 1) : this.buried ?? []);
     v.chestsFar = s && !this.hiding ? 14 : 90;
     if (!s || this.gaming || this.arrival.on) return;
     if (s.update(dt, me.x, me.y, me.z)) this.unearthed(s, 'You');
+  }
+  private waves(who: number, text: string): void {
+    const me = this.me!,
+      p = FOLK[who],
+      q = this.realm!.questOf(who);
+    // (what they ask of everybody comes first)
+    if (q >= 0 && this.realm!.questStage(q) % 2 === 0) return;
+    if (this.seen.has('wave' + who) || this.note > 0 || this.fight!.hunted || apart(me.x, me.z, p.x, p.z) > 16 || !this.offers(who)) return;
+    this.seen.add('wave' + who);
+    this.say(text, 5);
   }
   /** That a hunt has come, if it still waits to be said: no news any more once something is found. */
   private herald = '';
@@ -5065,7 +5103,7 @@ export class WorldRun {
     if (s.next) this.audio.playLockChime(1), this.tell(`${who} found treasure ${s.found} of ${all}! Here is the next clue.`, 5);
     else {
       const hers = this.isMeeras(rowOf(s.hunt.list));
-      if (hers) try { this.store?.setItem(MEERA_DONE, '1'); } catch { /* (she asks again another day) */ }
+      if (hers) this.solve(MEERA);
       this.foundAll = [this.serial, 1, s.found, ...rowOf(s.hunt.list)];
       this.seeking = null;
       this.audio.playLockChime(3);
@@ -5271,7 +5309,7 @@ export class WorldRun {
       if (this.circuit === this.lap) this.circuit = this.kite;
       this.take({ marks, seconds: 0 });
       this.freshTill = this.realm!.clock + 60;
-      this.rival = best ? { seconds: best / 100, score: 0, by: name, race: marks } : null;
+      this.rival = best ? { seconds: best / 100, score: 0, by: name, race: marks } : this.isMohans(marks) ? this.goat : null;
       this.soon(`${name} has a race for you: ${marks.length / 3} gates${best ? `, ${(best / 100).toFixed(2)} s to beat` : ''}. ${this.touching ? 'Tap Race' : 'Press V'} to ride it.`, 8);
     }
   }

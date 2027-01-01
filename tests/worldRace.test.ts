@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { FOES } from '../src/core/world/Camps';
 import { Circuit, COURSE, MADE_LIMIT, RallyBoard } from '../src/core/world/Circuit';
 import { dareLink, readDare } from '../src/core/world/Dare';
 import { HALF, apart } from '../src/core/world/Globe';
 import { ground } from '../src/core/world/Land';
-import { BACK, MOST, RaceMaker, fits, gatesOf, likely, marksOf, raceCode, readRace } from '../src/core/world/Race';
+import { Realm } from '../src/core/world/Realm';
+import { FOLK } from '../src/core/world/Towns';
+import { BACK, GOAT, MOHAN, MOHANS, MOST, RaceMaker, fits, gatesOf, likely, marksOf, raceCode, readRace } from '../src/core/world/Race';
 
 const car = (x: number, z: number, face = 0) => ({ x, z, y: ground(x, z), face, vx: 0, vz: 0, grounded: true, driving: true });
 /** Drives north from here at 15 m/s, dropping a gate every two seconds. */
@@ -67,5 +70,25 @@ describe('a race that a player makes', () => {
     expect(b.status(0)).toBe('Race · 2/3');
     b.fields(() => 1)[0].set([7, 9, 6000, 0]);
     expect(b.follow(0, 0)!.target).toEqual(gates[3]);
+  });
+  it('of Mohan’s begins and ends by him, and can be driven by somebody who has only just begun', () => {
+    const gates = gatesOf(MOHANS)!, { x, z } = FOLK[MOHAN];
+    expect(FOLK[MOHAN].name).toContain('Mohan');
+    expect(readRace(raceCode(MOHANS))).toEqual(MOHANS);
+    expect(likely(MOHANS, GOAT)).toBe(true);
+    for (const g of [gates[0], gates.at(-1)!]) expect(apart(g.x, g.z, x, z)).toBeLessThan(40);
+    const r = new Realm();
+    r.update(1e-4);
+    // (straight from gate to gate: open ground, no house, no climb, and nobody wakes who would spoil it)
+    gates.slice(1).forEach((b, i) => {
+      const a = gates[i];
+      for (let u = 0; u <= 1; u += 0.05) {
+        const px = a.x + (b.x - a.x) * u, pz = a.z + (b.z - a.z) * u, g = ground(px, pz);
+        expect(fits(px, pz)).toBe(true);
+        expect(r.ascentAt(px, pz)).toBeNull();
+        for (const f of FOES) expect(apart(f.x, f.z, px, pz)).toBeGreaterThan(f.kind === 8 ? 28 : 20);
+        expect(r.near(px, pz).filter((s) => s.y1 > g + 0.5 && Math.abs(s.x - px) < s.hx + 2.5 && Math.abs(s.z - pz) < s.hz + 2.5)).toEqual([]);
+      }
+    });
   });
 });
