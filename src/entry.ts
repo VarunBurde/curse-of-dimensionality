@@ -131,3 +131,8 @@ else
   void loadUnfold()
     .catch(() => {})
     .then(() => document.body.classList.contains('unfolding') || loadGame().catch(() => {}));
+
+// What was pressed while this was still on its way (index.html kept it)
+const { early } = window as unknown as { early?: EventListener & { button?: HTMLElement } };
+if (early) removeEventListener('click', early, true);
+if (early?.button) (early.button.classList.remove('waiting'), early.button.click());

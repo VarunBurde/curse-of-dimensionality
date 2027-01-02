@@ -24,10 +24,24 @@
     <link rel="preload" as="image" href="./assets/ascent/ascent.webp" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- (as "print" it holds nothing up: the title shows, and the game starts, without waiting for Google) -->
     <link
       href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Tiro+Devanagari+Sanskrit&family=JetBrains+Mono:wght@300;400;600&family=Space+Grotesk:wght@300;400;500;600&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media = 'all'"
     />
+    <script>
+      // What is pressed on the title before the game's own code has arrived is kept, and src/entry.ts presses it again.
+      window.early = function (e) {
+        var b = e.target.closest && e.target.closest('#title-screen button');
+        if (!b) return;
+        if (window.early.button) window.early.button.classList.remove('waiting');
+        window.early.button = b;
+        b.classList.add('waiting');
+      };
+      addEventListener('click', window.early, true);
+    </script>
   </head>
   <body>
     <div id="app">

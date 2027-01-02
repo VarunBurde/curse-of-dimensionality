@@ -616,6 +616,7 @@ export class Unfold {
     if (typing && e.code !== 'Escape' && e.code !== 'Enter') return;
     if (typing) return void (e.target as HTMLElement).blur();
     this.hands = 'keys';
+    this.music.wake(); // (some browsers let sound begin only inside a press, and the one that opened this was a while ago)
     if (this.shown || this.held) {
       // a button that was reached with Tab is pressed by its own keys
       if (e.code === 'Tab') return void (this.tabbed = true);
