@@ -209,6 +209,10 @@ export class CreatureCard {
 
     this.root.classList.remove('hidden');
     this.setDetails(false);
+    // (the card, not its button: Space and Enter stay the game's own keys)
+    const card = this.root.querySelector<HTMLElement>('.creature-card')!;
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
   }
 
   detailsOpen(): boolean {

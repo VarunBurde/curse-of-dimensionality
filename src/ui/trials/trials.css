@@ -149,3 +149,4 @@
 /* (the title's music button has no business over the trials, which have their own) */
 body:has(.trials[open]) #btn-music { visibility:hidden; }
 body.touch .trials :is(.tr-nav,.tr-bottom,.tr-controls) button { min-height:44px; min-width:44px; }
+@media (max-height:610px) and (orientation:landscape) { .trials:not(.tr-overview) .tr-goal { max-width:calc(100% - 260px); } }

@@ -810,3 +810,5 @@ body.touch :is(#exp-sub,#story-sub) { bottom:max(33vh,128px); }
 body.touch .road-tools button { min-width:48px; min-height:44px; }
 @media (max-height:520px) { #story-message { left:62%; max-width:46vw; } }
 @media (max-width:700px) { body.touch .duel-keys { max-width:60vw; } }
+#duel:has(#duel-end:not(.hidden)) :is(.duel-keys,.duel-quick,#duel-pad,#duel-spells,.duel-menu) { visibility:hidden; }
+body.touch #duel-end button { min-height:44px; min-width:88px; }

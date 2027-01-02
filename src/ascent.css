@@ -101,7 +101,7 @@ body.touch kbd { display: none; }
 .key-guide { display: flex; align-items: center; gap: 6px; margin-right: auto; }
 kbd, #hud .keycap {
   border: 1px solid #f4e3bd66; border-bottom-width: 2px; border-radius: 3px; background: #0a11167a;
-  color: #f8edda; font: 500 11px var(--ui); padding: 2px 6px; letter-spacing: .04em; text-transform: uppercase;
+  color: #f8edda; font: 500 12px var(--ui); padding: 2px 6px; letter-spacing: .02em; text-transform: uppercase;
 }
 .key-guide kbd:nth-of-type(2) { margin-right: 4px; }
 .key-guide kbd:last-of-type { margin: 0 4px 0 15px; }
@@ -258,7 +258,7 @@ body:has(.overlay:not(.hidden)) #island-menu { display: none; }
 #hud .goal-text { font: 600 16px/1.3 var(--ui); color: #fff9ed; }
 #hud .goal-how { font: 400 14px/1.48 var(--ui); margin-top: 5px; color: #d8e2ee; }
 #hud .metric-readout {
-  color: #f8dfaf; font: 500 11px/1.56 var(--ui); letter-spacing: .05em; margin-top: 14px; white-space: pre-line;
+  color: #f8dfaf; font: 500 12px/1.5 var(--ui); letter-spacing: .05em; margin-top: 14px; white-space: pre-line;
 }
 #hud .narration {
   margin-top: 2.4vh; padding: 13px 14px; border-top: 1px solid var(--gold-line);
@@ -300,7 +300,6 @@ body:has(.overlay:not(.hidden)) #island-menu { display: none; }
 }
 #hud[data-stage="0"][data-form=being][data-lock="0"]::after { content: '1D   ·   THE WORM'; color: #a3ebde; top: 9%; }
 #hud[data-stage="0"][data-form=being][data-lock="0"] .hud-bottom::before { content: '0D   ·   YOU ARE THE SHADOW'; color: #f2cf8f; top: 70%; }
-body:has(#hud[data-stage="0"][data-form=being]) .touch-buttons { direction: ltr; }
 #hud .job-chip, #hud .coop-chip { margin-top: 10px; }
 #guide-chip { left: 2.7vw; border-color: var(--gold-line); }
 .juice-banner { top: 5%; border-radius: 0; min-width: 0; padding: 12px 24px; background: #020b17dc; border: 1px solid var(--gold-line); box-shadow: none; }
@@ -651,3 +650,13 @@ body.touch :is(#cc-actions button, .cc-form) { min-height: 44px; min-width: 44px
 }
 /* (Nārada's line and the prompt stop short of the two eyes) */
 @media (min-height: 561px) { #hud:has(.eye-panel.stereo:not(.hidden)) :is(.narration, .center-prompt) { max-width: calc(44vw - 50px); } }
+#guide-chip, #guide-chip .keycap, .cartesian-header, .cartesian-caption { font-size: 12px; }
+#creature-card .chapter-intro :is(.overline, .cc-forms-label, .gold-action, .text-action), #duel-end :is(.gold-action, .text-action) { font-size: max(12px, .8vw); }
+.creature-card:focus { outline: none; }
+/* (the smallest phones, sideways: the way in must be on the screen) */
+@media (max-height: 400px) and (orientation: landscape) {
+  .chapter-intro { width: 66vw; padding: 6px 0; }
+  #cc-choices .cc-forms { margin-top: 8px; }
+  #cc-actions { margin-top: 8px; }
+  body.touch #cc-mission { display: none; }
+}

@@ -20,6 +20,8 @@ export interface TouchButton {
   key: string;
   /** A short word saying what it does. */
   label: string;
+  /** The left one of a pair. */
+  first?: boolean;
 }
 
 const MOVE_KEYS = new Set(['W', 'A', 'S', 'D']);
@@ -53,19 +55,22 @@ export function parseControls(html: string, keepMoveKeys = false): TouchButton[]
       const parts = label.split(/\s*\/\s*/);
       let word = label;
       if (keys.length > 1 && parts.length === keys.length) {
-        word = i === 0 ? parts[0] : `${parts[0].split(' ').slice(0, -1).join(' ')} ${parts[i]}`.trim();
+        // "Halve / double the coupling" → "Halve the coupling", "double the coupling"
+        const rest = parts[1].split(' ').slice(1).join(' ');
+        word = i === 0 ? (keys.length === 2 && !parts[0].includes(' ') ? `${parts[0]} ${rest}`.trim() : parts[0]) : `${parts[0].split(' ').slice(0, -1).join(' ')} ${parts[i]}`.trim();
       } else if (keys.length > 1) {
         word = `${label}${i === 0 ? ' ◀' : ' ▶'}`;
       }
-      out.push({ code, key: k === 'SPACE' ? 'SPACE' : k, label: shorten(word) });
+      out.push({ code, key: k === 'SPACE' ? 'SPACE' : k, label: shorten(word, k === 'SPACE' ? 30 : 20), ...(keys.length > 1 && i % 2 === 0 && { first: true }) });
     });
   }
   return out.slice(0, 7);
 }
 
-function shorten(s: string): string {
-  const t = s.replace(/\(.*?\)/g, '').trim();
-  return t.length > 18 ? `${t.slice(0, 17)}…` : t;
+/** Cut at a word, and never the arrow: it is all that tells a pair apart. */
+function shorten(s: string, max: number): string {
+  const [, t, arrow] = /^(.*?)( [◀▶])?$/.exec(s.replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim())!;
+  return (t.length > max ? `${t.slice(0, max).replace(/[ ,/]+\S*$/, '')}…` : t) + (arrow ?? '');
 }
 
 export function isTouchDevice(): boolean {
@@ -131,6 +136,19 @@ export function joystick(stick: HTMLElement, set: (code: string, on: boolean) =>
   return letGo;
 }
 
+/** Which of the two columns each button stands in: a pair side by side, left first, and one alone at the right, by the thumb. */
+export function columns(buttons: TouchButton[]): string[] {
+  let right = false;
+  return buttons.map((b, i) => {
+    if (b.code === 'Space') return (right = false), '1 / 3';
+    const next = buttons[i + 1],
+      alone = !b.first && !right && (!next || next.first || next.code === 'Space'),
+      at = alone || (right && !b.first) ? '2' : '1';
+    right = at === '1';
+    return at;
+  });
+}
+
 export class TouchControls {
   private root: HTMLElement;
   private stick: HTMLElement;
@@ -190,12 +208,14 @@ export class TouchControls {
     // Let go of the old buttons' keys, but not the joystick's: you keep walking while a puzzle
     // changes its controls
     for (const c of [...this.held]) if (!STICK_KEYS.has(c)) this.set(c, false);
-    const buttons = this.getButtons();
+    const buttons = this.getButtons(),
+      at = columns(buttons);
     this.buttonsEl.replaceChildren(
-      ...buttons.map((b) => {
+      ...buttons.map((b, i) => {
         const el = document.createElement('button');
         el.className = `touch-btn${b.code === 'Space' ? ' touch-btn-big' : ''}`;
         el.dataset.code = b.code;
+        el.style.gridColumn = at[i];
         el.innerHTML = `<span class="touch-key">${b.key}</span><span class="touch-label">${b.label}</span>`;
         el.addEventListener('pointerdown', (e) => {
           e.preventDefault();

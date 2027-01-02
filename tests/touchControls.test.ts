@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clickOnly, parseControls } from '../src/ui/TouchControls';
+import { clickOnly, columns, parseControls } from '../src/ui/TouchControls';
 import { STAGE_CATALOG } from '../src/core/types';
 
 describe('Touch buttons come from each stage’s own controls strip', () => {
@@ -28,6 +28,23 @@ describe('Touch buttons come from each stage’s own controls strip', () => {
   it('splits shared labels like "Q / E Gravity down / up"', () => {
     const b = parseControls('<strong>Q / E</strong> Gravity down / up');
     expect(b.map((x) => x.label)).toEqual(['Gravity down', 'Gravity up']);
+    const c = parseControls('<strong>Q / E</strong> Halve / double the coupling');
+    expect(c.map((x) => x.label)).toEqual(['Halve the coupling', 'double the coupling']);
+  });
+
+  it('cuts a long label at a word and keeps the arrow that tells a pair apart', () => {
+    expect(parseControls('<strong>Q / E</strong> Hold the doors still').map((x) => x.label)).toEqual(['Hold the doors still ◀', 'Hold the doors still ▶']);
+    expect(parseControls('<strong>Z / C</strong> Turn the tesseract through W').map((x) => x.label)).toEqual(['Turn the tesseract… ◀', 'Turn the tesseract… ▶']);
+  });
+
+  it('stands a pair side by side, left first, and a lone button at the right', () => {
+    const at = (html: string) => columns(parseControls(html)).join(' ');
+    expect(at('<strong>Q / E</strong> Turn · <strong>F</strong> Hop · <strong>SPACE</strong> Use')).toBe('1 2 2 1 / 3');
+    expect(at('<strong>F</strong> Hop · <strong>Q / E</strong> Turn · <strong>Z</strong> Shrink · <strong>C</strong> Look')).toBe('2 1 2 1 2');
+    for (const m of STAGE_CATALOG) {
+      const b = parseControls(m.controlsHint), c = columns(b);
+      b.forEach((x, i) => x.first && expect([c[i], c[i + 1]]).toEqual(['1', '2']));
+    }
   });
 });
 

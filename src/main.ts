@@ -1321,7 +1321,7 @@ class CurseOfDimensionalityApp {
     button('btn-expedition').onclick = () => this.playExpedition();
     button('btn-saves').onclick = () => this.campaignPanel.open();
     button('btn-shadows').onclick = () => this.book.open('story');
-    for (const [id, label] of [['settings-modal', 'Settings'], ['coop-modal', 'Online co-op'], ['story-book', 'The Story Book'], ['pause-menu', 'Paused'], ['chapter-modal', 'Chapter select']]) asDialog(button(id), label);
+    for (const [id, label] of [['settings-modal', 'Settings'], ['coop-modal', 'Online co-op'], ['story-book', 'The Story Book'], ['pause-menu', 'Paused'], ['creature-card', 'Chapter'], ['chapter-modal', 'Chapter select']]) asDialog(button(id), label);
     button('btn-rotate-home').onclick = () => this.goHome();
     button('cc-map').onclick = () => this.hud.openChapterModal();
     button('btn-island').onclick = () => {
