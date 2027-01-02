@@ -50,7 +50,7 @@ import { GUISES, Hide, NEAR as HIDE_NEAR, RATTLE, SEEK, TOUCH, WITHIN, decoys } 
 import { CIRCLE, FLEET, GRACE, KEPT, NEAR as ASKED_WITHIN, PLAY, ROLLS, SECOND_WIND, Tag, ZEAL, reach, together, type Runner } from '../core/world/Tag';
 import { LEAD, standAt } from '../core/world/StartLine';
 import { TagHud } from './TagHud';
-import { HALF, SPAN, apart, beside, gap, wrap, sunk } from '../core/world/Globe';
+import { HALF, SPAN, apart, beside, compass, gap, wrap, sunk } from '../core/world/Globe';
 import { HIGHWAYS, HIGHWAY_HALF, OUTLANDS, highwayNear } from '../core/world/Outland';
 import { WAYMARKS } from '../core/world/Waymarks';
 import { Borders, COME_BY, EVERY_PLACE, broughtHome, comeBy, foundIn, howMany } from '../core/world/Found';
@@ -60,7 +60,7 @@ import { forKeys, forTouch } from '../core/world/Words';
 import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
 import { Arrival } from '../core/world/Arrival';
-import { HELP as LOST_FOR, type Hunt, LONG, MEERA, MEERAS, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, readHunt, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
+import { HELP as LOST_FOR, type Hunt, LONG, MEERA, MEERAS, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, readHunt, not as cannotHide, readyClue, rowOf, tidy, warmth } from '../core/world/Hunt';
 import { KUMBHA, WISHES } from '../core/world/Photo';
 import { BACK, type Gate, GOAT, MOHAN, MOHANS, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
 import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
@@ -936,7 +936,7 @@ export class WorldRun {
         name = this.hooks.name(i) + (when === this.eras!.era ? '' : `, in ${ERAS[when].name.toLowerCase()}`) + (this.tag.plays(i) && this.tag.it === i ? ' · IT' : ''),
         left = Math.ceil(this.lying[i]),
         lap = this.rallyBoard.status(i) || (!f.car && Math.hypot(f.x, f.z) < 29 && Math.hypot(me.x, me.z) < 29 ? this.times.status(i) : ''),
-        where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${this.compass(f.x - me.x, f.z - me.z)}`;
+        where = far < 8 ? 'beside you' : `${Math.round(far / 5) * 5} m ${compass(f.x - me.x, f.z - me.z)}`;
       this.put(r.name, name);
       this.put(r.at, f.down ? `down, ${left} s left, ${where}` : this.words[i] && !secret ? `“${this.words[i]!.text}” ${where}` : this.gone(i) ? 'away' : secret ? 'hidden somewhere' : lap || where);
       r.row.classList.toggle('fallen', f.down);
@@ -1689,7 +1689,7 @@ export class WorldRun {
       if (!old) {
         const off = Math.hypot(mx - me.x, mz - me.z),
           lost = !!this.slot && !i && off > 60 && !this.seen.has('afar'),
-          text = `${this.hooks.name(i)} is here in the world with you${lost ? `, ${Math.round(off / 5) * 5} m ${this.compass(mx - me.x, mz - me.z)}. ${this.touching ? 'Tap the map' : 'Open the map (Tab)'} and pick their name to travel there` : ''}.`;
+          text = `${this.hooks.name(i)} is here in the world with you${lost ? `, ${Math.round(off / 5) * 5} m ${compass(mx - me.x, mz - me.z)}. ${this.touching ? 'Tap the map' : 'Open the map (Tab)'} and pick their name to travel there` : ''}.`;
         if (lost) this.seen.add('afar');
         // (whose world this is, is read out first)
         if (this.note > 0) this.soon(text, lost ? 8 : 4);
@@ -2665,9 +2665,9 @@ export class WorldRun {
       on = j.going,
       team = j.company.length > 0,
       extra = on ? ` ${on.n} of ${b.spots.length}, for ${on.secs} more second${on.secs > 1 ? 's' : ''}.` : b.act === 'listen' && !p ? (ear ? ` You hear it ${ear.far > 40 ? 'far off' : ear.far > 20 ? 'faintly' : ear.far > 9 ? 'clearly' : 'very close'}${ear.above ? ', above you' : ''}.` : ' Quiet.') + (team ? ' Each of you hears a different one.' : '') : j.full ? ' Your hands are full: a friend must catch the rest.' : j.turns ? ' It slips past you: a friend must catch it next.' : b.act === 'walk' && team ? ' One stays beside him, one waits with the lamp at the next ring.' : '';
-    if (b.act === 'race') return b.goal + (n ? ` ${n} of ${b.spots.length}, ${Math.ceil(j.left)} seconds to the next.` : ' The clock starts at the first.') + (j.turns ? ' The next is for one of the others.' : '') + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(gap(eye.x, p!.x), gap(eye.z, p!.z))}.` : '');
-    if (b.act === 'carry') return b.goal + ` ${n} of ${b.spots.length - 1}.` + (j.laden ? ` Yours lasts ${Math.ceil(j.laden)} more seconds.` : j.full ? ' You have done your share: a friend must carry the rest.' : ' Fetch it first.') + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(gap(eye.x, p!.x), gap(eye.z, p!.z))}.` : '');
-    return b.goal + many + extra + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${this.compass(gap(eye.x, p!.x), gap(eye.z, p!.z))}.` : '');
+    if (b.act === 'race') return b.goal + (n ? ` ${n} of ${b.spots.length}, ${Math.ceil(j.left)} seconds to the next.` : ' The clock starts at the first.') + (j.turns ? ' The next is for one of the others.' : '') + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${compass(gap(eye.x, p!.x), gap(eye.z, p!.z))}.` : '');
+    if (b.act === 'carry') return b.goal + ` ${n} of ${b.spots.length - 1}.` + (j.laden ? ` Yours lasts ${Math.ceil(j.laden)} more seconds.` : j.full ? ' You have done your share: a friend must carry the rest.' : ' Fetch it first.') + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${compass(gap(eye.x, p!.x), gap(eye.z, p!.z))}.` : '');
+    return b.goal + many + extra + (d > 45 ? ` ${Math.round(d / 10) * 10} m ${compass(gap(eye.x, p!.x), gap(eye.z, p!.z))}.` : '');
   }
   /** What is written on the thing before me; what just ran out; and brothers and sisters side by side. */
   private signpost(): void {
@@ -3341,7 +3341,7 @@ export class WorldRun {
     this.hinted |= 1 << n;
     this.rumour = n;
     this.talks.with = who; // (still talking: walking off ends it)
-    this.hearsay = `${p.name.split(',')[0]}: ${RUMOURS[n].replace('{way}', this.compass(gap(p.x, w.x), gap(p.z, w.z)))}`;
+    this.hearsay = `${p.name.split(',')[0]}: ${RUMOURS[n].replace('{way}', compass(gap(p.x, w.x), gap(p.z, w.z)))}`;
     this.speak(this.hearsay);
     this.next = ['Show me the way.', 'Another day.'];
   }
@@ -3570,9 +3570,9 @@ export class WorldRun {
       i = e.nearest(eye.x, eye.z),
       p = e.plots[i] ?? null,
       far = p ? apart(p.x, p.z, eye.x, eye.z) : 0,
-      way = p ? (far < 4 ? 'right here' : `${Math.round(far / 5) * 5} m ${this.compass(gap(eye.x, p.x), gap(eye.z, p.z))}`) : '',
+      way = p ? (far < 4 ? 'right here' : `${Math.round(far / 5) * 5} m ${compass(gap(eye.x, p.x), gap(eye.z, p.z))}`) : '',
       ramp = this.nearRamp(eye),
-      home = `To go home, ride up a ramp again: ${Math.round(apart(ramp.x, ramp.z, eye.x, eye.z) / 5) * 5} m ${this.compass(gap(eye.x, ramp.x), gap(eye.z, ramp.z))}.`;
+      home = `To go home, ride up a ramp again: ${Math.round(apart(ramp.x, ramp.z, eye.x, eye.z) / 5) * 5} m ${compass(gap(eye.x, ramp.x), gap(eye.z, ramp.z))}.`;
     if (e.era < 0) return { goal: p ? `Plant a sapling outside ${townName(p.town)}: ${way}.` : 'All is planted that can be. See what has become of it in the future.', beside: home, to: p ?? ramp };
     return { goal: p ? `Taste the fruit of the great tree outside ${townName(p.town)}: ${way}.` : e.planted ? 'No fruit is left. Plant more in the past.' : 'No great tree stands here. Plant one in the past.', beside: home, to: p ?? ramp };
   }
@@ -4502,7 +4502,7 @@ export class WorldRun {
     const deed = DEEDS[r.deed];
     const fell = this.wyrm(48);
     const camp = CAMPS.findIndex((c, i) => Math.hypot(c.x - me.x, c.z - me.z) < 32 && !r.camps.cleared(i));
-    const way = (p: { x: number; z: number }) => `${Math.round(apart(p.x, p.z, eye.x, eye.z) / 5) * 5} m ${this.compass(gap(eye.x, p.x), gap(eye.z, p.z))}`,
+    const way = (p: { x: number; z: number }) => `${Math.round(apart(p.x, p.z, eye.x, eye.z) / 5) * 5} m ${compass(gap(eye.x, p.x), gap(eye.z, p.z))}`,
       hurry = this.hurry(),
       led = this.leads(),
       errand = QUESTS[led],
@@ -4760,7 +4760,7 @@ export class WorldRun {
     else if (hurt && this.bulletin <= 0) {
       const far = Math.hypot(hurt.x - me.x, hurt.z - me.z),
         name = this.hooks.name(hurt.slot!);
-      this.say(far < helps(me.mode === 'ride') ? `Lifting ${name} up. Stay close.` : `${name} is down, ${Math.round(far)} m ${this.compass(hurt.x - me.x, hurt.z - me.z)}. Stand by them to lift them up: ${Math.ceil(this.lying[hurt.slot!])} s.`, 0.3);
+      this.say(far < helps(me.mode === 'ride') ? `Lifting ${name} up. Stay close.` : `${name} is down, ${Math.round(far)} m ${compass(hurt.x - me.x, hurt.z - me.z)}. Stand by them to lift them up: ${Math.ceil(this.lying[hurt.slot!])} s.`, 0.3);
     }
     this.bulletin -= dt;
     this.roll(dt);
@@ -5008,6 +5008,9 @@ export class WorldRun {
     } else if (this.hiding.length) this.sendHunt();
     else this.hiding = null;
   }
+  private menuKey(): string {
+    return this.touching ? 'More, then Menu' : document.body.classList.contains('pad') ? 'Menu button' : 'Esc';
+  }
   private huntDialog(): void {
     const d = el('hunt-dialog') as HTMLDialogElement,
       clue = el('hunt-clue') as HTMLInputElement;
@@ -5053,7 +5056,7 @@ export class WorldRun {
     clue.value = value;
     this.free();
     if (!d.open) d.showModal();
-    clue.focus();
+    (document.body.classList.contains('pad') ? el(ready ? 'hunt-send' : 'hunt-hide') : clue).focus();
   }
   /** Why nothing can be hidden where I am, or ''. */
   private noHiding(): string {
@@ -5065,7 +5068,10 @@ export class WorldRun {
       no = this.noHiding();
     // (with some hidden it opens anywhere, to take one back)
     if (this.gaming || (no && !n)) return this.tell(this.gaming ? 'Finish the game first.' : no, 4);
-    this.writeClue('', no || (n ? '' : 'They follow your clues one after the other, and hear how warm they are.'));
+    // (a controller has nothing to write with)
+    const me = this.me!,
+      pad = document.body.classList.contains('pad');
+    this.writeClue(pad ? readyClue(me.x, me.z) : '', no || (pad ? 'This clue is ready to use. With a keyboard you can write your own.' : n ? '' : 'They follow your clues one after the other, and hear how warm they are.'));
   }
   private writeClue(clue: string, note: string): void {
     this.showHunt(`Hide treasure ${this.hiding!.length + 1} of up to ${MOST_HIDDEN}`, 'A clue for your friends', clue, note, 'Not here');
@@ -5171,7 +5177,7 @@ export class WorldRun {
       this.foundAll = [this.serial, 1, s.found, ...rowOf(s.hunt.list)];
       this.seeking = null;
       this.audio.playLockChime(3);
-      this.tell(`${who} found the last one! ${all > 1 ? `All ${all}` : 'Found'} in ${clock(Math.ceil(s.elapsed))}. ${hers ? 'Go and tell Meera.' : `Hide some for a friend: see the menu (${this.touching ? 'More, then Menu' : 'Esc'}).`}`, 9);
+      this.tell(`${who} found the last one! ${all > 1 ? `All ${all}` : 'Found'} in ${clock(Math.ceil(s.elapsed))}. ${hers ? 'Go and tell Meera.' : `Hide some for a friend: see the menu (${this.menuKey()}).`}`, 9);
     }
   }
   private isMeeras(row: readonly number[]): boolean {
@@ -5182,13 +5188,13 @@ export class WorldRun {
       s = this.seeking;
     if (this.hiding) {
       const n = this.hiding.length;
-      return { goal: this.biking ? 'Get down where you want to hide a treasure.' : `Hide a treasure: ${this.touching ? 'tap Hide one here' : 'press ' + this.hooks.key('KeyM')} where you stand.`, beside: n ? `${n} of up to ${MOST_HIDDEN} hidden. Finish from the menu (${this.touching ? 'More, then Menu' : 'Esc'}).` : ' ', to: null };
+      return { goal: this.biking ? 'Get down where you want to hide a treasure.' : `Hide a treasure: ${this.touching ? 'tap Hide one here' : 'press ' + this.hooks.key('KeyM')} where you stand.`, beside: n ? `${n} of up to ${MOST_HIDDEN} hidden. Finish from the menu (${this.menuKey()}).` : ' ', to: null };
     }
     const t = s!.next!,
       far = apart(me.x, me.z, t.x, t.z);
     return {
       goal: `${t.clue ? `“${t.clue}”` : 'Find the treasure'} · ${warmth(far)}`,
-      beside: `Treasure ${s!.found + 1} of ${s!.hunt.list.length}${s!.hunt.by ? `, hidden by ${s!.hunt.by}` : ''}.${s!.since > LOST_FOR && far > 7 ? ` It is about ${Math.round(far / 10) * 10 || 10} m ${this.compass(gap(me.x, t.x), gap(me.z, t.z))}.` : ''}`,
+      beside: `Treasure ${s!.found + 1} of ${s!.hunt.list.length}${s!.hunt.by ? `, hidden by ${s!.hunt.by}` : ''}.${s!.since > LOST_FOR && far > 7 ? ` It is about ${Math.round(far / 10) * 10 || 10} m ${compass(gap(me.x, t.x), gap(me.z, t.z))}.` : ''}`,
       to: null,
     };
   }
@@ -5501,9 +5507,6 @@ export class WorldRun {
     if (this.shown.get(id + ' label') === v) return;
     this.shown.set(id + ' label', v);
     el(id).setAttribute('aria-label', v);
-  }
-  private compass(dx: number, dz: number): string {
-    return ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][(Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) + 8) % 8];
   }
 
   /** The middle of the open map, and how close it is looked at. */

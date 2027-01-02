@@ -617,6 +617,8 @@ body.pad #world-reply button kbd { display:none; }
   #world #world-belt { width:auto; grid-template-columns:102px 102px; } #world #world-belt button:nth-child(n) { min-height:44px; gap:5px; padding:3px 5px; font-size:12px; line-height:1.1; } #world #world-belt svg { width:18px; height:18px; }
   body.large-text #world #world-belt button:nth-child(n) { font-size:13px; }
 }
+/* (a controller walks and looks with its sticks) */
+body.pad #world-walk { display:none; }
 /* Quick messages to friends: they open over the keys, and a digit or a tap sends one */
 #world-calls { position:absolute; left:50%; bottom:24vh; transform:translateX(-50%); display:grid; grid-template-columns:repeat(3,auto); gap:8px; padding:10px; border-radius:10px; background:#04101ce0; z-index:3; } #world-calls.hidden { display:none; }
 #world #world-calls button { min-height:40px; padding:6px 14px; border-color:#ffffff2e; border-radius:8px; font-size:15px; text-align:left; } #world-calls kbd { margin-right:8px; }

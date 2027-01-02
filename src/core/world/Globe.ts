@@ -20,3 +20,6 @@ export const gap = (from: number, to: number): number => wrap(to - from);
 export const beside = (v: number, near: number): number => near + wrap(v - near);
 /** How far apart two places are over the ground, the short way round. */
 export const apart = (ax: number, az: number, bx: number, bz: number): number => Math.hypot(wrap(bx - ax), wrap(bz - az));
+/** Which way that is, in words: x runs east, z south. */
+export const compass = (dx: number, dz: number): string =>
+  ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][(Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) + 8) % 8];

@@ -77,7 +77,7 @@ const openMenu = (): Element | null =>
   document.querySelector('dialog[open]') ?? [...document.querySelectorAll('.overlay:not(.hidden)')].pop() ??
   document.querySelector('#duel:not(.hidden) :is(#duel-start, #duel-end):not(.hidden)');
 /** Screens that already move their own selection with the arrow keys. */
-const OWN_ARROWS = '#title-screen, #pause-menu, #chapter-modal, dialog';
+const OWN_ARROWS = '#title-screen, #pause-menu, #chapter-modal, dialog:not(#hunt-dialog)';
 
 let active: Gamepad | null = null;
 
@@ -137,11 +137,13 @@ export class PadInput {
       place = menu ? 'menu' : where,
       // (somebody waits for an answer: the D-pad goes up and down the answers, and not to the weapons)
       now = padControls(pad, place, place === 'open' && !!document.querySelector('#world.replying')),
-      lb = place === 'open' && pad.buttons[LB].pressed;
+      // (held on into a box that it opened, it is still that same press, and no key of the box's own)
+      lb = pad.buttons[LB].pressed && (place === 'open' || this.lb);
     // LB on its own acts as it is let go, once it is plain that nothing else was meant
     if (lb) this.alone = (this.alone || !this.lb) && !WITH_LB.some((code, i) => code && pad!.buttons[i].pressed) && !LB_DPAD.some((_, i) => pad!.buttons[DPAD + i]?.pressed);
     else if (this.lb && this.alone && place === 'open') now.set('b' + LB, 'KeyB');
     this.lb = lb;
+    if (lb) now.delete('b' + LB);
     const lx = pad.axes[2] ?? 0,
       ly = pad.axes[3] ?? 0,
       turning = Math.hypot(lx, ly) > 0.18;

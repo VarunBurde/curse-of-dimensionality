@@ -1,6 +1,7 @@
-import { HALF, apart, wrap } from './Globe';
+import { HALF, apart, compass, wrap } from './Globe';
 import { ground } from './Land';
 import { fits } from './Race';
+import { FOLK } from './Towns';
 
 /** Treasures somebody hid, each with a clue, for friends to find one after the other: as a link, or in the same world. */
 export interface Treasure { x: number; z: number; clue: string }
@@ -23,6 +24,14 @@ export function not(list: readonly Treasure[], x: number, y: number, z: number):
   if (Math.abs(y - ground(x, z)) > 1) return 'Hide it on firm ground, not on a bridge or a roof.';
   if (!fits(x, z)) return 'Not here: a friend who has just begun could not come here yet.';
   return list.some((t) => apart(t.x, t.z, x, z) < APART) ? 'Too close to another treasure. Walk on a little.' : '';
+}
+
+/** A clue for a hand that has no keys to write with: who lives nearest, and where from them. */
+export function readyClue(x: number, z: number): string {
+  const p = FOLK.filter((f) => !f.late).reduce((a, b) => (apart(b.x, b.z, x, z) < apart(a.x, a.z, x, z) ? b : a)),
+    far = apart(p.x, p.z, x, z),
+    who = p.name.split(',')[0];
+  return far < 8 ? `Right beside ${who}` : `About ${Math.round(far / 5) * 5} m ${compass(wrap(x - p.x), wrap(z - p.z))} of ${who}`;
 }
 
 /** As whole numbers, for friends in the same world: how many, then for each its place, the length of its clue, and the clue. */

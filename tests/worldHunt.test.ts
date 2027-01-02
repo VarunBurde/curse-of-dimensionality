@@ -1,6 +1,6 @@
 import source from '../src/world/WorldRun.ts?raw';
 import { describe, expect, it } from 'vitest';
-import { LONG, MEERA, MEERAS, MOST, NEAR, Seeking, huntLink, listOf, not, readHunt, rowOf, tidy } from '../src/core/world/Hunt';
+import { LONG, MEERA, MEERAS, MOST, NEAR, Seeking, huntLink, listOf, not, readHunt, readyClue, rowOf, tidy } from '../src/core/world/Hunt';
 import { apart } from '../src/core/world/Globe';
 import { ASCENT_SITES, ground } from '../src/core/world/Land';
 import { FOLK } from '../src/core/world/Towns';
@@ -9,6 +9,13 @@ const list = [{ x: -190, z: 60, clue: 'Where the grass is “widest” & it’s 
 const hunt = { list, by: 'Ann' };
 
 describe('a treasure hunt', () => {
+  it('has a clue ready for a hand without keys: short, and from somebody who is there', () => {
+    for (const f of FOLK) expect(readyClue(f.x + 3, f.z).length).toBeLessThanOrEqual(LONG);
+    expect(readyClue(-12, -17)).toBe('Right beside Meera');
+    expect(readyClue(-12, -44)).toBe('About 30 m north of Meera');
+    expect(tidy(readyClue(2000, -2000))).toBe(readyClue(2000, -2000));
+    for (const f of FOLK.filter((g) => g.late)) expect(readyClue(f.x, f.z)).not.toContain(f.name.split(',')[0]);
+  });
   it('comes through a link, and to friends, as it was hidden', () => {
     const link = huntLink('https://a.example/game/?room=SEED#x', hunt);
     expect(link).not.toContain('room');
