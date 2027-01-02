@@ -4,18 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ajita · Curse of Dimensionality</title>
-    <meta name="description" content="An open world of twelve ascents, for you and up to two friends. Climb, glide, drive and fight. It plays in the browser, with nothing to install." />
-    <!-- What a chat shows for a link to the game. (It wants full addresses.) -->
+    <meta name="description" content="Fly from 0D to 11D, where every wall has one door, or explore an open world of twelve ascents with friends. Free in the browser, with nothing to install." />
+    <meta name="theme-color" content="#030d16" />
+    <link rel="canonical" href="https://varunburde.github.io/curse-of-dimensionality/" />
+    <!-- What a pasted link looks like (whole addresses: previews do not follow relative ones) -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Ajita · Curse of Dimensionality" />
-    <meta property="og:title" content="Ajita: come and play" />
-    <meta property="og:description" content="An open world for you and up to two friends. It plays in the browser, with nothing to install." />
+    <meta property="og:title" content="How many dimensions can you survive?" />
+    <meta property="og:description" content="One run from 0D to 11D, and an open world for you and your friends. It plays in the browser, with nothing to install." />
     <meta property="og:url" content="https://varunburde.github.io/curse-of-dimensionality/" />
-    <meta property="og:image" content="https://varunburde.github.io/curse-of-dimensionality/assets/ascent/card.jpg" />
+    <meta property="og:image" content="https://varunburde.github.io/curse-of-dimensionality/assets/share/card.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A traveller in a red scarf looks out at a ring of light over a mountain temple city" />
+    <meta property="og:image:alt" content="Ajita, in a saffron scarf, before a ring of gold light. How many dimensions can you survive?" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./assets/share/icon-180.png" />
     <link rel="icon" href="./assets/ascent/seal.svg" />
     <link rel="preload" as="image" href="./assets/ascent/ascent.webp" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -39,8 +43,13 @@
           <h1 class="wordmark"><img src="./assets/ascent/ajita.svg" alt="Ajita" />
             <span>Curse of Dimensionality</span>
           </h1>
+          <div id="challenge" class="hidden">
+            <p><b id="challenge-name"></b> <span id="challenge-far"></span></p>
+            <button id="btn-race" type="button">Race their ghost</button>
+          </div>
           <nav class="front-nav" aria-label="Main menu">
             <button id="btn-dare" class="hidden"><span id="dare-word"></span> <small id="dare-what"></small></button>
+            <button id="btn-unfold">Unfold <small id="unfold-note">how many dimensions can you survive?</small></button>
             <button id="btn-continue" class="hidden">Continue</button>
             <button id="btn-world">Open world <small>one land, twelve ascents</small></button>
             <button data-sub="journey">Journey <small>story · chapters</small></button>
@@ -78,6 +87,65 @@
           </details>
         </footer>
       </div>
+
+      <!-- Unfold: one flight from 0D to 11D (src/unfold). It has its own canvas, sound and keys -->
+      <section id="unfold" class="hidden" aria-label="Unfold">
+        <canvas id="unfold-canvas"></canvas>
+        <div id="uf-veil" aria-hidden="true"></div>
+        <header id="uf-top">
+          <div id="uf-dims" aria-hidden="true"></div>
+          <div id="uf-score" aria-hidden="true">0</div>
+          <div id="uf-chase" aria-hidden="true"></div>
+        </header>
+        <div id="uf-pops" aria-hidden="true"></div>
+        <div id="uf-card" aria-live="polite">
+          <b id="uf-card-dim"></b><span id="uf-card-rule"></span><span id="uf-card-keys"></span>
+        </div>
+        <button id="uf-pause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3" stroke-linecap="round" /></svg></button>
+        <div id="uf-hold" class="hidden" role="dialog" aria-label="Paused">
+          <h2>Paused</h2>
+          <div class="uf-acts"><button id="uf-on" type="button" class="uf-main">Go on <kbd>Space</kbd></button><button id="uf-over" type="button">Start again <kbd>R</kbd></button><button id="uf-out" type="button">Title <kbd>Esc</kbd></button></div>
+        </div>
+        <ol id="uf-racers" aria-hidden="true"></ol>
+        <div id="uf-room" class="uf-panel hidden" role="dialog" aria-labelledby="uf-room-title">
+          <p id="uf-room-news"></p>
+          <h2 id="uf-room-title"></h2>
+          <ul id="uf-room-list"></ul>
+          <label class="uf-field">Your name <input id="uf-room-name" maxlength="16" autocomplete="nickname" placeholder="optional" /></label>
+          <div class="uf-acts">
+            <button id="uf-room-go" type="button" class="uf-main">Start the race <kbd>Space</kbd></button>
+            <button id="uf-room-link" type="button">Copy the room link</button>
+          </div>
+          <p id="uf-room-note" role="status"></p>
+          <nav class="uf-foot"><button id="uf-room-out" type="button">Leave the room <kbd>Esc</kbd></button></nav>
+        </div>
+        <div id="uf-result" class="uf-panel hidden" role="dialog" aria-labelledby="uf-how-far">
+          <p id="uf-news"></p>
+          <h2 id="uf-how-far"></h2>
+          <p id="uf-sum"></p>
+          <div id="uf-bar" aria-hidden="true"></div>
+          <p id="uf-luck"></p>
+          <div class="uf-acts">
+            <button id="uf-again" type="button" class="uf-main">Again <kbd>Space</kbd></button>
+            <button id="uf-share" type="button">Challenge a friend</button>
+            <button id="uf-race" type="button">Race friends live</button>
+          </div>
+          <div id="uf-send" class="hidden">
+            <label class="uf-field">Your name on the ghost <input id="uf-name" maxlength="16" autocomplete="nickname" placeholder="optional" /></label>
+            <div class="uf-acts"><button id="uf-copy" type="button" class="uf-main">Copy the challenge</button><button id="uf-picture" type="button">Save a picture</button></div>
+            <p id="uf-sent" role="status"></p>
+          </div>
+          <div class="uf-more">
+            <div id="uf-from"></div>
+            <div id="uf-scarves"></div>
+          </div>
+          <nav class="uf-foot">
+            <button id="uf-walls" type="button"></button>
+            <button id="uf-world" type="button">Explore the open world</button>
+            <button id="uf-home" type="button">Title <kbd>Esc</kbd></button>
+          </nav>
+        </div>
+      </section>
 
       <!-- Main Gameplay HUD -->
       <div id="hud" class="hud hidden">
@@ -641,6 +709,8 @@
               <input id="coop-code" placeholder="Room code or invite link" aria-label="Room code or invite link" autocomplete="off" autocapitalize="characters" spellcheck="false" />
               <button id="btn-coop-join" class="btn-ghost">Join</button>
             </div>
+            <div class="coop-or">or something quick</div>
+            <button id="btn-race-room" class="btn-ghost">Unfold race: up to 8 players, last one flying wins</button>
           </div>
           <div id="coop-room" class="coop-section hidden">
             <div class="coop-code-label">Room code</div>
@@ -883,6 +953,6 @@
     </div>
 
     <div class="rotate-hint"><svg viewBox="0 0 24 24" width="56" height="56" aria-hidden="true"><path d="M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 8 2.5zM11 18.5h2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Turn your phone sideways to play.<small>The worlds are wide!</small><button id="btn-rotate-home" class="btn-ghost">Back to the menu</button></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>

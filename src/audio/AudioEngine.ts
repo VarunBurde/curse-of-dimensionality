@@ -97,7 +97,17 @@ export class AudioEngine implements AudioHooks {
     ROOT_HZ, // 10D–11D: 528 Hz itself
   ];
 
+  /** Silent while another part of the page plays (Unfold has sound of its own). */
+  hush(on: boolean): void {
+    this.hushed = on;
+    const live = this.ctx as AudioContext | null;
+    if (on && live?.state === 'running') void live.suspend?.();
+    else if (!on) this.ctx && this.unlock();
+  }
+  private hushed = false;
+
   unlock(): void {
+    if (this.hushed) return;
     if (this.ctx) {
       const live = this.ctx as AudioContext;
       if (live.state === 'suspended' && typeof live.resume === 'function') {

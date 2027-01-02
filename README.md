@@ -8,6 +8,37 @@ over the world: two hidden directions and the gift of time (5D), choices (6D), p
 the hidden curled dimensions (10D) and whole universes (11D). A divine Watcher from one
 dimension higher looks down on every world, and Nārada narrates.
 
+**[Play now](https://varunburde.github.io/curse-of-dimensionality/)**, free and in the browser, on a computer or a phone.
+
+![Ajita: how many dimensions can you survive?](public/assets/share/card.jpg)
+
+## Unfold: how many dimensions can you survive?
+
+One unbroken run from 0D to 11D. A point is drawn out into a line, the line opens into a plane, and the plane tips over into
+space. Every new direction gives a wall three times as many places, and it still has one door: 3 in 2D, 9 in 3D, 27 in 4D, 81 in
+5D. That is the curse of dimensionality, and at the end of a run the game tells you exactly how rarely blind luck gets as far.
+
+| World | Its one new rule |
+| --- | --- |
+| 0D, 1D | Strike on the beat (nothing here ends a run) |
+| 2D, 3D | Be where the door is |
+| 4D | The fourth direction is a colour: match it (**Space**) |
+| 5D | The fifth is a shape: match that too (**Q** or **Shift**) |
+| 6D | There are two of you, mirrored, and both need a door |
+| 7D | The edges meet: leave left, arrive right |
+| 8D | No door? Strike the stone as the ring closes |
+| 9D | After each wall, something pulls you aside |
+| 10D | Small and fast, and the edges meet |
+| 11D | Everything at once. Then home to 0D, and round again, faster |
+
+- **Keys:** arrows or **WASD**, **Space**, **Q**. On a phone, swipe and tap. On a pad, the stick or D-pad, **A** and **X**.
+- A press in the last moment before a wall is a **close call**, and pays double. **Space** starts again at once.
+- **Daily run:** everybody gets the same walls on the same day, with a ghost of your own best. New walls whenever you like.
+- **Challenge a friend:** the link holds your whole flight. Whoever opens it races your ghost on the same walls. There is no
+  server: the run is in the part of the address after the **#**, which browsers never send.
+- **Race friends live:** up to eight in a room, joined browser to browser. The last one flying wins.
+- Reaching 3D, 5D, 7D, 9D and 11D wins a scarf each. Any world you have seen can be practised on its own.
+
 ## Story controls
 
 **Begin journey** starts in 0D. **Continue** resumes a saved crossing or the furthest story chapter reached. Press **Esc** for the journey menu or **M** for chapter select. From there,

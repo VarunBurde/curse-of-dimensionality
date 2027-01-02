@@ -29,3 +29,8 @@ Ajita’s face, hair, costume and ornaments are generated as a skinned mesh in
 model above. The retargeted motion clips are layered with procedural reaching,
 blinking, jump and landing poses, and a simulated cloth sash. The villagers,
 the swimmer on the thread and the illustrated paper creature are built in code.
+
+## Link preview and app icons (`share/`)
+
+`card.jpg` is the title artwork and wordmark (`ascent/`) with the game's own lettering (Cinzel, SIL Open Font License). The
+icons are drawn for this game. Unfold's worlds, walls, scarf and music are drawn and synthesised in code.

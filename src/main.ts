@@ -1296,7 +1296,10 @@ class CurseOfDimensionalityApp {
     button('btn-world').onclick = () => this.playWorld();
     for (const e of ['pointerenter', 'focus']) button('btn-world').addEventListener(e, preloadHumanAssets);
     // (Safari has no idle callback)
-    window.addEventListener('load', () => ('requestIdleCallback' in window ? requestIdleCallback(preloadHumanAssets) : setTimeout(preloadHumanAssets, 1500)));
+    const soon = () => ('requestIdleCallback' in window ? requestIdleCallback(preloadHumanAssets) : setTimeout(preloadHumanAssets, 1500));
+    // (this script comes after src/entry.ts, and so mostly after the page's own load event)
+    if (document.readyState === 'complete') soon();
+    else window.addEventListener('load', soon);
     button('btn-coop-world').onclick = () => {
       if (this.world.active) return this.lobby.close(); // (friends come to you: nothing starts again)
       const b = button('btn-coop-world') as HTMLButtonElement,
@@ -1365,7 +1368,7 @@ class CurseOfDimensionalityApp {
   }
 
   private setMenu(open: boolean): void {
-    if (open && (this.hud.isModalOpen() || this.guide.isOpen() || this.taraMeeting.isOpen() ||
+    if (open && (this.unfolding || this.hud.isModalOpen() || this.guide.isOpen() || this.taraMeeting.isOpen() ||
       this.trials.isOpen() || this.letters.isOpen() || this.settings.isOpen() || this.book.isOpen())) return;
     this.menuOpen = open;
     this.menu.classList.toggle('hidden', !open);
@@ -2420,8 +2423,14 @@ class CurseOfDimensionalityApp {
     };
   }
 
+  private unfolding = false;
   private loop = (now: number): void => {
     requestAnimationFrame(this.loop);
+
+    // Unfold (src/unfold) has the screen, the sound and the keys to itself
+    const away = document.body.classList.contains('unfolding');
+    if (away !== this.unfolding) this.audio.hush((this.unfolding = away));
+    if (away) return void (this.lastTime = now);
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;

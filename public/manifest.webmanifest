@@ -1,0 +1,16 @@
+{
+  "name": "Ajita · Curse of Dimensionality",
+  "short_name": "Ajita",
+  "description": "Fly from 0D to 11D. Every dimension adds a direction, and every wall still has one door.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#030d16",
+  "theme_color": "#030d16",
+  "categories": ["games", "education"],
+  "icons": [
+    { "src": "./assets/share/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./assets/share/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
