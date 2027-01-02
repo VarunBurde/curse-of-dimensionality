@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AFTER, Eras, LIGHT, PLANTED, TASTED } from '../src/core/world/Eras';
+import { CAMPAIGN_KEYS } from '../src/core/SaveSlots';
+import { AFTER, ERAS_KEY, Eras, LIGHT, PLANTED, TASTED } from '../src/core/world/Eras';
 import { Explorer, still } from '../src/core/world/Explorer';
 import { ground } from '../src/core/world/Land';
 import { REVEAL } from '../src/core/world/Missions';
@@ -209,5 +210,8 @@ describe('what is planted in the past', () => {
     c.load(s);
     c.tell();
     expect([c.marks, c.told, c.era]).toEqual([a.marks, [], 0]);
+  });
+  it('belongs to one save slot, like the rest of the open world', () => {
+    expect(CAMPAIGN_KEYS).toContain(ERAS_KEY);
   });
 });

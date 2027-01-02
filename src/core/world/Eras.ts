@@ -51,7 +51,7 @@ export function plots(realm: Realm): Plot[] {
   });
 }
 
-const KEPT = 'cod.eras';
+export const ERAS_KEY = 'cod.eras';
 /** What a plot's mark says: nothing, a sapling planted in the past, and its fruit taken in the future. */
 export const PLANTED = 1,
   TASTED = 2;
@@ -151,13 +151,13 @@ export class Eras {
   }
   load(store: StorageLike | null): void {
     try {
-      this.merge(JSON.parse(store?.getItem(KEPT) ?? 'null'));
+      this.merge(JSON.parse(store?.getItem(ERAS_KEY) ?? 'null'));
     } catch {
       /* unreadable: nothing planted yet */
     }
     this.last = [...this.marks];
   }
   save(store: StorageLike | null): void {
-    if (this.planted) store?.setItem(KEPT, JSON.stringify(this.marks));
+    if (this.planted) store?.setItem(ERAS_KEY, JSON.stringify(this.marks));
   }
 }
