@@ -37,6 +37,10 @@ describe('Touch buttons come from each stage’s own controls strip', () => {
     expect(parseControls('<strong>Z / C</strong> Turn the tesseract through W').map((x) => x.label)).toEqual(['Turn the tesseract… ◀', 'Turn the tesseract… ▶']);
   });
 
+  it('keeps the first of two meanings, never both buttons the same', () => {
+    expect(parseControls('<strong>Q / E</strong> Less / more, unfold / fold').map((x) => x.label)).toEqual(['Less', 'more']);
+  });
+
   it('stands a pair side by side, left first, and a lone button at the right', () => {
     const at = (html: string) => columns(parseControls(html)).join(' ');
     expect(at('<strong>Q / E</strong> Turn · <strong>F</strong> Hop · <strong>SPACE</strong> Use')).toBe('1 2 2 1 / 3');

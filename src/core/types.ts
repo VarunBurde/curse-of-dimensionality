@@ -293,7 +293,7 @@ export const STAGE_CATALOG: StageMetadata[] = [
       'LOCK V · THE LINE THAT CURLS BACK',
       'BREAKOUT · EULER BUCKLING (1D → 2D)',
     ],
-    controlsHint: '<strong>A / D</strong> Swim on X-Thread · <strong>SPACE</strong> Buckle Impulse · <strong>H</strong> Reveal Unseen 2D Ghost',
+    controlsHint: '<strong>A / D</strong> Swim on X-Thread · <strong>SPACE</strong> Buckle Impulse · <strong>H</strong> Unseen 2D Ghost',
   },
   {
     index: 2,

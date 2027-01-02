@@ -529,9 +529,9 @@ body.calm :is(.front-stage,.front-nav button) { animation: none; transition: non
 #objectives { position: fixed; top: 18%; right: 28px; z-index: 28; width: min(340px, 80vw); padding: 14px 18px 12px; background: linear-gradient(90deg, rgba(8,12,22,0), rgba(8,12,22,.82) 22%); border-right: 2px solid var(--gold, #f5c451); color: #f3ead6; font: 400 13px/1.45 var(--ui, system-ui); text-align: right; opacity: 0; transform: translateX(24px); pointer-events: none; transition: opacity .5s, transform .5s cubic-bezier(.2,.8,.2,1); }
 #objectives.on { opacity: 1; transform: none; }
 #objectives header { display: flex; flex-direction: column; margin-bottom: 8px; }
-#objectives small { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: var(--gold, #f5c451); }
+#objectives small { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--gold, #f5c451); }
 #objectives b { font: 400 20px/1.2 var(--display, serif); letter-spacing: .02em; }
-#objectives em { font-style: normal; font-size: 11px; opacity: .65; }
+#objectives em { font-style: normal; font-size: 12px; opacity: .8; }
 #objectives ol { list-style: none; margin: 0; padding: 0; }
 #objectives li { padding: 2px 0; opacity: .55; }
 #objectives li::after { content: ' ○'; color: var(--gold, #f5c451); }
@@ -659,4 +659,34 @@ body.touch :is(#cc-actions button, .cc-form) { min-height: 44px; min-width: 44px
   #cc-choices .cc-forms { margin-top: 8px; }
   #cc-actions { margin-top: 8px; }
   body.touch #cc-mission { display: none; }
+}
+.juice-siddhi .js-kicker { font-size: 12px; letter-spacing: .12em; }
+/* (a power earned as the next part begins: the mission card has the right-hand side) */
+body:has(#objectives.on) .juice-siddhi { left: 28px; right: auto; top: 52%; }
+body.touch :is(.pc-key, #btn-pc-ok kbd) { display: none; }
+#btn-pc-ok { min-height: 44px; }
+/* On a phone the mission is one line over the sky, never over the buttons, and a new power fits with its way out */
+@media (max-height: 560px) {
+  #objectives { top: 56px; right: 12px; padding: 6px 12px; }
+  #objectives b { font-size: 16px; }
+  #objectives header { margin-bottom: 2px; }
+  #objectives :is(em, .objectives-foot, li:not(.now)) { display: none; }
+  .juice-siddhi, body:has(#objectives.on) .juice-siddhi { left: 12px; right: auto; top: 24%; }
+  #power-card .power-card { width: min(760px, calc(100% - 24px)); max-width: none; box-sizing: border-box; max-height: calc(100dvh - 16px); overflow: auto; padding: 14px 22px; display: grid; grid-template-columns: 130px 1fr; column-gap: 20px; text-align: left; align-items: center; }
+  #power-card .power-card > * { grid-column: 2; margin: 3px 0; }
+  #power-card .pc-emblem { grid-column: 1; grid-row: 1 / 8; }
+  #power-card :is(.cc-title) { font-size: 24px; } #power-card .pc-what { font-size: 16px; } #power-card .pc-why { font-size: 13px; }
+  #power-card .btn-primary { justify-self: start; }
+}
+@media (max-height: 560px) {
+  #power-card #btn-pc-ok { position: sticky; bottom: 0; }
+  /* (its thumb button, C, is always there in 3D) */
+  body.touch #hud #btn-pov { display: none; }
+}
+@media (max-height: 400px) {
+  #power-card .power-card { grid-template-columns: 84px 1fr; column-gap: 14px; padding: 10px 16px; }
+  #power-card .pc-emblem svg { width: 76px; height: 76px; }
+  #power-card .cc-title { font-size: 20px; } #power-card .pc-what { font-size: 15px; line-height: 1.4; }
+  #power-card :is(.pc-why, .pc-giver) { font-size: 12px; line-height: 1.4; }
+  body.touch .touch-buttons { gap: 4px; } body.touch :is(.touch-btn, .touch-btn-big) { height: 46px; gap: 1px; }
 }

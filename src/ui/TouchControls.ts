@@ -38,7 +38,10 @@ export function parseControls(html: string, keepMoveKeys = false): TouchButton[]
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
     const keysText = m[1].toUpperCase();
-    const label = m[2].trim().replace(/\s+/g, ' ');
+    let label = m[2].trim().replace(/\s+/g, ' ');
+    // "Less / more, unfold / fold": a thumb button has room for the first
+    const first = label.split(',')[0];
+    if (first !== label && first.includes('/')) label = first;
     if (/WASD|DRAG|←|→|↑|↓|HOLD/.test(keysText) && !/SPACE/.test(keysText)) continue;
     const tokens = keysText
       .replace(/HOLD\s+/g, '')
@@ -216,7 +219,9 @@ export class TouchControls {
         el.className = `touch-btn${b.code === 'Space' ? ' touch-btn-big' : ''}`;
         el.dataset.code = b.code;
         el.style.gridColumn = at[i];
-        el.innerHTML = `<span class="touch-key">${b.key}</span><span class="touch-label">${b.label}</span>`;
+        // (the arrow stands by the key, so that the word keeps its two lines)
+        const [, word, way] = /^(.*?)(?: ([◀▶]))?$/.exec(b.label)!;
+        el.innerHTML = `<span class="touch-key">${way === '◀' ? '◀ ' : ''}${b.key}${way === '▶' ? ' ▶' : ''}</span><span class="touch-label">${word}</span>`;
         el.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           try {
