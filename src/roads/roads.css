@@ -438,7 +438,8 @@ body.touch #roads.standoff #road-buttons { visibility:visible; }
 @media (pointer:fine) { #world .exp-keys::before { content:''; position:absolute; z-index:-1; inset:-3.5vh -3vw -3vh -9vw; background:linear-gradient(90deg,transparent,#04101ca8 9vw); mask:linear-gradient(transparent,#000 3.5vh); pointer-events:none; } }
 .world-info { position:absolute; left:2.4vw; top:3vh; text-shadow:0 1px 3px #000,0 0 8px #000a; }
 /* The sky can be white, and the snow is: the words bring their own dusk. */
-.world-info::before { content:''; position:absolute; z-index:-1; inset:-3vh -17vw -7vh -2.4vw; background:radial-gradient(ellipse 100% 100% at 0 0,#04101cd9,#04101cb8 52%,transparent 84%); pointer-events:none; }
+/* (dark behind every word, and fading only past them: in the mist the sky is as pale as the letters) */
+.world-info::before { --past:17vw; --under:12vh; content:''; position:absolute; z-index:-1; inset:-3vh calc(-1*var(--past)) calc(-1*var(--under)) -2.4vw; background:#04101cb4; -webkit-mask:linear-gradient(90deg,#000 calc(100% - var(--past)),#0007 calc(100% - .6*var(--past)),#0002 calc(100% - .25*var(--past)),transparent),linear-gradient(#000 calc(100% - var(--under)),#0007 calc(100% - .6*var(--under)),#0002 calc(100% - .25*var(--under)),transparent); -webkit-mask-composite:source-in; mask:linear-gradient(90deg,#000 calc(100% - var(--past)),#0007 calc(100% - .6*var(--past)),#0002 calc(100% - .25*var(--past)),transparent),linear-gradient(#000 calc(100% - var(--under)),#0007 calc(100% - .6*var(--under)),#0002 calc(100% - .25*var(--under)),transparent); mask-composite:intersect; pointer-events:none; }
 #world-message, #world-sub { text-wrap:balance; }
 #world-goal { font-size:17px; font-weight:600; line-height:1.35; max-width:min(34vw,460px); text-wrap:pretty; }
 #world-story { margin-top:5px; max-width:34vw; font-size:14px; line-height:1.4; color:#fff0d0; } 
@@ -611,7 +612,6 @@ body.pad #world-reply button kbd { display:none; }
 /* what is said stands under a boss's name and strength, never over them */
 @media (max-width:900px) { #world-boss { font-size:15px; white-space:nowrap; } #world-boss:not(.hidden) + #world-message { top:max(12vh, calc(3.4vh + 48px)); } }
 @media (max-width:640px) { #world-boss:not(.hidden) + #world-message { top:32vh; } #world:has(#world-boss:not(.hidden)) #world-goal { max-width:29vw; } }
-@media (max-width:900px) { .world-info::before { inset:-3vh -22vw -18vh -2.4vw; } }
 @media (min-width:641px) and (max-width:900px) { #world:has(#world-boss:not(.hidden)) .world-info > * { max-width:28vw; } }
 @media (pointer:coarse) { #world #world-ask { min-height:44px; } }
 @media (pointer:coarse) and (max-height:500px) {
@@ -670,6 +670,8 @@ body.large-text #world :is(button:not(.gold-action),.exp-keys span,.exp-keys > s
 #world-bag .bag-keys { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:13px; } #world-bag .bag-keys .keys-only { margin-left:auto; } #world-bag footer .bag-keys { margin-top:8px; }
 #world-bag-belt { display:flex; flex-wrap:wrap; gap:6px; } #world #world-bag-belt button { display:flex; align-items:center; gap:7px; min-height:36px; padding:4px 10px; border-color:#ffffff2e; border-radius:6px; background:#0c1a2a; text-shadow:none; }
 @media (max-aspect-ratio:1/1) { #world.mapping #world-chart { left:0; width:100%; height:58%; } #world.mapping #world-atlas { top:58%; width:100%; } #world.mapping #world-zoom { bottom:calc(42% + 16px); } #world-legend { grid-template-columns:1fr 1fr; } }
+/* (the two longest words on the thumb buttons still need a margin) */
+@media (pointer:coarse) { body.large-text #world#world .exp-keys :is([data-press="KeyE"],[data-press="KeyB"]):nth-child(n), body.large-text #world#world .exp-keys :is([data-press="KeyE"],[data-press="KeyB"]):nth-child(n) span { font-size:14px; } }
 @media (pointer:coarse) { #world .keys-only { display:none; } #world #world-bag :is(header button,#world-bag-belt button,.bag-row button), #world #world-later, #world #world-atlas button { min-height:44px; } #world #world-atlas header button { min-width:64px; } #world #world-bag-tabs button { min-height:44px; }
   body.large-text #world .exp-keys :is([data-press="Space"],[data-press="KeyE"],[data-press="KeyF"],[data-press="KeyB"],#world-strike,#world-drop,#world-more,#world-aim,#world-auto) { padding-inline:2px; font-size:15px; }  #world-bag header { padding-block:6px; } #world-bag-text { min-height:0; } #world-bag footer { padding-block:6px 8px; } }
 @media (min-width:641px) and (max-width:900px) { #world-bag .bag-row { grid-template-columns:104px repeat(5,minmax(0,1fr)); } #world-bag .bag-row.towns { grid-template-columns:104px repeat(4,minmax(0,1fr)); } #world-bag .bag-row.asleep { grid-template-columns:104px 1fr; } #world #world-bag .bag-row button { padding-inline:6px; column-gap:6px; } }

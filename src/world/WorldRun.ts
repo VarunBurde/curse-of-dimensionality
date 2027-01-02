@@ -324,6 +324,21 @@ export class WorldRun {
     el('world-tag').append(Object.assign(document.createElement('kbd'), { textContent: '7' }), Object.assign(document.createElement('span'), { id: 'world-tag-word', textContent: 'Play tag' }));
     for (const b of document.querySelectorAll<HTMLButtonElement>('#world-bag-tabs button')) b.onclick = () => this.shelve(+b.dataset.shelf!);
     el('world-more').onclick = () => el('world-more').setAttribute('aria-expanded', String(el('world').classList.toggle('more')));
+    // (the map, the satchel and the menu leave a clear view behind them; what is held or used while walking stays)
+    // (the map hides its button under the finger, and then no click comes: letting go counts, but only for what acts when pressed)
+    for (const sort of ['click', 'lostpointercapture']) document.querySelector('#world .world-keep')!.addEventListener(sort, (e) => {
+      if (sort !== 'click' && !(e.target as Element).closest('[data-press]')) return;
+      el('world').classList.remove('more');
+      el('world-more').setAttribute('aria-expanded', 'false');
+    });
+    // Panels open and close as they are pressed, so the finger comes up over something else: that is no tap on it.
+    let pressed: EventTarget | null = null;
+    document.addEventListener('pointerdown', (e) => (pressed = e.target), true);
+    el('world').addEventListener('click', (e) => {
+      if (clickOnly(e) || !(pressed instanceof Node) || !pressed.isConnected || (e.target as Node).contains(pressed)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
     joystick(el('world-stick'), (code, on) => (on ? input.press(code) : input.release(code)), true);
     for (const b of document.querySelectorAll<HTMLButtonElement>('#world [data-press]')) {
       const code = b.dataset.press!;
