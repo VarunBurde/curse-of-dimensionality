@@ -19,6 +19,9 @@ export class Lens {
 
   /** The last seconds before the photo was asked for, on a computer. A phone films only when asked, to spare its battery. */
   private readonly camera: Camera;
+  /** What somebody wants a picture of, shown under it; and what they say to the one just taken. */
+  wish: () => string = () => '';
+  judge: () => string = () => '';
   private clip: Blob | null = null;
   private filming = 0;
   /** A phone was asked to film, and what it filmed once that has ended by itself. */
@@ -43,6 +46,7 @@ export class Lens {
     this.on = true;
     this.drop();
     this.stand(0);
+    el('lens-ask').textContent = this.wish();
     el('world').classList.add('posing');
     el('world-lens').classList.remove('hidden');
     void this.develop();
@@ -87,6 +91,8 @@ export class Lens {
     else if (this.asked && !this.on) this.film(canvas);
     if (!this.wanted) return;
     this.wanted = false;
+    const word = this.judge();
+    if (word) el('lens-ask').textContent = word;
     const out = document.createElement('canvas'),
       c = out.getContext('2d');
     if (!c) return this.say('This browser cannot make the picture.');
@@ -109,7 +115,7 @@ export class Lens {
       (el('lens-picture') as HTMLImageElement).src = this.url = URL.createObjectURL(b);
       el('lens-share').hidden = !navigator.canShare?.({ files: [this.file(b)] });
       el('lens-shot').classList.remove('hidden');
-      this.say('Picture taken.');
+      this.say(`Picture taken. ${word}`);
       // (a captured mouse could not reach the buttons)
       if (document.pointerLockElement) document.exitPointerLock();
     }, 'image/jpeg', 0.92);

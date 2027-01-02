@@ -765,6 +765,7 @@ body.pad #world kbd[data-pad] { font-size:0; }
 /* Photo mode: only the picture, and what takes it */
 #world.posing > :not(#world-lens) { visibility:hidden !important; }
 #world-lens { position:absolute; inset:0; padding-bottom:3vh; z-index:4; display:grid; align-content:end; justify-items:center; gap:8px; pointer-events:none; } #world-lens > div { pointer-events:auto; } body.touch:not(.pad) #world-lens kbd { display:none; } #world-lens.hidden, #lens-shot.hidden, #lens-clip.hidden { display:none; }
+#lens-ask { margin:0; max-width:min(92vw,560px); padding:8px 14px; border-radius:8px; background:#04101ce0; color:#fff6df; font-size:16px; text-align:center; text-wrap:balance; } #lens-ask:empty { display:none; }
 #lens-poses, .lens-row, #lens-shot > div { display:flex; gap:8px; }
 #world #world-lens button { min-height:44px; padding:6px 14px; border:1px solid #ffffff2e; border-radius:8px; background:#04101ce0; color:#fff6df; font-size:15px; white-space:nowrap; } #world-lens kbd { margin-right:6px; }
 #world #world-lens :is(button[aria-pressed=true],#lens-take) { border-color:var(--gold); }

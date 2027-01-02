@@ -61,6 +61,7 @@ import { STORY, TRACK, leading } from '../core/world/Lead';
 import { Lens } from './Lens';
 import { Arrival } from '../core/world/Arrival';
 import { HELP as LOST_FOR, type Hunt, LONG, MEERA, MEERAS, MOST as MOST_HIDDEN, Seeking, type Treasure, huntLink, listOf, readHunt, not as cannotHide, rowOf, tidy, warmth } from '../core/world/Hunt';
+import { KUMBHA, WISHES } from '../core/world/Photo';
 import { BACK, type Gate, GOAT, MOHAN, MOHANS, RaceMaker, LONGEST, gatesOf, likely, marksOf, raceCode, readRace } from '../core/world/Race';
 import { OPEN, ahead, dareLink, type Dare } from '../core/world/Dare';
 import { RUMOURS, rumourAt } from '../core/world/Rumours';
@@ -145,7 +146,8 @@ const RALLY_BEST = 'ajita.rally.best.v2';
 const OWN_RACE = 'ajita.race.v1',
   OWN_HUNT = 'ajita.hunt.v1',
   MEERA_DONE = 'ajita.meera.v1',
-  MOHAN_DONE = 'ajita.mohan.v1';
+  MOHAN_DONE = 'ajita.mohan.v1',
+  KUMBHAS = 'ajita.kumbha.v1';
 const NONE: readonly Gate[] = [];
 const BIKE_KEY = '[data-press="KeyB"]';
 /** The hints, the most wanted first, and whether each is a basic that steps aside once known. */
@@ -295,6 +297,8 @@ export class WorldRun {
     this.pantry = this.kitchens();
     el('world-menu').onclick = hooks.onMenu;
     this.lens = new Lens(() => this.audio.playPulse(1400, 0.04, 'square'), () => this.audio.recording());
+    this.lens.wish = () => (this.wanted ? `For Kumbha: ${this.wanted}, close by.` : '');
+    this.lens.judge = () => this.judge();
     el('world-dare').onclick = () => void this.sendTime();
     this.huntDialog();
     el('world-invite').onclick = () => el('btn-invite').click();
@@ -756,6 +760,7 @@ export class WorldRun {
     this.circuit = this.kite = new Circuit(this.store);
     this.maker.cancel();
     this.made = this.recall();
+    this.recallPictures();
     this.offered = false;
     this.freshTill = 0;
     this.theirs = [[], [], []];
@@ -3346,11 +3351,12 @@ export class WorldRun {
     if (this.flag?.place !== n) this.leadTo(n);
     this.tell(`The arrow leads to ${w.name.replace(/^The /, 'the ')}. Press V, and the motorbike takes you there.`, 6);
   }
-  /** Meera has hidden something, and Mohan has a race; and once that is done, each asks me to make one for a friend. Each is offered
+  /** Meera has hidden something, Mohan has a race, and Kumbha wants pictures; and once that is done, each asks me to make one for a friend. Each is offered
    * once in a visit, and not before the first light: there is enough to do. */
   private riddling = -1;
   private riddles = new Set<string>();
   private solved(who: number): boolean {
+    if (who === KUMBHA) return this.pictures >= WISHES.length;
     try {
       return !!this.store?.getItem(who === MEERA ? MEERA_DONE : MOHAN_DONE);
     } catch {
@@ -3364,6 +3370,7 @@ export class WorldRun {
     if (!this.realm!.lights || this.seeking || this.hiding || this.maker.on || this.circuit.active || this.eras!.era || this.gaming) return false;
     // (whoever has a race of their own, or a friend's, knows what one is, and keeps it)
     if (who === MOHAN && this.made && !this.isMohans(this.made.marks)) return false;
+    if (who === KUMBHA && this.wanted) return false;
     return !this.riddles.has(who + (this.solved(who) ? 'b' : 'a'));
   }
   private riddle(who: number): boolean {
@@ -3374,6 +3381,10 @@ export class WorldRun {
           ? done
             ? ['You found all three! Now you. Hide something, write a clue for each, and send it to a friend.', 'Yes. I know a good place.']
             : ['I have hidden three things near people you know. I give you a clue, you follow your nose. Shall we?', 'Yes. What is the first clue?']
+          : who === KUMBHA
+            ? done
+              ? ['Three pictures, three pots! Now take one of whatever you like, and send it to a friend. Not to me. I am out of pots.', 'Yes. Right here.']
+              : ['I want to paint something new on my pots, and I never leave them. Bring me three pictures. Shall we?', 'Yes. What of?']
           : done
             ? ['My goat wants a new road. Make one, and send it to a friend. She will watch.', 'Yes. How do I make one?']
             : [`Once round the village, and back to my goats. My fastest goat needs ${GOAT} seconds. You have a motorbike. Shall we?`, 'Yes. Where is the start?'];
@@ -3398,8 +3409,50 @@ export class WorldRun {
       if (!this.rival?.race) this.rival = this.goat;
       return this.raceIt();
     }
+    if (who === KUMBHA) {
+      if (done) return this.photograph();
+      this.keepPictures(0);
+      return this.tell(`First, a picture of ${WISHES[0]}. Go close, then ${this.cameraKey} for the camera.`, 9);
+    }
     if (!done) this.lookFor(MEERAS);
     else if (!this.hiding && !this.seeking) this.huntMenu();
+  }
+  /** How many pictures Kumbha has of me, or −1 before he has asked. */
+  private pictures = -1;
+  private recallPictures(): void {
+    let n = -1;
+    try { n = parseInt(this.store?.getItem(KUMBHAS) ?? '-1', 10); } catch { /* (he asks again) */ }
+    this.pictures = n >= 0 && n <= WISHES.length ? n : -1;
+  }
+  private keepPictures(n: number): void {
+    this.pictures = n;
+    try { this.store?.setItem(KUMBHAS, String(n)); } catch { /* (it counts today) */ }
+  }
+  /** What he wants now, or ''. Somebody else is a friend, if one is in this world. */
+  private get wanted(): string {
+    const w = WISHES[this.pictures] ?? '',
+      pal = this.pictures === 2 && this.me!.friends.find((f) => !f.away);
+    return pal ? 'you and a friend' : w;
+  }
+  private get cameraKey(): string {
+    return this.touching ? 'open More and tap Photo' : `press ${this.hooks.key('KeyU')}`;
+  }
+  /** The picture just taken: is that what he wanted? */
+  private judge(): string {
+    const want = this.wanted,
+      me = this.me!,
+      v = this.view!,
+      n = this.pictures;
+    if (!want) return '';
+    const pals = me.friends.filter((f) => !f.away),
+      ok =
+        n === 0 ? v.showsGoat
+        : n === 1 ? me.steeds.some((s, i) => i < BIKE && [0, 1.2, -1.2].some((d) => v.shows(s.x + Math.sin(s.face) * d, ground(s.x, s.z) + 1, s.z + Math.cos(s.face) * d))) // (head, middle or tail)
+        : (pals.length ? pals : FOLK.map((p) => ({ x: p.x, y: ground(p.x, p.z), z: p.z }))).some((p) => v.shows(p.x, p.y + 1.2, p.z));
+    if (!ok) return `Kumbha wants ${want} in the picture: close, and not hidden, not even by you.`;
+    this.keepPictures(n + 1);
+    this.audio.playLockChime(this.wanted ? 1 : 3);
+    return this.wanted ? `Kumbha will paint that! Next: ${this.wanted}.` : 'That is all three! Go and tell Kumbha.';
   }
   private isMohans(marks: readonly number[]): boolean {
     return marks.join() === MOHANS.join();
@@ -3597,6 +3650,8 @@ export class WorldRun {
       this.speak(QUESTS[q].thanks);
       return this.shoot(i);
     }
+    // (his errand has a clock, and may never be done: his pictures do not wait for it)
+    if (i === KUMBHA && stage === 1 && r.questLeft(q) < 0 && this.riddle(i)) return this.shoot(i);
     if (q >= 0 && (stage === 0 || (stage === 1 && r.questLeft(q) < 0))) {
       r.beginQuest(q);
       this.speak(QUESTS[q].ask);
@@ -3616,7 +3671,7 @@ export class WorldRun {
       this.speak(WYRMS[calm].thanks);
       return this.shoot(i);
     }
-    if ((i === MEERA || i === MOHAN) && this.riddle(i)) return this.shoot(i);
+    if ((i === MEERA || i === MOHAN || i === KUMBHA) && this.riddle(i)) return this.shoot(i);
     this.chat(i, stage === 1 ? 'Not yet? No hurry. Some hurry.' : '');
     this.shoot(i);
   }
@@ -4523,7 +4578,7 @@ export class WorldRun {
         light = best < 0 ? '' : `${LORE[best].name.replace(/^The /, 'the ')}: ${way(ASCENT_SITES[best])}.`;
       to = !told ? (ASCENT_SITES[best] ?? null) : this.journey!.mark;
       goal = told ? this.thread() : (light && `Go to ${light}`) || 'Every light burns. Wander where you like.';
-      beside = told ? (light && `Nearest light: ${light}`) || ' ' : '';
+      beside = this.wanted ? `Picture ${this.pictures + 1} of ${WISHES.length} for Kumbha: ${this.wanted}. ${this.cameraKey.replace(/^./, (c) => c.toUpperCase())}.` : told ? (light && `Nearest light: ${light}`) || ' ' : '';
     }
     if (this.aloft && hurry < 0) {
       const l = this.islet!;
@@ -5070,6 +5125,7 @@ export class WorldRun {
     const s = this.seeking,
       me = this.me!,
       v = this.view!;
+    this.waves(KUMBHA, 'Kumbha waves: “You see so much, and I see only pots. Come here!”');
     this.waves(MEERA, 'Meera waves: “Do you like looking for things? Come here!”');
     // (once the motorbike's own first lesson has been read)
     if (this.biking && this.seen.has('bike')) this.waves(MOHAN, 'Mohan calls: “Is that thing faster than a goat? Stop here!”');
@@ -5083,7 +5139,7 @@ export class WorldRun {
       p = FOLK[who],
       q = this.realm!.questOf(who);
     // (what they ask of everybody comes first)
-    if (q >= 0 && this.realm!.questStage(q) % 2 === 0) return;
+    if (q >= 0 && (this.realm!.questStage(q) % 2 === 0 || (this.realm!.questStage(q) === 1 && QUESTS[q].limit && this.realm!.questLeft(q) > 0))) return;
     if (this.seen.has('wave' + who) || this.note > 0 || this.fight!.hunted || apart(me.x, me.z, p.x, p.z) > 16 || !this.offers(who)) return;
     this.seen.add('wave' + who);
     this.say(text, 5);

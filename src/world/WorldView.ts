@@ -1,3 +1,4 @@
+import { CLOSE, clear, inFrame } from '../core/world/Photo';
 import { ISLET, type Islet } from '../core/world/Islet';
 import { liveIslet } from './IsletArt';
 import { FabledView } from './FabledView';
@@ -10,7 +11,7 @@ import { PLUNGE, ROLL } from '../core/world/Fight';
 import { sway } from '../core/world/Feel';
 import * as THREE from 'three';
 import { SEA, ground, steep, terrainAt } from '../core/world/Land';
-import { beside, gap } from '../core/world/Globe';
+import { apart, beside, gap } from '../core/world/Globe';
 import { bend, dipAt, horizonAt, planet } from '../render/Planet';
 import { lightAt } from '../core/world/Sun';
 import { COILS, CREASES, budOver, BLUE, RHYTHM, DRUMS, FALLS, FERRY, MURAL, PAPERS, PER_DRUM, STEPS, STILL_FOR, plates, shivers } from '../core/world/Ascents';
@@ -1093,6 +1094,19 @@ export class WorldView {
     });
   }
 
+  /** Whether the picture now drawn shows what is here, near enough and with nothing before it. */
+  shows(x: number, y: number, z: number): boolean {
+    const at = new THREE.Vector3(beside(x, this.me.x), y, beside(z, this.me.z)),
+      from = this.cam.position;
+    if (at.distanceTo(from) > CLOSE || !clear((a, b) => this.realm.near(a, b), from, at)) return false;
+    // (nor may I stand before it myself)
+    const me = this.me, u = apart(from.x, from.z, me.x, me.z) / (apart(from.x, from.z, at.x, at.z) || 1);
+    if (me.mode !== 'ride' && u < 0.95 && apart(from.x + (at.x - from.x) * u, from.z + (at.z - from.z) * u, me.x, me.z) < 0.35) return false;
+    return inFrame(at.project(this.cam));
+  }
+  get showsGoat(): boolean {
+    return this.goats.some((q) => this.shows(q.x, ground(q.x, q.z) + 0.6, q.z));
+  }
   /** A horn: goats and passers-by get out of the way. (Only a picture: each player sees their own.) */
   honk(x: number, z: number): void {
     for (const q of this.goats) if (Math.hypot(q.x - x, q.z - z) < 16) q.shy = 1.3;
