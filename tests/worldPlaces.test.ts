@@ -4,6 +4,7 @@ import { HALF, SPAN, apart, wrap } from '../src/core/world/Globe';
 import { keep, shared } from '../src/core/world/Kept';
 import { HIGHWAYS, OUTLANDS, outAt } from '../src/core/world/Outland';
 import { MARKS, Realm } from '../src/core/world/Realm';
+import { RINGS } from '../src/core/world/Rings';
 import { WAYMARKS } from '../src/core/world/Waymarks';
 
 const store = () => {
@@ -15,6 +16,9 @@ const told = (r: Realm) => {
   r.update(0.01);
   return r.told.flatMap((t) => (t.kind === 'place' ? [t.n] : []));
 };
+
+/** Where the places begin in the row friends share: the stone rings come after them. */
+const PLACES = MARKS - RINGS.length - WAYMARKS.length;
 
 describe('finding the places of the outland', () => {
   it('keeps them by their order, which saves count on', () => {
@@ -52,8 +56,8 @@ describe('finding the places of the outland', () => {
     expect(b.places).toBe(0b101);
     expect(told(b)).toEqual([0, 2]);
     // from a friend whose world ends before these marks, and from one who sends nonsense
-    b.merge(a.marks.slice(0, MARKS - WAYMARKS.length));
-    b.merge([...a.marks.slice(0, MARKS - WAYMARKS.length), 1, 7, NaN, -1]);
+    b.merge(a.marks.slice(0, PLACES));
+    b.merge([...a.marks.slice(0, PLACES), 1, 7, NaN, -1]);
     expect(b.places).toBe(0b101);
   });
   it('is kept, and an old save or a spoiled one has found none', () => {

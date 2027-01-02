@@ -53,6 +53,7 @@ import { TagHud } from './TagHud';
 import { HALF, SPAN, apart, beside, compass, gap, wrap, sunk } from '../core/world/Globe';
 import { HIGHWAYS, HIGHWAY_HALF, OUTLANDS, highwayNear } from '../core/world/Outland';
 import { WAYMARKS } from '../core/world/Waymarks';
+import { RINGS, WHOLE } from '../core/world/Rings';
 import { Borders, COME_BY, EVERY_PLACE, broughtHome, comeBy, foundIn, howMany } from '../core/world/Found';
 import './places.css';
 import { NOTES } from './StoryView';
@@ -602,7 +603,7 @@ export class WorldRun {
       this.talks.save(this.store);
       this.beasts.save(this.store); // (whom I have met, I have met, in anybody's world)
       const marks = this.realm.save(),
-        now = { id: this.id, with: [...this.known], when: Date.now(), marks, found: this.realm.places, at: [wrap(Math.round(this.me.x)), wrap(Math.round(this.me.z))] as [number, number], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, larder: this.larder.save(), wages: this.wages, owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() };
+        now = { id: this.id, with: [...this.known], when: Date.now(), marks, found: this.realm.finds, at: [wrap(Math.round(this.me.x)), wrap(Math.round(this.me.z))] as [number, number], bag: [this.fight!.arm, this.tune, this.gifts!.picked, ...this.fight!.belt], hand: this.gifts!.hand, track: this.track, lead: this.lead, larder: this.larder.save(), wages: this.wages, owed: this.offering > 0 ? this.owed : -1, half: this.realm.halfway() };
       if (!this.guest) return keepOwn(this.store, now);
       const { kept, base, found = 0 } = this.guest;
       if (!base) return;
@@ -666,7 +667,7 @@ export class WorldRun {
       r.load(kept.marks);
       r.resume(kept.half);
       r.loadPlaces(kept.found);
-      if (this.guest) (this.guest.base = r.save()), (this.guest.found = r.places);
+      if (this.guest) (this.guest.base = r.save()), (this.guest.found = r.finds);
     }
     this.fight = new Fight(r, me);
     this.surya = new Surya(r, me, this.fight);
@@ -906,7 +907,7 @@ export class WorldRun {
     r.update(1e-4);
     r.told.length = r.camps.told.length = 0;
     this.guest!.base = r.save();
-    this.guest!.found = r.places;
+    this.guest!.found = r.finds;
     this.outfit((this.id !== this.guest!.kept.id && shared(this.store).find((w) => w.id === this.id)) || this.guest!.kept);
   }
   /** Something about the room, said where it can be seen. */
@@ -2288,6 +2289,7 @@ export class WorldRun {
     r.told.length = 0;
     this.arrive();
     this.wander();
+    this.stand(dt);
     this.together();
     this.report();
     this.subtitles(dt);
@@ -3881,6 +3883,40 @@ export class WorldRun {
     }
     this.lanternsDue = true;
   }
+  /** A stone ring, and everyone on their feet beside it. */
+  private stand(dt: number): void {
+    const r = this.realm!,
+      ring = this.view!.ring;
+    this.feet.length = 0;
+    if (this.me!.mode === 'walk' && !this.fight!.down && !this.aloft && !this.tag.phase && !this.hide.phase) this.feet.push(this.me!);
+    if (this.feet.length) for (let i = 0; i < 3; i++) {
+      const f = i === this.slot || this.gone(i) ? null : this.figures[i];
+      if (f && MODES[f.mode] === 'walk' && !f.down && (f.aura & AURA.past ? -1 : f.aura & AURA.future ? 1 : 0) === this.eras!.era) this.feet.push(f);
+    }
+    if (ring.step(dt, this.feet, r.whole)) r.makeWhole(ring.n);
+    // the first one is given a word, after a while of looking at it
+    if (ring.n < 0 || r.whole || this.seen.has('ring')) return void (this.puzzled = 0);
+    if ((this.puzzled += dt) < 9) return;
+    this.seen.add('ring');
+    this.soon(ring.gaps > 1 ? `There are ${ring.gaps} gaps in this ring of stones, and ${ring.gaps} of you.` : 'There is a gap in this ring of stones. It is about as wide as you.', 6);
+  }
+  private feet: { x: number; y: number; z: number }[] = [];
+  private puzzled = 0;
+  /** A stone ring is whole, by me or a friend. */
+  private ringed(n: number): void {
+    const p = RINGS[n],
+      whole = this.realm!.whole,
+      many = RINGS.filter((_, i) => (whole >> i) & 1).length,
+      all = whole === WHOLE;
+    if (Math.hypot(p.x - this.me!.x, p.z - this.me!.z) < 30) {
+      this.view!.burst(p.x, ground(p.x, p.z) + 0.6, p.z, 0xffd27a, 36, 3);
+      this.audio.playLockChime(1 + (n % 4));
+      rumble(0.3, 160);
+      this.paid(all ? 60 : 15);
+      this.tell(all ? 'The last ring is whole. All eight of them remember you now. 60 coins lay under the stone.' : `The ring is whole. 15 coins lay in the grass. ${many === 1 ? 'There are seven more like it.' : `${many} of ${RINGS.length} rings.`}`, 6);
+    } else this.soon(`A friend has made a stone ring whole. ${many} of ${RINGS.length}.`, 4);
+    this.save();
+  }
   /** Something of the lanterns is still to be said, once the card is gone. */
   private lanternsDue = false;
   /** The first lantern, and the last. */
@@ -3941,6 +3977,7 @@ export class WorldRun {
       return this.say(`${c.name} is back at its fire, ${this.realm!.lights ? 'and stronger than before' : 'as strong as before'}. Make ready.`, 5);
     }
     if (t.kind === 'place') return this.placed(t.n);
+    if (t.kind === 'ring') return this.ringed(t.n);
     if (t.kind === 'cast') return this.cast(t.who, t.power);
     if (t.kind === 'deed') return this.quest(t.deed, t.stage);
     if (t.kind === 'piece') {

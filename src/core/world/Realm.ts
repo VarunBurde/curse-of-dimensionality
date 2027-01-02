@@ -15,7 +15,8 @@ import { STALLS } from './Larder';
 import { raiseRamps } from './Ramps';
 import { openLane } from './Lane';
 import { WAYMARKS, gatherWaymarks } from './Waymarks';
-import { foundIn } from './Found';
+import { RING_AT, foundIn } from './Found';
+import { RINGS, STONES as RING_STONES } from './Rings';
 import { HALF, beside } from './Globe';
 
 /**
@@ -71,7 +72,9 @@ const TOOK = HELD + 3;
 const WORD = TOOK + 3;
 // …and which places of the outland have been found.
 const FOUND = WORD + WYRMS.length;
-export const MARKS = FOUND + WAYMARKS.length;
+// …and which stone rings are whole.
+const STOOD = FOUND + WAYMARKS.length;
+export const MARKS = STOOD + RINGS.length;
 /** The most each mark can honestly be. Whatever a friend sends beyond that is not believed: a story step of a billion
  * would be saved, and read back as none. */
 const HIGHEST = Array.from({ length: MARKS }, (_, i) =>
@@ -93,6 +96,7 @@ export type Told =
   | { kind: 'ally'; n: number }
   /** A place of the outland, by its number among the waymarks. */
   | { kind: 'place'; n: number }
+  | { kind: 'ring'; n: number }
   | { kind: 'piece'; n: number }
   /** `last`: what was found in the very moment that ended the part before. */
   | { kind: 'beat'; beat: number; last?: number }
@@ -106,7 +110,7 @@ export class Realm {
   clock = 1;
   marks: number[] = Array(MARKS).fill(0);
   readonly ascents: Ascent[] = buildAscents();
-  readonly towns: Solid[] = [...townSolids(), ...wonderSolids(), ...isletSolids()];
+  readonly towns: Solid[] = [...townSolids(), ...wonderSolids(), ...isletSolids(), ...RING_STONES];
   /** Where a motorbike is thrown past the speed of light. (Their boards are among the towns' solids.) */
   readonly ramps = raiseRamps(this.towns);
   /** Stones set down on the glass spire, by player. */
@@ -258,7 +262,7 @@ export class Realm {
   befriend(i: number): void {
     this.marks[WORD + i] = 1;
   }
-  /** The places of the outland that have been found, one bit each: what a save keeps as `found`. */
+  /** The places of the outland that have been found, one bit each: */
   get places(): number {
     let bits = 0;
     for (let i = 0; i < WAYMARKS.length; i++) if (this.marks[FOUND + i] > 0) bits |= 1 << i;
@@ -268,9 +272,24 @@ export class Realm {
   findPlaces(bits: number): void {
     for (let i = 0; i < WAYMARKS.length; i++) if (bits & (1 << i)) this.marks[FOUND + i] = 1;
   }
+  /** The stone rings that are whole, one bit each. */
+  get whole(): number {
+    let bits = 0;
+    for (let i = 0; i < RINGS.length; i++) if (this.marks[STOOD + i] > 0) bits |= 1 << i;
+    return bits;
+  }
+  makeWhole(n: number): void {
+    this.marks[STOOD + n] = 1;
+  }
+  /** Places and rings together: what a save keeps as `found`. */
+  get finds(): number {
+    return this.places | (this.whole << RING_AT);
+  }
   /** After load(): what was found before. None of it is told again. */
   loadPlaces(v: unknown): void {
-    this.findPlaces(foundIn(v));
+    const bits = foundIn(v);
+    this.findPlaces(bits);
+    for (let i = 0; i < RINGS.length; i++) if (bits & (1 << (RING_AT + i))) this.makeWhole(i);
     this.last = [...this.marks];
   }
   /** The wyrm that lies before this town, or −1. */
@@ -665,6 +684,7 @@ export class Realm {
       } else if (i < SEED) this.told.push({ kind: 'spot', quest: Math.floor((i - SPOT) / MOST) });
       else if (i >= BEAT) {
         if (i === BEAT) this.told.push({ kind: 'beat', beat: m[i], last: ended });
+        else if (i >= STOOD) this.told.push({ kind: 'ring', n: i - STOOD });
         else if (i >= FOUND) this.told.push({ kind: 'place', n: i - FOUND });
         else if (i >= WORD) this.told.push({ kind: 'ally', n: i - WORD });
         else if (i >= MEND) continue;

@@ -64,6 +64,8 @@ import type { Circuit } from '../core/world/Circuit';
 import type { Treasure } from '../core/world/Hunt';
 import type { Gate } from '../core/world/Race';
 import { drawChests } from './HuntArt';
+import { drawRings } from './RingArt';
+import { Ring } from '../core/world/Rings';
 import { drawMade, drawRally } from './RallyCourse';
 import { drawBanyan } from './BanyanCourse';
 
@@ -301,6 +303,7 @@ export class WorldView {
   /** Treasures to draw, and from how far they are seen. */
   chests: readonly Treasure[] = [];
   chestsFar = 0;
+  readonly ring = new Ring();
   sighting = false;
   private shoulder = 0;
   private fight = 1;
@@ -508,6 +511,7 @@ export class WorldView {
     }
     b.begin();
     this.marks(b);
+    drawRings(b, this.ring, this.realm.whole, this.t, dt, me.x, me.z, calm);
     if (this.chests.length && !this.take) drawChests(b, this.chests, this.t, me.x, me.z, this.chestsFar);
     if (this.making.length) drawMade(b, this.making, me.x, me.z);
     else if (this.circuit && !this.take) drawRally(b, this.circuit, me.x, me.z);

@@ -1,6 +1,7 @@
 import { wonderSolids } from './Countries';
 import { SEEDS, STEEDS, FOLK, townSolids } from './Towns';
 import { ASCENT_SITES, SEA, TOWNS, ground, terrainAt } from './Land';
+import { RINGS, ROUND } from './Rings';
 import { CAMPS } from './Sites';
 import { outside, type Solid } from './Solid';
 
@@ -65,8 +66,8 @@ export interface Hunter {
   gone?: boolean;
 }
 
-/** Towns and hills of light belong to people: nothing wild runs in. */
-const LIVED = [...TOWNS, ...ASCENT_SITES];
+/** Towns and hills of light belong to people: nothing wild runs in. (Nor between the stones of a ring, where it could not get out.) */
+const LIVED = [...TOWNS, ...ASCENT_SITES, ...RINGS.map((r) => ({ ...r, r: ROUND + 1.8 }))];
 const far = (l: { x: number; z: number }[], x: number, z: number, r: number) => l.every((p) => Math.hypot(p.x - x, p.z - z) > r);
 /** Open country: dry, not steep, and away from people, camps and hills of light. */
 const wild = (x: number, z: number): boolean =>

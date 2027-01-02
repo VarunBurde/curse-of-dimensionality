@@ -1,16 +1,19 @@
 import { WORLD_R } from './Land';
 import { gap } from './Globe';
 import { WAYMARKS } from './Waymarks';
+import { WHOLE } from './Rings';
 
 /**
  * Which places of the outland have been found: one bit for each of `WAYMARKS`, in their order (which must therefore never
  * change; new ones go at the end).
  */
 export const EVERY_PLACE = 2 ** WAYMARKS.length - 1;
+/** In the same number of a save, from this bit on: the stone rings that are whole. (Room for seven more places below it.) */
+export const RING_AT = 22;
 /** This near its edge, a place has been come to. Each has a highway within it: whoever drives past has been there. */
 export const COME_BY = 80;
 /** What a save says was found: from an old one, or anything that is no such number, nothing. */
-export const foundIn = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 2 ** 31 ? (v as number) & EVERY_PLACE : 0);
+export const foundIn = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 2 ** 31 ? (v as number) & (EVERY_PLACE | (WHOLE << RING_AT)) : 0);
 export const howMany = (bits: number): number => {
   let n = 0;
   for (let i = 0; i < WAYMARKS.length; i++) n += (bits >> i) & 1;

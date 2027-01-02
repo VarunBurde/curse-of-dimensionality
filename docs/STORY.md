@@ -105,6 +105,10 @@ Nārada, and a paper lantern goes up over it that everyone can see from far off.
 one more over the village for each; when all fifteen are found she strings them together (`src/world/Lanterns.ts`). The places,
 their names and the lanterns are this game's own invention.
 
+Eight rings of nine stones stand about the homeland, each with one stone gone. Nobody speaks of them and no map shows them.
+Whoever stands still in the gap is the missing stone; with friends beside the ring there is a gap for each. Flowers come up in a
+ring that is whole. The rings are this game's own invention.
+
 Tārā’s map and her drawings are shown as paper on the screen when she speaks of them (`src/world/Paper.ts`).
 The small one who is followed in chapter one is a hooded child with a lantern. The three rings of Jyotirnagar
 are dials: gold is where a ring points, blue is where the sighting stone says it stood.
