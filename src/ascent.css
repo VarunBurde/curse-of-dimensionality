@@ -720,3 +720,13 @@ body.touch :is(#road-slate, #exp-slate, #story-slate) button { min-height: 44px;
 .complete-learned em, .complete-learned-head, #island-menu { font-size: 12px; }
 .eye-panel :is(.eye-caption, #eye-title, .eye-title-tag), :is(#eye-window-left, #eye-window-right) span { font-size: 12px; letter-spacing: .04em; }
 @media (max-width: 860px) and (min-height: 561px) { body.touch .earth-home { left: 22px; top: 176px; transform: none; } }
+.eye-panel :is(.eye-watcher, .eye-watcher-tag, .eye-edge), #chapter-grid small { font-size: 12px; }
+body.touch .eye-edge, body.touch .eye-window span { font-size: 12px; }
+/* The mission card and the eyes share one corner of a phone: the card first, then the eyes */
+@media (max-height: 560px) { body.touch:has(#objectives.on) .eye-panel { opacity: 0; } }
+/* An upright tablet has the height: a finger's room for each row, and nothing beside or under its neighbour */
+@media (min-width: 600px) and (max-width: 860px) and (min-height: 900px) {
+  body.touch .front-nav button { min-height: 52px; }
+  #map-preview { max-width: 50vw; }
+  .juice-banner { top: 34%; }
+}
