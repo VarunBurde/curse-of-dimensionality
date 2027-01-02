@@ -2245,8 +2245,8 @@ export class WorldRun {
     if ((!me.driving || fight.hunted || this.circuit.next > 0) && this.reading.startsWith('Kite ·')) this.note = 0;
     if ((this.note -= dt) <= 0 && this.reading) (this.reading = this.aloud = ''), this.put(el('world-message'), '');
     if (this.titleT > 0 && (this.titleT -= dt) <= 0) el('world-place').classList.remove('on');
-    // (news, and how a hill works, wait until a game of tag is over)
-    const quiet = !this.gaming && this.note <= 0 && !this.subs.length && this.subT <= 0 && this.voices.left <= 0 && !fight.hunted;
+    // (news, and how a hill works, wait until a game of tag or a race is over)
+    const quiet = !this.gaming && !this.circuit.active && this.note <= 0 && !this.subs.length && this.subT <= 0 && this.voices.left <= 0 && !fight.hunted;
     if (quiet && this.news.length) this.say(...this.news.shift()!);
     // (how the drums work is said on the first of them, where it can be tried)
     else if (this.later && quiet && (this.later !== LORE[0].how || me.on)) {
@@ -5292,8 +5292,10 @@ export class WorldRun {
     this.note = 0;
     if (lap.active) return lap.toggle(), this.audio.playPulse(260, 0.1, 'sine');
     const [g] = lap.course,
-      x = g.x - Math.sin(g.face) * BACK,
-      z = g.z - Math.cos(g.face) * BACK,
+      // (friends stand side by side, all as far from the line)
+      side = [0, 2.4, -2.4][this.slot] ?? 0,
+      x = g.x - Math.sin(g.face) * BACK + Math.cos(g.face) * side,
+      z = g.z - Math.cos(g.face) * BACK - Math.sin(g.face) * side,
       far = apart(x, z, me.x, me.z) > 60;
     if (this.gifts!.spirit) this.gifts!.wake();
     this.eras!.era = 0;
