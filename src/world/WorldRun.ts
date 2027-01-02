@@ -637,7 +637,10 @@ export class WorldRun {
     this.hooks.onEnter();
     this.view?.dispose();
     // (the line broke, and I am back in the world I was in)
-    const back = serial === this.serial;
+    const back = serial === this.serial,
+      // (a race rides on through a broken line, and through a friend's world opening afresh)
+      races = !!this.slot && this.guested && !!this.made;
+    this.guested = !!this.slot;
     this.dim = dim;
     this.serial = serial;
     this.times.reset(serial);
@@ -672,7 +675,7 @@ export class WorldRun {
     if (this.slot) this.islet = new Islet(); // (theirs is on its way)
     this.eras = new Eras(r);
     this.eras.load(this.store);
-    this.rival = null;
+    if (!races || !this.rival?.race) this.rival = null;
     this.trying = this.proud = false;
     this.unsaid.length = 0;
     this.rumour = -1;
@@ -762,10 +765,14 @@ export class WorldRun {
     this.course = new BanyanRun(this.store);
     this.circuit = this.kite = new Circuit(this.store);
     this.maker.cancel();
-    this.made = this.recall();
+    if (races) {
+      if (this.lap!.active) this.lap!.toggle(), (this.raceCut = true);
+    } else {
+      this.made = this.recall();
+      this.offered = false;
+      this.freshTill = 0;
+    }
     this.recallPictures();
-    this.offered = false;
-    this.freshTill = 0;
     this.theirs = [[], [], []];
     if (!back) {
       this.cutShort ||= !!this.slot && !!this.seeking;
@@ -5127,11 +5134,20 @@ export class WorldRun {
     this.unsay();
     this.soon((this.herald = `${h.by || 'Your friend'} has hidden ${h.list.length > 1 ? `${h.list.length} treasures` : 'a treasure'} for you. Follow the clue at the top left.`), 7);
   }
+  /** I was a guest when a world last opened; and that stopped my race. */
+  private guested = false;
+  private raceCut = false;
   /** A friend's world has opened in the middle of a hunt, and ended it. */
   private cutShort = false;
   private playHunt(dt: number): void {
     if (this.cutShort && !this.seeking) this.soon('Your friend’s world opened afresh, so your treasure hunt is over.', 6);
     this.cutShort = false;
+    // (once the host's clock is here, by which V knows the race is fresh)
+    if (this.raceCut && this.me!.friends.length) {
+      this.raceCut = false;
+      this.freshTill = this.realm!.clock + 60;
+      this.soon(`The connection broke, so your race stopped. ${this.touching ? 'Tap Race' : `Press ${this.hooks.key('KeyV')}`} to start it again.`, 7);
+    }
     const s = this.seeking,
       me = this.me!,
       v = this.view!;
@@ -5374,7 +5390,7 @@ export class WorldRun {
     this.theirs[i] = v as number[];
     if (on !== (was[1] ?? 0) || (on && !same(was.slice(3), marks))) this.rallyBoard.on(i, on ? gates : undefined);
     if (this.made && same(this.made.marks, marks)) {
-      if (!best || best === was[2] || (this.rival?.race && this.rival.seconds * 100 <= best)) return;
+      if (!best || best === was[2] || (this.rival?.race && Math.round(this.rival.seconds * 100) <= best)) return;
       this.rival = { seconds: best / 100, score: 0, by: name, race: marks };
       if (this.made.seconds && this.made.seconds * 100 > best) this.soon(`${name} is faster now: ${(best / 100).toFixed(2)} s.`, 5);
     } else if (!same(was.slice(3), marks) && !this.maker.on && !(this.circuit === this.lap && this.circuit.active)) {

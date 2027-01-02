@@ -42,6 +42,11 @@ describe('friends in one world', () => {
     guest.takeSlot(0);
     expect(guest.driving).toBe(true);
     expect(guest.steed).toBe(BIKE);
+    const rider = new Explorer(new Realm(), 2);
+    rider.callBike();
+    expect([rider.mode, rider.steed]).toEqual(['ride', BIKE + 2]);
+    rider.takeSlot(0);
+    expect([rider.mode, rider.steed]).toEqual(['ride', BIKE]);
   });
 
   it('a drum one friend strikes raises the stones for both, through the real network layer', () => {

@@ -985,11 +985,11 @@ export class Explorer {
   }
 
   /** When a guest carries on alone, the old host's slot becomes theirs.
-   * Move the car with its driver and release any old passenger link. */
+   * Move the car or motorbike with its driver and release any old passenger link. */
   takeSlot(slot: number): void {
     if (this.slot === slot) return;
+    if (this.mode === 'ride' && !this.pillion && this.steed === BIKE + this.slot) this.steed = BIKE + slot;
     this.slot = slot;
-    if (this.driving) this.steed = BIKE + slot;
     if (this.pillion) this.checkSeat(false);
   }
 
