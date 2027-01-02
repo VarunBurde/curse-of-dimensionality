@@ -147,7 +147,7 @@ body:has(:is(#settings-modal, #story-book, #campaign-modal, #sadhana-modal):not(
   border-bottom: 1px solid #ffedc435;
 }
 .overline, #map-stats, .text-action, .gold-action, #cc-choices .cc-forms-label {
-  color: var(--gold); font: 600 clamp(11px,.9vw,15px) var(--ui);
+  color: var(--gold); font: 600 clamp(12px,.9vw,15px) var(--ui);
   text-transform: uppercase; letter-spacing: .18em;
 }
 .overline { display: flex; align-items: center; gap: 15px; }
@@ -226,7 +226,7 @@ body:has(:is(#settings-modal, #story-book, #campaign-modal, #sadhana-modal):not(
 }
 .pause-sheet button:is(:focus,:hover) { color: var(--gold); background: linear-gradient(90deg,#da9e3929,transparent); outline-color: var(--gold); }
 #pause-note { color: #c3c8d1; }
-#island-menu { position: fixed; right: 18px; top: 85px; z-index: 28; }
+#island-menu { position: fixed; left: 22px; top: 104px; z-index: 28; }
 body:has(.overlay:not(.hidden)) #island-menu { display: none; }
 
 /* Keep the middle of the frame clear. The journal holds longer explanations. */
@@ -690,3 +690,33 @@ body.touch :is(.pc-key, #btn-pc-ok kbd) { display: none; }
   #power-card :is(.pc-why, .pc-giver) { font-size: 12px; line-height: 1.4; }
   body.touch .touch-buttons { gap: 4px; } body.touch :is(.touch-btn, .touch-btn-big) { height: 46px; gap: 1px; }
 }
+
+/* ── The island and Earth ── (the music switch is in Settings there, as it is in the chambers) */
+body:has(#ow-hud:not(.hidden)) .music-btn { opacity: 0; pointer-events: none; }
+#hud-letter, .ow-map-label, .earth-dial-tick { font-size: 12px; }
+.ow-siddhi-count { font-size: 12px; } .ow-slot-key { font-size: 11px; }
+.ow-map-label { color: #fff; white-space: nowrap; letter-spacing: .08em; }
+.earth-dial { max-width: min(400px, calc(100vw - 44px)); }
+body:has(#ow-hud:not(.hidden)) #objectives { top: 250px; }
+body.touch :is(.ow-slot-key, .ow-keys, .ow-selected, .ow-abilities .ow-slot.locked) { display: none; }
+body.touch #island-menu, body.touch .earth-home { min-height: 44px; }
+body.touch .earth-dial { max-width: 350px; } body.touch .earth-dial-tick { min-width: 44px; padding: 10px 4px; text-align: center; }
+body.touch .ow-map-wrap { top: 96px; bottom: auto; left: 112px; right: auto; width: 104px; height: 104px; }
+body.touch .ow-prompt { bottom: 110px; max-width: 44vw; text-align: center; white-space: normal; }
+@media (max-height: 560px) {
+  .ow-area { top: 34%; } .ow-area-big { font-size: 34px; }
+  body.touch #island-menu { left: 12px; top: 96px; }
+  body.touch:has(#ow-hud:not(.hidden)) #objectives { top: 190px; }
+}
+/* ── A tablet ── the chip stands over the stick, the eyes over the buttons, and no key is named */
+body.touch #hud .keycap { display: none; }
+body.touch .narration-voice { min-height: 44px; }
+body.touch :is(#road-slate, #exp-slate, #story-slate) button { min-height: 44px; }
+@media (min-height: 561px) {
+  body.touch #guide-chip { left: 26px; bottom: 176px; transform: none; }
+  body.touch .eye-panel.stereo { top: 92px; bottom: auto; }
+  body.touch #hud:has(.eye-panel.stereo:not(.hidden)) ~ #objectives, body.touch:has(.eye-panel.stereo:not(.hidden)) #objectives { top: 290px; }
+}
+.complete-learned em, .complete-learned-head, #island-menu { font-size: 12px; }
+.eye-panel :is(.eye-caption, #eye-title, .eye-title-tag), :is(#eye-window-left, #eye-window-right) span { font-size: 12px; letter-spacing: .04em; }
+@media (max-width: 860px) and (min-height: 561px) { body.touch .earth-home { left: 22px; top: 176px; transform: none; } }

@@ -1475,6 +1475,7 @@ class CurseOfDimensionalityApp {
     this.senseView = null;
     this.touch?.setVisible(false);
     this.powerCard.setBar([], []);
+    this.hud.setControlsOverride('<strong>SPACE</strong> Enter / use');
     const ow = new Overworld(this.scene, this.camera, {
       audio: this.audio,
       onEnterGate: (gate) => this.enterGate(gate),
@@ -1546,6 +1547,7 @@ class CurseOfDimensionalityApp {
     this.senseView = null;
     this.touch?.setVisible(false);
     this.powerCard.setBar([], []);
+    this.hud.setControlsOverride('<strong>SPACE</strong> Use');
     const earth = new Earth(this.scene, this.camera, { audio: this.audio, renderer: this.post.renderer, held, onLeave: () => this.closeEarth() });
     earth.enter();
     this.earthWorld = earth;
@@ -1567,6 +1569,7 @@ class CurseOfDimensionalityApp {
   private closeEarth(): void {
     if (!this.earthWorld) return;
     this.disposeEarth();
+    this.touch?.setVisible(false);
     this.director.endRun(); // the finale never completes a stage, so the run would stay "active" behind the title
     this.attractMode = true;
     this.juice.clear();
@@ -2669,10 +2672,13 @@ class CurseOfDimensionalityApp {
 
     if (this.overworld) {
       strain = 0; // the island is a calm, clean picture (no lens fringing)
-      this.overworld.setFrozen(this.guide.isOpen() || this.hud.isModalOpen() || this.book.isOpen() || this.settings.isOpen());
+      const frozen = this.guide.isOpen() || this.hud.isModalOpen() || this.book.isOpen() || this.settings.isOpen();
+      this.overworld.setFrozen(frozen);
+      this.touch?.setVisible(!frozen);
       this.overworld.update(dt, this.elapsed, snapshot);
     } else if (this.earthWorld) {
       strain = 0;
+      this.touch?.setVisible(!this.hud.isModalOpen() && !this.guide.isOpen() && !this.settings.isOpen());
       if (!this.hud.isModalOpen()) this.earthWorld.update(dt, this.elapsed, snapshot);
     } else if (this.activeChamber) {
       // Keep the scene alive behind a card, but pause the timer and gameplay input.
