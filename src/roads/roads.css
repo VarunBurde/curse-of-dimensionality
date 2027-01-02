@@ -605,12 +605,15 @@ body.pad #world-reply button kbd { display:none; }
 @media (max-width:640px) { #world-goal { font-size:15px; max-width:58vw; } #world:not(.mapping) #world-chart { width:100px; height:100px; } #world-message { top:32vh; max-width:90vw; width:max-content; } #world-sub { left:50%; bottom:30vh; max-width:86vw; } }
 @media (prefers-reduced-motion:reduce) { #world-place.on { animation:none; opacity:1; } }
 /* A short or narrow screen: messages keep clear of the goal on their left, and weapons stand two by two, each with its name */
-@media (min-width:641px) and (max-width:900px) { #world-message { left:39vw; right:max(2.4vw + 198px,150px); top:12vh; transform:none; max-width:none; } }
+@media (min-width:641px) and (max-width:900px) { #world-message { left:39vw; right:max(2.4vw + 198px,150px); top:12vh; transform:none; max-width:none; } #world-lights { max-width:35vw; } }
 /* what is said stands under a boss's name and strength, never over them */
 @media (max-width:900px) { #world-boss { font-size:15px; white-space:nowrap; } #world-boss:not(.hidden) + #world-message { top:max(12vh, calc(3.4vh + 48px)); } }
 @media (max-width:640px) { #world-boss:not(.hidden) + #world-message { top:32vh; } #world:has(#world-boss:not(.hidden)) #world-goal { max-width:29vw; } }
+@media (pointer:coarse) { #world #world-ask { min-height:44px; } }
 @media (pointer:coarse) and (max-height:500px) {
   #world-message { right:226px; }
+  /* who can be spoken to is named in one place that stays still for a thumb, clear of messages, speech and keys */
+  #world #world-ask { left:50%; top:auto; bottom:24vh; transform:translateX(-50%) !important; } #world.more #world-ask { visibility:hidden; }
   #world #world-belt { width:auto; grid-template-columns:102px 102px; } #world #world-belt button:nth-child(n) { min-height:44px; gap:5px; padding:3px 5px; font-size:12px; line-height:1.1; } #world #world-belt svg { width:18px; height:18px; }
   body.large-text #world #world-belt button:nth-child(n) { font-size:13px; }
 }
