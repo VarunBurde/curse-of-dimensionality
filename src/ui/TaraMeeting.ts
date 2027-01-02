@@ -59,7 +59,7 @@ export class TaraMeeting {
         <div class="tara-who"></div>
         <p class="tara-line"></p>
         <div class="tara-dots">${TARA_RHYTHM.map(() => '<span></span>').join('')}</div>
-        <div class="tara-foot"><span class="tara-key"></span><button class="hud-btn tara-skip">ESC · SKIP</button></div>
+        <div class="tara-foot"><span class="tara-key"></span><button class="hud-btn tara-skip"><kbd>Esc</kbd> Skip</button></div>
       </div>`;
     document.getElementById('app')!.appendChild(this.root);
     this.canvas = this.root.querySelector('.tara-canvas')!;
@@ -162,8 +162,10 @@ export class TaraMeeting {
   private render(): void {
     const t = TEXT[this.step];
     this.whoEl.textContent = t.who;
-    this.lineEl.textContent = t.line;
-    this.keyEl.textContent = t.key;
+    // (under a thumb there is no space bar: the whole card is the button)
+    const thumb = (s: string) => (document.body.classList.contains('touch') ? s.replace('Tap SPACE', 'Tap her picture').replace('SPACE ·', 'TAP ·').replace('TAP SPACE', 'TAP') : s);
+    this.lineEl.textContent = thumb(t.line);
+    this.keyEl.textContent = thumb(t.key);
     this.dotsEl.classList.toggle('hidden', this.step !== 'listen' && this.step !== 'answer');
   }
 

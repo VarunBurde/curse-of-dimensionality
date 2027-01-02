@@ -176,7 +176,7 @@ export class DuelArena {
       const friend = [1, 2].some((i) => this.hooks.here(i));
       el('duel-start-note').textContent = friend
         ? 'A friend is in your room: they take the bot’s place. Any button starts.'
-        : 'Press 1, 2 or 3. Host an online co-op room to duel a friend instead.';
+        : 'To duel a friend instead, host an online co-op room.';
       document.querySelectorAll('#duel-start [data-level]').forEach((b, i) => b.classList.toggle('chosen', i === this.bot.level));
     }
     this.say('Fight in the middle. Weapons wait at the rim and change every few seconds.', 4);

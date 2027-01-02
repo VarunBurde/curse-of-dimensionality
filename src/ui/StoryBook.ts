@@ -53,8 +53,8 @@ export class StoryBook {
     this.root.innerHTML = `
       <div class="book-card">
         <div class="book-head">
-          <div><div class="dimension-badge">THE STORY BOOK</div><h2 class="book-title"></h2></div>
-          <button class="hud-btn book-close">B / ESC · CLOSE</button>
+          <h2 class="book-title"></h2>
+          <button class="hud-btn book-close"><kbd>Esc</kbd> Close</button>
         </div>
         <div class="book-tabs"></div>
         <div class="book-body"></div>

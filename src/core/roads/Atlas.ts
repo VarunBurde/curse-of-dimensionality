@@ -56,7 +56,7 @@ export const ROADS: Road[] = [
   },
   {
     power: 'Chāyā’s strike',
-    rule: 'Strike with Space; your shadow strikes too. Guard (G) as a blow lands to deflect it. Dodge red attacks with Shift.',
+    rule: 'Strike, and your shadow strikes too. Guard as a blow lands to deflect it. Dodge red attacks.',
     spell: 'Saṃjñā and Chāyā',
     effect: 'Strike twice, once beside you and once at your reflection.',
     names: ['Court of Ash', 'The Last Lamp', 'The Hollow King'],

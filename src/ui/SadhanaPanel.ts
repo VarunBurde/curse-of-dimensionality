@@ -1,3 +1,4 @@
+import { asDialog } from './Dialog';
 import { UPGRADES, type Sadhana } from '../core/Sadhana';
 
 /** Spend puṇya on sādhana: one row per practice, its teacher, its level and the next cost. */
@@ -11,11 +12,12 @@ export class SadhanaPanel {
   ) {
     this.root.id = 'sadhana-modal';
     this.root.className = 'overlay hidden';
+    asDialog(this.root, 'Sādhana practice');
     this.root.innerHTML = `
       <div class="settings-card">
         <div class="book-head">
-          <div><div class="dimension-badge">SĀDHANA</div><h2 class="book-title">PRACTICE</h2></div>
-          <button class="hud-btn sadhana-close">ESC · CLOSE</button>
+          <h2 class="book-title">Sādhana practice</h2>
+          <button class="hud-btn sadhana-close"><kbd>Esc</kbd> Close</button>
         </div>
         <p class="sadhana-punya"></p>
         <div class="settings-rows"></div>

@@ -40,11 +40,11 @@ const empty = new Set<string>();
 
 /** Said the first time each move is needed. */
 const LESSONS: Partial<Record<Node['act'], string>> = {
-  jump: 'Space to leap. Keep → held toward a ledge to catch it.',
-  run: 'Leap in front of the painted wall and hold →: you run along it. Space springs off.',
+  jump: 'Leap, and keep → held toward a ledge to catch it.',
+  run: 'Leap in front of the painted wall and hold →: you run along it. Leap again to spring off.',
   climb: 'Run at the face and leap. You climb it, catch the edge and pull yourself up.',
-  kick: 'Two walls: run up one, press Space to kick to the other, and again. Keep → held.',
-  vine: 'Leap for the hanging root. Hold → to swing higher; Space on the way up flies furthest.',
+  kick: 'Two walls: run up one, leap to kick to the other, and again. Keep → held.',
+  vine: 'Leap for the hanging root. Hold → to swing higher; leap on the way up to fly furthest.',
   axe: 'Paraśurāma’s axes. Watch the swing, then go.',
   thorns: 'Śālmali thorns. They shiver before they rise.',
   ferry: 'The stone rows from bank to bank. Leap as it comes to you.',

@@ -121,7 +121,7 @@ body:has(#title-screen:not(.hidden)) #btn-music {
   transform: none; width: 42px; height: 42px;
 }
 body:has(#title-screen:not(.hidden)) #btn-music:hover { color: var(--gold); border-color: var(--gold); }
-body:has(#settings-modal:not(.hidden), #story-book:not(.hidden)) #btn-music { visibility: hidden; }
+body:has(:is(#settings-modal, #story-book, #campaign-modal, #sadhana-modal):not(.hidden)) #btn-music { visibility: hidden; }
 
 /* The four panoramas share one texture. A full bleed 16:9 plate keeps the crop out of its neighbours. */
 #chapter-modal, #creature-card {
@@ -332,7 +332,7 @@ body:has(#hud[data-stage="0"][data-form=being]) .touch-buttons { direction: ltr;
   body:has(#title-screen:not(.hidden)) #btn-music { width: 34px; height: 34px; }
   #map-preview, .chapter-intro { padding: 2.4vh 0; width: 55vw; }
   .map-header { min-height: max(39px,12vh); }
-  .overline, .text-action, #cc-choices .cc-forms-label, #map-stats, .gold-action { font-size: 10px; }
+  .overline, .text-action, #cc-choices .cc-forms-label, #map-stats, .gold-action { font-size: 12px; }
   .overline::before { width: 22px; }
   #map-name, #cc-name { font-size: clamp(22px,6.7vh,38px); margin: .28em 0; }
   #map-story, #cc-hook, #cc-choices .cc-forms-pitch, #cc-mission { font-size: 13px; line-height: 1.38; }
@@ -347,7 +347,7 @@ body:has(#hud[data-stage="0"][data-form=being]) .touch-buttons { direction: ltr;
   .map-rail button { font-size: 15px; gap: 3px; padding: 10px 0; }
   .map-rail button::before { top: 15px; }
   .map-rail button::after { margin-bottom: 3px; }
-  .map-rail small { font-size: 10px; }
+  .map-rail small { font-size: 12px; }
   .pause-sheet nav { grid-template-columns: 1fr 1fr; gap: 0 20px; }
   .pause-sheet { width: min(75vw,620px); }
   .pause-sheet button { min-height: 36px; font-size: 14px; }
@@ -383,9 +383,9 @@ body:has(#hud[data-stage="0"][data-form=being]) .touch-buttons { direction: ltr;
   .chapter-intro { padding-top: 24vh; }
   #chapter-modal::after, #creature-card::after { background: linear-gradient(0deg,#020c16,#020c16c9 61%,#020c1660); }
   .map-rail { grid-template-columns: repeat(6,1fr); }
-  .map-rail small { font-size: 10px; }
+  .map-rail small { font-size: 12px; }
   .map-header { gap: 10px; }
-  .map-header .text-action, .map-header .overline { font-size: 10px; letter-spacing: .04em; text-align: center; }
+  .map-header .text-action { font-size: 12px; letter-spacing: .04em; text-align: center; } .map-header .overline { display: none; }
   .map-header .overline::before, .text-action kbd, .gold-action kbd { display: none; }
   #cc-actions { gap: 14px; }
   .gold-action { padding-inline: 20px; }
@@ -623,3 +623,31 @@ body.touch:has(#title-screen:not(.hidden)) #btn-music { width: 44px; height: 44p
 .settings-rows { padding-left: 5px; }
 .settings-close, .book-close, .coop-close, .settings-reset { font: 500 13px var(--ui); letter-spacing: 0; }
 .front-nav button { white-space: nowrap; }
+/* Menus speak in one voice, at a size that can be read and pressed. */
+:is(.settings-card, .coop-card) .hud-btn { font: 500 14px var(--ui); letter-spacing: 0; }
+body.touch :is(#campaign-modal, #sadhana-modal) .hud-btn, body.touch :is(.map-header .text-action, #btn-letter, #map-go, #road-list button) { min-height: 44px; }
+body.touch :is(.road-legs button, #btn-close-chapters) { min-width: 44px; justify-content: center; text-align: center; }
+.sadhana-punya { margin-top: 12px; }
+#chapter-modal :is(.overline, .text-action, .gold-action, #map-stats) { font-size: max(12px, .8vw); }
+body.touch :is(.front-back small, .coop-close .keycap) { display: none; }
+body.large-text .front-nav small { font-size: 15px; }
+body.large-text #chapter-modal :is(.overline, .text-action, .gold-action, #map-stats, .map-rail small) { font-size: 14px; }
+@media (orientation: portrait) { #campaign-modal .book-title { font-size: 28px; } }
+@media (max-height: 590px) and (orientation: landscape) {
+  .campaign-card { overflow-y: auto; }
+  #campaign-modal .slot { min-height: 0; padding: 14px 16px; } #campaign-modal .slot > p { display: none; }
+}
+body.touch #hud .hud-btn { font-size: 12px; letter-spacing: 0; min-height: 44px; padding: 6px 8px; }
+body.touch #hud .center-prompt { font-size: 12px; letter-spacing: .03em; } body.touch #hud .narration-text { font-size: 13px; }
+body.touch #guide-chip { font-size: 12px; min-height: 44px; } body.touch :is(#guide-chip .keycap, .tara-skip kbd) { display: none; }
+body.touch :is(#cc-actions button, .cc-form) { min-height: 44px; min-width: 44px; }
+#hud .lock-title { font-size: 12px; } #hud .hud-btn, #hud :is(.narration-name, .narration-count, .narration-voice) { font-size: 12px; }
+.tara-skip { font: 500 14px var(--ui); letter-spacing: 0; }
+/* (on a phone her picture stands beside her words: all of it on one screen) */
+@media (max-height: 590px) and (orientation: landscape) {
+  .tara-card { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); grid-template-rows: auto 1fr auto auto; column-gap: 20px; width: min(860px, calc(100% - 24px)); padding: 14px 18px; }
+  .tara-canvas { grid-row: 1 / 5; align-self: center; } .tara-who { margin-top: 4px; } .tara-line { font-size: 16px; }
+  .tara-skip { min-height: 44px; }
+}
+/* (Nārada's line and the prompt stop short of the two eyes) */
+@media (min-height: 561px) { #hud:has(.eye-panel.stereo:not(.hidden)) :is(.narration, .center-prompt) { max-width: calc(44vw - 50px); } }

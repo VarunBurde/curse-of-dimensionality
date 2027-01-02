@@ -87,10 +87,7 @@ body,
   letter-spacing: 0.12em;
   line-height: 1.15;
   margin-bottom: 18px;
-  background: linear-gradient(120deg, #ffffff 10%, #f5c451 48%, #00f0ff 82%, #ff00aa 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #ffe3a4;
 }
 
 .game-subtitle {
@@ -1106,7 +1103,7 @@ body,
   position: fixed;
   right: 18px;
   bottom: 74px;
-  width: min(470px, 38vw);
+  width: min(470px, 28vw);
   background: none;
   border-color: transparent;
   box-shadow: none;
@@ -1380,7 +1377,7 @@ body,
   .coop-card .cc-title { font-size: 22px; margin: 4px; }
   .coop-lead { display: none; }
   .coop-card .coop-code-big { font-size: 22px; }
-  .coop-card .btn-primary, .coop-card .btn-ghost { padding: 11px 13px; font-size: 11px; }
+  .coop-card .btn-primary, .coop-card .btn-ghost { padding: 9px 13px; }
   #coop-room { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
   #coop-room .coop-players { grid-column: 2; grid-row: 1 / 5; justify-content: center; }
   #coop-room .title-actions { grid-column: 1 / -1; margin: 6px 0 0; }
@@ -1584,7 +1581,6 @@ body.coop-guest #btn-chapters-title {
   border-radius: 12px;
   background: rgba(10, 12, 22, 0.78);
   border: 1px solid rgba(245, 196, 81, 0.45);
-  border-left: 4px solid #f5c451;
   backdrop-filter: blur(8px);
   color: #fff;
 }
@@ -1719,7 +1715,6 @@ body.coop-guest #btn-chapters-title {
   border-radius: 14px;
   background: rgba(10, 12, 26, 0.86);
   border: 1px solid rgba(245, 196, 81, 0.45);
-  border-left: 4px solid #f5c451;
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   cursor: pointer;
@@ -1885,7 +1880,7 @@ body.touch .guide-chip { left: 50%; transform: translateX(-50%); bottom: 12px; p
 .touch-btn.down { background: rgba(245, 196, 81, 0.45); border-color: #f5c451; transform: scale(0.95); }
 .touch-btn-big { grid-column: span 2; width: auto; height: 70px; border-color: rgba(245, 196, 81, 0.6); }
 .touch-key { font: 700 17px var(--ui); }
-.touch-label { font: 500 9.5px 'Space Grotesk', sans-serif; color: #cbd5e1; max-width: 72px; text-align: center; line-height: 1.1; }
+.touch-label { font: 500 11px 'Space Grotesk', sans-serif; color: #cbd5e1; max-width: 72px; text-align: center; line-height: 1.1; }
 .touch-btn-big .touch-label { max-width: none; }
 @media (max-width: 760px) {
   body.touch .hud-top-right { flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
@@ -1902,7 +1897,7 @@ body.touch .guide-chip { left: 50%; transform: translateX(-50%); bottom: 12px; p
   .goal-how, .narration-text { font-size: 13px; }
   .narration-name { font-size: 11px; letter-spacing: 0.08em; }
   .hud-top-right { max-width: calc(100% - 350px); }
-  .eye-panel.stereo { bottom: 115px; width: min(310px, 30vw); }
+  .eye-panel.stereo { bottom: 115px; width: min(310px, 28vw); }
   .eye-panel.stereo .eye-watcher-tag { display: none; }
   .eye-window { height: clamp(60px, 10vh, 88px); }
 }
@@ -1943,7 +1938,7 @@ body.touch .guide-chip { left: 50%; transform: translateX(-50%); bottom: 12px; p
   body.touch .eye-caption, body.touch .eye-header { display: none; }
   body.touch .eye-stereo { margin: 0; gap: 4px; }
   body.touch .eye-window, body.touch #eye-canvas { height: 42px; }
-  body.touch .eye-edge, body.touch .eye-window span { font-size: 7px; }
+  body.touch .eye-edge, body.touch .eye-window span { font-size: 10px; letter-spacing: .04em; top: 3px; left: 5px; }
   body.touch .touch-stick { left: 14px; bottom: 14px; width: 112px; height: 112px; }
   body.touch .touch-knob { width: 48px; height: 48px; }
   body.touch .touch-buttons { right: 10px; bottom: 10px; grid-template-columns: repeat(2, 64px); gap: 6px; }
@@ -2107,6 +2102,7 @@ body.large-text .cc-tara-text p { font-size: 17px; }
   border: 1px solid rgba(244, 114, 182, 0.45); color: #fce7f3; font-family: 'Space Grotesk', sans-serif; cursor: pointer; }
 .tara-canvas { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 14px; display: block; }
 .tara-who { margin-top: 12px; font: 700 12px 'JetBrains Mono', monospace; letter-spacing: 0.14em; color: #f9a8d4; }
+.tara-key:empty { display: none; }
 .tara-line { margin: 6px 0 0; font-size: 18px; line-height: 1.45; min-height: 52px; }
 .tara-dots { display: flex; gap: 14px; margin-top: 10px; }
 .tara-dots.hidden { display: none; }
@@ -2315,9 +2311,6 @@ body.island-backdrop #title-screen .title-card {
 @keyframes rise-in { from { opacity: 0; transform: translateY(12px); } }
 #title-screen .ladder-chip { animation: rise-in 0.5s var(--ease-out) backwards; }
 #title-screen .ladder-chip:nth-child(n) { animation-delay: calc(0.5s + var(--i, 0) * 0.035s); }
-.game-title { background-size: 200% 100%; animation: title-shimmer 9s ease-in-out infinite alternate; }
-#title-screen .title-card > .game-title { animation: rise-in 0.7s var(--ease-out) 0.12s backwards, title-shimmer 9s ease-in-out 1s infinite alternate; }
-@keyframes title-shimmer { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 
 /* The floating music button stays out of the way of the stage HUD and the cards */
 .music-btn { transition: transform 0.18s var(--ease-out), background 0.18s ease, opacity 0.2s ease; }
@@ -2416,7 +2409,7 @@ body:has(#coop-modal:not(.hidden)) .music-btn { opacity: 0; pointer-events: none
 /* Calm visuals and the system's "reduce motion": keep the information, drop the movement */
 body.calm .juice-flash, body.calm .btn-primary::after { display: none; }
 body.calm .juice-curtain.on { animation-duration: 0.5s; }
-body.calm .lock-pip.active, body.calm .game-title, body.calm .js-glyph { animation: none; }
+body.calm .lock-pip.active, body.calm .js-glyph { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .juice-flash, .btn-primary::after { display: none; }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

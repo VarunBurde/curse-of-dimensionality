@@ -216,7 +216,7 @@ export class Unfold {
     this.held = on;
     el('hold').classList.toggle('hidden', !on);
     this.music.hold(on);
-    if (on) return;
+    if (on) return el('on').focus({ preventScroll: true });
     this.zero += now - this.heldAt;
     (document.activeElement as HTMLElement | null)?.blur?.();
   }

@@ -641,6 +641,7 @@ export class WorldRun {
       // (a race rides on through a broken line, and through a friend's world opening afresh)
       races = !!this.slot && this.guested && !!this.made;
     this.guested = !!this.slot;
+    this.undone = back && this.slot && Date.now() - this.cutAt < 60_000 ? this.left : null;
     this.dim = dim;
     this.serial = serial;
     this.times.reset(serial);
@@ -857,6 +858,7 @@ export class WorldRun {
     this.view.dispose();
     this.lens.end();
     this.view = undefined;
+    this.left = this.realm?.marks.slice() ?? null;
     this.realm = null;
     if (!this.slot) this.id = 0;
     this.me = this.fight = this.gifts = this.deed = this.journey = this.surya = this.islet = this.eras = null;
@@ -889,10 +891,17 @@ export class WorldRun {
   }
 
   // ── friends ────────────────────────────────────────────────────────────
+  /** When I lost the host, all that was done in the world I last left, and the same if I am back in it at once: what I did while
+   * the line was down still counts for everybody. (Not after longer: a story played on alone is not theirs.) */
+  private cutAt = 0;
+  private left: number[] | null = null;
+  private undone: number[] | null = null;
   /** The first marks of a friend's world: how it stood before me, with none of it told as if I had just done it. */
   private welcome(marks: number[]): void {
     const r = this.realm!;
     r.merge(marks);
+    if (this.undone) r.merge(this.undone);
+    this.undone = null;
     r.camps.settle();
     r.update(1e-4);
     r.told.length = r.camps.told.length = 0;
@@ -2070,6 +2079,7 @@ export class WorldRun {
       r = this.realm,
       fight = this.fight!;
     if (me.slot !== this.slot) {
+      if (!this.slot) this.cutAt = Date.now();
       // (without the host nobody here can judge a game: mine would name a winner of its own)
       const out = this.tag.plays(me.slot) || this.hide.plays(me.slot);
       this.noGames();
@@ -4668,7 +4678,8 @@ export class WorldRun {
       this.seen.add('sweep');
       this.say('An arc on the ground is a wide cut. A step aside is not enough: step back, or dodge (C) through it.', 6);
     }
-    const boss = r.camps.foes.find((f) => (f.kind === 4 || (f.kind === 8 && !r.ally(wyrmOf(f)))) && !f.down && Math.hypot(f.x - me.x, f.z - me.z) < 45);
+    // (a wyrm's only once it is in a fight: the first lies within sight of the first village)
+    const boss = r.camps.foes.find((f) => (f.kind === 4 || (f.kind === 8 && !r.ally(wyrmOf(f)) && (f.at >= 0 || r.camps.hp(f) < f.most))) && !f.down && Math.hypot(f.x - me.x, f.z - me.z) < 45);
     el('world-boss').classList.toggle('hidden', !boss);
     if (boss) {
       el('world-boss').classList.toggle('seven', boss.kind === 8 && WYRMS[wyrmOf(boss)].kind === 'naga');

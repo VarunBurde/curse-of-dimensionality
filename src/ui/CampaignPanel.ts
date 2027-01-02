@@ -1,3 +1,4 @@
+import { asDialog } from './Dialog';
 import { chapterHeading, LEVELS, levelOf, storyInto, type Level } from '../core/Campaign';
 import { actOf } from '../core/Chapters';
 import { ProgressStore } from '../core/ProgressStore';
@@ -27,14 +28,13 @@ export class CampaignPanel {
   ) {
     this.root.id = 'campaign-modal';
     this.root.className = 'overlay hidden';
-    this.root.setAttribute('role', 'dialog');
-    this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-labelledby', 'campaign-title');
+    asDialog(this.root, 'Saves');
     this.root.innerHTML = `
       <div class="settings-card campaign-card">
         <div class="book-head">
-          <div><div class="dimension-badge">CAMPAIGN</div><h2 class="book-title" id="campaign-title">Choose a journey</h2></div>
-          <button class="hud-btn campaign-close">ESC · CLOSE</button>
+          <h2 class="book-title" id="campaign-title">Choose a journey</h2>
+          <button class="hud-btn campaign-close"><kbd>Esc</kbd> Close</button>
         </div>
         <div class="slot-row"></div>
       </div>`;

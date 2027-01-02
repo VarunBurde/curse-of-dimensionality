@@ -17,7 +17,7 @@
   border: 1px solid #a6c0df47; background: #091326da; color: #e5eef9; border-radius: 999px; padding: 10px 16px;
   transition: background .14s, border-color .14s, transform .15s; touch-action: manipulation;
 }
-.trials button:disabled { opacity: .45; cursor: default; }
+.trials button:disabled { opacity: .6; cursor: default; }
 .trials button:is(:hover,:focus-visible,.singing):enabled { color: white; border-color: #ffe19a; background-color: #243455; }
 .trials button:focus-visible { outline: 2px solid #ffe19a; outline-offset: 2px; }
 .trials button:active:enabled { transform: scale(.97); }
@@ -108,8 +108,8 @@
   .tr-controls button { flex-direction:column; min-width:54px; }
   .tr-controls button[data-do] { padding:11px; }
   .tr-controls button[data-move=P] { min-width:90px; }
-  .tr-legend span { font-size:11px; }
-  .tr-kicker {font-size:10px;}
+  .tr-legend span { font-size:12px; }
+  .tr-kicker {font-size:12px;}
 }
 @media (max-height:610px) and (orientation:landscape) {
   .tr-shell { padding:7px 12px; }
@@ -119,7 +119,7 @@
   .tr-nav button { pointer-events:auto; padding:8px 12px; font-size:12px; }
   .tr-bottom { grid-template-columns:1fr 1fr; }
   .tr-bottom button { font-size:12px; padding:6px 12px; }
-  .tr-kicker {font-size:10px; margin:0;}
+  .tr-kicker {font-size:12px; margin:0;}
   .tr-heading h1 {font-size:19px; margin:0 auto 3px;}
   .tr-heading p {font-size:13px; max-width:680px; line-height:1.2;}
   .tr-feedback {font-size:13px;}
@@ -146,3 +146,6 @@
   .tr-foot, .tr-bottom { gap:5px; }
   .tr-bottom button { padding:7px 9px; }
 }
+/* (the title's music button has no business over the trials, which have their own) */
+body:has(.trials[open]) #btn-music { visibility:hidden; }
+body.touch .trials :is(.tr-nav,.tr-bottom,.tr-controls) button { min-height:44px; min-width:44px; }

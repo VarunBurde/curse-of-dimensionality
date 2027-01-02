@@ -639,9 +639,11 @@
             <button data-level="2"><kbd>3</kbd> Hard<small>Substitutes, punishes, ultimates</small></button>
           </div>
           <p id="duel-start-note"></p>
-          <p class="duel-help">Hit to build chakra, or hold <kbd>R</kbd> to charge. Siddhis cost a quarter bar.
+          <p class="duel-help keys">Hit to build chakra, or hold <kbd>R</kbd> to charge. Siddhis cost a quarter bar.
             When hit, press <kbd>Shift</kbd> to substitute behind your attacker. Full bar: <kbd>T</kbd> ultimate.
             Mouse: click to strike, wheel to choose a siddhi.</p>
+          <p class="duel-help taps">Hit to build chakra, or hold Charge. Siddhis cost a quarter bar.
+            When hit, tap Dash / Substitute to slip behind your attacker. Full bar: Ultimate.</p>
         </div>
         <div id="duel-spells" aria-label="Siddhis"></div>
         <div id="duel-end" class="hidden">
@@ -751,7 +753,7 @@
       </div>
 
       <!-- Creature Card: who you become, and who watches from one dimension up -->
-      <div id="power-card" class="overlay creature-overlay hidden">
+      <div id="power-card" role="dialog" aria-modal="true" aria-label="New power" class="overlay creature-overlay hidden">
         <div class="creature-card power-card">
           <div class="dimension-badge">✦ NEW POWER ✦</div>
           <div id="pc-emblem" class="pc-emblem"></div>
@@ -766,7 +768,7 @@
 
       <div id="power-bar" class="power-bar hidden"></div>
 
-      <div id="creature-card" class="overlay creature-overlay hidden">
+      <div id="creature-card" role="dialog" aria-modal="true" aria-labelledby="cc-name" class="overlay creature-overlay hidden">
         <div class="creature-card">
           <section class="chapter-intro">
             <div class="overline" id="cc-act"></div>
@@ -945,7 +947,7 @@
       <button id="island-menu" class="hud-btn hidden">Menu <kbd>Esc</kbd></button>
 
       <!-- Completion Screen: the spark remembers -->
-      <div id="complete-modal" class="overlay hidden">
+      <div id="complete-modal" role="dialog" aria-modal="true" aria-labelledby="complete-title" class="overlay hidden">
         <div class="title-card complete-card">
           <div id="complete-badge" class="dimension-badge"></div>
           <h1 id="complete-title" class="game-title"></h1>
