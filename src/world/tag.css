@@ -16,10 +16,10 @@
   grid-row:1; display:grid; align-content:center; min-width:104px; padding:7px 14px; border-radius:5px;
   background:#0a1927e6; transition:background .3s,color .3s;
 }
-.tag-chip.mine { grid-column:1; text-align:right; }
-.tag-chip b { display:flex; align-items:center; gap:7px; max-width:150px; font-size:15px; font-weight:600; white-space:nowrap; }
-.tag-chip.mine b { justify-content:flex-end; }
+.tag-chip.mine { grid-column:1; text-align:right; } .tag-chip.mine b { margin-left:auto; }
+.tag-chip b { display:block; overflow:hidden; text-overflow:ellipsis; max-width:150px; font-size:15px; font-weight:600; white-space:nowrap; }
 .tag-chip b::before, #tag-over tbody th::before { content:''; flex:none; width:9px; height:9px; border-radius:50%; background:var(--hue); box-shadow:0 0 0 1.5px #04101c; }
+.tag-chip b::before { display:inline-block; margin:0 7px 1px 2px; }
 .tag-chip span { font-size:13px; color:#c6d0da; }
 /* a second wind runs out along the foot of the chip */
 .tag-chip { position:relative; overflow:hidden; }
@@ -164,3 +164,19 @@ body.calm :is(#tag-stamp,#tag-count).on { animation:none; opacity:1; } body.calm
 /* (the goal ends before the score board begins) */
 @media (min-width:901px) { #world.tagging:not(.driving,.passenger) .world-info { max-width:calc(47vw - 200px); } #world.tagging:not(.driving,.passenger) .world-info > * { max-width:100%; } }
 @media (min-width:1081px) { #world.tagging:not(.driving,.passenger) .world-info { max-width:calc(47vw - 275px); } }
+
+/* On a phone what is asked lies over the goal: the goal waits, and it is not read through the gaps. */
+@media (pointer:coarse) {
+  #world:has(:is(#world-calls,#tag-ask):not(.hidden)) .world-info { visibility:hidden; }
+  #world #world-calls button { min-height:44px; }
+}
+/* Large words and friends to list, and a stick below them: the count of lights gives way (the map has it). */
+@media (pointer:coarse) and (max-height:500px) {
+  body.large-text #world:has(#world-friends li:not([hidden])) #world-lights { display:none; }
+  body.large-text #world:has(#world-friends li:not([hidden])) #world-goal { font-size:18px; }
+  body.large-text #world:has(#world-friends li:not([hidden])) #world-story, body.large-text #world:not(.tagging) #world-friends { font-size:16px; }
+  body.large-text #world.tagging #world-friends { font-size:15px; }
+}
+/* A friend's name lies over the land, never over words or buttons (but in a game, who is it must be seen). */
+#world:not(.tagging) #world-names { z-index:-2; }
+@media (pointer:coarse) { #world.tagging #world-friends { font-size:14px; } #world.tagging #world-friends b { flex:none; max-width:45%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } }
