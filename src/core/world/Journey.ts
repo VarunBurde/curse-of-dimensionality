@@ -337,3 +337,7 @@ export class JourneyRun {
     return 'yes';
   }
 }
+
+/** Whether any part of the mission you are on is about this person: then they have no wish of their own to call out. */
+export const concerns = (b: Beat | null, who: number): boolean =>
+  !!b && BEATS.some((p) => p.mission === b.mission && (p.who === who || p.spots.some((s) => Math.hypot(s.x - FOLK[who].x, s.z - FOLK[who].z) < 12)));

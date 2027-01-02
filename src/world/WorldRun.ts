@@ -34,7 +34,7 @@ import { ARMS, AXE, BEAT, BELT, FAMILIES, FEEL, GREAT, RINGS_AT, HEARD, TRAITS, 
 import { DEEDS, DO, howTo } from '../core/world/Deeds';
 import { TEAM, company, mine, needs, teamErrand } from '../core/world/Team';
 import { isId, joined, keep, keepOwn, met, newId, own, shared, type Save } from '../core/world/Kept';
-import { ANSWER, BEATS, CHAPTERS, COUNTRY_OF_CLIMB, JourneyRun, MISSIONS, PER_TOWN, SHOWS, WAGE, wageOf, arrival, countryOf, MIST, ofBlood, SIGHT, type Spot } from '../core/world/Journey';
+import { concerns, ANSWER, BEATS, CHAPTERS, COUNTRY_OF_CLIMB, JourneyRun, MISSIONS, PER_TOWN, SHOWS, WAGE, wageOf, arrival, countryOf, MIST, ofBlood, SIGHT, type Spot } from '../core/world/Journey';
 import { converse, denies } from '../core/world/Film';
 import { DeedRun, prize } from '../core/world/DeedRun';
 import { GIFTS, Gifts, REACHES, STRONGER, TOWN_GIFT, giftDeed } from '../core/world/Gifts';
@@ -541,6 +541,9 @@ export class WorldRun {
     }
     const n = this.wyrm(DREAD);
     if (n < 0 || this.arrival.on || this.seen.has('wyrm' + n) || this.fight!.down || this.circuit.active || this.maker.on || this.trying) return;
+    // (from afar it waits until you have met somebody, and until nothing else is being told)
+    const far = Math.hypot(WYRMS[n].x - this.me!.x, WYRMS[n].z - this.me!.z) > 40;
+    if (far && (!this.realm!.beat || this.titleT > 0 || this.subs.length || this.subT > 0)) return;
     this.seen.add('wyrm' + n);
     this.speak(`${FOLK[WYRMS[n].who].name.split(',')[0]}: ${WYRMS[n].plea}`);
     this.title(`It troubles ${TOWNS[WYRMS[n].town].name.split(',')[0]}`, WYRMS[n].name);
@@ -2610,8 +2613,9 @@ export class WorldRun {
     if (!b) this.title('The map has no more holes, but one', 'To be continued');
     else if (b.chapter !== done.town) this.title(`Chapter ${b.chapter} of ${CHAPTERS.length} done. The mist has gone from here`, townName(b.chapter));
     else this.title(this.mission(b.mission), MISSIONS[b.mission].name);
-    if (!done.side && done.nth === 3) this.say(`${townName(done.town)} gives you a power for good: ${GIFTS[g].name}.`, 7);
-    else if (done.side) this.say(`${done.nth === 3 ? `${GIFTS[g].name.split(',')[0]} is as strong as it can be. ${STRONGER[done.town]} You carry one more heart.` : `The power ${townName(done.town)} gives you will be the stronger for that.`}`, 7);
+    // (after what is already being read)
+    if (!done.side && done.nth === 3) this.soon(`${townName(done.town)} gives you a power for good: ${GIFTS[g].name}.`, 7);
+    else if (done.side) this.soon(`${done.nth === 3 ? `${GIFTS[g].name.split(',')[0]} is as strong as it can be. ${STRONGER[done.town]} You carry one more heart.` : `The power ${townName(done.town)} gives you will be the stronger for that.`}`, 7);
   }
   /** …and more shortly, for the line that is always there. */
   private six(i: number): string {
@@ -5125,6 +5129,7 @@ export class WorldRun {
     const s = this.seeking,
       me = this.me!,
       v = this.view!;
+    this.patience -= dt;
     this.waves(KUMBHA, 'Kumbha waves: “You see so much, and I see only pots. Come here!”');
     this.waves(MEERA, 'Meera waves: “Do you like looking for things? Come here!”');
     // (once the motorbike's own first lesson has been read)
@@ -5134,15 +5139,18 @@ export class WorldRun {
     if (!s || this.gaming || this.arrival.on) return;
     if (s.update(dt, me.x, me.y, me.z)) this.unearthed(s, 'You');
   }
+  /** Seconds before anybody else calls out to me: one wish at a time. */
+  private patience = 0;
   private waves(who: number, text: string): void {
     const me = this.me!,
       p = FOLK[who],
       q = this.realm!.questOf(who);
     // (what they ask of everybody comes first)
     if (q >= 0 && (this.realm!.questStage(q) % 2 === 0 || (this.realm!.questStage(q) === 1 && QUESTS[q].limit && this.realm!.questLeft(q) > 0))) return;
-    if (this.seen.has('wave' + who) || this.note > 0 || this.fight!.hunted || apart(me.x, me.z, p.x, p.z) > 16 || !this.offers(who)) return;
+    if (this.patience > 0 || this.news.length || this.film || this.subs.length || this.subT > 0 || concerns(this.journey!.beat, who) || this.seen.has('wave' + who) || this.note > 0 || this.fight!.hunted || apart(me.x, me.z, p.x, p.z) > 16 || !this.offers(who)) return;
     this.seen.add('wave' + who);
-    this.say(text, 5);
+    this.patience = 120;
+    this.soon(text, 5); // (not under whatever else this very moment says)
   }
   /** That a hunt has come, if it still waits to be said: no news any more once something is found. */
   private herald = '';

@@ -4,7 +4,7 @@ import { DECK, HOUSES, PLANTER, PLANTERS } from '../src/core/world/Cities';
 import { Explorer, still, type Friend, type Wish } from '../src/core/world/Explorer';
 import { converse, denies } from '../src/core/world/Film';
 import { Fight } from '../src/core/world/Fight';
-import { BANDS, BEATS, CHAPTERS, JourneyRun, MISSIONS, MIST, REVEAL, RINGS, WOKEN, arrival, driftAt, quarryAt } from '../src/core/world/Journey';
+import { BANDS, BEATS, CHAPTERS, JourneyRun, MISSIONS, MIST, REVEAL, RINGS, WOKEN, arrival, concerns, driftAt, quarryAt } from '../src/core/world/Journey';
 import { CAUSEWAYS } from '../src/core/world/Outland';
 import { ASCENT_SITES, SEA, TOWNS, WORLD_R, coast, ground, steep } from '../src/core/world/Land';
 import { Realm, folkNear } from '../src/core/world/Realm';
@@ -476,5 +476,18 @@ describe('the long story', () => {
       n = new Realm();
     n.load(old);
     expect([n.lights, n.deedDone(7), n.deeds, n.seed(20), n.seeds, n.beat, n.camps.won]).toEqual([3, true, 1, true, 1, 0, 0]);
+  });
+});
+
+describe('people with wishes of their own', () => {
+  const beat = (goal: string) => BEATS.find((b) => b.goal.startsWith(goal))!,
+    [mohan, kumbha, meera] = [1, 2, 6];
+  it('do not call out while your mission is about them', () => {
+    expect(concerns(beat('Ask Meera about people'), meera)).toBe(true);
+    expect(concerns(beat('Step round behind Meera'), meera)).toBe(true);
+    expect(concerns(beat('Ask Meera about people'), kumbha)).toBe(false);
+    expect(concerns(beat('Drive the grey coats out of the east'), meera)).toBe(false);
+    for (const who of [mohan, kumbha, meera]) expect(concerns(beat('Ask in the village'), who)).toBe(true);
+    expect(concerns(null, meera)).toBe(false);
   });
 });
