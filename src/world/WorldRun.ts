@@ -682,14 +682,8 @@ export class WorldRun {
     this.hinted = 0;
     this.gossips.clear();
     this.crossing = false;
-    this.tag = new Tag();
-    this.hide = new Hide();
-    this.things = [];
-    this.thingsOf = this.rattled = -1;
-    el('hide-blind').classList.remove('on');
-    this.tagHud.reset();
-    this.tagBeat = this.tension = 0;
-    this.lining = this.lined = this.rolling = false;
+    this.noGames();
+    this.late = !!this.slot;
     this.pressedAt = -9;
     this.thing = null;
     this.beasts = new Menagerie();
@@ -1195,6 +1189,33 @@ export class WorldRun {
   /** When a key was last pressed that is not for moving about. */
   private pressedAt = -9;
   /** The game itself, over the whole world and with everything we have. The host judges. */
+  private noGames(): void {
+    this.tag = new Tag();
+    this.hide = new Hide();
+    this.things = [];
+    this.thingsOf = this.rattled = -1;
+    el('hide-blind').classList.remove('on');
+    this.tagHud.reset();
+    this.tagBeat = this.tension = 0;
+    this.lining = this.lined = this.rolling = false;
+  }
+  /** I have just come (or come back), and do not know yet whether the others are in the middle of a game. */
+  private late = false;
+  private missed(what: string): void {
+    this.late = false;
+    this.soon(`Your friends are in the middle of ${what}. You can join the next game.`, 6);
+  }
+  /** The round of tag, and of hide and seek, that I was last seen playing. */
+  private seats = [0, 0];
+  /** Out of a game that goes on, and not by my own wish: the host had not heard from me for too long. */
+  private unseated(k: number, g: Tag | Hide): void {
+    const round = g.state[0];
+    if (g.plays(this.slot)) this.seats[k] = round;
+    else if (this.seats[k]) {
+      if (g.phase === 2 && this.seats[k] === round && g.rows[this.slot][3] !== round) this.soon('You were away too long, so they play on without you. You can join the next game.', 6);
+      this.seats[k] = 0;
+    }
+  }
   private playTag(dt: number): void {
     const t = this.tag,
       me = this.me!,
@@ -1210,13 +1231,16 @@ export class WorldRun {
       (at.x = p.x), (at.y = p.y), (at.z = p.z), (at.pace = i === this.slot ? me.speed : f!.speed), (at.aboard = i === this.slot ? (me.pillion?.steed ?? me.steed) : (this.others[i]!.seat ?? f!.steed)), (at.era = i === this.slot ? this.eras!.era : f!.aura & AURA.past ? -1 : f!.aura & AURA.future ? 1 : 0);
     }
     t.update(now, !this.slot, this.runners);
+    this.unseated(0, t);
     const plays = t.plays(this.slot),
       it = plays && t.it === this.slot;
     const v = this.view!,
       left = plays ? Math.ceil(t.left(now)) : 0,
       wait = Math.ceil(t.waits(now)),
       opening = plays && t.opening(now);
+    if (this.late && t.phase === 2 && !t.has(this.slot)) this.missed('a game of tag');
     for (const n of t.told) {
+      if (n.kind === 'asked') this.late = false;
       if (!t.has(this.slot)) continue;
       const own = 'it' in n && n.it === this.slot;
       if (n.kind === 'asked') {
@@ -1367,10 +1391,13 @@ export class WorldRun {
       now = this.realm!.clock,
       who = (i: number) => (i === this.slot ? 'You' : this.hooks.name(i));
     h.update(now, !this.slot, this.runners);
+    this.unseated(1, h);
     const plays = h.plays(this.slot),
       wait = Math.ceil(h.waits(now)),
       left = Math.ceil(h.left(now));
+    if (this.late && h.phase === 2 && !h.has(this.slot)) this.missed('hide and seek');
     for (const n of h.told) {
+      if (n.kind === 'asked') this.late = false;
       if (!h.has(this.slot)) continue;
       if (n.kind === 'asked') {
         if (h.asker === this.slot) this.tell('You have asked for hide and seek. Waiting for an answer…', 5);
@@ -1401,7 +1428,7 @@ export class WorldRun {
           this.tagHud.stamp(free.includes(this.slot) ? 'Never found!' : 'Time is up', free.includes(this.slot) ? 'You win.' : `${free.map((i) => `${who(i)} was ${GUISES[(h.rows[i][4] + h.round + i * 2) % GUISES.length]}`).join(', ')}.`, false);
           this.audio.playTag?.(free.includes(this.slot) ? 'win' : 'lose');
         } else if (n.left) this.tell('Hide and seek is over: somebody left.', 4);
-        this.soon(`Another round? ${this.touching ? 'Tap “Call · Games”, then Hide and seek' : 'Press Y, then 9'}. The next one looks.`, 5);
+        if (me.friends.length) this.soon(`Another round? ${this.touching ? 'Tap “Call · Games”, then Hide and seek' : 'Press Y, then 9'}. The next one looks.`, 5);
       }
     }
     h.told.length = 0;
@@ -2042,7 +2069,13 @@ export class WorldRun {
       me = this.me,
       r = this.realm,
       fight = this.fight!;
-    me.takeSlot(this.slot);
+    if (me.slot !== this.slot) {
+      // (without the host nobody here can judge a game: mine would name a winner of its own)
+      const out = this.tag.plays(me.slot) || this.hide.plays(me.slot);
+      this.noGames();
+      if (out) this.soon('The connection broke, so you are out of this game.', 5);
+      me.takeSlot(this.slot);
+    }
     if (this.answers) this.reply(input?.justPressed ?? empty, dt);
     else if (filmed) this.watch(input?.justPressed ?? empty);
     else if (posing) this.lens.keys(input?.justPressed ?? empty);
