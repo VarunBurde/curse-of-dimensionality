@@ -181,7 +181,8 @@ export class Course {
       s: Stretch = { n, dim, loop, home, from, first: from + lead, to: 0, t: before ? before.t + (before.to - before.from) * before.beat : 0, beat, walls: [] };
     if (home) for (let i = 0; i < DIMS; i++) this.put(s, { dim: DIMS - 1 - i, kind: 'ring' }, s.first + i);
     else this.fill(s, plan, dice(Math.imul(this.seed + 1, 0x9e3779b1) ^ Math.imul(n + 1, 0x85ebca6b)));
-    s.to = s.walls[s.walls.length - 1].at + 1;
+    // (always on a whole beat: the tubes of 10D end between two, and all that follows would stand beside its music)
+    s.to = Math.floor(s.walls[s.walls.length - 1].at) + 1;
     this.stretches.push(s);
   }
 
@@ -211,7 +212,7 @@ export class Course {
       if ((d === 8 || d === 11) && stones < 2 && (d === 8 ? i === 0 || roll() < 0.5 : roll() < 0.3)) {
         stones++;
         this.put(s, { kind: 'stone', wraps, glass: d === 11 }, at);
-        // (striking stone may turn your colour as well: any of them may be yours now)
+        // (a second tap at a stone already struck turns your colour: that one may be yours as well)
         if (d === 11) here = here.flatMap((p) => [p, { ...p, c: (p.c + 1) % 3 }]);
         continue;
       }

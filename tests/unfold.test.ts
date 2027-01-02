@@ -78,6 +78,16 @@ describe('the walls of Unfold', () => {
     expect(apart / n).toBeGreaterThan(0.6);
     expect(lures / n).toBeGreaterThan(0.5);
   });
+  it('stand on the beat in every world, and still do after a whole round', () => {
+    const c = new Course(7, DIMS);
+    c.wall(420);
+    expect(c.stretches.some((s) => s.loop > 1)).toBe(true);
+    for (const s of c.stretches) {
+      expect([s.from % 1, s.first % 1, s.to % 1], `${s.dim}D`).toEqual([0, 0, 0]);
+      // (10D has a second sheet behind each wall, and that one alone is between two beats)
+      for (const [i, w] of s.walls.entries()) if (s.dim !== 10 || i % 2 === 0) expect(w.at % 1).toBe(0);
+    }
+  });
   it('always leave a way through, and never one everywhere', () => {
     for (let seed = 1; seed < 120; seed++) for (const w of built(seed)) {
       if (w.kind !== 'wall') continue;
@@ -151,6 +161,33 @@ describe('a run', () => {
     expect(stone((_, w, t) => Math.abs(t - w.t) < 1 / 120)).toBe(true);
     expect(stone(() => false)).toBe(false);
     expect(stone(() => true)).toBe(false); // hammering at it every frame
+  });
+  it('leaves your colour alone when you strike stone, and turns it again once the stone is struck', () => {
+    for (let seed = 1, seen = 0; seen < 5; seed++) {
+      const run = new Run(seed, DIMS, 11);
+      if (run.ahead.kind !== 'stone') continue;
+      seen++;
+      run.advance(run.ahead.t - 0.5);
+      run.act('tap'); // (far too early: a swing at nothing)
+      run.advance(run.ahead.t);
+      run.act('tap');
+      expect(run.place.c).toBe(0);
+      run.act('tap');
+      expect(run.place.c).toBe(1);
+      expect(run.did.filter((d) => d.kind === 'strike')).toHaveLength(1);
+    }
+  });
+  it('never asks for more than two presses after a stone that was struck once', () => {
+    for (let seed = 1; seed < 200; seed++) {
+      const ws = new Course(seed, DIMS, 11).stretches[0].walls;
+      let at = { x: 1, y: 1, c: 0, s: 0 };
+      for (const w of ws) {
+        if (w.kind !== 'wall') continue;
+        const [d] = w.doors;
+        expect(presses(at, d, w.wraps)).toBeLessThanOrEqual(2);
+        at = { x: d.x, y: d.y, c: Math.max(0, d.c), s: 0 };
+      }
+    }
   });
   it('pays twice for a close call, and only for a real one', () => {
     const last = (ahead: number) => {

@@ -36,7 +36,7 @@ export class Music {
     if (!Kind) return;
     const c = (this.ctx = new Kind({ latencyHint: 'interactive' }));
     this.out = c.createGain();
-    this.out.gain.value = this.volume * 0.8;
+    this.out.gain.value = this.volume * 0.7;
     const press = c.createDynamicsCompressor();
     press.threshold.value = -14;
     press.ratio.value = 5;
@@ -74,7 +74,7 @@ export class Music {
     g.gain.linearRampToValueAtTime(0.055, c.currentTime + 1.5);
     const f = c.createBiquadFilter();
     f.type = 'lowpass';
-    f.frequency.value = 620;
+    f.frequency.value = 1100;
     for (const [hz, off] of [[SA / 2, 0], [SA / 2, 4], [SA * 0.75, -3], [SA, 2]]) {
       const o = c.createOscillator();
       o.type = 'sawtooth';
@@ -177,15 +177,20 @@ export class Music {
     const q = step % 16,
       beat = q % 4 === 0;
     // 0D: a heart. Each world after it adds a voice, and keeps the others.
-    if (beat) this.drum(dim < 2 ? 92 : 128, 41, t, dim < 2 ? 0.5 : 0.62, dim < 2 ? 0.26 : 0.2);
-    if (dim >= 1 && q % 8 === 0) this.pluck(note(q ? -2 : -5) / 1, t, 0.13, 0.7, this.band);
-    if (dim >= 2 && q % 4 === 2) this.air(8200, 1.4, t, 0.075, 0.05);
-    if (dim >= 3 && (q === 4 || q === 12)) this.air(1900, 0.8, t, 0.17, 0.12), this.drum(240, 170, t, 0.16, 0.09);
-    if (dim >= 4 && [0, 3, 6, 10, 14].includes(q)) this.drum(note(-5) * 1.03, note(-5) * 0.5, t, 0.2, 0.19);
+    if (beat) {
+      this.drum(dim < 2 ? 92 : 128, 41, t, dim < 2 ? 0.46 : 0.5, dim < 2 ? 0.26 : 0.18);
+      // the slap of the hand on the skin: a phone plays nothing of the drum itself, and this is the beat it is flown to
+      this.drum(q ? 640 : 760, 250, t, 0.3, 0.06);
+      this.air(2300, 0.9, t, q ? 0.24 : 0.32, 0.03, 1500);
+    }
+    if (dim >= 1 && q % 8 === 0) this.pluck(note(q ? -2 : -5), t, 0.1, 0.7, this.band), this.pluck(note(q ? 3 : 0), t, 0.07, 0.5, this.band);
+    if (dim >= 2 && q % 4 === 2) this.air(7600, 1.2, t, 0.13, 0.05);
+    if (dim >= 3 && (q === 4 || q === 12)) this.air(1900, 0.8, t, 0.24, 0.12), this.drum(330, 210, t, 0.2, 0.09);
+    if (dim >= 4 && [0, 3, 6, 10, 14].includes(q)) this.drum(note(-5) * 1.03, note(-5) * 0.5, t, 0.16, 0.19);
     // the tabla
-    if (dim >= 5 && [2, 5, 7, 11, 13, 15].includes(q)) this.drum(q % 5 ? 420 : 330, q % 5 ? 395 : 210, t, 0.1, 0.11);
-    if (dim >= 6 && q % 2 === 1) this.air(9600, 2, t, 0.032, 0.035);
-    if (dim >= 7 && q % 2 === 0) this.pluck(note(5 + TUNE[(step / 2 + 3) % TUNE.length]), t, 0.03, 0.2, this.band);
+    if (dim >= 5 && [2, 5, 7, 11, 13, 15].includes(q)) this.drum(q % 5 ? 560 : 400, q % 5 ? 520 : 260, t, 0.13, 0.11);
+    if (dim >= 6 && q % 2 === 1) this.air(9000, 2, t, 0.045, 0.035);
+    if (dim >= 7 && q % 2 === 0) this.pluck(note(5 + TUNE[(step / 2 + 3) % TUNE.length]), t, 0.035, 0.2, this.band);
     if (dim >= 9 && q === 14) this.air(900, 0.7, t, 0.14, 0.24, 5200);
     if (dim >= 11 && q % 4 === 0) this.pluck(note(10 + TUNE[(step / 4) % TUNE.length]), t, 0.03, 0.4, this.band);
     if (home && beat) this.pluck(note(10 - (step / 4) % 12), t, 0.1, 0.9);

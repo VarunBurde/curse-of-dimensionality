@@ -14,7 +14,7 @@ export type Told =
 
 /** A beat counts as struck this long before it and after it; within PERFECT it is worth twice as much. */
 export const EARLY = 0.2,
-  LATE = 0.12,
+  LATE = 0.16,
   PERFECT = 0.055;
 /** The last press this close to a wall, without which it would have stopped you, doubles what the wall is worth. */
 export const CLOSE = 0.22;
@@ -147,17 +147,16 @@ export class Run {
       p = this.place,
       was = { ...p };
     if (a === 'tap' || a === 'alt') {
-      if (w.kind !== 'wall' && a === 'tap') {
-        const off = this.t - late - w.t,
-          rested = this.t - this.swung > REST;
-        if (rested && this.struck !== w.index && off >= -EARLY) {
+      // (what breaks a stone is only that: it must not leave you in another colour than you chose)
+      if (a === 'tap' && w.kind !== 'wall' && this.struck !== w.index) {
+        const off = this.t - late - w.t;
+        if (this.t - this.swung > REST && off >= -EARLY) {
           this.struck = w.index;
           this.struckOff = off;
           this.did.push({ kind: 'strike', wall: w, off });
         } else this.did.push({ kind: 'swing' });
         this.swung = this.t;
-      }
-      if (a === 'tap' && this.colours) (p.c = (p.c + 1) % 3), this.did.push({ kind: 'colour' });
+      } else if (a === 'tap' && this.colours) (p.c = (p.c + 1) % 3), this.did.push({ kind: 'colour' });
       if (a === 'alt' && this.shapes) (p.s = (p.s + 1) % 3), this.did.push({ kind: 'shape' });
     } else {
       const dx = a === 'left' ? -1 : a === 'right' ? 1 : 0,
